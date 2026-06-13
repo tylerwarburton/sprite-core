@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
+import { stateDir } from "./host/services.js";
 import { sendJson, sendMethodNotAllowed } from "./http-helpers.js";
 import type { SpriteCoreAssetsConfig } from "./types.js";
 
@@ -31,7 +31,7 @@ function resolveAssetsDir(cfg: SpriteCoreAssetsConfig): string {
   if (path.isAbsolute(raw)) {
     return path.resolve(raw);
   }
-  return path.resolve(resolveStateDir(), raw);
+  return path.resolve(stateDir(), raw);
 }
 
 function resolveMaxBytes(cfg: SpriteCoreAssetsConfig): number {

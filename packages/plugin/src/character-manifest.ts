@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
+import { stateDir } from "./host/services.js";
 import { isAtlasAvatarConfig } from "./prompting.js";
 import type {
   SpriteCoreAgentEntry,
@@ -99,7 +99,7 @@ export type BuildCharacterManifestInput = {
 
 export function resolveAssetsDirForManifest(cfg: SpriteCoreConfig | undefined): string {
   const raw = readAssetsDir(cfg?.assets);
-  return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(resolveStateDir(), raw);
+  return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(stateDir(), raw);
 }
 
 function readAssetsDir(cfg: SpriteCoreAssetsConfig | undefined): string {

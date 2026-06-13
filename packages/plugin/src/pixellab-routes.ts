@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
+import { stateDir } from "./host/services.js";
 import { sendJson, sendMethodNotAllowed } from "./http-helpers.js";
 import { updateSpriteCoreConfig } from "./config-writes.js";
 import { resolvePixellabApiKey } from "./pixellab-auth.js";
@@ -500,7 +500,7 @@ function resolveAssetsDir(cfg: SpriteCoreAssetsConfig | undefined): string {
       ? cfg.assetsDir.trim()
       : "./assets";
   if (path.isAbsolute(raw)) return path.resolve(raw);
-  return path.resolve(resolveStateDir(), raw);
+  return path.resolve(stateDir(), raw);
 }
 
 /**
