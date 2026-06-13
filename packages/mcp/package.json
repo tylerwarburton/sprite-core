@@ -1,0 +1,43 @@
+{
+  "name": "@tylerwarburton/sprite-core-mcp",
+  "version": "0.5.10",
+  "description": "SpriteCore MCP server — animated pixel-art avatar personalities for any MCP Apps host (Claude, ChatGPT, VS Code, Goose)",
+  "type": "module",
+  "bin": {
+    "sprite-core-mcp": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "ui-dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tyler-RNG/sprite-core.git",
+    "directory": "packages/mcp"
+  },
+  "author": "Tyler Warburton",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node ./dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.4",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@sinclair/typebox": "^0.33.0",
+    "@tylerwarburton/sprite-core-schema": "workspace:^",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
