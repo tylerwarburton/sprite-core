@@ -1,6 +1,8 @@
 node_modules/
 dist/
 packages/plugin/ui-dist/
+packages/mcp/ui-dist/
+packages/mcp/.smoke/
 .DS_Store
 *.log
 .env

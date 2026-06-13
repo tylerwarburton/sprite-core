@@ -1,39 +1,44 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  McpServer,
+  ResourceTemplate,
+} from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   registerAppResource,
   registerAppTool,
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import type { CharacterManifest } from "@tylerwarburton/sprite-core-schema/display";
-import { manifestStates } from "./manifest-source.js";
-import { SPRITE_WIDGET_URI, spriteWidgetHtml } from "./widget.js";
+import type { AssetStore } from "./asset-store.js";
+import { avatarHtml, loadWidgetBundle, SPRITE_WIDGET_URI } from "./widget.js";
 
 const MANIFEST_RESOURCE_URI = "sprite://manifest";
+const ASSET_RESOURCE_PREFIX = "sprite://asset/";
 
 export interface CreateServerOptions {
-  manifest: CharacterManifest;
+  store: AssetStore;
   /** Server version advertised to the host. Defaults to the package version. */
   version?: string;
 }
 
 /**
- * Build the SpriteCore MCP server for a single character manifest.
+ * Build the SpriteCore MCP server for one character.
  *
- * Exposes three primitives so any MCP Apps host (Claude, ChatGPT, VS Code,
- * Goose) can give its agent an animated pixel-art personality:
+ * Primitives exposed to any MCP Apps host (Claude, ChatGPT, VS Code, Goose):
  *  - `express(state, count)` tool — the emotion signal. Its `state` enum is the
  *    manifest's own states, so the model learns the vocabulary from the tool
- *    schema (no system-prompt injection required). References the avatar
- *    widget, so calling it renders/updates the sprite in the chat.
- *  - `ui://sprite-core/avatar.html` app resource — the iframe that draws the
- *    sprite (placeholder renderer for now; client-js engine next).
+ *    schema. References the avatar widget, so calling it animates the sprite.
+ *  - `ui://sprite-core/avatar.html` app resource — the iframe that runs the
+ *    client-js engine and swaps animation on each `express` result.
+ *  - `sprite://manifest` + `sprite://asset/{ref}` resources — the render-ready
+ *    envelope + atlas bytes the widget pulls over the bridge (byte-identical to
+ *    what the phone/wearable/iPhone kits fetch over the HTTP handoff).
  *  - `sprite-avatar` prompt — an opt-in that primes the model to drive its
  *    avatar via `express`.
  */
 export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
-  const { manifest } = opts;
-  const states = manifestStates(manifest);
+  const { store } = opts;
+  const manifest = store.manifest;
+  const states = Object.keys(manifest.stateMap);
   if (states.length === 0) {
     throw new Error(
       `manifest for agent "${manifest.agentId}" has no states; nothing to express`,
@@ -45,7 +50,8 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
     version: opts.version ?? "0.5.10",
   });
 
-  // The avatar iframe.
+  // The avatar iframe (engine + App bridge inlined).
+  const widgetHtml = avatarHtml(loadWidgetBundle());
   registerAppResource(
     server,
     "SpriteCore Avatar",
@@ -53,17 +59,13 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
     { description: `Animated pixel-art avatar for ${manifest.agentId}` },
     async () => ({
       contents: [
-        {
-          uri: SPRITE_WIDGET_URI,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: spriteWidgetHtml,
-        },
+        { uri: SPRITE_WIDGET_URI, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml },
       ],
     }),
   );
 
-  // The emotion signal. z.enum over the manifest's states tells the model
-  // exactly which emotions exist (surfaced as a JSON-schema enum).
+  // The emotion signal. z.enum over the manifest's states surfaces the exact
+  // vocabulary to the model as a JSON-schema enum.
   const stateSchema = z.enum(states as [string, ...string[]]);
   registerAppTool(
     server,
@@ -93,13 +95,13 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
     }),
   );
 
-  // The manifest itself, so the widget renderer can fetch frame/animation data.
+  // Render-ready envelope for the widget.
   server.registerResource(
     "character-manifest",
     MANIFEST_RESOURCE_URI,
     {
       title: "Character manifest",
-      description: "Wire-shape CharacterManifest the avatar widget renders.",
+      description: "Render-ready CharacterManifest envelope the avatar renders.",
       mimeType: "application/json",
     },
     async (uri) => ({
@@ -107,10 +109,36 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(manifest),
+          text: JSON.stringify(store.envelope()),
         },
       ],
     }),
+  );
+
+  // Atlas bytes, one resource per asset ref (base64 blob).
+  server.registerResource(
+    "character-asset",
+    new ResourceTemplate(`${ASSET_RESOURCE_PREFIX}{ref}`, { list: undefined }),
+    { title: "Character atlas asset", description: "Atlas image bytes." },
+    async (uri, variables) => {
+      const raw = variables.ref;
+      const relPath = decodeURIComponent(
+        Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? ""),
+      );
+      const asset = await store.readAsset(relPath);
+      if (!asset) {
+        throw new Error(`unknown asset path: ${relPath}`);
+      }
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: asset.mimeType,
+            blob: asset.bytes.toString("base64"),
+          },
+        ],
+      };
+    },
   );
 
   // Opt-in personality prompt.
