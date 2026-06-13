@@ -44,23 +44,44 @@ export class AssetStore {
     return { manifest: this.manifest, revision: this.revision };
   }
 
+  /** Manifest ref keys (e.g. `idle.00`) — slash-free, safe as a URI segment. */
+  refKeys(): readonly string[] {
+    return Object.keys(this.manifest.assets.refs);
+  }
+
   /** The directory-relative asset paths declared by the manifest. */
   relPaths(): readonly string[] {
     return Object.values(this.manifest.assets.refs);
   }
 
   /**
-   * Read the bytes for a manifest-declared relative asset path. Keyed by
-   * relPath (not refKey) to match the client SDKs' `fetchAsset(relativePath)`
-   * contract. Returns null for paths the manifest doesn't declare or that
-   * escape `assetsDir`.
+   * Read bytes by manifest ref key. Used by the MCP App resource path
+   * (`sprite://asset/{refKey}`) — ref keys are slash-free, so they survive
+   * URI-template matching where relative paths (with `/`) would not.
    */
-  async readAsset(
+  readByRef(
+    refKey: string,
+  ): Promise<{ bytes: Buffer; mimeType: string } | null> {
+    const rel = this.manifest.assets.refs[refKey];
+    return typeof rel === "string" ? this.readRel(rel) : Promise.resolve(null);
+  }
+
+  /**
+   * Read bytes by directory-relative path. Used by the HTTP handoff — matches
+   * the client SDKs' `fetchAsset(relativePath)` contract.
+   */
+  readAsset(
     relPath: string,
   ): Promise<{ bytes: Buffer; mimeType: string } | null> {
-    if (!this.relPaths().includes(relPath)) {
-      return null;
-    }
+    return this.relPaths().includes(relPath)
+      ? this.readRel(relPath)
+      : Promise.resolve(null);
+  }
+
+  /** Read a manifest-declared relative path, guarding against dir escape. */
+  private async readRel(
+    relPath: string,
+  ): Promise<{ bytes: Buffer; mimeType: string } | null> {
     const resolved = path.resolve(this.assetsDir, relPath);
     if (
       resolved !== this.assetsDir &&

@@ -115,19 +115,21 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
     }),
   );
 
-  // Atlas bytes, one resource per asset ref (base64 blob).
+  // Atlas bytes, one resource per asset ref key (base64 blob). Keyed by the
+  // slash-free ref key (not the relative path) so it survives URI-template
+  // matching.
   server.registerResource(
     "character-asset",
     new ResourceTemplate(`${ASSET_RESOURCE_PREFIX}{ref}`, { list: undefined }),
     { title: "Character atlas asset", description: "Atlas image bytes." },
     async (uri, variables) => {
       const raw = variables.ref;
-      const relPath = decodeURIComponent(
+      const refKey = decodeURIComponent(
         Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? ""),
       );
-      const asset = await store.readAsset(relPath);
+      const asset = await store.readByRef(refKey);
       if (!asset) {
-        throw new Error(`unknown asset path: ${relPath}`);
+        throw new Error(`unknown asset ref: ${refKey}`);
       }
       return {
         contents: [

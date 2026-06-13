@@ -41,10 +41,10 @@ async function readManifest(
 
 async function readAssetBytes(
   app: App,
-  relPath: string,
+  refKey: string,
 ): Promise<Uint8Array | null> {
   const res = await app.readServerResource({
-    uri: ASSET_URI_PREFIX + encodeURIComponent(relPath),
+    uri: ASSET_URI_PREFIX + encodeURIComponent(refKey),
   });
   const content = res.contents[0] as { blob?: unknown; text?: unknown } | undefined;
   if (content && typeof content.blob === "string") {
@@ -109,13 +109,13 @@ async function main(): Promise<void> {
     throw err;
   }
 
-  // Asset bytes are keyed by ref key, fetched by the manifest's relative path
-  // (matching the client SDKs' fetchAsset(relativePath) contract).
+  // Asset bytes keyed by ref key — fetched by ref key over the bridge (the MCP
+  // resource path is slash-free), which is also how the frame source indexes.
   const refs = envelope.manifest.assets.refs;
   const assetBytes: Record<string, Uint8Array> = {};
   await Promise.all(
-    Object.entries(refs).map(async ([refKey, relPath]) => {
-      const bytes = await readAssetBytes(app, relPath);
+    Object.keys(refs).map(async (refKey) => {
+      const bytes = await readAssetBytes(app, refKey);
       if (bytes) {
         assetBytes[refKey] = bytes;
       }
