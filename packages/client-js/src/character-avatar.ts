@@ -66,6 +66,11 @@ export function mountCharacterAvatar(
   if (!ctx) {
     return noopController();
   }
+  // Pixel art: never smooth. Nearest-neighbour keeps frames crisp when the
+  // canvas backing store differs from the source frame, and when CSS scales
+  // the canvas up. Callers should size the canvas backing store to the frame's
+  // native pixels (e.g. atlas.frameSize) and enlarge via CSS for big crisp px.
+  ctx.imageSmoothingEnabled = false;
 
   const frameSource = new ImageBitmapFrameSource(assetBytes);
   const player = new SpriteAnimationPlayer(graph);

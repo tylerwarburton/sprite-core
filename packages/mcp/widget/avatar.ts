@@ -122,6 +122,16 @@ async function main(): Promise<void> {
     }),
   );
 
+  // Size the canvas backing store to the sprite's native pixels so the engine
+  // draws 1:1 (no resample); CSS enlarges it with crisp nearest-neighbour.
+  const mode = envelope.manifest.modes.find((m) => m in envelope.manifest.content);
+  const atlas = mode ? envelope.manifest.content[mode]?.atlas : undefined;
+  const native = atlas?.frameSize ?? atlas?.size;
+  if (native) {
+    canvas.width = native.w;
+    canvas.height = native.h;
+  }
+
   controller = mountCharacterAvatar(canvas, {
     agentId: envelope.manifest.agentId,
     envelope,

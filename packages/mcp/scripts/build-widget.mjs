@@ -5,9 +5,7 @@ import { fileURLToPath } from "node:url";
 // that the server inlines into the app-resource HTML.
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-await build({
-  entryPoints: [`${root}/widget/avatar.ts`],
-  outfile: `${root}/ui-dist/avatar.js`,
+const common = {
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -15,6 +13,18 @@ await build({
   minify: true,
   sourcemap: false,
   legalComments: "none",
+};
+
+await build({
+  ...common,
+  entryPoints: [`${root}/widget/avatar.ts`],
+  outfile: `${root}/ui-dist/avatar.js`,
 });
 
-process.stdout.write("built ui-dist/avatar.js\n");
+await build({
+  ...common,
+  entryPoints: [`${root}/widget/preview.ts`],
+  outfile: `${root}/ui-dist/preview.js`,
+});
+
+process.stdout.write("built ui-dist/avatar.js + preview.js\n");

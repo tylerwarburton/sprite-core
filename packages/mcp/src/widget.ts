@@ -21,6 +21,50 @@ export function loadWidgetBundle(): string {
   }
 }
 
+/** Load the standalone browser-preview bundle (built alongside the widget). */
+export function loadPreviewBundle(): string {
+  const bundleUrl = new URL("../ui-dist/preview.js", import.meta.url);
+  return readFileSync(fileURLToPath(bundleUrl), "utf-8");
+}
+
+/** Full-page browser preview served at GET /preview by the HTTP handoff. */
+export function previewHtml(bundleJs: string): string {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SpriteCore preview</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0; min-height: 100vh; background: #14151a; color: #e8e8ea;
+        font: 500 13px/1.5 system-ui, sans-serif;
+        display: grid; place-items: center; gap: 16px; padding: 24px;
+      }
+      #avatar {
+        width: 408px; height: 408px; image-rendering: pixelated;
+        background: #1d1f27; border-radius: 16px;
+      }
+      #status { opacity: 0.7; }
+      #controls { display: flex; flex-wrap: wrap; gap: 8px; max-width: 720px; justify-content: center; }
+      button {
+        background: #2a2d3a; color: #e8e8ea; border: 1px solid #3a3d4a;
+        border-radius: 8px; padding: 8px 12px; cursor: pointer; font: inherit;
+      }
+      button:hover { background: #353947; }
+    </style>
+  </head>
+  <body>
+    <canvas id="avatar" width="128" height="128"></canvas>
+    <div id="status">loading…</div>
+    <div id="controls"></div>
+    <script type="module">${bundleJs}</script>
+  </body>
+</html>
+`;
+}
+
 /** Assemble the self-contained app-resource HTML with the bundle inlined. */
 export function avatarHtml(bundleJs: string): string {
   return `<!doctype html>

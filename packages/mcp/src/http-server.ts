@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AssetStore } from "./asset-store.js";
+import { loadPreviewBundle, previewHtml } from "./widget.js";
 
 /**
  * HTTP handoff for the native kits (Android phone + Wear OS, iPhone + Apple
@@ -45,6 +46,13 @@ async function handle(
   if (url.pathname === "/" || url.pathname === "/health") {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ ok: true, agentId: store.manifest.agentId }));
+    return;
+  }
+
+  // Standalone browser preview — no MCP host needed.
+  if (url.pathname === "/preview") {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(previewHtml(loadPreviewBundle()));
     return;
   }
 
