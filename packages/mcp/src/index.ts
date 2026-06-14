@@ -25,9 +25,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const manifest = await loadManifestFromFile(manifestPath);
   const assetsDir =
     process.env.SPRITE_CORE_ASSETS ?? path.dirname(path.resolve(manifestPath));
+  const manifest = await loadManifestFromFile(manifestPath, assetsDir);
   const store = new AssetStore(manifest, assetsDir);
 
   // Optional HTTP handoff for the native phone/wearable/iPhone kits.
