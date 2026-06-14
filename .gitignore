@@ -6,6 +6,8 @@ packages/mcp/.smoke/
 packages/mcp/.local/
 # local avatar test assets copied into the repo root for MCP testing
 /avatars/
+# local VS Code MCP test config (points at local avatars/)
+/.vscode/mcp.json
 .DS_Store
 *.log
 .env
