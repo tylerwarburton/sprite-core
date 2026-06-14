@@ -28,14 +28,21 @@ export async function loadManifestFromFile(
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`manifest at ${path} is not valid JSON: ${message}`);
   }
-  if (!Value.Check(CharacterManifestSchema, parsed)) {
-    const detail = [...Value.Errors(CharacterManifestSchema, parsed)]
+  // Accept either a bare CharacterManifest or the gateway's
+  // `{ manifest, revision }` envelope (what GET /sprite-core/character-manifest
+  // and node.getCharacterManifest return) — unwrap the latter.
+  const candidate =
+    parsed && typeof parsed === "object" && "manifest" in parsed
+      ? (parsed as { manifest: unknown }).manifest
+      : parsed;
+  if (!Value.Check(CharacterManifestSchema, candidate)) {
+    const detail = [...Value.Errors(CharacterManifestSchema, candidate)]
       .slice(0, 5)
       .map((e) => `${e.path || "/"}: ${e.message}`)
       .join("; ");
     throw new Error(`manifest at ${path} is not a valid CharacterManifest: ${detail}`);
   }
-  return parsed;
+  return candidate;
 }
 
 /** The emotion states the model may express — keys of the manifest's stateMap. */
