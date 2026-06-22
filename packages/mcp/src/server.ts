@@ -9,34 +9,51 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import type { AssetStore } from "./asset-store.js";
+import { registerAuthoringTools } from "./authoring.js";
 import { avatarHtml, loadWidgetBundle, SPRITE_WIDGET_URI } from "./widget.js";
 
 const MANIFEST_RESOURCE_URI = "sprite://manifest";
 const ASSET_RESOURCE_PREFIX = "sprite://asset/";
 
 export interface CreateServerOptions {
-  store: AssetStore;
+  /** Render target. When set, the express tool + avatar widget are exposed. */
+  store?: AssetStore;
+  /** Character library dir for the authoring tools (always registered). */
+  libraryDir: string;
+  /** Pixellab API key — gates the credit-spending authoring tools. */
+  pixellabApiKey?: string;
   /** Server version advertised to the host. Defaults to the package version. */
   version?: string;
 }
 
 /**
- * Build the SpriteCore MCP server for one character.
+ * Build the SpriteCore MCP server. Two capability sets, either/both active:
+ *  - **Render** (when `store` is set): the `express(state, count)` tool, the
+ *    avatar app iframe, and the manifest/asset resources.
+ *  - **Authoring** (always): library + Pixellab character tools (create/animate/
+ *    export/link) — the spend tools gate on `pixellabApiKey`.
  *
- * Primitives exposed to any MCP Apps host (Claude, ChatGPT, VS Code, Goose):
- *  - `express(state, count)` tool — the emotion signal. Its `state` enum is the
- *    manifest's own states, so the model learns the vocabulary from the tool
- *    schema. References the avatar widget, so calling it animates the sprite.
- *  - `ui://sprite-core/avatar.html` app resource — the iframe that runs the
- *    client-js engine and swaps animation on each `express` result.
- *  - `sprite://manifest` + `sprite://asset/{ref}` resources — the render-ready
- *    envelope + atlas bytes the widget pulls over the bridge (byte-identical to
- *    what the phone/wearable/iPhone kits fetch over the HTTP handoff).
- *  - `sprite-avatar` prompt — an opt-in that primes the model to drive its
- *    avatar via `express`.
+ * So you can run it to *render* a character, to *create* characters, or both.
  */
 export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
-  const { store } = opts;
+  const server = new McpServer({
+    name: "sprite-core",
+    version: opts.version ?? "0.5.10",
+  });
+
+  if (opts.store) {
+    registerRenderTools(server, opts.store);
+  }
+  registerAuthoringTools(server, {
+    libraryDir: opts.libraryDir,
+    apiKey: opts.pixellabApiKey,
+  });
+
+  return server;
+}
+
+/** Render capability: express tool + avatar widget + manifest/asset resources. */
+function registerRenderTools(server: McpServer, store: AssetStore): void {
   const manifest = store.manifest;
   const states = Object.keys(manifest.stateMap);
   if (states.length === 0) {
@@ -44,11 +61,6 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
       `manifest for agent "${manifest.agentId}" has no states; nothing to express`,
     );
   }
-
-  const server = new McpServer({
-    name: "sprite-core",
-    version: opts.version ?? "0.5.10",
-  });
 
   // The avatar iframe (engine + App bridge inlined).
   const widgetHtml = avatarHtml(loadWidgetBundle());
@@ -167,6 +179,4 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
       ],
     }),
   );
-
-  return server;
 }
