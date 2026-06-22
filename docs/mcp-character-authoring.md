@@ -171,16 +171,19 @@ multi-agent library-aware render mode is a later evolution.
 
 ---
 
-## 10. Open questions (need decisions)
+## 10. Decisions (resolved 2026-06-22)
 
-- **Q1 — What is an "agent" here?** (a) just a named character slot in the
-  library, (b) maps to an OpenClaw agent in the gateway config, (c) the
-  host/session identity. Drives linking + auto-detection.
-- **Q2 — Library default location?** Standalone (`./characters`) vs. shared with
-  the OpenClaw assets dir (`~/.openclaw/state/assets/avatars`) so the gateway and
-  MCP server see the same characters.
-- **Q3 — Long-running UX:** job-handle + poll (responsive) vs. block-and-wait
-  (simplest for the agent). Default proposed: job-handle, with a `wait` flag.
-- **Q4 — On link, also write OpenClaw config?** So created characters appear in
-  your live gateway/agents — or stay standalone and let the plugin pick them up
-  from the shared library?
+North star: **work with ALL AI tools** — the authoring path stays host-neutral
+and standalone, no OpenClaw coupling.
+
+- **Q1 — Agent model:** the **library is the source of truth**; an `agentId` is a
+  label/slot recorded in `index.json`. It *optionally* syncs to a gateway by
+  sharing the library dir — never by reaching into gateway internals.
+- **Q2 — Library location:** **standalone, configurable.** `SPRITE_CORE_LIBRARY`
+  env sets it; default to a tool-agnostic user dir (`~/.sprite-core/characters`)
+  so it persists across projects and isn't tied to any one host. Point it at the
+  OpenClaw assets dir if you *want* the gateway to share it.
+- **Q3 — Long-running UX:** **job handle + poll.** Submit returns a `jobId` +
+  status; agent polls `get_job`. (Optional `wait` flag is a later nicety.)
+- **Q4 — Gateway config writes:** **No.** The MCP server never edits
+  `openclaw.json`. Sharing happens via the library dir on disk only.
