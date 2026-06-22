@@ -8,7 +8,7 @@ import {
   handleAtlasWriteRequest,
 } from "./atlas-write-route.js";
 import { ASSETS_ROUTE_PATH, handleAssetsRequest } from "./assets-route.js";
-import { PixellabBridge } from "./pixellab-bridge.js";
+import { PixellabBridge } from "@tylerwarburton/sprite-core-pixellab";
 import {
   handlePixellabExportRequest,
   handlePixellabLinkRequest,

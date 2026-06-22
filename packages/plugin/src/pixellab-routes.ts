@@ -9,9 +9,9 @@ import {
   PIXELLAB_API_BASE,
   PixellabBridge,
   PixellabError,
-} from "./pixellab-bridge.js";
-import type { JobOp } from "./pixellab-bridge.js";
-import { runExport } from "./pixellab-export-lib.js";
+} from "@tylerwarburton/sprite-core-pixellab";
+import type { JobOp } from "@tylerwarburton/sprite-core-pixellab";
+import { runExport } from "@tylerwarburton/sprite-core-pixellab/export";
 import { validatePixellabLink } from "./validation.js";
 import type {
   SpriteCoreAssetsConfig,

@@ -33,6 +33,7 @@
     "dev:ui": "pnpm --filter @tylerwarburton/sprite-core-ui dev"
   },
   "dependencies": {
+    "@tylerwarburton/sprite-core-pixellab": "workspace:^",
     "jszip": "^3.10.1",
     "sharp": "^0.34.0"
   },

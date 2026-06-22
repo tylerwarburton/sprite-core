@@ -3,4 +3,5 @@ packages:
   - "packages/plugin/ui"
   - "packages/client-js"
   - "packages/mcp"
+  - "packages/pixellab"
   - "schema"
