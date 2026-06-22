@@ -221,7 +221,10 @@ export async function runExport(input: RunExportInput): Promise<RunExportResult>
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   // Drop the per-state working directory; only atlas + manifest ship.
-  await rm(framesRoot, { recursive: true, force: true });
+  // Best-effort: on Windows `sharp` can briefly hold a frame handle after the
+  // atlas is packed, so a straight rm hits EBUSY. The atlas + manifest are
+  // already written, so retry a few times and give up quietly if still locked.
+  await rmBestEffort(framesRoot);
 
   const defaultState =
     animations.find((a) => a.name === "idle")?.name ?? animations[0]!.name;
@@ -398,13 +401,55 @@ async function extractZip(args: {
   args.log(`  extracted ${entries.length} entries`);
 }
 
+/**
+ * `rm -rf` that tolerates Windows file locks (EBUSY/EPERM/ENOTEMPTY) on a
+ * just-released handle. Retries with backoff, then gives up quietly — used only
+ * for intermediate cleanup where leaving the dir behind is harmless.
+ */
+async function rmBestEffort(target: string): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await rm(target, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY") {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 100 * (attempt + 1)));
+    }
+  }
+}
+
+/**
+ * Locate the `animations/` directory in an extracted character bundle. Newer
+ * Pixellab zips wrap everything in a single `<character-name>/` directory, so
+ * fall back to a one-level-deep search. Returns null if none is found.
+ */
+async function resolveAnimationsRoot(extractDir: string): Promise<string | null> {
+  const direct = path.join(extractDir, "animations");
+  if (await pathExists(direct)) return direct;
+  let children;
+  try {
+    children = await readdir(extractDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const child of children) {
+    if (!child.isDirectory()) continue;
+    const nested = path.join(extractDir, child.name, "animations");
+    if (await pathExists(nested)) return nested;
+  }
+  return null;
+}
+
 async function detectAnimationDirs(
   extractDir: string,
   apiMetadata: Map<string, ApiAnimationEntry> | null,
   renameOverrides: Record<string, string>,
 ): Promise<Array<{ name: string; dir: string; description: string }>> {
-  const animationsRoot = path.join(extractDir, "animations");
-  if (!(await pathExists(animationsRoot))) return [];
+  const animationsRoot = await resolveAnimationsRoot(extractDir);
+  if (animationsRoot === null) return [];
   const dirents = await readdir(animationsRoot, { withFileTypes: true });
 
   const mergedRenames = { ...DEFAULT_CANONICAL_RENAMES, ...renameOverrides };
