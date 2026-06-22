@@ -1,17 +1,26 @@
-import { access } from "node:fs/promises";
-import path from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PixellabBridge } from "@tylerwarburton/sprite-core-pixellab";
 import { runExport } from "@tylerwarburton/sprite-core-pixellab/export";
 import { z } from "zod";
+import type { AssetStore } from "./asset-store.js";
 import { listCharacters } from "./library.js";
 import { linkAgent, readMeta, slugify, writeMeta } from "./library-write.js";
+
+/** The render server's mutable active character (shared with server.ts). */
+export interface ActiveCharacter {
+  store: AssetStore | null;
+}
+export type LoadCharacter = (id: string) => Promise<AssetStore>;
 
 export interface AuthoringOptions {
   /** Character library directory. */
   libraryDir: string;
   /** Pixellab API key — when absent, the credit-spending tools stay hidden. */
   apiKey?: string;
+  /** Shared active-character holder so use_character can hot-swap the render. */
+  active: ActiveCharacter;
+  /** Load a library character into the active render target. */
+  loadCharacter: LoadCharacter;
 }
 
 const CREATE_IMAGE_SIZE = { width: 96, height: 96 };
@@ -97,21 +106,21 @@ export function registerAuthoringTools(
   server.registerTool(
     "use_character",
     {
-      title: "Use character (render target)",
+      title: "Use character (set render target)",
       description:
-        "Resolve a library character's manifest path so it can be rendered via the express flow. No cost.",
+        "Make a library character the active avatar — the express tool + on-screen widget render it from now on. No cost.",
       inputSchema: { id: z.string() },
     },
     async ({ id }) => {
-      const manifestPath = path.join(libraryDir, id, `${id}.atlas.json`);
       try {
-        await access(manifestPath);
-      } catch {
-        return textResult({ error: "not-found", id }, `No renderable atlas for "${id}".`);
+        await opts.loadCharacter(id);
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        return textResult({ error: m, id }, `Could not load "${id}": ${m}`);
       }
       return textResult(
-        { id, manifestPath },
-        `Render "${id}" by pointing SPRITE_CORE_MANIFEST at ${manifestPath} (and SPRITE_CORE_ASSETS at ${libraryDir}).`,
+        { id, active: true },
+        `Now rendering "${id}". Call express(state) to animate it.`,
       );
     },
   );

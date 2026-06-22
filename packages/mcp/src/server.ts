@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   McpServer,
   ResourceTemplate,
@@ -8,17 +9,21 @@ import {
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-import type { AssetStore } from "./asset-store.js";
-import { registerAuthoringTools } from "./authoring.js";
+import { AssetStore } from "./asset-store.js";
+import {
+  registerAuthoringTools,
+  type ActiveCharacter,
+} from "./authoring.js";
+import { loadManifestFromFile } from "./manifest-source.js";
 import { avatarHtml, loadWidgetBundle, SPRITE_WIDGET_URI } from "./widget.js";
 
 const MANIFEST_RESOURCE_URI = "sprite://manifest";
 const ASSET_RESOURCE_PREFIX = "sprite://asset/";
 
 export interface CreateServerOptions {
-  /** Render target. When set, the express tool + avatar widget are exposed. */
+  /** Initial render target (e.g. SPRITE_CORE_MANIFEST). Optional. */
   store?: AssetStore;
-  /** Character library dir for the authoring tools (always registered). */
+  /** Character library dir (authoring tools + use_character resolve here). */
   libraryDir: string;
   /** Pixellab API key — gates the credit-spending authoring tools. */
   pixellabApiKey?: string;
@@ -27,13 +32,13 @@ export interface CreateServerOptions {
 }
 
 /**
- * Build the SpriteCore MCP server. Two capability sets, either/both active:
- *  - **Render** (when `store` is set): the `express(state, count)` tool, the
- *    avatar app iframe, and the manifest/asset resources.
- *  - **Authoring** (always): library + Pixellab character tools (create/animate/
- *    export/link) — the spend tools gate on `pixellabApiKey`.
- *
- * So you can run it to *render* a character, to *create* characters, or both.
+ * Build the SpriteCore MCP server. One unified server:
+ *  - **Render** (always): the `express` tool + avatar iframe + manifest/asset
+ *    resources read a *mutable active character*. `use_character` (and the
+ *    initial `store`) sets it, so a freshly-created character can be rendered in
+ *    the same session — no restart.
+ *  - **Authoring** (always): library tools; Pixellab create/animate/export
+ *    register only when `pixellabApiKey` is set.
  */
 export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
   const server = new McpServer({
@@ -41,34 +46,35 @@ export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
     version: opts.version ?? "0.5.10",
   });
 
-  if (opts.store) {
-    registerRenderTools(server, opts.store);
-  }
+  const active: ActiveCharacter = { store: opts.store ?? null };
+
+  const loadCharacter = async (id: string): Promise<AssetStore> => {
+    const manifestPath = path.join(opts.libraryDir, id, `${id}.atlas.json`);
+    const manifest = await loadManifestFromFile(manifestPath, opts.libraryDir);
+    const store = new AssetStore(manifest, opts.libraryDir);
+    active.store = store;
+    return store;
+  };
+
+  registerRenderTools(server, active);
   registerAuthoringTools(server, {
     libraryDir: opts.libraryDir,
     apiKey: opts.pixellabApiKey,
+    active,
+    loadCharacter,
   });
 
   return server;
 }
 
 /** Render capability: express tool + avatar widget + manifest/asset resources. */
-function registerRenderTools(server: McpServer, store: AssetStore): void {
-  const manifest = store.manifest;
-  const states = Object.keys(manifest.stateMap);
-  if (states.length === 0) {
-    throw new Error(
-      `manifest for agent "${manifest.agentId}" has no states; nothing to express`,
-    );
-  }
-
-  // The avatar iframe (engine + App bridge inlined).
+function registerRenderTools(server: McpServer, active: ActiveCharacter): void {
   const widgetHtml = avatarHtml(loadWidgetBundle());
   registerAppResource(
     server,
     "SpriteCore Avatar",
     SPRITE_WIDGET_URI,
-    { description: `Animated pixel-art avatar for ${manifest.agentId}` },
+    { description: "Animated pixel-art avatar" },
     async () => ({
       contents: [
         { uri: SPRITE_WIDGET_URI, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml },
@@ -76,65 +82,85 @@ function registerRenderTools(server: McpServer, store: AssetStore): void {
     }),
   );
 
-  // The emotion signal. z.enum over the manifest's states surfaces the exact
-  // vocabulary to the model as a JSON-schema enum.
-  const stateSchema = z.enum(states as [string, ...string[]]);
+  // State is a free string (the active character varies); the sprite-avatar
+  // prompt + list_characters surface the current character's valid states.
   registerAppTool(
     server,
     "express",
     {
       title: "Express emotion",
       description:
-        `Set the agent's avatar emotion so the on-screen sprite reflects how ` +
-        `you feel. Call this whenever your emotional state changes. Available ` +
-        `states: ${states.join(", ")}. Optional \`count\` repeats a short ` +
-        `animation (e.g. a double wink).`,
+        `Set the active avatar's emotion so the on-screen sprite reflects how ` +
+        `you feel. Call this whenever your emotional state changes. Use the ` +
+        `sprite-avatar prompt or list_characters to see the active character's ` +
+        `states. Optional \`count\` repeats a short animation.`,
       inputSchema: {
-        state: stateSchema,
+        state: z.string(),
         count: z.number().int().positive().max(20).optional(),
       },
       _meta: { ui: { resourceUri: SPRITE_WIDGET_URI } },
     },
-    async ({ state, count }) => ({
-      structuredContent: {
-        state,
-        count: count ?? 1,
-        agentId: manifest.agentId,
-      },
-      content: [
-        { type: "text", text: `avatar → ${state}${count ? ` ×${count}` : ""}` },
-      ],
-    }),
+    async ({ state, count }) => {
+      const store = active.store;
+      if (!store) {
+        return {
+          structuredContent: { active: false },
+          content: [
+            {
+              type: "text",
+              text: "No active character. Call use_character(id) or create one first.",
+            },
+          ],
+        };
+      }
+      return {
+        structuredContent: {
+          state,
+          count: count ?? 1,
+          agentId: store.manifest.agentId,
+          revision: store.revision,
+        },
+        content: [
+          { type: "text", text: `avatar → ${state}${count ? ` ×${count}` : ""}` },
+        ],
+      };
+    },
   );
 
-  // Render-ready envelope for the widget.
   server.registerResource(
     "character-manifest",
     MANIFEST_RESOURCE_URI,
     {
       title: "Character manifest",
-      description: "Render-ready CharacterManifest envelope the avatar renders.",
+      description: "Active character's render-ready envelope.",
       mimeType: "application/json",
     },
-    async (uri) => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: "application/json",
-          text: JSON.stringify(store.envelope()),
-        },
-      ],
-    }),
+    async (uri) => {
+      const store = active.store;
+      if (!store) {
+        throw new Error("no active character");
+      }
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify(store.envelope()),
+          },
+        ],
+      };
+    },
   );
 
-  // Atlas bytes, one resource per asset ref key (base64 blob). Keyed by the
-  // slash-free ref key (not the relative path) so it survives URI-template
-  // matching.
   server.registerResource(
     "character-asset",
     new ResourceTemplate(`${ASSET_RESOURCE_PREFIX}{ref}`, { list: undefined }),
-    { title: "Character atlas asset", description: "Atlas image bytes." },
+    { title: "Character atlas asset", description: "Active character atlas bytes." },
     async (uri, variables) => {
+      const store = active.store;
+      if (!store) {
+        throw new Error("no active character");
+      }
       const raw = variables.ref;
       const refKey = decodeURIComponent(
         Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? ""),
@@ -155,7 +181,7 @@ function registerRenderTools(server: McpServer, store: AssetStore): void {
     },
   );
 
-  // Opt-in personality prompt.
+  // Opt-in personality prompt — reads the active character's states at call time.
   server.registerPrompt(
     "sprite-avatar",
     {
@@ -163,20 +189,28 @@ function registerRenderTools(server: McpServer, store: AssetStore): void {
       description:
         "Prime the agent to drive its animated avatar through the express tool.",
     },
-    () => ({
-      messages: [
-        {
-          role: "user",
-          content: {
-            type: "text",
-            text:
-              `You have an animated pixel-art avatar on screen. Call the ` +
-              `\`express\` tool whenever your mood changes, with one of these ` +
-              `states: ${states.join(", ")}. Use the optional \`count\` to ` +
-              `repeat a brief animation. Keep expressing naturally as you talk.`,
+    () => {
+      const store = active.store;
+      const states = store ? Object.keys(store.manifest.stateMap) : [];
+      const guidance =
+        states.length > 0
+          ? `with one of these states: ${states.join(", ")}`
+          : "(call list_characters / use_character to pick a character and see its states)";
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text:
+                `You have an animated pixel-art avatar on screen. Call the ` +
+                `\`express\` tool whenever your mood changes, ${guidance}. Use ` +
+                `the optional \`count\` to repeat a brief animation. Keep ` +
+                `expressing naturally as you talk.`,
+            },
           },
-        },
-      ],
-    }),
+        ],
+      };
+    },
   );
 }
