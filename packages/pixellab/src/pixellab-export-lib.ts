@@ -422,6 +422,20 @@ async function rmBestEffort(target: string): Promise<void> {
 }
 
 /**
+ * Canonicalize a Pixellab v3 animation slug into a clean state name by dropping
+ * trailing filler words: `happy_expression` -> `happy`, `wink-animation` ->
+ * `wink`. Emotion-agnostic, so any emotion the agent animates comes out clean.
+ * Falls back to the original slug if stripping would leave it empty.
+ */
+function canonicalizeSlug(slug: string): string {
+  const cleaned = slug
+    .toLowerCase()
+    .replace(/[\s_-]+(expression|animation|anim|pose|gesture)s?$/g, "")
+    .replace(/[\s_-]+$/g, "");
+  return cleaned.length > 0 ? cleaned : slug;
+}
+
+/**
  * Locate the `animations/` directory in an extracted character bundle. Newer
  * Pixellab zips wrap everything in a single `<character-name>/` directory, so
  * fall back to a one-level-deep search. Returns null if none is found.
@@ -486,7 +500,7 @@ async function detectAnimationDirs(
     const apiEntry = apiMetadata?.get(hashPrefix) ?? null;
     const apiType = apiEntry?.animationType?.trim() ?? null;
     const renamed = tryRename(slug, apiType);
-    const cleanName = renamed ?? apiType ?? slug;
+    const cleanName = renamed ?? apiType ?? canonicalizeSlug(slug);
     const canonicalDescription =
       renamed && DEFAULT_CANONICAL_DESCRIPTIONS[renamed]
         ? DEFAULT_CANONICAL_DESCRIPTIONS[renamed]
