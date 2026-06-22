@@ -35,6 +35,9 @@ importers:
       '@tylerwarburton/sprite-core-client':
         specifier: workspace:^
         version: link:../client-js
+      '@tylerwarburton/sprite-core-pixellab':
+        specifier: workspace:^
+        version: link:../pixellab
       '@tylerwarburton/sprite-core-schema':
         specifier: workspace:^
         version: link:../../schema
