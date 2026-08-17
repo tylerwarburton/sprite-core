@@ -71,11 +71,14 @@ public actor SpriteAnimationPlayer {
         let sameState = target == previousState
         let effectiveCount: Int? = (playCount ?? 0) >= 1 ? playCount : nil
 
-        await cancelRunning()
-
+        // No-op requests must not touch the running task. Cancelling first and
+        // then bailing would leave the avatar frozen forever — and the very
+        // first thing a host does is request the already-default state.
         if sameState && effectiveCount == nil {
             return
         }
+
+        await cancelRunning()
 
         let task = Task { [weak self] in
             guard let self else { return }

@@ -66,12 +66,15 @@ class SpriteAnimationPlayer(
         // runs, activeJob has been overwritten to `job` itself, so the old
         // job (often the init-spawned infinite loop) would never be cancelled.
         val previousJob = activeJob
+        // No-op requests must leave the running job alone. Cancelling it and
+        // then bailing would freeze the avatar forever — and the very first
+        // thing a host does is request the already-default state. Checked
+        // synchronously so `activeJob` keeps pointing at the live playback.
+        if (target == _currentState.value && (playCount == null || playCount <= 0)) {
+            return scope.launch {}
+        }
         val job = scope.launch {
             val sameState = target == _currentState.value
-            if (sameState && (playCount == null || playCount <= 0)) {
-                previousJob?.cancelAndJoin()
-                return@launch
-            }
             val previousState = _currentState.value
             previousJob?.cancelAndJoin()
             if (!sameState) {

@@ -69,12 +69,15 @@ export class SpriteAnimationPlayer {
     const sameState = target === previousState;
     const effectiveCount = playCount !== null && playCount > 0 ? playCount : null;
 
-    // Cancel whatever was running.
-    await this.cancelRunning();
-
+    // No-op requests must not touch the running task. Cancelling first and
+    // then bailing would leave the avatar frozen forever — and the very first
+    // thing a host does is request the state that is already the default.
     if (sameState && effectiveCount === null) {
       return;
     }
+
+    // Cancel whatever was running.
+    await this.cancelRunning();
 
     this.runningTask = this.spawn(async (signal) => {
       if (!sameState) {

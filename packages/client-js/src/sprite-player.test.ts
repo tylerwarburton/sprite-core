@@ -76,6 +76,25 @@ describe("SpriteAnimationPlayer", () => {
     expect(player.currentState.value).toBe("wink");
   });
 
+  it("keeps animating when asked for the state it is already playing", async () => {
+    // The first thing every host does is request the default state. If that
+    // no-op cancelled the running playback the avatar would freeze on frame 0.
+    const graph = AnimationGraph.fromManifest(manifest, "headshot");
+    player = new SpriteAnimationPlayer(graph, new ImmediateTicker());
+    await flushMicrotasks();
+    await player.requestState("idle");
+    await flushMicrotasks();
+
+    const seen = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const ref = player.currentRef.value?.ref;
+      if (ref) seen.add(ref);
+      await flushMicrotasks(2);
+    }
+    expect(player.currentState.value).toBe("idle");
+    expect(seen.size).toBeGreaterThan(1); // frames still advancing
+  });
+
   it("requestState with playCount replays even when already in state", async () => {
     const graph = AnimationGraph.fromManifest(manifest, "headshot");
     player = new SpriteAnimationPlayer(graph, new ImmediateTicker());
