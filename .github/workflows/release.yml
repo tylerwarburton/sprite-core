@@ -69,9 +69,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build schema
         run: pnpm --filter ./schema run build
+      # Idempotent: a re-run after a later job failed (e.g. the Maven publish)
+      # must not abort on "cannot publish over an existing version".
       - name: Publish schema to npm
         working-directory: schema
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping publish."
+          else
+            pnpm publish --access public --no-git-checks
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -89,9 +98,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build schema + client-js
         run: pnpm --filter ./schema --filter ./packages/client-js run --if-present build
+      # Idempotent: a re-run after a later job failed (e.g. the Maven publish)
+      # must not abort on "cannot publish over an existing version".
       - name: Publish client-js to npm
         working-directory: packages/client-js
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping publish."
+          else
+            pnpm publish --access public --no-git-checks
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -111,9 +129,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build pixellab
         run: pnpm --filter ./packages/pixellab run build
+      # Idempotent: a re-run after a later job failed (e.g. the Maven publish)
+      # must not abort on "cannot publish over an existing version".
       - name: Publish pixellab to npm
         working-directory: packages/pixellab
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping publish."
+          else
+            pnpm publish --access public --no-git-checks
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -134,9 +161,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build schema + client-js + pixellab + mcp
         run: pnpm --filter ./schema --filter ./packages/client-js --filter ./packages/pixellab --filter ./packages/mcp run --if-present build
+      # Idempotent: a re-run after a later job failed (e.g. the Maven publish)
+      # must not abort on "cannot publish over an existing version".
       - name: Publish mcp to npm
         working-directory: packages/mcp
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping publish."
+          else
+            pnpm publish --access public --no-git-checks
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -156,9 +192,18 @@ jobs:
         run: |
           pnpm --filter ./schema --filter ./packages/client-js --filter ./packages/pixellab run --if-present build
           pnpm --filter @tylerwarburton/sprite-core-ui run build
+      # Idempotent: a re-run after a later job failed (e.g. the Maven publish)
+      # must not abort on "cannot publish over an existing version".
       - name: Publish plugin to npm
         working-directory: packages/plugin
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping publish."
+          else
+            pnpm publish --access public --no-git-checks
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

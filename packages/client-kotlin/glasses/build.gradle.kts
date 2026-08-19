@@ -58,7 +58,7 @@ afterEvaluate {
                 pom {
                     name.set("SpriteCore Client (Brilliant Frame glasses)")
                     description.set("Brilliant Frame BLE transport + Lua client + display sink for the SpriteCore client kit")
-                    url.set("https://github.com/Tyler-RNG/sprite-core")
+                    url.set("https://github.com/tylerwarburton/sprite-core")
                     licenses {
                         license {
                             name.set("MIT License")
@@ -66,8 +66,8 @@ afterEvaluate {
                         }
                     }
                     scm {
-                        connection.set("scm:git:git://github.com/Tyler-RNG/sprite-core.git")
-                        url.set("https://github.com/Tyler-RNG/sprite-core")
+                        connection.set("scm:git:git://github.com/tylerwarburton/sprite-core.git")
+                        url.set("https://github.com/tylerwarburton/sprite-core")
                     }
                 }
             }
@@ -75,7 +75,10 @@ afterEvaluate {
         repositories {
             maven {
                 name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/Tyler-RNG/sprite-core")
+                // The account was renamed Tyler-RNG -> tylerwarburton; GitHub Packages does
+                // not follow that redirect (PUT 404s), so publish to the current owner.
+                // GITHUB_REPOSITORY keeps this correct through any future rename.
+                url = uri("https://maven.pkg.github.com/" + (System.getenv("GITHUB_REPOSITORY") ?: "tylerwarburton/sprite-core"))
                 credentials {
                     username = System.getenv("GITHUB_ACTOR") ?: findProperty("gpr.user")?.toString()
                     password = System.getenv("GITHUB_TOKEN") ?: findProperty("gpr.key")?.toString()
