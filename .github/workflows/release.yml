@@ -2,9 +2,11 @@ name: Release
 
 # Manual-trigger release. Pick a version, the workflow validates that every
 # package.json / Gradle file already reads that version, then publishes:
-#   - @tylerwarburton/sprite-core-schema  (npm — public registry)
-#   - @tylerwarburton/sprite-core-client  (npm — public registry)
-#   - @tylerwarburton/sprite-core         (npm — public registry)
+#   - @tylerwarburton/sprite-core-schema   (npm — public registry)
+#   - @tylerwarburton/sprite-core-client   (npm — public registry)
+#   - @tylerwarburton/sprite-core-pixellab (npm — public registry)
+#   - @tylerwarburton/sprite-core-mcp      (npm — public registry)
+#   - @tylerwarburton/sprite-core          (npm — public registry)
 #   - ai.openclaw.spritecore:sprite-core-client(-android)  (Maven — GitHub Packages)
 #   - SpriteCoreClient (SwiftPM consumes the git tag directly)
 #
@@ -93,8 +95,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-  publish-plugin:
-    needs: publish-schema
+  # No internal deps (jszip + sharp only), so it can go out in parallel with
+  # the schema/client chain. The plugin and the MCP server both consume it.
+  publish-pixellab:
+    needs: resolve-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,9 +109,52 @@ jobs:
       - uses: pnpm/action-setup@v4
       - name: pnpm install
         run: pnpm install --frozen-lockfile
-      - name: Build schema + client-js + plugin UI
+      - name: Build pixellab
+        run: pnpm --filter ./packages/pixellab run build
+      - name: Publish pixellab to npm
+        working-directory: packages/pixellab
+        run: pnpm publish --access public --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # Depends on schema + client + pixellab, so it publishes after all three:
+  # `pnpm publish` rewrites its `workspace:^` deps to `^<version>`, which must
+  # already resolve on the registry.
+  publish-mcp:
+    needs: [publish-client-js, publish-pixellab]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+      - uses: pnpm/action-setup@v4
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+      - name: Build schema + client-js + pixellab + mcp
+        run: pnpm --filter ./schema --filter ./packages/client-js --filter ./packages/pixellab --filter ./packages/mcp run --if-present build
+      - name: Publish mcp to npm
+        working-directory: packages/mcp
+        run: pnpm publish --access public --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  publish-plugin:
+    needs: [publish-schema, publish-pixellab]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+      - uses: pnpm/action-setup@v4
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+      - name: Build schema + client-js + pixellab + plugin UI
         run: |
-          pnpm --filter ./schema --filter ./packages/client-js run --if-present build
+          pnpm --filter ./schema --filter ./packages/client-js --filter ./packages/pixellab run --if-present build
           pnpm --filter @tylerwarburton/sprite-core-ui run build
       - name: Publish plugin to npm
         working-directory: packages/plugin
@@ -158,7 +205,7 @@ jobs:
       # purely to gate the release: if swift test fails, the tag shouldn't stand.
 
   tag-release:
-    needs: [resolve-version, publish-schema, publish-client-js, publish-plugin, publish-client-kotlin, validate-client-swift]
+    needs: [resolve-version, publish-schema, publish-client-js, publish-pixellab, publish-mcp, publish-plugin, publish-client-kotlin, validate-client-swift]
     if: github.event_name == 'workflow_dispatch' && inputs.tag
     runs-on: ubuntu-latest
     permissions:

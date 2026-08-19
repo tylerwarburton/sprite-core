@@ -1,9 +1,38 @@
 # Changelog
 
-All four packages in this repo (`@tylerwarburton/sprite-core`,
-`@tylerwarburton/sprite-core-client`, `ai.openclaw.spritecore:sprite-core-client`
-and `-android`, `SpriteCoreClient`) release together at one version. Tag
-format: `v<version>` (e.g. `v1.0.0`).
+Every package in this repo (`@tylerwarburton/sprite-core`, `-client`,
+`-schema`, `-pixellab`, `-mcp`, `ai.openclaw.spritecore:sprite-core-client`
+and its `-android`/`-compose`/`-glasses` siblings, `SpriteCoreClient`) releases
+together at one version. Tag format: `v<version>` (e.g. `v1.0.0`).
+
+## [0.6.0] - 2026-08-19
+
+### Added
+
+- New package `@tylerwarburton/sprite-core-pixellab` — the host-neutral
+  Pixellab.ai client (character create/animate/job polling) plus the atlas
+  exporter, extracted out of the plugin so the MCP server and the plugin share
+  one implementation instead of the plugin owning it.
+- New package `@tylerwarburton/sprite-core-mcp` — the SpriteCore MCP server,
+  now published to npm so any MCP Apps host installs it with
+  `npx -y @tylerwarburton/sprite-core-mcp`. Ships the avatar + preview widget
+  bundles in `ui-dist/`.
+- MCP character authoring: `create`/`animate`/`export`/`link` tools over
+  Pixellab, backed by a standalone character library with job-handle polling
+  (no gateway writes). Adds the status/list tools and an active-character
+  model, so a character can be created and rendered inside one session.
+- Release workflow publishes the two new npm packages in dependency order
+  (pixellab -> mcp, pixellab -> plugin), and `scripts/check-versions.mjs` now
+  gates their versions too.
+
+### Fixed
+
+- Avatar no longer freezes when a state request repeats the state already
+  playing — the same-state request is now a no-op instead of tearing down
+  playback.
+- Pixellab exporter: canonical state names (v3 filler suffixes stripped),
+  wrapped-zip payloads handled, and Windows-safe cleanup of the extracted
+  `frames/` directory.
 
 ## [0.5.10] - 2026-05-19
 

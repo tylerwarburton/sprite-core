@@ -91,7 +91,7 @@ async function main(): Promise<void> {
   if (!(canvasEl instanceof HTMLCanvasElement)) return;
   const canvas: HTMLCanvasElement = canvasEl;
 
-  const app = new App({ name: "sprite-core-avatar", version: "0.5.10" }, {});
+  const app = new App({ name: "sprite-core-avatar", version: "0.6.0" }, {});
 
   let controller: CharacterAvatarController | null = null;
   let currentAgentId: string | null = null;

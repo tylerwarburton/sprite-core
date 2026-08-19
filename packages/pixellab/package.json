@@ -1,6 +1,6 @@
 {
   "name": "@tylerwarburton/sprite-core-pixellab",
-  "version": "0.5.10",
+  "version": "0.6.0",
   "description": "Host-neutral Pixellab.ai client (character create/animate/jobs) + SpriteCore atlas exporter",
   "type": "module",
   "main": "./dist/index.js",

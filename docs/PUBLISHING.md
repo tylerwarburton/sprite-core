@@ -37,8 +37,8 @@ pnpm install
 pnpm -r build          # schema, client, pixellab, mcp, ui all build their dist
 pnpm -r test           # all green (plugin 100 + pixellab 7 + client + schema)
 
-# Optional: bump the shared version (npm currently has 0.5.8; repo is 0.5.10,
-# so 0.5.10 is publishable as-is — bump only for a fresh coordinated number).
+# Optional: bump the shared version (every package is kept in lockstep, so
+# the bump is one number applied everywhere; scripts/check-versions.mjs gates it).
 #   edit version in each package.json (kept in lockstep) + CHANGELOG.md
 
 # Publish everything publishable, in topo order, converting workspace: deps.

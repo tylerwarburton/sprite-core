@@ -43,7 +43,7 @@ export interface CreateServerOptions {
 export function createSpriteCoreServer(opts: CreateServerOptions): McpServer {
   const server = new McpServer({
     name: "sprite-core",
-    version: opts.version ?? "0.5.10",
+    version: opts.version ?? "0.6.0",
   });
 
   const active: ActiveCharacter = { store: opts.store ?? null };
