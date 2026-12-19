@@ -1,0 +1,164 @@
+# OpenComs build spec (v0.1)
+
+Working name: **OpenComs** (may change). Open source, MIT.
+Tagline: *All your AI agents on your wrist. One tap, no setup.*
+
+This file is the contract every contributor (human or agent) builds against.
+If you need to change it, change it here first in its own PR.
+
+## 1. What we're building
+
+A pager / walkie-talkie for your AI agents, on your watch.
+
+- Each agent you use (Claude, ChatGPT/Codex, Grok, OpenRouter models, OpenClaw, any MCP agent) is a **character** with its own face, voice and emotions. You swipe between them on the watch.
+- **You → agent:** hold to talk, release. The message goes out. The character shows it's working.
+- **Agent → you:** a notification arrives with the character's face. Tap play: you hear its voice reply while it animates, plus any visuals it sent. Reply the same way.
+- **Not** a live call. Asynchronous, like a pager. Live voice may come later.
+- Agents can also reach you on their own (task done, question for you) through MCP tools.
+
+### Priorities (in order)
+1. UX: zero friction, first reply in under 2 minutes from install, no login forms on the watch.
+2. Useful: short conclusion-first replies, text as well as voice, continue on phone.
+3. Fast: character reacts instantly (<100 ms) to every action; agent acknowledgement visible in <1 s.
+4. Showy: it must look great in a side-by-side demo video.
+
+### MVP scope (decided)
+- Platforms: **Android phone + Wear OS only.** Apple later.
+- Watch needs the phone nearby (LTE direct is a nice-to-have).
+- First users: power users, then friends and family. Ship a pre-built APK plus `docs/AGENT_INTEGRATION.md` that an AI can follow to set everything up.
+- One character per agent.
+- Day-one agents: Claude, ChatGPT (via Codex), Grok, OpenRouter, OpenClaw.
+- No "sign in with your Claude account". We integrate through the paths each platform already allows (see §4).
+- Test devices: Galaxy Z Flip + Galaxy Watch7 (Samsung pair, available now); Pixel Watch + Pixel phone (reference pair, planned).
+
+## 2. Components
+
+```
+ Watch (Wear OS) ──Data Layer── Phone (Android) ──HTTPS/WS + FCM── Relay (cloud) ──WS── Bridge (your computer / always-on box)
+                                                                     │                    ├── OpenRouter (HTTP)
+                                                                     │                    ├── OpenClaw gateway
+                                                                     │                    ├── Claude Code (Channels / headless)
+                                                                     │                    ├── Codex CLI (ChatGPT login)
+                                                                     │                    └── Grok (xAI)
+                                                                     └── Remote MCP endpoint ← Claude app / ChatGPT / Cursor / any MCP client
+```
+
+| Component | Path | Tech | Job |
+|---|---|---|---|
+| protocol | `packages/protocol` | TypeScript + JSON Schema (Kotlin types generated) | The envelope and message types below. Single source of truth. |
+| relay | `packages/relay` | TypeScript (Node, deployable to Fly/Cloudflare; self-hostable via Docker) | Mailbox per paired user, end-to-end encrypted envelopes, FCM push, remote MCP endpoint. Never sees plaintext or provider credentials. |
+| bridge | `packages/bridge` | TypeScript, published as `npx opencoms` | Runs next to your agents. Connects out to the relay (no open ports). Adapters per agent. Local MCP server. Pairing QR. |
+| android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the package name `dev.opencoms` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
+| characters | `characters/` | JSON + PNG sprite sheets | Starter cast and the character format (§5). |
+| e2e | `tests/e2e` | TypeScript | Fake agent + fake device driving the real relay and bridge. |
+
+### Why this shape
+- The phone can't hold a background connection reliably, and a sleeping watch can only be woken by push, so a small always-on **relay** is required. It is dumb on purpose: encrypted mailbox + push.
+- Agents that use the person's own logins (Claude Code, Codex, OpenClaw) run on their computer, so the **bridge** runs there too. Watch-initiated chats to those agents need that machine on; OpenRouter and remote-MCP paths do not.
+
+## 3. Protocol v0 (`packages/protocol`)
+
+All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-end encrypted (X25519 key agreement at pairing, XChaCha20-Poly1305); the relay routes on the cleartext header only.
+
+```jsonc
+{
+  "v": 0,
+  "id": "01J...",            // ULID, unique per envelope
+  "ts": 1734650000000,       // ms epoch
+  "pair": "p_...",           // pairing id (one per phone<->bridge pair)
+  "from": "phone|watch|bridge|mcp",
+  "type": "msg.user",        // see below
+  "agent": "claude",         // character/agent id, when relevant
+  "thread": "t_...",         // conversation id, optional
+  "body": { }                // encrypted in transit
+}
+```
+
+| type | direction | body |
+|---|---|---|
+| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online}]` |
+| `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, replyTo?}`. Watch transcribes on device by default; audio optional. |
+| `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?}` |
+| `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind:"image"|"link"|"card", ...}], summary}` . `summary` ≤ 120 chars for the notification and watch. |
+| `ask` | bridge/mcp → device | `{questionId, text, options?: string[], allowFreeText: bool, expiresAt, default}` |
+| `answer` | device → bridge/mcp | `{questionId, choice? , text?}` |
+| `thread.new` | device → bridge | `{agent}` → returns `thread` |
+| `pair.*` | setup | see §6 |
+
+Rules
+- Every `msg.user` gets a `status: received` within 1 s or the device shows "agent offline" and keeps it queued.
+- Emotion markers `<<<state>>>` / `<<<state-N>>>` in agent text are parsed by the bridge into `segments`; devices never see raw markers.
+- Audio for agent replies is generated by the phone (on-device TTS, free) unless the character specifies a cloud voice and the user has enabled one; then the bridge attaches it.
+- Size limit per envelope 256 KB; larger audio/images go by `ref` (relay blob store, encrypted, 24 h TTL).
+
+## 4. Integrations (many paths, side by side)
+
+| Path | Direction | Needs computer on? | Notes |
+|---|---|---|---|
+| **Remote MCP connector** (`https://<relay>/mcp/<pair>`) added in Claude app, ChatGPT dev mode, Cursor, VS Code, Gemini CLI | agent → you; you → agent when the agent next checks in | No | Tools below. OAuth 2.1 or bearer token. MCP 2026-07-28 + Tasks extension, back-compat with 2025-11-25. |
+| **Bridge: OpenRouter** | both | No if bridge on an always-on box; otherwise yes | One-tap OAuth PKCE in the phone app; key stored on the bridge. |
+| **Bridge: OpenClaw** | both | Wherever OpenClaw runs | Pair with `openclaw qr --voice-node` scope or gateway token. |
+| **Bridge: Claude Code** | both | Yes | Uses the person's own Claude Code login. Prefer Channels (MCP push into a live session); fallback headless `claude -p`. |
+| **Bridge: Codex** | both | Yes | Uses the person's own ChatGPT login in Codex CLI (`codex exec`). |
+| **Bridge: Grok** | both | Bridge host | xAI API key now; xAI subscription OAuth only after confirming terms. |
+| **Webhook / CLI** `npx opencoms say|ask` | agent/script → you | No | For cron jobs, CI, scripts. |
+
+MCP tools (same on local bridge MCP and remote relay MCP)
+- `notify_me(text, character?, emotion?, image?)`
+- `ask_me(question, options?, expires_in_s=900, default?)` → waits up to 30 s, then returns `{questionId, status}`; Tasks-capable clients get a task handle.
+- `get_answer(questionId)`
+- `check_inbox()` → messages you sent this agent from the watch while it wasn't running (this is how connector-only agents pick up watch-initiated messages).
+- `reply(messageId, text)`
+- `set_mood(emotion)` → makes the character react without a message.
+
+Reach-out policy (enforced in relay): per-agent permission (notify / ask / none), daily budget (default 10), quiet hours, every push shows a visible notification.
+
+## 5. Character format (`characters/<id>/character.json`)
+
+```jsonc
+{
+  "id": "spark", "name": "Spark", "version": 1,
+  "fronts": "openai",                      // default agent kind
+  "bio": "Quick, upbeat, loves a plan.",
+  "behavior": "Reply in 1-3 short sentences for the watch... Use <<<happy>>> when ...",
+  "voice": { "engine": "android-tts", "voiceId": "en-us-x-sfg", "rate": 1.05, "pitch": 1.1,
+             "cloud": { "engine": "elevenlabs|cartesia|openai", "voiceId": "..." } },
+  "emotions": ["idle","listening","thinking","talking","happy","sad","surprised","focused"],
+  "sprites": { "sheet": "sprites.png", "frame": [64,64], "fps": 8,
+               "states": { "idle": {"row":0,"frames":6}, "thinking": {"row":1,"frames":4} } },
+  "headshot": "headshot.png",
+  "accent": "#4FD1C5"
+}
+```
+
+Core emotion set every character must have: `idle, listening, thinking, talking, happy, sad, surprised, focused`. Characters may add more.
+
+Starter cast: one default character plus an **original** character per major provider. Our own names and art; no provider logos, product names as character names, or imitations of official voices. UI copy may say "works with ChatGPT".
+
+## 6. Pairing and onboarding
+
+1. Install phone app (watch app installs alongside). Starter character greets you with a sample message (works offline).
+2. On your computer: `npx opencoms` → prints a QR. Scan it in the phone app. Done: bridge, phone and relay are paired, keys exchanged inside the QR (single use, 10 min).
+3. Bridge auto-detects installed agents (Claude Code, Codex, OpenClaw, OpenRouter key) and offers each; each one "hatches" its character on the watch.
+4. Optional: copy your personal MCP URL into Claude/ChatGPT as a connector.
+5. Notification permission asked in context the first time an agent wants to reach you.
+
+## 7. Safety and compliance
+- Always clearly AI; disclosure on first run.
+- Crisis-referral response path, no sexual content, minor mode with break reminders (California SB 243 and similar).
+- Keys stay on the bridge host or phone keystore; relay stores ciphertext only; unlink revokes everything.
+
+## 8. Validation spikes (must pass before features build on them)
+| # | Spike | Pass if |
+|---|---|---|
+| V1 | Watch hold-to-talk → phone → relay → bridge (OpenRouter) → reply notification on watch | End to end on Galaxy Watch7; ack < 1 s; reply notification < 3 s after agent finishes |
+| V2 | Claude Code Channels + headless fallback from bridge | Watch message reaches a live Claude Code session and reply returns |
+| V3 | Remote MCP `ask_me` from Claude app and ChatGPT | Wrist buzz < 3 s; answer returns to the agent |
+| V4 | Same character over 3 agents | Same face/voice regardless of agent |
+| V5 | Battery | 1 h normal use < 10 % on Watch7 |
+| V6 | Onboarding | Non-developer gets first reply < 2 min |
+
+## 9. Repo conventions
+- pnpm workspace for TS packages; Gradle for Android. Node 22+, Kotlin 2.x, min Wear OS API 30, target latest.
+- Every package has tests; CI runs TS tests, Android unit tests and a Wear emulator smoke test.
+- Small PRs, one workstream each. Protocol changes land first, alone.
