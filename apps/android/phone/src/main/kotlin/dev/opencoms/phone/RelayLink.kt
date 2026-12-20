@@ -21,7 +21,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import java.net.URL
 
 /** Parsed `opencoms://pair?r=&p=&c=&k=&e=` link (packages/relay/README.md). */
@@ -126,6 +136,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     fun unpair() {
         poller?.cancel()
+        ws?.cancel()
         prefs.edit().clear().apply()
         _state.value = RelayState.UNPAIRED
     }
@@ -135,6 +146,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         val p = pair ?: return@withContext false
         try {
             val wire = if (secure) X1.seal(key() ?: error("no E2E key; pair again"), env) else env
+            ws?.let { if (it.send(wire.encode())) return@withContext true }
             val (code, text) = http("POST", "$url/v0/pairs/$p/envelopes", wire.encode(), token)
             if (code !in 200..299) Log.w(TAG, "relay refused ${env.type}: $code $text")
             code in 200..299
@@ -145,11 +157,39 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         }
     }
 
+    /**
+     * WebSocket first (it hibernates for free on the hosted relay); HTTP long-poll
+     * as the fallback when the socket can't be opened, retrying the socket now and then.
+     */
     private suspend fun pollLoop() {
         var backoff = 1000L
+        var wsFails = 0
+        var polls = 0
         while (scope.isActive) {
             val url = relayUrl ?: return
             val p = pair ?: return
+            if (wsFails < 2) {
+                when (val r = runSocket(url)) {
+                    SocketEnd.FORGOTTEN -> {
+                        _error.value = "The relay forgot this phone. Pair again."
+                        _state.value = RelayState.OFFLINE
+                        delay(15_000)
+                    }
+                    SocketEnd.NEVER_OPENED -> wsFails++
+                    SocketEnd.DROPPED -> {
+                        wsFails = 0
+                        _state.value = RelayState.OFFLINE
+                        delay(backoff)
+                        backoff = (backoff * 2).coerceAtMost(15_000)
+                    }
+                }
+                if (r != SocketEnd.DROPPED) backoff = 1000L
+                continue
+            }
+            if (++polls >= 20) {
+                polls = 0
+                wsFails = 0
+            }
             try {
                 val (code, text) = http("GET", "$url/v0/pairs/$p/envelopes?wait=25", null, token, readTimeoutMs = 40_000)
                 if (code == 401 || code == 403 || code == 404) {
@@ -161,41 +201,97 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 if (code !in 200..299) error("HTTP $code")
                 _state.value = RelayState.ONLINE
                 backoff = 1000L
-                val raw = Protocol.json.decodeFromString(PollResp.serializer(), text).envelopes
-                val ids = mutableListOf<String>()
-                for (el in raw) {
-                    val raw1 = runCatching { Protocol.json.decodeFromJsonElement(Envelope.serializer(), el) }.getOrNull() ?: continue
-                    ids += raw1.id
-                    val env = try {
-                        X1.open(raw1, key(), myPriv)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "dropping ${raw1.type} ${raw1.id}: ${e.message}")
-                        continue
-                    }
-                    if (secure && !raw1.isEncrypted && !env.type.startsWith("pair.") && env.from != "mcp" && env.from != "relay") {
-                        Log.w(TAG, "refusing plaintext ${env.type} on an encrypted pairing")
-                        continue
-                    }
-                    try {
-                        onEnvelope(env)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "handler failed for ${env.type}", e)
-                    }
-                }
-                if (ids.isNotEmpty()) {
-                    val ack = buildJsonObject { putJsonArray("ids") { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } } }
-                    http("POST", "$url/v0/pairs/$p/ack", ack.toString(), token)
-                }
+                val ids = Protocol.json.decodeFromString(PollResp.serializer(), text).envelopes.mapNotNull { handleRaw(it) }
+                if (ids.isNotEmpty()) http("POST", "$url/v0/pairs/$p/ack", ackJson(ids), token)
             } catch (e: Exception) {
                 if (!scope.isActive) return
                 Log.i(TAG, "poll failed: ${e.message}")
                 _state.value = RelayState.OFFLINE
-                _error.value = "Can't reach ${relayUrl}. Is the bridge running and on the same Wi-Fi?"
+                _error.value = "Can't reach ${relayUrl}. Is the bridge running?"
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
     }
+
+    private enum class SocketEnd { NEVER_OPENED, DROPPED, FORGOTTEN }
+
+    private val ok by lazy {
+        OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS).build()
+    }
+    @Volatile private var ws: WebSocket? = null
+
+    /** Runs one WebSocket session until it ends; frames are envelopes, acked with {"ctl":"ack"}. */
+    private suspend fun runSocket(url: String): SocketEnd {
+        val tok = token ?: return SocketEnd.FORGOTTEN
+        val done = CompletableDeferred<SocketEnd>()
+        var opened = false
+        val wsUrl = url.replaceFirst(Regex("^http"), "ws") + "/v0/ws?token=" + URLEncoder.encode(tok, "UTF-8")
+        val socket = ok.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                opened = true
+                _error.value = null
+                _state.value = RelayState.ONLINE
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val el = runCatching { Protocol.json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return
+                if (el.containsKey("ctl")) {
+                    if (el["ctl"]?.jsonPrimitive?.content == "nack") Log.w(TAG, "relay rejected: $text")
+                    return
+                }
+                handleRaw(el)?.let { webSocket.send(ackJson(listOf(it), ctl = true)) }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                done.complete(if (code == 4001 || code == 4401) SocketEnd.FORGOTTEN else if (opened) SocketEnd.DROPPED else SocketEnd.NEVER_OPENED)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.i(TAG, "socket failed: ${t.message} ${response?.code}")
+                val c = response?.code
+                done.complete(if (c == 401 || c == 403) SocketEnd.FORGOTTEN else if (opened) SocketEnd.DROPPED else SocketEnd.NEVER_OPENED)
+            }
+        })
+        ws = socket
+        return try {
+            done.await()
+        } finally {
+            ws = null
+            socket.cancel()
+        }
+    }
+
+    /** Opens (E2E) and dispatches one raw envelope; returns its id to ack, or null if unreadable. */
+    private fun handleRaw(el: kotlinx.serialization.json.JsonElement): String? {
+        val raw = runCatching { Protocol.json.decodeFromJsonElement(Envelope.serializer(), el) }.getOrNull() ?: return null
+        val env = try {
+            X1.open(raw, key(), myPriv)
+        } catch (e: Exception) {
+            Log.w(TAG, "dropping ${raw.type} ${raw.id}: ${e.message}")
+            return raw.id
+        }
+        if (secure && !raw.isEncrypted && !env.type.startsWith("pair.") && env.from != "mcp" && env.from != "relay") {
+            Log.w(TAG, "refusing plaintext ${env.type} on an encrypted pairing")
+            return raw.id
+        }
+        try {
+            onEnvelope(env)
+        } catch (e: Exception) {
+            Log.w(TAG, "handler failed for ${env.type}", e)
+        }
+        return raw.id
+    }
+
+    private fun ackJson(ids: List<String>, ctl: Boolean = false) = buildJsonObject {
+        if (ctl) put("ctl", "ack")
+        putJsonArray("ids") { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+    }.toString()
 
     private fun http(method: String, url: String, body: String?, auth: String?, readTimeoutMs: Int = 20_000): Pair<Int, String> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
