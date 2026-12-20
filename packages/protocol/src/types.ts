@@ -67,6 +67,8 @@ export interface StatusBody {
   state: StatusState;
   note?: string;
   /** id of the msg.user this status refers to */
+  ref?: string;
+  /** alias of ref accepted from older bridges; prefer ref */
   replyTo?: string;
 }
 

@@ -50,7 +50,7 @@
       "type": "object", "required": ["state"],
       "properties": {
         "state": { "enum": ["received", "thinking", "working", "done", "error"] },
-        "note": { "type": "string" }, "replyTo": { "type": "string" }
+        "note": { "type": "string" }, "ref": { "type": "string" }, "replyTo": { "type": "string" }
       }
     },
     "Segment": {

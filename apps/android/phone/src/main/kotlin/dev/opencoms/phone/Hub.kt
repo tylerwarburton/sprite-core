@@ -153,7 +153,7 @@ class Hub(private val context: Context) {
     }
 
     private fun status(agent: String, state: String, ref: String) =
-        Envelope.make(Types.STATUS, StatusBody(state = state, replyTo = ref), from = Senders.PHONE, agent = agent)
+        Envelope.make(Types.STATUS, StatusBody(state = state, ref = ref), from = Senders.PHONE, agent = agent)
 
     private fun addItem(item: ChatItem) = _items.update { (it + item).takeLast(200) }
 

@@ -154,7 +154,7 @@ class WatchHub(private val context: Context) {
         when (env.type) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
-                s.replyTo?.let { timeouts.remove(it)?.cancel() }
+                s.about?.let { timeouts.remove(it)?.cancel() }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
