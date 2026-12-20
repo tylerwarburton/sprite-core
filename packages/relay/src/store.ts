@@ -61,9 +61,17 @@ export function refreshCode(p: PairRecord) {
   p.codeExpiresAt = Date.now() + CODE_TTL_MS;
 }
 
+/** Constant-time string compare for secrets (tokens, codes, MCP secrets). Works on Node and Workers. */
+export function sameSecret(a: string | undefined | null, b: string | undefined | null): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 /** Use the one-time code. Mutates the record on success. */
 export function claimCode(p: PairRecord, code: string, device: { name: string; devicePub?: string }): DeviceRecord | "bad-code" {
-  if (!p.code || p.code !== code || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
+  if (!sameSecret(p.code, code) || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
   const d: DeviceRecord = { token: makeToken("d", p.id), name: device.name, devicePub: device.devicePub, createdAt: Date.now() };
   p.devices.push(d);
   p.code = undefined;
@@ -74,8 +82,8 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
 /** Which side of the pair a token belongs to, if any. */
 export function authInPair(p: PairRecord, token: string | undefined | null): { side: Side; device?: DeviceRecord } | null {
   if (!token) return null;
-  if (p.bridgeToken === token) return { side: "bridge" };
-  const d = p.devices.find((x) => x.token === token);
+  if (sameSecret(p.bridgeToken, token)) return { side: "bridge" };
+  const d = p.devices.find((x) => sameSecret(x.token, token));
   return d ? { side: "device", device: d } : null;
 }
 

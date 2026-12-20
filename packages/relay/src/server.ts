@@ -5,7 +5,7 @@ import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
 import { MemoryPusher, type Pusher } from "./push.js";
-import { Store } from "./store.js";
+import { sameSecret, Store } from "./store.js";
 
 export interface RelayOptions {
   port?: number;
@@ -65,7 +65,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     if (parts[0] === "mcp" && parts[1]) {
       const pair = store.pairs.get(parts[1]);
       const secret = parts[2] ?? bearer(req);
-      if (!pair || !secret || secret !== pair.mcpSecret) return send(res, 401, { error: "unknown MCP URL" });
+      if (!pair || !secret || !sameSecret(secret, pair.mcpSecret)) return send(res, 401, { error: "unknown MCP URL" });
       const body = req.method === "POST" ? await readJson(req) : undefined;
       return handleMcpRequest(hub, pair, req, res, body, { askWaitMs: opts.askWaitMs });
     }
