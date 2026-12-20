@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
@@ -52,6 +53,8 @@ data class AgentState(
     val thinking: Boolean = false,
     val last: MsgAgentBody? = null,
     val kind: String? = null,
+    /** emotion driven by the latest status (received→listening, thinking, working→focused, done→happy, error→sad) */
+    val mood: String? = null,
 )
 
 enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
@@ -63,6 +66,7 @@ class WatchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CharacterAssets.install(this)
         hub = WatchHub(this)
     }
 
@@ -97,7 +101,7 @@ class WatchHub(private val context: Context) {
 
     init {
         // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
-        _states.update { m -> m + (Cast.echo.id to AgentState(last = Emotions.reply(Cast.echo.greeting))) }
+        _states.update { m -> m + (Cast.default.id to AgentState(last = Emotions.reply(Cast.default.greeting))) }
     }
 
     private fun setState(agent: String, f: (AgentState) -> AgentState) =
@@ -146,11 +150,11 @@ class WatchHub(private val context: Context) {
     }
 
     fun onEnvelope(env: Envelope) {
-        val agent = env.agent ?: Cast.echo.id
+        val agent = env.agent ?: Cast.default.id
         when (env.type) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
-                s.ref?.let { timeouts.remove(it)?.cancel() }
+                s.replyTo?.let { timeouts.remove(it)?.cancel() }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
@@ -158,7 +162,16 @@ class WatchHub(private val context: Context) {
                     StatusStates.DONE -> null
                     else -> s.note ?: "Something went wrong"
                 }
-                setState(agent) { it.copy(status = label, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING)) }
+                val mood = when (s.state) {
+                    StatusStates.RECEIVED -> "listening"
+                    StatusStates.THINKING -> "thinking"
+                    StatusStates.WORKING -> "focused"
+                    StatusStates.DONE -> "happy"
+                    else -> "sad"
+                }
+                setState(agent) {
+                    it.copy(status = label, mood = mood, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING))
+                }
             }
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
@@ -175,7 +188,7 @@ class WatchHub(private val context: Context) {
     }
 
     private fun deliver(agent: String, body: MsgAgentBody, note: String?) {
-        setState(agent) { it.copy(last = body, status = note, thinking = false) }
+        setState(agent) { it.copy(last = body, status = note, thinking = false, mood = null) }
         buzz()
         if (foreground) {
             _replies.tryEmit(agent)
@@ -214,7 +227,11 @@ class WatchHub(private val context: Context) {
             .putExtra(WatchActivity.EXTRA_PLAY, true)
         val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .apply {
+                val icon = CharacterAssets.icon(context, c)
+                if (icon != null) setSmallIcon(IconCompat.createWithBitmap(icon)) else setSmallIcon(R.drawable.ic_launcher)
+                CharacterAssets.headshot(context, c)?.let { setLargeIcon(it) }
+            }
             .setContentTitle(c.name)
             .setContentText(body.summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))

@@ -1,3 +1,5 @@
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -42,6 +44,40 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+}
+
+// ---- Starter cast: bundle characters/ (W5) into the APK assets under characters/ ----
+abstract class CopyCharacters : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun run() {
+        fs.sync {
+            from(source) {
+                include("index.json", "*/character.json", "*/sprites.png", "*/headshot.png", "*/icon.png")
+                exclude("previews/**", "tools/**", "test/**", "schema/**")
+            }
+            into(outputDir.dir("characters"))
+        }
+    }
+}
+
+val copyCharacters = tasks.register<CopyCharacters>("copyCharacters") {
+    source.set(rootProject.file("../../characters"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyCharacters, CopyCharacters::outputDir)
+    }
 }
 
 dependencies {

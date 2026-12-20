@@ -82,7 +82,23 @@ class ProtocolTest {
             assertTrue(body.segments.isNotEmpty())
             assertTrue("<<<" !in body.text)
         }
-        assertTrue(MockAgent.reply(Cast.echo, "build me a rocket").contains("rocket"))
+        assertTrue(MockAgent.reply(Cast.default, "build me a rocket").contains("rocket"))
+    }
+
+    @Test
+    fun installsW5CastFromCharactersDir() {
+        val dir = File(System.getProperty("characters.dir") ?: "../../../characters")
+        Cast.install { path -> File(dir, path).takeIf { it.isFile }?.readText() }
+        assertEquals(listOf("pip", "sage", "spark", "jinx", "atlas", "pinch"), Cast.all.map { it.id })
+        assertEquals("pip", Cast.default.id)
+        assertEquals("sage", Cast.forKind("claude").id)
+        val pip = Cast.byId("pip")
+        assertEquals(0xFF7DD3FCL, pip.accent)
+        val sheet = pip.sprites!!
+        assertEquals(128, sheet.frameW)
+        for (e in CORE_EMOTIONS) assertTrue(e in sheet.states, e)
+        assertEquals(false, sheet.states["surprised"]!!.loop)
+        assertTrue(pip.voiceIds.isNotEmpty())
     }
 
     @Test

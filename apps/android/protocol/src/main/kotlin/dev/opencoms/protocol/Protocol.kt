@@ -116,7 +116,7 @@ data class AudioRef(val mime: String, val b64: String? = null, val ref: String? 
 data class MsgUserBody(val text: String? = null, val audio: AudioRef? = null, val replyTo: String? = null)
 
 @Serializable
-data class StatusBody(val state: String, val note: String? = null, val ref: String? = null)
+data class StatusBody(val state: String, val note: String? = null, val replyTo: String? = null)
 
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)

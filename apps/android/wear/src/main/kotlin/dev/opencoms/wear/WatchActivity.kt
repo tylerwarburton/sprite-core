@@ -63,7 +63,7 @@ class WatchActivity : ComponentActivity() {
     private val listening = mutableStateOf(false)
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
-    private var currentAgent: String = Cast.echo.id
+    private var currentAgent: String = Cast.default.id
 
     private lateinit var voice: VoiceInput
 
@@ -228,6 +228,7 @@ fun WatchScreen(
             val emotion = when {
                 playing?.agent == c.id -> playing?.emotion ?: "talking"
                 isCurrent && listening -> "listening"
+                st.mood != null -> st.mood
                 st.thinking -> "thinking"
                 else -> "idle"
             }
@@ -275,7 +276,7 @@ private fun CharacterPage(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(c.name, color = accent, fontSize = 14.sp)
             val tag = when {
-                c.id == Cast.echo.id -> null
+                c.id == Cast.default.id -> null
                 phone == PhoneLink.NONE -> "offline"
                 st.kind == "mock" -> "demo"
                 st.kind != null -> "live"

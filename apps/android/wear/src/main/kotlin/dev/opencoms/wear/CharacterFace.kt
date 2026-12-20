@@ -20,6 +20,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import dev.opencoms.protocol.Character
+import dev.opencoms.protocol.SpriteSheet
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -32,6 +42,45 @@ import kotlin.math.sin
  */
 @Composable
 fun CharacterFace(character: Character, emotion: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val sheet = remember(character.id) { CharacterAssets.sheet(context, character)?.asImageBitmap() }
+    val sprites = character.sprites
+    if (sheet != null && sprites != null) {
+        SpriteFace(sheet, sprites, emotion, modifier)
+    } else {
+        ProceduralFace(character, emotion, modifier)
+    }
+}
+
+/** Plays one row of the character's sprite sheet (SPEC §5). Non-looping states hold the last frame. */
+@Composable
+private fun SpriteFace(sheet: ImageBitmap, s: SpriteSheet, emotion: String, modifier: Modifier) {
+    val st = s.states[emotion] ?: s.states["idle"]
+    val frame by produceState(0, emotion) {
+        var i = 0
+        val fps = (st?.fps ?: s.fps).coerceIn(1, 30)
+        while (true) {
+            value = i++
+            delay(1000L / fps)
+        }
+    }
+    Canvas(modifier) {
+        if (st == null) return@Canvas
+        val ix = if (st.loop) frame % st.frames else min(frame, st.frames - 1)
+        val d = min(size.width, size.height).toInt()
+        drawImage(
+            image = sheet,
+            srcOffset = IntOffset(ix * s.frameW, st.row * s.frameH),
+            srcSize = IntSize(s.frameW, s.frameH),
+            dstOffset = IntOffset(((size.width - d) / 2).toInt(), ((size.height - d) / 2).toInt()),
+            dstSize = IntSize(d, d),
+            filterQuality = FilterQuality.Medium,
+        )
+    }
+}
+
+@Composable
+private fun ProceduralFace(character: Character, emotion: String, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "face")
     val blink by t.animateFloat(
         initialValue = 1f, targetValue = 1f,

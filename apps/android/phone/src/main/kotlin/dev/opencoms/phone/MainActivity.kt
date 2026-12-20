@@ -84,7 +84,7 @@ fun PhoneScreen(hub: Hub) {
     val watch by hub.watch.collectAsStateWithLifecycle()
     val key by hub.openRouterKey.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf(Cast.echo.id) }
+    var selected by rememberSaveable { mutableStateOf(Cast.default.id) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val character = Cast.byId(selected)
     val emotion = when {
@@ -223,7 +223,7 @@ private fun SettingsCard(hub: Hub, currentKey: String) {
         Text("Give your characters a real brain", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Today: paste an OpenRouter key and every character except Echo answers with a real model, in its own personality. " +
+            "Today: paste an OpenRouter key and every character except Pip answers with a real model, in its own personality. " +
                 "Coming next: scan the QR from `npx opencoms` on your computer to connect Claude Code, Codex, OpenClaw and more.",
             color = Muted, fontSize = 13.sp,
         )

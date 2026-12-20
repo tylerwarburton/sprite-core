@@ -70,10 +70,10 @@ class Hub(private val context: Context) {
         _model.value = model.trim().ifBlank { DEFAULT_MODEL }
     }
 
-    /** Echo always stays the offline demo; everyone else goes live once a key is set. */
+    /** The default character (Pip) always stays the offline demo; everyone else goes live once a key is set. */
     fun backendFor(agentId: String): AgentBackend {
         val key = _openRouterKey.value
-        return if (agentId != Cast.echo.id && key.isNotBlank()) OpenRouterBackend(key, _model.value) else MockBackend
+        return if (agentId != Cast.default.id && key.isNotBlank()) OpenRouterBackend(key, _model.value) else MockBackend
     }
 
     fun refreshWatch() {
@@ -127,7 +127,7 @@ class Hub(private val context: Context) {
     }
 
     private fun onUserMessage(env: Envelope, sourceNode: String?) {
-        val agentId = env.agent ?: Cast.echo.id
+        val agentId = env.agent ?: Cast.default.id
         val text = env.bodyAs<MsgUserBody>().text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
         val history = _items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
@@ -153,7 +153,7 @@ class Hub(private val context: Context) {
     }
 
     private fun status(agent: String, state: String, ref: String) =
-        Envelope.make(Types.STATUS, StatusBody(state = state, ref = ref), from = Senders.PHONE, agent = agent)
+        Envelope.make(Types.STATUS, StatusBody(state = state, replyTo = ref), from = Senders.PHONE, agent = agent)
 
     private fun addItem(item: ChatItem) = _items.update { (it + item).takeLast(200) }
 

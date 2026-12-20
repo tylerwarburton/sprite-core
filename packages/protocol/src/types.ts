@@ -66,8 +66,8 @@ export interface MsgUserBody {
 export interface StatusBody {
   state: StatusState;
   note?: string;
-  /** id of the envelope this status refers to */
-  ref?: string;
+  /** id of the msg.user this status refers to */
+  replyTo?: string;
 }
 
 export interface Segment {

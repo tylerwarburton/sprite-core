@@ -13,6 +13,7 @@ class OpenComsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CharacterAssets.install(this)
         hub = Hub(this)
     }
 
