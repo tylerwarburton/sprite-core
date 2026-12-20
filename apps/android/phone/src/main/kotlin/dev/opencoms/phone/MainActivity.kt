@@ -349,10 +349,6 @@ private fun OptionCard(title: String, tag: String, onClick: () -> Unit) {
 /** Links just this one vendor's plan. */
 private fun setupCommand(v: Vendor) = "npx opencoms setup ${v.id}"
 
-/** Until `opencoms` is on npm: the same thing from a checkout of the repo. */
-private fun repoCommand(args: String) =
-    "pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js $args".trimEnd()
-
 @Composable
 private fun ColumnScope.SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
     val state by hub.relay.state.collectAsStateWithLifecycle()
@@ -366,7 +362,7 @@ private fun ColumnScope.SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Uni
     }
     when (step) {
         0 -> Step(v, Scene.TERMINAL, 0, 3, "Run this on your computer", onBack = onBack) {
-            CommandBox(setupCommand(v), repoCommand("setup ${v.id}"))
+            CommandBox(setupCommand(v))
             Spacer(Modifier.height(12.dp))
             BigButton("Done") { step = 1 }
         }
@@ -534,7 +530,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onDone: () -> Unit) {
                 TextButton(onClick = { hub.unpair() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Start over", color = Muted) }
             }
             step == 0 -> Step(v, Scene.TERMINAL, 0, 2, "Run this on your computer", onBack = onDone) {
-                CommandBox(BRIDGE_COMMAND, repoCommand(""))
+                CommandBox(BRIDGE_COMMAND)
                 Spacer(Modifier.height(12.dp))
                 BigButton("Done") { step = 1 }
             }
