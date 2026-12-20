@@ -10,7 +10,7 @@ import { assignCharacters, loadCharacters } from "./characters.js";
 import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { createPair, lanAddress, newCode } from "./pairing.js";
+import { createPair, lanAddress, lanAddresses, newCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
 import { linkAccount, showAccounts } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
@@ -86,7 +86,7 @@ const cmd = positionals[0] ?? "start";
 const log = (m: string) => console.log(`${new Date().toLocaleTimeString()}  ${m}`);
 
 function showQr(link: string) {
-  showPairing(link, { browser: !flags["no-browser"] });
+  showPairing(link, { browser: !flags["no-browser"], help: true });
 }
 
 // `npx opencoms accounts | head` closes stdout early: exit quietly instead of crashing.
@@ -178,6 +178,11 @@ async function start(cfg: BridgeConfig) {
       log(`Relay running on this computer, public at ${t.url} (works over mobile data too; new URL each run)`);
     } else {
       log(`LAN relay running at ${relay.url} (phone must be on the same Wi-Fi)`);
+      const others = lanAddresses().filter((ip) => ip !== host);
+      if (!flags.host && others.length) log(`Other addresses on this computer: ${others.join(", ")}. If the phone can't connect, rerun with --host <the one on your Wi-Fi>.`);
+      log(`Check from the phone: open ${relay.url}/healthz in its browser. If it doesn't load, the phone can't reach this computer.`);
+      if (process.platform === "win32")
+        log(`Windows Firewall blocks this by default. If Windows asked, allow Node.js on Private networks; or in an admin terminal run:\n  netsh advfirewall firewall add rule name="OpenComs" dir=in action=allow protocol=TCP localport=${relay.port}`);
     }
     relayUrl = relay.url;
   } else if (flags.relay) {
