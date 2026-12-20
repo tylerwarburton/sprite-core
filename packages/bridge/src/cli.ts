@@ -162,15 +162,40 @@ async function main() {
   }
 }
 
+/**
+ * Start the LAN relay on --port, or on 8787 and the next free port after it.
+ * A bridge that is already running holds its port; say so instead of crashing.
+ */
+async function startLocalRelay(host: string) {
+  const fixed = flags.port !== undefined;
+  const first = Number(flags.port ?? 8787);
+  for (let port = first; port < first + (fixed ? 1 : 10); port++) {
+    try {
+      return await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
+      const other = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+      if (port === first) {
+        log(
+          other
+            ? `Port ${port} is taken: another OpenComs bridge is already running (check your other terminal windows; Ctrl+C stops it).${fixed ? "" : " Using the next free port for this one."}`
+            : `Port ${port} is taken by another program.${fixed ? "" : " Using the next free port."}`,
+        );
+      }
+      if (fixed) throw new Error(`Port ${port} is in use. Stop the other program, or run without --port to pick a free one.`);
+    }
+  }
+  throw new Error(`Ports ${first}-${first + 9} are all in use. Close the other OpenComs windows, or pass --port <n>.`);
+}
+
 async function start(cfg: BridgeConfig) {
   const local = flags.local || flags.tunnel || (!flags.relay && !cfg.relayUrl);
   const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
   let relayUrl = (flags.relay ?? cfg.relayUrl ?? "").replace(/\/$/, "");
 
   if (local) {
-    const port = Number(flags.port ?? 8787);
     const host = flags.host ?? lanAddress();
-    const relay = await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
+    const relay = await startLocalRelay(host);
     if (flags.tunnel) {
       const t = await startQuickTunnel(`http://127.0.0.1:${relay.port}`);
       relay.setPublicUrl(t.url);

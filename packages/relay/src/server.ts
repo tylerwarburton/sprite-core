@@ -230,7 +230,13 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     hub.attach(pairId, side, ws);
   }
 
-  await new Promise<void>((resolve) => server.listen(opts.port ?? 8787, opts.host ?? "0.0.0.0", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(opts.port ?? 8787, opts.host ?? "0.0.0.0", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   const port = (server.address() as AddressInfo).port;
   if (!publicUrl) publicUrl = `http://${opts.host && opts.host !== "0.0.0.0" ? opts.host : "127.0.0.1"}:${port}`;
   publicUrl = publicUrl.replace(/\/$/, "");

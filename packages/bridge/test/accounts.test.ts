@@ -212,3 +212,12 @@ describe("LAN address", () => {
     expect(html).toContain("localport=8787");
   });
 });
+
+describe("local relay port", () => {
+  it("a second relay on a busy port rejects with EADDRINUSE instead of crashing the process", async () => {
+    const { startRelay } = await import("@opencoms/relay");
+    const a = await startRelay({ port: 0, host: "127.0.0.1", allowInsecure: true, log: () => {} });
+    await expect(startRelay({ port: a.port, host: "127.0.0.1", allowInsecure: true, log: () => {} })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    await a.close?.();
+  });
+});
