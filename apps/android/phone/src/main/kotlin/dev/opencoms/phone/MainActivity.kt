@@ -345,7 +345,7 @@ private fun ColumnScope.SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Uni
         Text("1. On your computer, open a terminal and run:", color = Muted, fontSize = 14.sp)
         CommandBox(command)
         Text("2. Sign in on the ${v.name} page it opens. OpenComs never sees your password.", color = Muted, fontSize = 14.sp)
-        Text("3. Point your phone's camera at the QR code it shows and tap the link.", color = Muted, fontSize = 14.sp)
+        Text("3. Tap Scan QR code below and point it at the QR code it shows.", color = Muted, fontSize = 14.sp)
         Spacer(Modifier.height(6.dp))
         Text("Your computer needs to stay on for this. Phone and computer on the same Wi-Fi for now.", color = Muted, fontSize = 12.sp)
     }
@@ -387,6 +387,25 @@ private fun PairPanel(hub: Hub) {
     var link by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
+    val pairNow: (String) -> Unit = { l ->
+        working = true
+        result = null
+        scope.launch {
+            result = hub.pairWith(l).exceptionOrNull()?.let { it.message ?: "Pairing failed" }
+            working = false
+        }
+    }
+    BigButton(if (working) "Connecting…" else "Scan QR code", enabled = !working) {
+        scanQr(context, onResult = { code ->
+            if (code.startsWith("opencoms://")) {
+                link = code
+                pairNow(code)
+            } else {
+                result = "That QR code isn't an OpenComs pairing code."
+            }
+        }, onError = { result = it })
+    }
+    Spacer(Modifier.height(10.dp))
     Text("Or paste the link it prints:", color = Muted, fontSize = 13.sp)
     OutlinedTextField(
         value = link, onValueChange = { link = it.trim() }, label = { Text("opencoms://pair?…") },
@@ -396,14 +415,7 @@ private fun PairPanel(hub: Hub) {
         TextButton(onClick = { readClipboard(context)?.let { link = it } }) { Text("Paste from clipboard") }
         Spacer(Modifier.weight(1f))
         Button(
-            onClick = {
-                working = true
-                result = null
-                scope.launch {
-                    result = hub.pairWith(link).exceptionOrNull()?.let { it.message ?: "Pairing failed" }
-                    working = false
-                }
-            },
+            onClick = { pairNow(link) },
             enabled = link.startsWith("opencoms://") && !working,
             colors = ButtonDefaults.buttonColors(containerColor = Brand),
         ) { Text(if (working) "Connecting…" else "Connect", color = Bg) }
@@ -509,7 +521,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onDone: () -> Unit) {
                 CommandBox(BRIDGE_COMMAND)
                 Text("It finds ${v.name.takeIf { v.id != Vendors.computer.id } ?: "the agents"} on that computer and shows a QR code.", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
-                Text("2. Point your phone's camera at the QR code and tap the link.", color = Color.White, fontSize = 15.sp)
+                Text("2. Tap Scan QR code below and point it at the QR code.", color = Color.White, fontSize = 15.sp)
                 Spacer(Modifier.height(6.dp))
                 Text("Phone and computer on the same Wi-Fi for now.", color = Muted, fontSize = 13.sp)
             }
@@ -587,6 +599,16 @@ private fun WatchScreen(hub: Hub, finishLabel: String, onFinish: () -> Unit) {
 
 private fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+/** Google's code scanner: no camera permission, works on any phone with Play services. */
+private fun scanQr(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
+    val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+        .build()
+    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
+        .addOnSuccessListener { b -> b.rawValue?.let(onResult) ?: onError("Couldn't read that QR code.") }
+        .addOnFailureListener { e -> onError("Scanner unavailable: ${e.message}") }
 }
 
 private fun readClipboard(context: Context): String? {
