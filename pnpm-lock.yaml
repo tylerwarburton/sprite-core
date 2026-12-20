@@ -8,6 +8,8 @@ importers:
 
   .: {}
 
+  characters: {}
+
   packages/protocol:
     devDependencies:
       '@types/node':
