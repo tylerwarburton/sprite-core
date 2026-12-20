@@ -1,3 +1,102 @@
-# relay
+# @opencoms/relay
 
-See SPEC.md and WORKSTREAMS.md at the repo root for what goes here.
+The small always-on server between the phone and the bridge (SPEC.md §2). It is
+dumb on purpose: a per-pairing mailbox, FCM "wake up" pushes, and the remote MCP
+endpoint. For end-to-end encrypted pairings it only ever stores ciphertext.
+
+```
+phone/watch ──HTTP or WS──▶ relay ◀──WS── bridge (npx opencoms)
+                              ▲
+             Claude app / ChatGPT / Cursor ── remote MCP (/mcp/<pair>/<secret>)
+```
+
+## Run it
+
+```bash
+pnpm --filter @opencoms/relay dev                 # localhost:8787
+PUBLIC_URL=https://relay.example.com DATA_FILE=/data/relay.json node dist/cli.js
+docker build -f packages/relay/Dockerfile -t opencoms-relay . && docker run -p 8787:8787 opencoms-relay
+fly launch --config packages/relay/fly.toml       # Fly.io
+```
+
+Most people never run this by hand: `npx opencoms` with no relay set starts one
+inside the bridge on your LAN.
+
+| env | meaning |
+|---|---|
+| `PORT`, `HOST` | listen address (default `0.0.0.0:8787`) |
+| `PUBLIC_URL` | URL advertised in pairing links and MCP URLs (https in production) |
+| `DATA_FILE` | JSON file for pairings + mailboxes; omit for memory only |
+| `ALLOW_INSECURE=1` | allow plaintext (non-E2E) pairings. Never on a public relay. |
+| `FCM_SERVICE_ACCOUNT` or `GOOGLE_APPLICATION_CREDENTIALS` | Firebase service account JSON for push |
+
+## Wire contract (v0)
+
+Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
+
+### Pairing
+
+1. Bridge: `POST /v0/pairs` `{bridgePub}` (or `{secure:false}` on a dev relay)
+   → `{pair, bridgeToken, code, codeExpiresAt, mcpUrl, secure}`.
+2. Bridge shows a QR whose text is
+   `opencoms://pair?r=<relayUrl>&p=<pair>&c=<code>&e=<1|0>&k=<bridgePub>`.
+   The code is single use and expires after 10 minutes. `POST /v0/pairs/:pair/code`
+   (bridge token) issues a new one.
+3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
+   `devicePub` is required when `e=1`.
+4. The relay sends the bridge a cleartext `pair.joined` envelope `{deviceName, devicePub}`.
+
+Every later call sends `Authorization: Bearer <token>`. The token decides the side
+(bridge or device). Devices must send `from: "phone"|"watch"`, the bridge `from: "bridge"`.
+
+### Moving envelopes
+
+| call | who | what |
+|---|---|---|
+| `POST /v0/pairs/:pair/envelopes` | both | one envelope or an array → `{accepted, rejected, bridgeOnline \| deviceOnline}` |
+| `GET /v0/pairs/:pair/envelopes?wait=25` | both | long poll (max 55 s) → `{envelopes}` |
+| `POST /v0/pairs/:pair/ack` `{ids}` | both | remove handled envelopes from your mailbox |
+| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}` |
+| `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
+| `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
+| `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
+
+Unacked envelopes stay queued (24 h TTL, 500 per side) and are re-sent when a
+socket connects. `bridgeOnline: false` on a send means the device should show
+"agent offline"; the message stays queued and is delivered when the bridge returns.
+
+**Push.** When a `msg.agent` or `ask` arrives for a device with no open socket,
+the relay sends an FCM high-priority *data* message
+`{pair, id, type, agent, summary?}`. It only means "fetch your mailbox now".
+`summary` is included only on plaintext (dev) pairings.
+
+### Encryption (suite `x1`)
+
+```
+key  = HKDF-SHA256(ikm = X25519(myPriv, peerPub), salt = utf8(pairId), info = "opencoms/x1", 32 bytes)
+body = {"$enc":"x1","n":<24-byte nonce>,"c":XChaCha20-Poly1305(key, nonce, utf8(JSON(body)), aad = "v|id|pair|from|type")}
+```
+
+Envelopes from the remote MCP endpoint use `{"$enc":"x1s","e":<ephemeral pub>,"n","c"}`:
+the same construction with a fresh ephemeral key, so only the device can read it.
+On Android this is libsodium (`crypto_scalarmult`, `crypto_aead_xchacha20poly1305_ietf_*`) plus HKDF.
+
+Two deliberate cleartext cases, because the relay itself must read them:
+an `answer` to a question that came `from: "mcp"`, and a `msg.user` to an agent id
+starting with `mcp` (a connector agent that picks it up with `check_inbox`).
+The agent on the other end sees that text anyway.
+
+### Remote MCP
+
+`<PUBLIC_URL>/mcp/<pair>/<secret>` (Streamable HTTP, stateless) serves
+`notify_me`, `ask_me`, `get_answer`, `check_inbox`, `reply`, `set_mood`
+(SPEC.md §4). The secret in the path works in clients that can't set headers;
+`Authorization: Bearer <secret>` on `/mcp/<pair>` also works. Each pairing has a
+daily reach-out budget (default 10) shared by `notify_me` and `ask_me`.
+
+### Additions to propose for packages/protocol
+
+These are used here and should move into the protocol package with W0:
+`pair.joined`, `agents.list.result`, `thread.new.result {thread, agent}`,
+`mood {emotion}` (from `set_mood`), `status.replyTo` and `msg.agent.replyTo`
+(the id of the `msg.user` being answered).

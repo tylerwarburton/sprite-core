@@ -1,0 +1,137 @@
+import WebSocket from "ws";
+import { decryptBody, deriveKey, encryptBody, isEncBody, openSealed, type Envelope } from "@opencoms/relay";
+
+/** Encrypts/decrypts envelope bodies for one side of a pairing (suite x1). */
+export class BodyCrypto {
+  private key: Uint8Array | null = null;
+  constructor(public secure: boolean, private pairId: string, private myPriv?: string, peerPub?: string) {
+    if (secure && myPriv && peerPub) this.setPeer(peerPub);
+  }
+  setPeer(peerPub: string) {
+    if (this.myPriv) this.key = deriveKey(this.myPriv, peerPub, this.pairId);
+  }
+  get ready() {
+    return !this.secure || !!this.key;
+  }
+  seal<B>(env: Envelope<B>): Envelope {
+    if (!this.secure) return env;
+    if (!this.key) throw new Error("no peer key yet: pair a device first");
+    return { ...env, body: encryptBody(this.key, env, env.body) };
+  }
+  /** Returns the cleartext envelope, or throws when a secure pair receives plaintext or bad ciphertext. */
+  open<B = unknown>(env: Envelope): Envelope<B> {
+    const b = env.body as { $enc?: string };
+    if (b && b.$enc === "x1") {
+      if (!this.key) throw new Error("encrypted envelope but no key");
+      return { ...env, body: decryptBody<B>(this.key, env) };
+    }
+    if (b && b.$enc === "x1s") {
+      if (!this.myPriv) throw new Error("sealed envelope but no private key");
+      return { ...env, body: openSealed<B>(this.myPriv, env) };
+    }
+    if (this.secure && !isEncBody(env.body) && !env.type.startsWith("pair.") && env.from !== "mcp") {
+      throw new Error(`refusing plaintext ${env.type} on an encrypted pairing`);
+    }
+    return env as Envelope<B>;
+  }
+}
+
+export interface LinkOptions {
+  relayUrl: string;
+  pair: string;
+  token: string;
+  onEnvelope: (env: Envelope) => Promise<void> | void;
+  onState?: (s: "open" | "closed") => void;
+  log?: (m: string) => void;
+}
+
+/**
+ * Outbound WebSocket to the relay with automatic reconnect. Envelopes are
+ * acked only after the handler finishes, so nothing is lost on a crash.
+ * Sends fall back to HTTP POST while the socket is down.
+ */
+export class RelayLink {
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private backoff = 500;
+  private seen = new Set<string>();
+  constructor(private o: LinkOptions) {}
+
+  setOnState(fn: (s: "open" | "closed") => void) {
+    this.o.onState = fn;
+  }
+
+  get open() {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  connect(): Promise<void> {
+    return new Promise((resolve) => {
+      const url = `${this.o.relayUrl.replace(/^http/, "ws").replace(/\/$/, "")}/v0/ws?token=${encodeURIComponent(this.o.token)}`;
+      const ws = new WebSocket(url);
+      this.ws = ws;
+      let opened = false;
+      ws.on("open", () => {
+        opened = true;
+        this.backoff = 500;
+        this.o.onState?.("open");
+        resolve();
+      });
+      ws.on("message", (data) => void this.onFrame(String(data)));
+      ws.on("close", (code) => {
+        this.o.onState?.("closed");
+        if (code === 4001) this.closed = true; // unlinked
+        if (this.closed) return resolve();
+        const wait = this.backoff;
+        this.backoff = Math.min(this.backoff * 2, 15_000);
+        setTimeout(() => void this.connect().then(() => !opened && resolve()), wait);
+      });
+      ws.on("error", (e) => this.o.log?.(`relay connection error: ${e.message}`));
+    });
+  }
+
+  private async onFrame(raw: string) {
+    let m: any;
+    try {
+      m = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (m.ctl) {
+      if (m.ctl === "nack") this.o.log?.(`relay rejected ${m.id}: ${m.error}`);
+      return;
+    }
+    const env = m as Envelope;
+    if (this.seen.has(env.id)) return this.ack([env.id]);
+    try {
+      await this.o.onEnvelope(env);
+    } catch (e) {
+      this.o.log?.(`handler error for ${env.type}: ${(e as Error).message}`);
+    }
+    this.seen.add(env.id);
+    if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-1000));
+    this.ack([env.id]);
+  }
+
+  private ack(ids: string[]) {
+    if (this.open) this.ws!.send(JSON.stringify({ ctl: "ack", ids }));
+  }
+
+  async send(env: Envelope) {
+    if (this.open) {
+      this.ws!.send(JSON.stringify(env));
+      return;
+    }
+    const r = await fetch(`${this.o.relayUrl}/v0/pairs/${this.o.pair}/envelopes`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${this.o.token}` },
+      body: JSON.stringify(env),
+    });
+    if (!r.ok) throw new Error(`relay refused envelope: ${r.status} ${await r.text()}`);
+  }
+
+  close() {
+    this.closed = true;
+    this.ws?.close();
+  }
+}
