@@ -119,7 +119,14 @@ private sealed interface Screen {
 fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
-    LaunchedEffect(pairLink) { if (pairLink != null) screen = Screen.Setup(Vendors.computer.id) }
+    // Scanning the bridge's QR with the camera opens the app with the pairing link: pair right away.
+    LaunchedEffect(pairLink) {
+        if (pairLink != null) {
+            hub.pairWith(pairLink)
+            onPairLinkUsed()
+            if (screen == Screen.Welcome || screen == Screen.Home) screen = Screen.Setup(Vendors.computer.id)
+        }
+    }
 
     val back: Screen? = when (screen) {
         Screen.Welcome, Screen.Home -> null
@@ -149,11 +156,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
             Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
             Screen.Pick -> PickScreen(hub) { screen = Screen.First }
             Screen.First -> FirstScreen(hub, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch })
-            is Screen.Setup -> SetupScreen(
-                hub, Vendors.byId(s.vendor) ?: Vendors.claude, pairLink,
-                onPairLinkUsed = onPairLinkUsed,
-                onDone = { screen = nextAfterSetup() },
-            )
+            is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onDone = { screen = nextAfterSetup() })
             Screen.Watch -> WatchScreen(hub, finishLabel = if (onboarded) "Done" else "Finish setup") {
                 hub.setOnboarded(true)
                 screen = Screen.Home
@@ -202,7 +205,7 @@ private fun PickScreen(hub: Hub, onNext: () -> Unit) {
             Vendors.all.forEach { v ->
                 val soon = v.style == ApiStyle.SOON
                 val on = v.id in sel
-                VendorRow(v, selected = on, enabled = !soon, trailing = if (soon) "Coming soon" else if (on) "✓" else "") {
+                VendorRow(v, selected = on, enabled = !soon, trailing = if (soon) "Not available" else if (on) "✓" else "") {
                     sel = if (on) sel - v.id else sel + v.id
                 }
             }
@@ -236,133 +239,251 @@ private fun FirstScreen(hub: Hub, onSetup: (String) -> Unit, onSkip: () -> Unit)
 }
 
 @Composable
-private fun SetupScreen(hub: Hub, v: Vendor, pairLink: String?, onPairLinkUsed: () -> Unit, onDone: () -> Unit) {
-    if (v.style == ApiStyle.COMPUTER) {
-        ComputerSetup(hub, pairLink, onPairLinkUsed, onDone)
-        return
-    }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val existing = remember(v.id) { hub.connections.value.firstOrNull { it.vendor == v.id } }
-    var key by remember(v.id) { mutableStateOf(existing?.apiKey.orEmpty()) }
-    var model by remember(v.id) { mutableStateOf(existing?.model.orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var connectedModel by remember(v.id) { mutableStateOf(existing?.model) }
-    var showAdvanced by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AiBadge(Brands.of(v.id), if (connectedModel != null) "happy" else "idle", Modifier.size(64.dp))
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Connect ${v.name}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(v.blurb, color = Muted, fontSize = 14.sp)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        if (connectedModel != null) {
-            Panel {
-                Text("✓ ${v.name} is connected", color = Good, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Using $connectedModel. Your key stays on this phone.", color = Muted, fontSize = 13.sp)
-            }
-            Spacer(Modifier.height(16.dp))
-            BigButton("Continue", onDone)
-            TextButton(onClick = {
-                hub.disconnect(v.id)
-                connectedModel = null
-                key = ""
-            }) { Text("Disconnect ${v.name}", color = Bad) }
-        } else {
-            Panel {
-                Text("You need an API key from ${v.name}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                v.keySteps.forEachIndexed { i, step ->
-                    Text("${i + 1}. $step", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { openUrl(context, v.keyUrl) }) { Text("Open ${v.name} key page ↗") }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = key, onValueChange = { key = it.trim(); error = null }, label = { Text("Paste your ${v.name} key") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-            )
-            Row {
-                TextButton(onClick = {
-                    readClipboard(context)?.let {
-                        key = it
-                        error = null
+private fun SetupScreen(hub: Hub, v: Vendor, onDone: () -> Unit) {
+    when {
+        v.style == ApiStyle.COMPUTER -> ComputerSetup(hub, v, onDone)
+        v.style == ApiStyle.SOON -> NotAvailable(v, onDone)
+        else -> {
+            // Subscription first (recommended), API key as the fallback.
+            var mode by remember(v.id) { mutableStateOf(if (v.plans != null) "choose" else "key") }
+            val conns by hub.connections.collectAsStateWithLifecycle()
+            val agents by hub.agents.collectAsStateWithLifecycle()
+            val sub = remember(agents) { hub.subscriptionAgent(v.id) }
+            val keyConn = conns.firstOrNull { it.vendor == v.id }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                VendorHeader(v, connected = sub != null || keyConn != null)
+                when {
+                    sub != null -> Connected(v, "Linked to your ${v.name} subscription through your computer.", onDone) { hub.unpair() }
+                    keyConn != null && mode != "sub" -> Connected(v, "Using an API key (${keyConn.model}). It stays on this phone.", onDone) { hub.disconnect(v.id) }
+                    mode == "choose" -> {
+                        OptionCard(
+                            "Use my ${v.name} subscription", "Recommended · works with ${v.plans}",
+                            "Sign in on ${v.name}'s own page from your computer. Uses the plan you already pay for.",
+                        ) { mode = "sub" }
+                        Spacer(Modifier.height(10.dp))
+                        if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
+                            OptionCard("Use an API key instead", "Billed separately from your plan", "Paste a key from ${v.name}'s developer site. No computer needed.") { mode = "key" }
+                        }
+                        TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip for now", color = Muted) }
                     }
-                }) { Text("Paste from clipboard") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showAdvanced = !showAdvanced }) { Text(if (showAdvanced) "Hide advanced" else "Advanced") }
-            }
-            if (showAdvanced) {
-                OutlinedTextField(
-                    value = model, onValueChange = { model = it.trim() }, label = { Text("Model (empty = pick automatically)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            val prefix = v.keyPrefix
-            if (prefix != null && key.isNotEmpty() && !key.startsWith(prefix)) {
-                Text("${v.name} keys usually start with $prefix", color = Warn, fontSize = 13.sp)
-            }
-            error?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
-            Spacer(Modifier.height(12.dp))
-            BigButton(if (busy) "Checking your key…" else "Connect ${v.name}", enabled = key.length > 8 && !busy) {
-                busy = true
-                error = null
-                scope.launch {
-                    val res = DirectBackend.verify(v, key)
-                    res.onSuccess { picked ->
-                        val m = model.ifBlank { picked }
-                        hub.connect(Connection(v.id, key, m))
-                        connectedModel = m
-                    }
-                    res.onFailure { error = it.message ?: "Couldn't connect" }
-                    busy = false
+                    mode == "sub" -> SubscriptionSetup(hub, v, onBack = { mode = "choose" }, onSkip = onDone)
+                    else -> KeySetup(hub, v, onBack = if (v.plans != null) ({ mode = "choose" }) else null, onSkip = onDone)
                 }
             }
-            TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip for now", color = Muted) }
         }
     }
 }
 
 @Composable
-private fun ComputerSetup(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit, onDone: () -> Unit) {
+private fun VendorHeader(v: Vendor, connected: Boolean) {
+    Spacer(Modifier.height(16.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AiBadge(Brands.of(v.id, v.name), "idle", Modifier.size(64.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("Connect ${v.name}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(if (connected) "Connected" else v.blurb, color = if (connected) Good else Muted, fontSize = 14.sp)
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ColumnScope.Connected(v: Vendor, how: String, onDone: () -> Unit, onDisconnect: () -> Unit) {
+    Panel {
+        Text("✓ ${v.name} is connected", color = Good, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(how, color = Muted, fontSize = 13.sp)
+    }
+    Spacer(Modifier.height(16.dp))
+    BigButton("Continue", onDone)
+    TextButton(onClick = onDisconnect) { Text("Disconnect ${v.name}", color = Bad) }
+}
+
+@Composable
+private fun NotAvailable(v: Vendor, onDone: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        VendorHeader(v, connected = false)
+        Panel { Text(v.noPlanNote ?: "${v.name} can't be connected yet.", color = Color.White, fontSize = 15.sp) }
+        Spacer(Modifier.height(16.dp))
+        BigButton("OK", onDone)
+    }
+}
+
+@Composable
+private fun OptionCard(title: String, tag: String, body: String, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card)
+            .border(1.dp, Brand.copy(alpha = 0.35f), RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(14.dp),
+    ) {
+        Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(tag, color = Brand, fontSize = 13.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(body, color = Muted, fontSize = 14.sp)
+    }
+}
+
+/** Vendors picked in onboarding whose plans link through `npx opencoms setup`. */
+private fun setupCommand(hub: Hub, v: Vendor): String {
+    val ids = (Vendors.all.filter { it.plans != null && (it.id in hub.picked.value) }.map { it.id } + v.id).distinct()
+    return "npx opencoms setup " + ids.joinToString(" ")
+}
+
+@Composable
+private fun ColumnScope.SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onSkip: () -> Unit) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    val command = remember(v.id) { setupCommand(hub, v) }
+    LaunchedEffect(state) {
+        // Keep asking the computer what it has linked until this vendor shows up.
+        while (state != RelayState.UNPAIRED) {
+            hub.refreshAgents()
+            delay(4000)
+        }
+    }
+    Panel {
+        Text("Use your ${v.name} ${v.plans} plan", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text("1. On your computer, open a terminal and run:", color = Muted, fontSize = 14.sp)
+        CommandBox(command)
+        Text("2. Sign in on the ${v.name} page it opens. OpenComs never sees your password.", color = Muted, fontSize = 14.sp)
+        Text("3. Point your phone's camera at the QR code it shows and tap the link.", color = Muted, fontSize = 14.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Your computer needs to stay on for this. Phone and computer on the same Wi-Fi for now.", color = Muted, fontSize = 12.sp)
+    }
+    Spacer(Modifier.height(12.dp))
+    if (state == RelayState.UNPAIRED) {
+        PairPanel(hub)
+    } else {
+        Panel {
+            Text(
+                if (state == RelayState.ONLINE) "Computer connected. Waiting for ${v.name} to finish signing in…" else "Connecting to your computer…",
+                color = Warn, fontSize = 15.sp,
+            )
+            Text("If it doesn't appear, run the command again and finish the sign-in.", color = Muted, fontSize = 13.sp)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = onBack) { Text("‹ Other options", color = Muted) }
+        TextButton(onClick = onSkip) { Text("Skip for now", color = Muted) }
+    }
+}
+
+@Composable
+private fun CommandBox(command: String) {
+    val context = LocalContext.current
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(8.dp)).background(Bg).padding(10.dp)) {
+        Text(command, color = Brand, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+    }
+    TextButton(onClick = {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("command", command))
+    }) { Text("Copy command") }
+}
+
+/** Paste an opencoms://pair link (scanning the QR with the camera does the same). */
+@Composable
+private fun PairPanel(hub: Hub) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    Text("Or paste the link it prints:", color = Muted, fontSize = 13.sp)
+    OutlinedTextField(
+        value = link, onValueChange = { link = it.trim() }, label = { Text("opencoms://pair?…") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { readClipboard(context)?.let { link = it } }) { Text("Paste from clipboard") }
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = {
+                working = true
+                result = null
+                scope.launch {
+                    result = hub.pairWith(link).exceptionOrNull()?.let { it.message ?: "Pairing failed" }
+                    working = false
+                }
+            },
+            enabled = link.startsWith("opencoms://") && !working,
+            colors = ButtonDefaults.buttonColors(containerColor = Brand),
+        ) { Text(if (working) "Connecting…" else "Connect", color = Bg) }
+    }
+    result?.let { Text(it, color = Bad, fontSize = 14.sp) }
+}
+
+@Composable
+private fun ColumnScope.KeySetup(hub: Hub, v: Vendor, onBack: (() -> Unit)?, onSkip: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember(v.id) { mutableStateOf("") }
+    var model by remember(v.id) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    v.noPlanNote?.let {
+        Text(it, color = Muted, fontSize = 14.sp)
+        Spacer(Modifier.height(10.dp))
+    }
+    Panel {
+        Text("Get an API key from ${v.name}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (v.plans != null) Text("API keys are billed separately from a ${v.name} ${v.plans} plan.", color = Warn, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        v.keySteps.forEachIndexed { i, step ->
+            Text("${i + 1}. $step", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = { openUrl(context, v.keyUrl) }) { Text("Open ${v.name} key page ↗") }
+    }
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = key, onValueChange = { key = it.trim(); error = null }, label = { Text("Paste your ${v.name} key") },
+        singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+    )
+    Row {
+        TextButton(onClick = {
+            readClipboard(context)?.let {
+                key = it
+                error = null
+            }
+        }) { Text("Paste from clipboard") }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { showAdvanced = !showAdvanced }) { Text(if (showAdvanced) "Hide advanced" else "Advanced") }
+    }
+    if (showAdvanced) {
+        OutlinedTextField(
+            value = model, onValueChange = { model = it.trim() }, label = { Text("Model (empty = pick automatically)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    val prefix = v.keyPrefix
+    if (prefix != null && key.isNotEmpty() && !key.startsWith(prefix)) {
+        Text("${v.name} keys usually start with $prefix", color = Warn, fontSize = 13.sp)
+    }
+    error?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+    Spacer(Modifier.height(12.dp))
+    BigButton(if (busy) "Checking your key…" else "Connect ${v.name}", enabled = key.length > 8 && !busy) {
+        busy = true
+        error = null
+        scope.launch {
+            val res = DirectBackend.verify(v, key)
+            res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked })) }
+            res.onFailure { error = it.message ?: "Couldn't connect" }
+            busy = false
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (onBack != null) TextButton(onClick = onBack) { Text("‹ Other options", color = Muted) } else Spacer(Modifier.width(1.dp))
+        TextButton(onClick = onSkip) { Text("Skip for now", color = Muted) }
+    }
+}
+
+@Composable
+private fun ComputerSetup(hub: Hub, v: Vendor, onDone: () -> Unit) {
     val state by hub.relay.state.collectAsStateWithLifecycle()
     val relayError by hub.relay.error.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
-    var link by remember(pairLink) { mutableStateOf(pairLink.orEmpty()) }
-    var result by remember { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val pair: () -> Unit = {
-        working = true
-        result = null
-        scope.launch {
-            val r = hub.pairWith(link)
-            result = r.exceptionOrNull()?.let { it.message ?: "Pairing failed" }
-            working = false
-            onPairLinkUsed()
-        }
-    }
-    LaunchedEffect(pairLink) { if (pairLink != null && hub.relay.state.value == RelayState.UNPAIRED) pair() }
-
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AiBadge(Brands.of("computer"), if (state == RelayState.CONNECTING) "thinking" else "idle", Modifier.size(64.dp))
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Connect your computer", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Use Claude Code, Codex and OpenClaw from your watch", color = Muted, fontSize = 14.sp)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
+        VendorHeader(v, connected = state == RelayState.ONLINE)
         if (state != RelayState.UNPAIRED) {
             Panel {
                 val (label, color) = when (state) {
@@ -385,30 +506,15 @@ private fun ComputerSetup(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Uni
         } else {
             Panel {
                 Text("1. On your computer, open a terminal and run:", color = Color.White, fontSize = 15.sp)
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Bg).padding(10.dp)) {
-                    Text(BRIDGE_COMMAND, color = Brand, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                }
-                TextButton(onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("command", BRIDGE_COMMAND))
-                }) { Text("Copy command") }
-                Text("It finds the agents installed on that computer and shows a QR code.", color = Muted, fontSize = 13.sp)
+                CommandBox(BRIDGE_COMMAND)
+                Text("It finds ${v.name.takeIf { v.id != Vendors.computer.id } ?: "the agents"} on that computer and shows a QR code.", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 Text("2. Point your phone's camera at the QR code and tap the link.", color = Color.White, fontSize = 15.sp)
                 Spacer(Modifier.height(6.dp))
                 Text("Phone and computer on the same Wi-Fi for now.", color = Muted, fontSize = 13.sp)
             }
             Spacer(Modifier.height(12.dp))
-            Text("Or paste the link it prints:", color = Muted, fontSize = 13.sp)
-            OutlinedTextField(
-                value = link, onValueChange = { link = it.trim() }, label = { Text("opencoms://pair?…") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            TextButton(onClick = { readClipboard(context)?.let { link = it } }) { Text("Paste from clipboard") }
-            result?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
-            Spacer(Modifier.height(12.dp))
-            BigButton(if (working) "Connecting…" else "Connect", enabled = link.startsWith("opencoms://") && !working, onClick = pair)
+            PairPanel(hub)
             TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip for now", color = Muted) }
         }
     }
@@ -618,7 +724,7 @@ private fun ConnectionsScreen(hub: Hub, onSetup: (String) -> Unit, onWatch: () -
             VendorRow(
                 v, selected = done, enabled = !soon,
                 trailing = when {
-                    soon -> "Coming soon"
+                    soon -> "Not available"
                     done -> "Connected"
                     else -> "Connect ›"
                 },

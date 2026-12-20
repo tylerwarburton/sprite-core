@@ -20,7 +20,7 @@ import kotlinx.serialization.json.put
 import java.net.HttpURLConnection
 import java.net.URL
 
-enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SOON }
+enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOON }
 
 /**
  * An AI provider the user can connect. Names are used only to say which
@@ -42,6 +42,10 @@ data class Vendor(
     val preferModels: List<String> = emptyList(),
     val avoidModels: List<String> = listOf("embed", "tts", "audio", "realtime", "transcribe", "image", "vision", "search", "moderation", "whisper", "dall", "live", "codex"),
     val defaultModel: String? = null,
+    /** plans that can be linked through the bridge (`npx opencoms setup <id>`); null = no plan linking */
+    val plans: String? = null,
+    /** shown when a plan can't be linked, to say why */
+    val noPlanNote: String? = null,
 )
 
 object Vendors {
@@ -52,6 +56,7 @@ object Vendors {
         keySteps = listOf("Sign in to the Claude Console (API billing is separate from a Claude.ai plan).", "Tap Create Key, name it OpenComs, copy it.", "Come back and paste it below."),
         keyPrefix = "sk-ant-",
         preferModels = listOf("sonnet", "haiku", "opus"),
+        plans = "Pro or Max",
     )
     val chatgpt = Vendor(
         "chatgpt", "ChatGPT", "OpenAI models", "chatgpt", ApiStyle.OPENAI_COMPAT,
@@ -60,6 +65,7 @@ object Vendors {
         keySteps = listOf("Sign in to the OpenAI platform (API billing is separate from ChatGPT Plus).", "Tap Create new secret key, copy it.", "Come back and paste it below."),
         keyPrefix = "sk-",
         preferModels = listOf("gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
+        plans = "Plus or Pro",
     )
     val gemini = Vendor(
         "gemini", "Gemini", "Google's Gemini", "gemini", ApiStyle.OPENAI_COMPAT,
@@ -68,6 +74,7 @@ object Vendors {
         keySteps = listOf("Sign in to Google AI Studio with your Google account (free tier available).", "Tap Create API key, copy it.", "Come back and paste it below."),
         preferModels = listOf("flash", "pro"),
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
+        noPlanNote = "Google doesn't allow other apps to use a Gemini plan, so Gemini connects with a free Google AI Studio key instead.",
     )
     val grok = Vendor(
         "grok", "Grok", "xAI's Grok", "grok", ApiStyle.OPENAI_COMPAT,
@@ -76,6 +83,7 @@ object Vendors {
         keySteps = listOf("Sign in to the xAI console.", "Open API Keys, create a key, copy it.", "Come back and paste it below."),
         keyPrefix = "xai-",
         preferModels = listOf("fast", "mini", "grok"),
+        plans = "SuperGrok or X Premium+",
     )
     val openrouter = Vendor(
         "openrouter", "OpenRouter", "Hundreds of models with one key", "openrouter", ApiStyle.OPENAI_COMPAT,
@@ -88,15 +96,18 @@ object Vendors {
     val computer = Vendor(
         "computer", "Other agents on my computer", "Anything the OpenComs bridge can run", "agent", ApiStyle.COMPUTER,
     )
-    val claudeCode = Vendor("claude-code", "Claude Code", "Runs on your computer, uses your Claude login", "claude", ApiStyle.COMPUTER)
-    val codex = Vendor("codex", "Codex", "Runs on your computer, uses your ChatGPT login", "codex", ApiStyle.COMPUTER)
+    val githubCopilot = Vendor(
+        "copilot", "GitHub Copilot", "Your Copilot plan", "copilot", ApiStyle.SUBSCRIPTION_ONLY,
+        plans = "Free, Pro or Pro+",
+    )
     val openclaw = Vendor("openclaw", "OpenClaw", "Your OpenClaw gateway", "openclaw", ApiStyle.COMPUTER)
     val hermes = Vendor("hermes", "Hermes Agent", "Runs on your computer", "hermes", ApiStyle.COMPUTER)
-    val copilot = Vendor(
-        "copilot", "Microsoft Copilot", "Coming soon", "copilot", ApiStyle.SOON,
+    val msCopilot = Vendor(
+        "ms-copilot", "Microsoft Copilot", "Not available", "copilot", ApiStyle.SOON,
+        noPlanNote = "Microsoft doesn't let other apps use Microsoft Copilot. GitHub Copilot works.",
     )
 
-    val all = listOf(claude, chatgpt, gemini, grok, openrouter, claudeCode, codex, openclaw, hermes, computer, copilot)
+    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, hermes, computer, msCopilot)
 
     fun byId(id: String?): Vendor? = all.firstOrNull { it.id == id }
 }

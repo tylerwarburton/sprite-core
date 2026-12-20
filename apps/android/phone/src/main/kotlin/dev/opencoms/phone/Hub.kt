@@ -95,7 +95,17 @@ class Hub(private val context: Context) {
 
     fun isConnected(vendorId: String): Boolean =
         if (Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER) relay.state.value != RelayState.UNPAIRED
-        else _connections.value.any { it.vendor == vendorId }
+        else _connections.value.any { it.vendor == vendorId } || subscriptionAgent(vendorId) != null
+
+    /** The bridge agent using this vendor's subscription, if the computer has linked it. */
+    fun subscriptionAgent(vendorId: String): AgentInfo? {
+        if (relay.state.value == RelayState.UNPAIRED) return null
+        return _agents.value.firstOrNull { it.vendor == vendorId && it.auth == "subscription" }
+    }
+
+    fun refreshAgents() {
+        scope.launch { requestAgents() }
+    }
 
     /** One entry per thing you can talk to: direct connections, then computer agents. */
     /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
@@ -103,14 +113,21 @@ class Hub(private val context: Context) {
 
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
+        val relayAgents = if (relay.state.value != RelayState.UNPAIRED) _agents.value.filter { it.online && it.kind != "mock" } else emptyList()
         for (c in _connections.value) {
             val v = Vendors.byId(c.vendor) ?: continue
-            out += Contact(v.id, v.name, v.id, c.model)
+            // a linked subscription wins over an API key for the same AI
+            if (relayAgents.any { it.vendor == v.id && it.auth == "subscription" }) continue
+            out += Contact(v.id, v.name, v.id, "API key · ${c.model}")
         }
-        if (relay.state.value != RelayState.UNPAIRED) {
-            for (a in _agents.value.filter { it.online && it.kind != "mock" }) {
-                out += Contact(PC + a.id, Brands.of(a.id, a.name).name, a.id, "on your computer")
+        for (a in relayAgents) {
+            val brandKey = a.vendor ?: a.id
+            val detail = when (a.auth) {
+                "subscription" -> "your subscription"
+                "api-key" -> "API key on your computer"
+                else -> "on your computer"
             }
+            out += Contact(PC + a.id, Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name, brandKey, detail)
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
