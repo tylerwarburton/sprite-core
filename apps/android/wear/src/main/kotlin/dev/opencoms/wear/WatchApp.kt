@@ -184,6 +184,7 @@ class WatchHub(private val context: Context) {
                 _phone.value = PhoneLink.CONNECTED
             }
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
+            Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
         }
     }
 

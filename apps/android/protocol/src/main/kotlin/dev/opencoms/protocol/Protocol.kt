@@ -42,6 +42,7 @@ object Types {
     const val THREAD_NEW = "thread.new"
     const val PING = "ping"
     const val PONG = "pong"
+    const val MOOD = "mood"
 }
 
 object Senders {
@@ -222,3 +223,7 @@ object Emotions {
         return MsgAgentBody(text = text, segments = parse(raw, defaultEmotion), summary = summarize(text), replyTo = replyTo)
     }
 }
+
+/** `mood` envelope body: make the character react without a message (SPEC §4 set_mood). */
+@Serializable
+data class MoodBody(val emotion: String)

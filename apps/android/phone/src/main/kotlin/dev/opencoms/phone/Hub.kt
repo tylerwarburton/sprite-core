@@ -138,6 +138,7 @@ class Hub(private val context: Context) {
                 addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
                 scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null) }
             }
+            Types.MOOD -> scope.launch { sendToWatch(env.copy(agent = characterForAgent(env.agent), from = Senders.PHONE), null) }
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
         }
     }
