@@ -9,6 +9,9 @@ ports), and puts each agent on your watch as a character (SPEC.md §2).
 npx opencoms setup claude chatgpt      # link your subscriptions, then show the pairing QR
 ```
 
+(Until the first npm release, run it from a clone: `pnpm install`, then
+`pnpm --filter opencoms dev setup claude chatgpt`. Releasing: docs/RELEASING.md.)
+
 `setup` walks you through each account: it installs the vendor's own CLI if
 needed (asks first), opens the vendor's own sign-in page in your browser, sends
 one test message, then prints the QR for the phone app. No API keys. Check what's
@@ -35,7 +38,9 @@ npx opencoms                            # from this repo: pnpm --filter opencoms
 
 With no relay configured it starts a relay inside the bridge on your LAN
 (port 8787), prints a QR, and waits. Scan it with the phone app on the same
-Wi-Fi. No phone app yet? Pair a terminal stand-in instead:
+Wi-Fi. The same QR also opens as a page in your browser (`~/.opencoms/pair.html`,
+skip with `--no-browser`) in case your terminal cuts it off, and the link is
+printed for pasting. No phone app yet? Pair a terminal stand-in instead:
 
 ```bash
 npx opencoms simulate 'opencoms://pair?...'    # the link printed under the QR

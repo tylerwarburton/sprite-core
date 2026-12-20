@@ -2,7 +2,7 @@
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
-import qrcode from "qrcode-terminal";
+import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { allAdapters, detectAdapters } from "./adapters/index.js";
 import { Bridge } from "./bridge.js";
@@ -44,6 +44,7 @@ Options
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
   --yes             link/setup: don't ask before installing or signing in
+  --no-browser      don't open the pairing QR page in your browser
   --codex           link chatgpt: use the Codex CLI instead of Sign in with ChatGPT
 
 Your subscriptions (no API keys, uses the plan you already pay for):
@@ -75,6 +76,7 @@ const { values: flags, positionals } = parseArgs({
     new: { type: "boolean" },
     name: { type: "string" },
     yes: { type: "boolean", short: "y" },
+    "no-browser": { type: "boolean" },
     codex: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
@@ -84,9 +86,14 @@ const cmd = positionals[0] ?? "start";
 const log = (m: string) => console.log(`${new Date().toLocaleTimeString()}  ${m}`);
 
 function showQr(link: string) {
-  qrcode.generate(link, { small: true });
-  console.log(`\nScan with the OpenComs phone app, or paste this link:\n${link}\n(one-time code, valid 10 minutes)\n`);
+  showPairing(link, { browser: !flags["no-browser"] });
 }
+
+// `npx opencoms accounts | head` closes stdout early: exit quietly instead of crashing.
+process.stdout.on("error", (e: NodeJS.ErrnoException) => {
+  if (e.code === "EPIPE") process.exit(0);
+  throw e;
+});
 
 async function main() {
   if (flags.help || cmd === "help") return console.log(HELP);

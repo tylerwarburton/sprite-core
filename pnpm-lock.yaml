@@ -15,9 +15,15 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.3
         version: 1.32.3(zod@4.6.7)
-      '@opencoms/relay':
-        specifier: workspace:*
-        version: link:../relay
+      '@noble/ciphers':
+        specifier: ^2.5.0
+        version: 2.5.0
+      '@noble/curves':
+        specifier: ^2.5.1
+        version: 2.5.1
+      '@noble/hashes':
+        specifier: ^2.5.1
+        version: 2.5.1
       qrcode-terminal:
         specifier: ^0.12.0
         version: 0.12.0
@@ -28,6 +34,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@opencoms/relay':
+        specifier: workspace:*
+        version: link:../relay
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -37,6 +46,9 @@ importers:
       ajv:
         specifier: ^8.17.1
         version: 8.20.0
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
