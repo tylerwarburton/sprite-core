@@ -8,7 +8,8 @@
  */
 
 /** The project's hosted relay (Cloudflare Workers, packages/relay/worker). OPENCOMS_RELAY overrides it. */
-export const HOSTED_RELAY_URL = "";
+// Swap here if the relay moves (e.g. to a custom domain); a bridge on the old address shows a fresh QR on its next start.
+export const HOSTED_RELAY_URL = "https://opencoms-relay.tylerw9954.workers.dev";
 
 export type RelayChoice = { mode: "local"; tunnel: boolean } | { mode: "hosted" | "custom"; url: string };
 
