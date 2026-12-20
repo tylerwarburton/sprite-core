@@ -169,3 +169,20 @@ describe("accounts", () => {
     expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot"]);
   });
 });
+
+describe("pairing QR page", () => {
+  it("encodes the link as an SVG QR and writes a private page with the link", async () => {
+    const { qrMatrix, qrSvg, writePairPage } = await import("../src/qr.js");
+    const { readFileSync } = await import("node:fs");
+    const link = "opencoms://pair?r=http%3A%2F%2F192.168.1.5%3A8787&p=p_abc&c=123456&e=0";
+    const m = qrMatrix(link);
+    expect(m.length).toBeGreaterThan(20);
+    expect(m[0]!.slice(0, 7).every(Boolean)).toBe(true); // finder pattern
+    expect(qrSvg(link)).toMatch(/^<svg[^>]+viewBox/);
+    const file = writePairPage(link);
+    const html = readFileSync(file, "utf8");
+    expect(html).toContain("<svg");
+    expect(html).toContain("opencoms://pair?r=http%3A%2F%2F192.168.1.5%3A8787&amp;p=p_abc");
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+});

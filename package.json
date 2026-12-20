@@ -5,5 +5,8 @@
   "license": "MIT",
   "engines": { "node": ">=22.18" },
   "packageManager": "pnpm@9.15.0",
-  "scripts": { "test": "pnpm -r test" }
+  "scripts": {
+    "postinstall": "pnpm --filter @opencoms/relay build",
+    "test": "pnpm -r test"
+  }
 }
