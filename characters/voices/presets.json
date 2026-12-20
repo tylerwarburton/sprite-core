@@ -1,8 +1,44 @@
 {
-  "version": 1,
-  "note": "On-device TTS presets. voiceId is the preferred Google TTS voice; players try fallbacks, then any installed voice matching locale+gender, then the engine default. rate and pitch are what make each character recognisable on every engine (Google or Samsung TTS). No preset imitates any real person or official assistant voice.",
+  "version": 2,
+  "note": "Neutral on-device TTS presets. Players try voiceId, then fallbacks, then any installed voice matching locale+gender, then the engine default, and always apply rate and pitch. None imitates a real person or any vendor's own assistant voice.",
   "presets": {
-    "steady-guide": {
+    "neutral-f": {
+      "engine": "android-tts",
+      "voiceId": "en-us-x-tpf-local",
+      "fallbacks": [
+        "en-us-x-sfg-local",
+        "en-us-x-iog-local"
+      ],
+      "locale": "en-US",
+      "gender": "female",
+      "rate": 1.0,
+      "pitch": 1.0
+    },
+    "neutral-m": {
+      "engine": "android-tts",
+      "voiceId": "en-us-x-iol-local",
+      "fallbacks": [
+        "en-us-x-tpd-local",
+        "en-us-x-iom-local"
+      ],
+      "locale": "en-US",
+      "gender": "male",
+      "rate": 1.0,
+      "pitch": 1.0
+    },
+    "calm-gb-f": {
+      "engine": "android-tts",
+      "voiceId": "en-gb-x-gba-local",
+      "fallbacks": [
+        "en-us-x-tpc-local",
+        "en-us-x-sfg-local"
+      ],
+      "locale": "en-GB",
+      "gender": "female",
+      "rate": 0.97,
+      "pitch": 1.0
+    },
+    "calm-gb-m": {
       "engine": "android-tts",
       "voiceId": "en-gb-x-rjs-local",
       "fallbacks": [
@@ -11,11 +47,34 @@
       ],
       "locale": "en-GB",
       "gender": "male",
-      "rate": 1.0,
-      "pitch": 0.9,
-      "usedBy": "atlas"
+      "rate": 0.98,
+      "pitch": 0.95
     },
-    "sly-playful": {
+    "bright-f": {
+      "engine": "android-tts",
+      "voiceId": "en-us-x-sfg-local",
+      "fallbacks": [
+        "en-us-x-tpf-local",
+        "en-us-x-iog-local"
+      ],
+      "locale": "en-US",
+      "gender": "female",
+      "rate": 1.05,
+      "pitch": 1.05
+    },
+    "brisk-m": {
+      "engine": "android-tts",
+      "voiceId": "en-us-x-iom-local",
+      "fallbacks": [
+        "en-us-x-tpd-local",
+        "en-us-x-iol-local"
+      ],
+      "locale": "en-US",
+      "gender": "male",
+      "rate": 1.07,
+      "pitch": 1.0
+    },
+    "au-m": {
       "engine": "android-tts",
       "voiceId": "en-au-x-aub-local",
       "fallbacks": [
@@ -25,93 +84,7 @@
       "locale": "en-AU",
       "gender": "male",
       "rate": 1.02,
-      "pitch": 1.05,
-      "usedBy": "jinx"
-    },
-    "scrappy-doer": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-iom-local",
-      "fallbacks": [
-        "en-us-x-tpd-local",
-        "en-us-x-iol-local"
-      ],
-      "locale": "en-US",
-      "gender": "male",
-      "rate": 1.1,
-      "pitch": 1.25,
-      "usedBy": "pinch"
-    },
-    "bright-friendly": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-tpf-local",
-      "fallbacks": [
-        "en-us-x-sfg-local",
-        "en-us-x-iog-local"
-      ],
-      "locale": "en-US",
-      "gender": "female",
-      "rate": 1.05,
-      "pitch": 1.15,
-      "usedBy": "pip"
-    },
-    "warm-calm": {
-      "engine": "android-tts",
-      "voiceId": "en-gb-x-gba-local",
-      "fallbacks": [
-        "en-us-x-tpc-local",
-        "en-us-x-sfg-local"
-      ],
-      "locale": "en-GB",
-      "gender": "female",
-      "rate": 0.95,
-      "pitch": 0.95,
-      "usedBy": "sage"
-    },
-    "quick-upbeat": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-iol-local",
-      "fallbacks": [
-        "en-us-x-tpd-local",
-        "en-us-x-iom-local"
-      ],
-      "locale": "en-US",
-      "gender": "male",
-      "rate": 1.08,
-      "pitch": 1.1,
-      "usedBy": "spark"
-    },
-    "deep-robot": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-iom-local",
-      "fallbacks": [
-        "en-us-x-tpd-local"
-      ],
-      "locale": "en-US",
-      "gender": "male",
-      "rate": 0.92,
-      "pitch": 0.7
-    },
-    "soft-whisper": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-sfg-local",
-      "fallbacks": [
-        "en-us-x-tpc-local"
-      ],
-      "locale": "en-US",
-      "gender": "female",
-      "rate": 0.9,
       "pitch": 1.0
-    },
-    "chipper-tiny": {
-      "engine": "android-tts",
-      "voiceId": "en-us-x-tpf-local",
-      "fallbacks": [
-        "en-us-x-iog-local"
-      ],
-      "locale": "en-US",
-      "gender": "female",
-      "rate": 1.15,
-      "pitch": 1.45
     }
   }
 }

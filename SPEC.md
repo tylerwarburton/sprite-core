@@ -10,7 +10,7 @@ If you need to change it, change it here first in its own PR.
 
 A pager / walkie-talkie for your AI agents, on your watch.
 
-- Each agent you use (Claude, ChatGPT/Codex, Grok, OpenRouter models, OpenClaw, any MCP agent) is a **character** with its own face, voice and emotions. You swipe between them on the watch.
+- Each agent you use (Claude, ChatGPT/Codex, Gemini, Grok, OpenRouter models, OpenClaw, Hermes, any MCP agent) appears under **its own real name** as an animated badge with its own colours, voice and states. You turn the dial to switch between them on the watch. (Decided Dec 20: no invented characters; agent-chosen custom names are a later, detected feature.)
 - **You → agent:** hold to talk, release. The message goes out. The character shows it's working.
 - **Agent → you:** a notification arrives with the character's face. Tap play: you hear its voice reply while it animates, plus any visuals it sent. Reply the same way.
 - **Not** a live call. Asynchronous, like a pager. Live voice may come later.
@@ -133,7 +133,7 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
 
 Core emotion set every character must have: `idle, listening, thinking, talking, happy, sad, surprised, focused`. Characters may add more.
 
-Starter cast: one default character plus an **original** character per major provider. Our own names and art; no provider logos, product names as character names, or imitations of official voices. UI copy may say "works with ChatGPT".
+Agent badges: one per supported agent, shown under the product's real name (Claude, ChatGPT, Codex, Gemini, Grok, OpenRouter, OpenClaw, Hermes, Copilot) plus a generic `agent` default. Names are used only to identify the service the user connected. Badges are our own art (colour disc + name + animated state effects): no vendor logos or marks, no imitations of official voices, and docs say OpenComs is not affiliated with the vendors.
 
 ## 6. Pairing and onboarding
 

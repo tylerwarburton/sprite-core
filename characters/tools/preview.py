@@ -39,8 +39,7 @@ def watch_face(c, frame, label, size=360):
     img.alpha_composite(spr, ((size - spr.width) // 2, int(size * 0.13)))
     f1, f2 = font(int(size * 0.075)), font(int(size * 0.05))
     accent = tuple(int(c["accent"][i:i + 2], 16) for i in (1, 3, 5))
-    d.text((size / 2, size * 0.8), c["name"], fill=(255, 255, 255), font=f1, anchor="mm")
-    d.text((size / 2, size * 0.88), label, fill=accent, font=f2, anchor="mm")
+    d.text((size / 2, size * 0.84), label, fill=(200, 200, 210), font=f1, anchor="mm")
     return img
 
 
@@ -60,18 +59,20 @@ def main():
         d.text((pad_l + j * cell + cell / 2, pad_t / 2), e, fill=(200, 200, 210), font=font(18), anchor="mm")
     for r, cid in enumerate(ids):
         c, fr = frames(cid)
-        d.text((16, pad_t + r * cell + cell / 2 - 12), c["name"], fill=(255, 255, 255), font=font(24), anchor="lm")
-        d.text((16, pad_t + r * cell + cell / 2 + 16), c["fronts"], fill=(140, 140, 155), font=font(15), anchor="lm")
+        d.text((16, pad_t + r * cell + cell / 2 - 12), c["name"], fill=(255, 255, 255), font=font(22), anchor="lm")
+        d.text((16, pad_t + r * cell + cell / 2 + 16), c.get("vendor") or "any agent", fill=(140, 140, 155), font=font(15), anchor="lm")
         for j, e in enumerate(emos):
             f = fr[e][pick[e]].resize((cell, cell), Image.LANCZOS)
             sheet.paste(f, (pad_l + j * cell, pad_t + r * cell), f)
     sheet.save(os.path.join(outdir, "cast.png"), optimize=True)
 
     # lineup on watch faces (idle)
-    faces = [watch_face(frames(cid)[0], frames(cid)[1]["idle"][0], frames(cid)[0]["fronts"], 300) for cid in ids]
-    line = Image.new("RGB", (len(faces) * 310 + 10, 320), (12, 12, 18))
+    faces = [watch_face(frames(cid)[0], frames(cid)[1]["idle"][0], frames(cid)[0].get("vendor") or "any agent", 300) for cid in ids]
+    per = 5
+    rows = (len(faces) + per - 1) // per
+    line = Image.new("RGB", (per * 310 + 10, rows * 310 + 10), (12, 12, 18))
     for k, f in enumerate(faces):
-        line.paste(f, (10 + k * 310, 10), f)
+        line.paste(f, (10 + (k % per) * 310, 10 + (k // per) * 310), f)
     line.save(os.path.join(outdir, "lineup.png"), optimize=True)
 
     # per-character animated GIF on a watch face, cycling every emotion

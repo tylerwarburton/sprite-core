@@ -4,5 +4,5 @@
 - Work in one workstream from WORKSTREAMS.md per branch/PR. Keep PRs small.
 - Build against the protocol with mocks; do not wait for other components.
 - Every change ships with tests. Never skip or disable a test to get green.
-- No provider logos, trademarked names as character names, or imitations of official voices.
+- Agents appear under their real product names (Claude, ChatGPT, Gemini...), never invented characters. No vendor logos or marks, and no imitations of official voices.
 - No secrets in the repo. Provider keys live on the bridge host or the phone keystore only.

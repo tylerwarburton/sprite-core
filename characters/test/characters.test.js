@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CORE = ["idle", "listening", "thinking", "talking", "happy", "sad", "surprised", "focused"];
 const MARKERS = /<<<([a-z]+)(?:-\d+)?>>>/g;
-const BANNED_NAMES = /\b(claude|chatgpt|gpt|openai|grok|xai|gemini|openrouter|openclaw|copilot|siri|alexa)\b/i;
+const RETIRED = ["pip", "sage", "spark", "jinx", "atlas", "pinch"]; // invented cast, replaced by real agent names
 const MAX_SHEET_BYTES = 600 * 1024; // keep the Wear APK small
 
 const json = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
@@ -23,7 +23,7 @@ function pngInfo(path) {
 
 test("index lists a default and one character per day-one agent", () => {
   assert.ok(index.characters.includes(index.default));
-  for (const kind of ["any", "claude", "openai", "grok", "openrouter", "openclaw"]) {
+  for (const kind of ["any", "claude", "openai", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes"]) {
     assert.ok(index.characters.includes(index.fronts[kind]), `no character fronts ${kind}`);
   }
   assert.equal(new Set(index.characters).size, index.characters.length);
@@ -42,8 +42,10 @@ for (const id of index.characters) {
     assert.equal(index.fronts[c.fronts], id);
   });
 
-  test(`${id}: original name, not a product name`, () => {
-    assert.doesNotMatch(c.name, BANNED_NAMES);
+  test(`${id}: shown under the agent's own name, no invented persona`, () => {
+    assert.ok(!RETIRED.includes(c.id));
+    assert.match(c.behavior, new RegExp(`You are (${c.name}|the user's AI agent)\\b`));
+    assert.match(c.badge.colors[0], /^#[0-9A-F]{6}$/);
   });
 
   test(`${id}: has every core emotion with a sprite row`, () => {
@@ -94,6 +96,7 @@ for (const id of index.characters) {
   });
 }
 
-test("no stray character folders without an index entry", () => {
+test("index entries exist and retired characters are gone", () => {
   for (const id of index.characters) assert.ok(existsSync(join(ROOT, id, "character.json")));
+  for (const id of RETIRED) assert.ok(!existsSync(join(ROOT, id)), `${id} should be removed`);
 });

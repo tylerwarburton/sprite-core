@@ -1,20 +1,32 @@
 {
-  "version": 1,
-  "default": "pip",
+  "version": 2,
+  "default": "agent",
   "characters": [
-    "pip",
-    "sage",
-    "spark",
-    "jinx",
-    "atlas",
-    "pinch"
+    "claude",
+    "chatgpt",
+    "codex",
+    "gemini",
+    "grok",
+    "openrouter",
+    "openclaw",
+    "hermes",
+    "copilot",
+    "agent"
   ],
   "fronts": {
-    "any": "pip",
-    "claude": "sage",
-    "openai": "spark",
-    "grok": "jinx",
-    "openrouter": "atlas",
-    "openclaw": "pinch"
+    "claude": "claude",
+    "claude-code": "claude",
+    "openai": "chatgpt",
+    "chatgpt": "chatgpt",
+    "codex": "codex",
+    "gemini": "gemini",
+    "grok": "grok",
+    "openrouter": "openrouter",
+    "openclaw": "openclaw",
+    "hermes": "hermes",
+    "copilot": "copilot",
+    "any": "agent",
+    "computer": "agent",
+    "custom": "agent"
   }
 }
