@@ -105,3 +105,12 @@ describe("character assignment", () => {
     expect(adapters.map((a) => a.characterId)).toEqual(["atlas", "sage", "spark", "jinx", "pinch", "pip"]);
   });
 });
+
+describe("defaultCharactersDir", () => {
+  it("finds the repo characters when run from source outside the repo", async () => {
+    const { defaultCharactersDir, loadCharacters } = await import("../src/characters.js");
+    const dir = defaultCharactersDir("/definitely/not/a/repo");
+    expect(dir).toBeDefined();
+    expect(loadCharacters(dir).get("claude")?.behavior).toBeTruthy();
+  });
+});
