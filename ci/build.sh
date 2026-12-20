@@ -23,15 +23,19 @@ if [ "$gstatus" -ne 0 ]; then
 fi
 
 mkdir -p out
-cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk out/opencoms-phone.apk
-cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk out/opencoms-watch.apk
+ver="0.1.${GITHUB_RUN_NUMBER:-0}"
+cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk "out/opencoms-phone-v${ver}.apk"
+cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk "out/opencoms-watch-v${ver}.apk"
+# stable names too, for the installer script and bookmarks
+cp "out/opencoms-phone-v${ver}.apk" out/opencoms-phone.apk
+cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
 ls -la out
 
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GH_TOKEN:-}" ]; then
   gh release delete opencoms-dev --yes --cleanup-tag || true
-  gh release create opencoms-dev out/opencoms-phone.apk out/opencoms-watch.apk \
+  gh release create opencoms-dev out/*.apk \
     --prerelease --target "$GITHUB_SHA" \
-    --title "OpenComs dev build #${GITHUB_RUN_NUMBER}" \
+    --title "OpenComs v${ver}-dev" \
     --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
   echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/tag/opencoms-dev"
 fi
