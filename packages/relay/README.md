@@ -44,7 +44,7 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
    (bridge token) issues a new one.
 3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
    `devicePub` is required when `e=1`.
-4. The relay sends the bridge a cleartext `pair.joined` envelope `{deviceName, devicePub}`.
+4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.
 
 Every later call sends `Authorization: Bearer <token>`. The token decides the side
 (bridge or device). Devices must send `from: "phone"|"watch"`, the bridge `from: "bridge"`.
@@ -97,6 +97,6 @@ daily reach-out budget (default 10) shared by `notify_me` and `ask_me`.
 ### Additions to propose for packages/protocol
 
 These are used here and should move into the protocol package with W0:
-`pair.joined`, `agents.list.result`, `thread.new.result {thread, agent}`,
-`mood {emotion}` (from `set_mood`), `status.replyTo` and `msg.agent.replyTo`
-(the id of the `msg.user` being answered).
+`mood {emotion}` (from `set_mood`), the sealed body variant `x1s`, and an
+`agent` field on `thread.new.result`. Everything else follows packages/protocol
+(`status.ref` and `msg.agent.replyTo` = id of the `msg.user` being answered).

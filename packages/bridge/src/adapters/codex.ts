@@ -9,7 +9,7 @@ import type { CliOptions } from "./claude-code.js";
  */
 export class CodexAdapter implements Adapter {
   id = "codex";
-  kind = "codex";
+  kind = "openai";
   name = "Codex";
   characterId = "codex";
   private threads = new Map<string, string>();

@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
-import { validateEnvelope, type Envelope } from "./envelope.js";
+import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp.js";
 import { MemoryPusher, type Pusher } from "./push.js";
@@ -101,12 +101,9 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
       if (r === "bad-pair") return send(res, 404, { error: "unknown pairing" });
       if (r === "bad-code") return send(res, 403, { error: "pairing code is wrong, used, or expired; show a new QR" });
       log(`device "${r.name}" joined ${pairId}`);
-      // Tell the bridge (cleartext; contains only the device public key).
+      // Tell the bridge (cleartext pair.done from "relay"; contains only the device public key).
       const p = store.pairs.get(pairId)!;
-      hub.deliver(p, "bridge", {
-        v: 0, id: `pj_${r.createdAt}_${r.token.slice(2, 10)}`, ts: Date.now(), pair: pairId, from: "phone", type: "pair.joined",
-        body: { deviceName: r.name, devicePub: r.devicePub ?? null },
-      });
+      hub.deliver(p, "bridge", makeEnvelope({ pair: pairId, from: "relay", type: "pair.done", body: { deviceName: r.name, devicePub: r.devicePub ?? null } }));
       return send(res, 200, { deviceToken: r.token, pair: pairId, secure: p.secure, bridgePub: p.bridgePub ?? null });
     }
 

@@ -1,4 +1,4 @@
-import { generateKeyPair, makeEnvelope, type AgentInfo, type AgentMsgBody, type Envelope, type From, type KeyPair } from "@opencoms/relay";
+import { generateKeyPair, makeEnvelope, type AgentInfo, type AgentsListResultBody, type AgentMsgBody, type Envelope, type From, type KeyPair } from "@opencoms/relay";
 import { BodyCrypto, RelayLink } from "./link.js";
 
 export interface PairingInfo { relayUrl: string; pair: string; code: string; bridgePub?: string; secure: boolean }
@@ -94,7 +94,7 @@ export class DeviceClient {
 
   async agents(): Promise<AgentInfo[]> {
     await this.send("agents.list", {});
-    return (await this.next<AgentInfo[]>((e) => e.type === "agents.list.result")).body;
+    return (await this.next<AgentsListResultBody>((e) => e.type === "agents.list.result")).body.agents;
   }
 
   /** Send a message and wait for the agent's reply. */
