@@ -10,8 +10,9 @@ import { assignCharacters, loadCharacters } from "./characters.js";
 import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { createPair, lanAddress, newCode } from "./pairing.js";
+import { createPair, lanAddress, lanAddresses, newCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
+import { chooseRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
 import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
@@ -33,8 +34,8 @@ Usage
   npx opencoms reset            Forget the pairing
 
 Options
-  --relay <url>     Use a hosted relay (e.g. https://relay.example.com)
-  --local           Run the relay inside the bridge on your LAN (default if no relay set)
+  --relay <url>     Use your own relay (e.g. https://relay.example.com)
+  --local           Same-Wi-Fi mode: run the relay inside the bridge on your LAN
   --tunnel          Like --local, but reachable from anywhere over free HTTPS (needs cloudflared).
                     Also makes the MCP connector URL work in the Claude and ChatGPT apps.
   --port <n>        LAN relay port (default 8787)
@@ -86,7 +87,7 @@ const cmd = positionals[0] ?? "start";
 const log = (m: string) => console.log(`${new Date().toLocaleTimeString()}  ${m}`);
 
 function showQr(link: string) {
-  showPairing(link, { browser: !flags["no-browser"] });
+  showPairing(link, { browser: !flags["no-browser"], help: true });
 }
 
 // `npx opencoms accounts | head` closes stdout early: exit quietly instead of crashing.
@@ -162,22 +163,69 @@ async function main() {
   }
 }
 
+/** Windows: is our inbound firewall rule already there? (netsh exits 1 when it isn't) */
+async function hasFirewallRule(): Promise<boolean> {
+  const { run } = await import("./adapters/spawn.js");
+  const r = await run("netsh", ["advfirewall", "firewall", "show", "rule", "name=OpenComs"], { timeoutMs: 5000 }).catch(() => ({ code: 1, stdout: "" }));
+  return r.code === 0 && /OpenComs/.test(r.stdout);
+}
+
+/**
+ * Start the LAN relay on --port, or on 8787 and the next free port after it.
+ * A bridge that is already running holds its port; say so instead of crashing.
+ */
+async function startLocalRelay(host: string) {
+  const fixed = flags.port !== undefined;
+  const first = Number(flags.port ?? 8787);
+  for (let port = first; port < first + (fixed ? 1 : 10); port++) {
+    try {
+      return await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
+      const other = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+      if (port === first) {
+        log(
+          other
+            ? `Port ${port} is taken: another OpenComs bridge is already running (check your other terminal windows; Ctrl+C stops it).${fixed ? "" : " Using the next free port for this one."}`
+            : `Port ${port} is taken by another program.${fixed ? "" : " Using the next free port."}`,
+        );
+      }
+      if (fixed) throw new Error(`Port ${port} is in use. Stop the other program, or run without --port to pick a free one.`);
+    }
+  }
+  throw new Error(`Ports ${first}-${first + 9} are all in use. Close the other OpenComs windows, or pass --port <n>.`);
+}
+
 async function start(cfg: BridgeConfig) {
-  const local = flags.local || flags.tunnel || (!flags.relay && !cfg.relayUrl);
+  let choice = chooseRelay(flags, cfg.relayUrl);
+  if (choice.mode !== "local" && !(await relayReachable(choice.url))) {
+    if (choice.mode === "hosted") {
+      log(`Can't reach the OpenComs relay (${choice.url}) right now, so using same-Wi-Fi mode for this run.`);
+      choice = { mode: "local", tunnel: false };
+    } else {
+      log(`Can't reach ${choice.url}/healthz. Check the URL, or run with --local for same-Wi-Fi mode.`);
+    }
+  }
+  const local = choice.mode === "local";
   const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
-  let relayUrl = (flags.relay ?? cfg.relayUrl ?? "").replace(/\/$/, "");
+  let relayUrl = choice.mode === "local" ? "" : choice.url;
+  if (choice.mode === "hosted") log(`Using the OpenComs relay at ${relayUrl} (end-to-end encrypted; works on any network).`);
 
   if (local) {
-    const port = Number(flags.port ?? 8787);
     const host = flags.host ?? lanAddress();
-    const relay = await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
-    if (flags.tunnel) {
+    const relay = await startLocalRelay(host);
+    if (choice.mode === "local" && choice.tunnel) {
       const t = await startQuickTunnel(`http://127.0.0.1:${relay.port}`);
       relay.setPublicUrl(t.url);
       process.on("exit", () => t.child.kill());
       log(`Relay running on this computer, public at ${t.url} (works over mobile data too; new URL each run)`);
     } else {
       log(`LAN relay running at ${relay.url} (phone must be on the same Wi-Fi)`);
+      const others = lanAddresses().filter((ip) => ip !== host);
+      if (!flags.host && others.length) log(`Other addresses on this computer: ${others.join(", ")}. If the phone can't connect, rerun with --host <the one on your Wi-Fi>.`);
+      log(`Check from the phone: open ${relay.url}/healthz in its browser. If it doesn't load, the phone can't reach this computer.`);
+      if (process.platform === "win32" && !(await hasFirewallRule()))
+        log(`Windows Firewall: the rule Windows makes for Node.js when you click Allow often covers only Public networks, so a phone on your home (Private) Wi-Fi is still blocked. Fix it once in an admin terminal:\n  netsh advfirewall firewall add rule name="OpenComs" dir=in action=allow protocol=TCP localport=${relay.port}`);
     }
     relayUrl = relay.url;
   } else if (flags.relay) {
@@ -190,7 +238,8 @@ async function start(cfg: BridgeConfig) {
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl };
     saveConfig(cfg);
     showQr(p.link);
-  } else if (!cfg.pairing.deviceName) {
+  } else if (!cfg.pairing.deviceName || cmd === "setup") {
+    // setup always shows a code: the phone may have been reset or reinstalled
     showQr(await newCode(cfg.pairing, cfg.keys!.pub));
   }
   const pairing = cfg.pairing;

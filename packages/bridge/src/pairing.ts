@@ -25,9 +25,22 @@ export async function newCode(p: PairState, bridgePub?: string): Promise<string>
   return pairingUrl({ relayUrl: p.relayUrl, pair: p.pair, code: j.code, bridgePub, secure: p.secure });
 }
 
+const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|br-|veth|utun|tun|tap|wg|wireguard|pia|vpn|nord|proton|mullvad|expressvpn|openvpn|tailscale|zerotier|hamachi|loopback|bluetooth/i;
+
+/**
+ * This machine's LAN IPv4 addresses, best first: real Wi-Fi/Ethernet before
+ * virtual adapters (WSL, Hyper-V, Docker, VPNs), 192.168.x before 10.x before 172.16-31.x.
+ */
+export function lanAddresses(ifaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
+  const rank = (name: string, ip: string) =>
+    (VIRTUAL.test(name) ? 100 : 0) + (/^192\.168\./.test(ip) ? 0 : /^10\./.test(ip) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : /^169\.254\./.test(ip) ? 50 : 3) + (/wi-?fi|wlan|wl|en0/i.test(name) ? -0.5 : 0);
+  return Object.entries(ifaces)
+    .flatMap(([name, list]) => (list ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => ({ name, ip: a.address })))
+    .sort((a, b) => rank(a.name, a.ip) - rank(b.name, b.ip))
+    .map((a) => a.ip);
+}
+
 /** Best guess at this machine's LAN address, for --local mode. */
 export function lanAddress(): string {
-  const all = Object.values(networkInterfaces()).flat().filter((a) => a && a.family === "IPv4" && !a.internal);
-  const priv = all.find((a) => /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))/.test(a!.address));
-  return (priv ?? all[0])?.address ?? "127.0.0.1";
+  return lanAddresses()[0] ?? "127.0.0.1";
 }

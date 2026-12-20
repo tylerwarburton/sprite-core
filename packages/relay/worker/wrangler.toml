@@ -1,0 +1,19 @@
+# Hosted OpenComs relay on Cloudflare Workers + Durable Objects (one object per pairing).
+# Deploy: cd packages/relay/worker && npx wrangler deploy   (see docs/HOSTED_RELAY.md)
+name = "opencoms-relay"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "PAIRS"
+class_name = "PairRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PairRoom"]
+
+[vars]
+# "1" lets bridges create plaintext (e=0) pairings. Keep "0" on a public relay.
+ALLOW_INSECURE = "0"
+# Optional secret (not a var): `npx wrangler secret put FCM_SERVICE_ACCOUNT` with the Firebase service-account JSON.

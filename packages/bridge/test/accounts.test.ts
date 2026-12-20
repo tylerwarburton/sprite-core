@@ -186,3 +186,45 @@ describe("pairing QR page", () => {
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });
+
+describe("LAN address", () => {
+  it("prefers the real Wi-Fi address over WSL/Hyper-V/VPN adapters", async () => {
+    const { lanAddresses } = await import("../src/pairing.js");
+    const a = (address: string) => [{ address, family: "IPv4", internal: false, netmask: "", mac: "", cidr: null }] as any;
+    const ips = lanAddresses({
+      "vEthernet (WSL)": a("172.24.48.1"),
+      "Tailscale": a("100.64.0.2"),
+      "Wi-Fi": a("192.168.1.42"),
+      "Loopback": [{ address: "127.0.0.1", family: "IPv4", internal: true }] as any,
+      "Ethernet 3": a("10.0.0.7"),
+    });
+    expect(ips[0]).toBe("192.168.1.42");
+    expect(ips[1]).toBe("10.0.0.7");
+    expect(ips.indexOf("172.24.48.1")).toBeGreaterThan(1);
+    expect(ips).not.toContain("127.0.0.1");
+  });
+
+  it("skips a VPN adapter even when it is a 10.x address listed first (PIA on Windows)", async () => {
+    const { lanAddresses } = await import("../src/pairing.js");
+    const a = (address: string) => [{ address, family: "IPv4", internal: false, netmask: "", mac: "", cidr: null }] as any;
+    expect(lanAddresses({ wgpia0: a("10.125.2.63"), "Local Area Connection (PIA)": a("10.125.2.64"), Ethernet: a("192.168.1.228") })[0]).toBe("192.168.1.228");
+    expect(lanAddresses({ "PIA VPN": a("10.125.2.63"), "Ethernet 2": a("10.0.0.20") })[0]).toBe("10.0.0.20");
+  });
+
+  it("pair page includes phone-can't-connect help for LAN links", async () => {
+    const { writePairPage } = await import("../src/qr.js");
+    const { readFileSync } = await import("node:fs");
+    const html = readFileSync(writePairPage("opencoms://pair?r=http%3A%2F%2F192.168.1.5%3A8787&p=p_a&c=1&e=0", { help: true }), "utf8");
+    expect(html).toContain("http://192.168.1.5:8787/healthz");
+    expect(html).toContain("localport=8787");
+  });
+});
+
+describe("local relay port", () => {
+  it("a second relay on a busy port rejects with EADDRINUSE instead of crashing the process", async () => {
+    const { startRelay } = await import("@opencoms/relay");
+    const a = await startRelay({ port: 0, host: "127.0.0.1", allowInsecure: true, log: () => {} });
+    await expect(startRelay({ port: a.port, host: "127.0.0.1", allowInsecure: true, log: () => {} })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    await a.close?.();
+  });
+});
