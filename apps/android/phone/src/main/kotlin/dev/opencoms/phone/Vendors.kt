@@ -46,7 +46,7 @@ data class Vendor(
 
 object Vendors {
     val claude = Vendor(
-        "claude", "Claude", "Anthropic's Claude", "sage", ApiStyle.ANTHROPIC,
+        "claude", "Claude", "Anthropic's Claude", "claude", ApiStyle.ANTHROPIC,
         baseUrl = "https://api.anthropic.com/v1",
         keyUrl = "https://console.anthropic.com/settings/keys",
         keySteps = listOf("Sign in to the Claude Console (API billing is separate from a Claude.ai plan).", "Tap Create Key, name it OpenComs, copy it.", "Come back and paste it below."),
@@ -54,7 +54,7 @@ object Vendors {
         preferModels = listOf("sonnet", "haiku", "opus"),
     )
     val chatgpt = Vendor(
-        "chatgpt", "ChatGPT", "OpenAI models", "spark", ApiStyle.OPENAI_COMPAT,
+        "chatgpt", "ChatGPT", "OpenAI models", "chatgpt", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://api.openai.com/v1",
         keyUrl = "https://platform.openai.com/api-keys",
         keySteps = listOf("Sign in to the OpenAI platform (API billing is separate from ChatGPT Plus).", "Tap Create new secret key, copy it.", "Come back and paste it below."),
@@ -62,7 +62,7 @@ object Vendors {
         preferModels = listOf("gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
     )
     val gemini = Vendor(
-        "gemini", "Gemini", "Google's Gemini", "lumen", ApiStyle.OPENAI_COMPAT,
+        "gemini", "Gemini", "Google's Gemini", "gemini", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
         keyUrl = "https://aistudio.google.com/apikey",
         keySteps = listOf("Sign in to Google AI Studio with your Google account (free tier available).", "Tap Create API key, copy it.", "Come back and paste it below."),
@@ -70,7 +70,7 @@ object Vendors {
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
     )
     val grok = Vendor(
-        "grok", "Grok", "xAI's Grok", "jinx", ApiStyle.OPENAI_COMPAT,
+        "grok", "Grok", "xAI's Grok", "grok", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://api.x.ai/v1",
         keyUrl = "https://console.x.ai",
         keySteps = listOf("Sign in to the xAI console.", "Open API Keys, create a key, copy it.", "Come back and paste it below."),
@@ -78,7 +78,7 @@ object Vendors {
         preferModels = listOf("fast", "mini", "grok"),
     )
     val openrouter = Vendor(
-        "openrouter", "OpenRouter", "Hundreds of models with one key", "atlas", ApiStyle.OPENAI_COMPAT,
+        "openrouter", "OpenRouter", "Hundreds of models with one key", "openrouter", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://openrouter.ai/api/v1",
         keyUrl = "https://openrouter.ai/keys",
         keySteps = listOf("Sign in to OpenRouter.", "Tap Create Key, copy it.", "Come back and paste it below."),
@@ -86,14 +86,14 @@ object Vendors {
         defaultModel = "openrouter/auto",
     )
     val computer = Vendor(
-        "computer", "Other agents on my computer", "Anything the OpenComs bridge can run", "pinch", ApiStyle.COMPUTER,
+        "computer", "Other agents on my computer", "Anything the OpenComs bridge can run", "agent", ApiStyle.COMPUTER,
     )
-    val claudeCode = Vendor("claude-code", "Claude Code", "Runs on your computer, uses your Claude login", "sage", ApiStyle.COMPUTER)
-    val codex = Vendor("codex", "Codex", "Runs on your computer, uses your ChatGPT login", "spark", ApiStyle.COMPUTER)
-    val openclaw = Vendor("openclaw", "OpenClaw", "Your OpenClaw gateway", "pinch", ApiStyle.COMPUTER)
-    val hermes = Vendor("hermes", "Hermes Agent", "Runs on your computer", "pinch", ApiStyle.COMPUTER)
+    val claudeCode = Vendor("claude-code", "Claude Code", "Runs on your computer, uses your Claude login", "claude", ApiStyle.COMPUTER)
+    val codex = Vendor("codex", "Codex", "Runs on your computer, uses your ChatGPT login", "codex", ApiStyle.COMPUTER)
+    val openclaw = Vendor("openclaw", "OpenClaw", "Your OpenClaw gateway", "openclaw", ApiStyle.COMPUTER)
+    val hermes = Vendor("hermes", "Hermes Agent", "Runs on your computer", "hermes", ApiStyle.COMPUTER)
     val copilot = Vendor(
-        "copilot", "Microsoft Copilot", "Coming soon", "pip", ApiStyle.SOON,
+        "copilot", "Microsoft Copilot", "Coming soon", "copilot", ApiStyle.SOON,
     )
 
     val all = listOf(claude, chatgpt, gemini, grok, openrouter, claudeCode, codex, openclaw, hermes, computer, copilot)
