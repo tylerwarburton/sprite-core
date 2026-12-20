@@ -32,11 +32,22 @@ cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
 ls -la out
 
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GH_TOKEN:-}" ]; then
-  gh release delete opencoms-dev --yes --cleanup-tag || true
-  gh release create opencoms-dev out/*.apk \
-    --prerelease --target "$GITHUB_SHA" \
-    --title "OpenComs v${ver}-dev" \
-    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
+  # Builds from several branches can publish at once and delete each other's
+  # draft mid-upload (HTTP 404). Retry a few times before calling it a failure.
+  published=0
+  for attempt in 1 2 3; do
+    gh release delete opencoms-dev --yes --cleanup-tag || true
+    if gh release create opencoms-dev out/*.apk \
+      --prerelease --target "$GITHUB_SHA" \
+      --title "OpenComs v${ver}-dev" \
+      --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md"; then
+      published=1
+      break
+    fi
+    echo "release upload failed (attempt ${attempt}), retrying"
+    sleep $((attempt * 15))
+  done
+  [ "$published" = 1 ] || status=1
   echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/tag/opencoms-dev"
 fi
 exit $status
