@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "default": "pip",
+  "characters": [
+    "pip",
+    "sage",
+    "spark",
+    "jinx",
+    "atlas",
+    "pinch"
+  ],
+  "fronts": {
+    "any": "pip",
+    "claude": "sage",
+    "openai": "spark",
+    "grok": "jinx",
+    "openrouter": "atlas",
+    "openclaw": "pinch"
+  }
+}
