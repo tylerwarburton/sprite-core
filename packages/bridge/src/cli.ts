@@ -24,7 +24,7 @@ Usage
   npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink chatgpt   Remove the ChatGPT sign-in (also disconnect it in ChatGPT settings)
-  npx opencoms [start]          Pair (QR) and run. With no relay configured, runs a relay on your LAN.
+  npx opencoms [start]          Pair (QR) and run, through the OpenComs relay (any network). --local for same-Wi-Fi.
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms say "text"       Send a message to your wrist
   npx opencoms ask "question" [--options "Yes,No"]
