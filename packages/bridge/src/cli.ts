@@ -195,7 +195,8 @@ async function start(cfg: BridgeConfig) {
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl };
     saveConfig(cfg);
     showQr(p.link);
-  } else if (!cfg.pairing.deviceName) {
+  } else if (!cfg.pairing.deviceName || cmd === "setup") {
+    // setup always shows a code: the phone may have been reset or reinstalled
     showQr(await newCode(cfg.pairing, cfg.keys!.pub));
   }
   const pairing = cfg.pairing;
