@@ -64,6 +64,92 @@ class Hub(private val context: Context) {
 
     val tts = Speaker(context)
 
+    /** Agents the paired bridge reported (agents.list.result). */
+    private val _agents = MutableStateFlow<List<AgentInfo>>(emptyList())
+    val agents: StateFlow<List<AgentInfo>> = _agents.asStateFlow()
+
+    private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
+
+    val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
+
+    init {
+        relay.start()
+        if (relay.state.value != RelayState.UNPAIRED) scope.launch { requestAgents() }
+    }
+
+    suspend fun pairWith(link: String): Result<Unit> {
+        val parsed = runCatching { PairingLink.parse(link) }.getOrElse { return Result.failure(it) }
+        return relay.claim(parsed).onSuccess { requestAgents() }
+    }
+
+    fun unpair() {
+        relay.unpair()
+        _agents.value = emptyList()
+    }
+
+    private suspend fun requestAgents() {
+        val p = relay.pair ?: return
+        relay.send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.PHONE, pair = p))
+    }
+
+    /** The bridge agent wearing this character, if a computer is paired. */
+    fun relayAgentFor(characterId: String): AgentInfo? {
+        if (relay.state.value == RelayState.UNPAIRED) return null
+        val list = _agents.value
+        return list.firstOrNull { it.characterId == characterId && it.online }
+            ?: list.firstOrNull { it.online && Cast.forKind(it.kind).id == characterId }
+    }
+
+    private fun characterForAgent(agentId: String?): String {
+        val a = _agents.value.firstOrNull { it.id == agentId } ?: return Cast.byId(agentId).id
+        return Cast.all.firstOrNull { it.id == a.characterId }?.id ?: Cast.forKind(a.kind).id
+    }
+
+    fun brainLabel(characterId: String): String =
+        relayAgentFor(characterId)?.let { "computer: ${it.name}" } ?: backendFor(characterId).label
+
+    private fun onRelayEnvelope(env: Envelope) {
+        when (env.type) {
+            Types.AGENTS_LIST_RESULT -> {
+                _agents.value = env.bodyAs<AgentsListResultBody>().agents
+                scope.launch { sendToWatch(agentsForWatch(), null) }
+            }
+            "pair.done", "pair.joined" -> scope.launch { requestAgents() }
+            Types.STATUS -> {
+                val s = env.bodyAs<StatusBody>()
+                val p = s.about?.let { pending[it] } ?: return
+                if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
+            }
+            Types.MSG_AGENT -> {
+                val body = env.bodyAs<MsgAgentBody>()
+                val p = body.replyTo?.let { pending.remove(it) }
+                val character = p?.character ?: characterForAgent(env.agent)
+                if (p != null) _busy.update { it - character }
+                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                val out = env.copy(agent = character, from = Senders.PHONE)
+                if (p == null || p.fromWatch) scope.launch { sendToWatch(out, p?.sourceNode) } else tts.speak(body, Cast.byId(character))
+            }
+            Types.ASK -> {
+                val a = env.bodyAs<dev.opencoms.protocol.AskBody>()
+                val character = characterForAgent(env.agent)
+                val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
+                val body = Emotions.reply("<<<surprised>>> $text")
+                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null) }
+            }
+            else -> Log.i(TAG, "relay: ignoring ${env.type}")
+        }
+    }
+
+    private fun agentsForWatch(): Envelope {
+        val agents = Cast.all.map {
+            val relayAgent = relayAgentFor(it.id)
+            AgentInfo(id = it.id, name = it.name, kind = relayAgent?.kind ?: backendFor(it.id).kind, characterId = it.id, online = true)
+        }
+        return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
+    }
+
     fun setOpenRouter(key: String, model: String) {
         prefs.edit().putString(KEY_OR, key.trim()).putString(KEY_MODEL, model.trim().ifBlank { DEFAULT_MODEL }).apply()
         _openRouterKey.value = key.trim()
@@ -113,11 +199,8 @@ class Hub(private val context: Context) {
         when (env.type) {
             Types.MSG_USER -> onUserMessage(env, sourceNode)
             Types.AGENTS_LIST -> scope.launch {
-                val agents = Cast.all.map {
-                    val b = backendFor(it.id)
-                    AgentInfo(id = it.id, name = it.name, kind = b.kind, characterId = it.id, online = true)
-                }
-                sendToWatch(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE), sourceNode)
+                if (relay.state.value != RelayState.UNPAIRED) requestAgents()
+                sendToWatch(agentsForWatch(), sourceNode)
             }
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
@@ -127,13 +210,21 @@ class Hub(private val context: Context) {
     }
 
     private fun onUserMessage(env: Envelope, sourceNode: String?) {
-        val agentId = env.agent ?: Cast.default.id
+        val agentId = Cast.byId(env.agent).id
         val text = env.bodyAs<MsgUserBody>().text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
         val history = _items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
         addItem(ChatItem(env.id, agentId, true, text, env.from))
         _busy.update { it + agentId }
         scope.launch {
+            val relayAgent = relayAgentFor(agentId)
+            val relayPair = relay.pair
+            if (relayAgent != null && relayPair != null) {
+                pending[env.id] = Pending(agentId, sourceNode, fromWatch)
+                // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
+                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
+                pending.remove(env.id)
+            }
             if (fromWatch) {
                 sendToWatch(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 sendToWatch(status(agentId, StatusStates.THINKING, env.id), sourceNode)

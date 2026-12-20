@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -61,14 +65,22 @@ private val Card = Color(0xFF1A1F27)
 private val Muted = Color(0xFF8B95A5)
 
 class MainActivity : ComponentActivity() {
+    private val pairLink = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hub = (application as OpenComsApp).hub
+        pairLink.value = intent?.dataString?.takeIf { it.startsWith("opencoms://") }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Bg)) {
-                Surface(Modifier.fillMaxSize(), color = Bg) { PhoneScreen(hub) }
+                Surface(Modifier.fillMaxSize(), color = Bg) { PhoneScreen(hub, pairLink.value) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.dataString?.takeIf { it.startsWith("opencoms://") }?.let { pairLink.value = it }
     }
 
     override fun onResume() {
@@ -78,7 +90,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PhoneScreen(hub: Hub) {
+fun PhoneScreen(hub: Hub, incomingPairLink: String? = null) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
@@ -86,6 +98,7 @@ fun PhoneScreen(hub: Hub) {
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf(Cast.default.id) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(incomingPairLink) { if (incomingPairLink != null) showSettings = true }
     val character = Cast.byId(selected)
     val emotion = when {
         playing?.agent == selected -> playing?.emotion ?: "talking"
@@ -101,13 +114,16 @@ fun PhoneScreen(hub: Hub) {
         WatchBanner(watch, onRefresh = hub::refreshWatch)
 
         if (showSettings) {
-            SettingsCard(hub, key)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                ComputerCard(hub, incomingPairLink)
+                SettingsCard(hub, key)
+            }
             return@Column
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
             items(Cast.all) { c ->
-                CharacterChip(c, c.id == selected, hub.backendFor(c.id).label) { selected = c.id }
+                CharacterChip(c, c.id == selected, hub.brainLabel(c.id)) { selected = c.id }
             }
         }
 
@@ -118,7 +134,7 @@ fun PhoneScreen(hub: Hub) {
                 Text(character.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text(character.bio, color = Muted, fontSize = 13.sp)
                 Text(
-                    "Brain: " + hub.backendFor(character.id).label + if (selected in busy) "  ·  thinking…" else "",
+                    "Brain: " + hub.brainLabel(character.id) + if (selected in busy) "  ·  thinking…" else "",
                     color = Color(character.accent), fontSize = 12.sp,
                 )
             }
@@ -242,5 +258,61 @@ private fun SettingsCard(hub: Hub, currentKey: String) {
             OutlinedButton(onClick = { key = ""; hub.setOpenRouter("", model) }) { Text("Use demo brains") }
         }
         Text("The key stays on this phone.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun ComputerCard(hub: Hub, incoming: String?) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    val relayError by hub.relay.error.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    var link by remember(incoming) { mutableStateOf(incoming.orEmpty()) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val connect: () -> Unit = {
+        working = true
+        result = null
+        scope.launch {
+            result = hub.pairWith(link).fold({ "Paired! Your computer's agents will show up in a moment." }, { it.message ?: "Pairing failed" })
+            working = false
+        }
+    }
+    LaunchedEffect(incoming) { if (incoming != null && state == RelayState.UNPAIRED) connect() }
+
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp)) {
+        Text("Connect your computer", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        val (label, color) = when (state) {
+            RelayState.UNPAIRED -> "Not paired" to Muted
+            RelayState.CONNECTING -> "Connecting to ${hub.relay.relayUrl}…" to Color(0xFFF6AD55)
+            RelayState.ONLINE -> "Connected to ${hub.relay.relayUrl}" to Color(0xFF68D391)
+            RelayState.OFFLINE -> (relayError ?: "Offline") to Color(0xFFFC8181)
+        }
+        Text(label, color = color, fontSize = 13.sp)
+        if (state == RelayState.UNPAIRED) {
+            Text(
+                "On your computer run `npx opencoms --local` (or `node packages/bridge/dist/cli.js` from the repo). " +
+                    "Scan its QR code with your phone camera, or paste the opencoms://pair link here.",
+                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+            )
+            OutlinedTextField(
+                value = link, onValueChange = { link = it }, label = { Text("opencoms://pair?…") },
+                singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            Button(onClick = connect, enabled = !working && link.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) {
+                Text(if (working) "Pairing…" else "Pair")
+            }
+        } else {
+            if (agents.isNotEmpty()) {
+                Text("Agents on your computer:", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                agents.forEach { a ->
+                    val c = Cast.forKind(a.kind).takeIf { _ -> Cast.all.none { it.id == a.characterId } } ?: Cast.byId(a.characterId)
+                    Text("• ${a.name} as ${c.name}" + if (a.online) "" else " (offline)", color = Muted, fontSize = 13.sp)
+                }
+            }
+            OutlinedButton(onClick = { hub.unpair() }, modifier = Modifier.padding(top = 8.dp)) { Text("Unpair") }
+        }
+        result?.let { Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
     }
 }
