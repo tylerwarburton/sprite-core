@@ -36,22 +36,28 @@ The computer has to be on for these (the CLIs run there). Details and sources:
 npx opencoms                            # from this repo: pnpm --filter opencoms dev
 ```
 
-With no relay configured it starts a relay inside the bridge on your LAN
-(port 8787), prints a QR, and waits. Scan it with the phone app on the same
-Wi-Fi. The same QR also opens as a page in your browser (`~/.opencoms/pair.html`,
-skip with `--no-browser`) in case your terminal cuts it off, and the link is
-printed for pasting. No phone app yet? Pair a terminal stand-in instead:
+It connects out to the OpenComs relay (hosted by the project on Cloudflare,
+end-to-end encrypted), prints a QR, and waits. Scan it with the phone app. The
+phone and computer don't need the same Wi-Fi, and nothing needs opening in a
+firewall or router. The same QR also opens as a page in your browser
+(`~/.opencoms/pair.html`, skip with `--no-browser`) in case your terminal cuts
+it off, and the link is printed for pasting. No phone app yet? Pair a terminal
+stand-in instead:
 
 ```bash
 npx opencoms simulate 'opencoms://pair?...'    # the link printed under the QR
 ```
 
-Away from home Wi-Fi: `npx opencoms --tunnel` publishes the built-in relay over
-free HTTPS with a Cloudflare quick tunnel (install `cloudflared` first).
+Other ways to connect:
 
-Hosted relay: `npx opencoms --relay https://relay.example.com` (end-to-end
-encrypted by default). LAN pairings are plaintext until the phone app ships
-encryption; add `--e2e` to force it.
+- `npx opencoms --local`: same-Wi-Fi mode. The relay runs inside the bridge on
+  port 8787 and the phone connects to your computer directly (plaintext unless
+  `--e2e`). This is also the automatic fallback if the hosted relay can't be
+  reached.
+- `npx opencoms --relay https://relay.example.com`: your own relay
+  (packages/relay). `OPENCOMS_RELAY=<url>` changes the default.
+- `npx opencoms --tunnel`: the built-in relay over a Cloudflare quick tunnel
+  (install `cloudflared`; the URL changes every run).
 
 ## Agents (found automatically, in this order)
 
