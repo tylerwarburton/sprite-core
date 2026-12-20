@@ -78,7 +78,12 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 put("code", link.code)
                 put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}")
             }.toString()
-            val (code, text) = http("POST", "${link.relayUrl}/v0/pairs/${link.pair}/claim", body, auth = null)
+            val (code, text) = try {
+                http("POST", "${link.relayUrl}/v0/pairs/${link.pair}/claim", body, auth = null)
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "claim failed", e)
+                error(unreachable(link.relayUrl, e))
+            }
             val resp = runCatching { Protocol.json.decodeFromString(ClaimResp.serializer(), text) }.getOrNull()
             val tok = resp?.deviceToken
             if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
@@ -87,6 +92,20 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             _state.value = RelayState.CONNECTING
             poller?.cancel()
             poller = scope.launch(Dispatchers.IO) { pollLoop() }
+        }
+    }
+
+    /** Plain-words reason the phone couldn't reach the computer. */
+    private fun unreachable(url: String, e: Exception): String {
+        val host = runCatching { URL(url).let { "${it.host}:${it.port}" } }.getOrDefault(url)
+        val lan = Regex("^http://(10\\.|192\\.168\\.|172\\.)").containsMatchIn(url)
+        return when {
+            !lan -> "Can't reach $host (${e.javaClass.simpleName}). Is the command still running?"
+            e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException ->
+                "Can't reach your computer at $host. Put both on the same Wi-Fi, and on Windows allow Node.js through the firewall (Private networks)."
+            e is java.net.ConnectException ->
+                "Your computer at $host refused the connection. Is the command still running? If it shows a different address, scan the new code."
+            else -> "Can't reach your computer at $host: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 
