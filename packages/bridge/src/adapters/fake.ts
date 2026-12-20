@@ -2,7 +2,7 @@ import type { Adapter, AgentTurn } from "./types.js";
 
 /** Deterministic agent for tests and demos: echoes with an emotion marker. */
 export class FakeAdapter implements Adapter {
-  kind = "fake";
+  kind = "mock";
   name: string;
   characterId: string;
   turns: AgentTurn[] = [];

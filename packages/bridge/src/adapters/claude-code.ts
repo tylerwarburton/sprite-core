@@ -10,7 +10,7 @@ export interface CliOptions { cwd?: string; bin?: string; timeoutMs?: number; ru
  */
 export class ClaudeCodeAdapter implements Adapter {
   id = "claude-code";
-  kind = "claude-code";
+  kind = "claude";
   name = "Claude Code";
   characterId = "claude-code";
   private sessions = new Map<string, string>();

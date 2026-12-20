@@ -100,7 +100,7 @@ describe("pairing", () => {
   it("tells the bridge when a device joins", async () => {
     const p = await pairUp();
     const b = openWs(p.bridgeToken);
-    const joined = await b.next((m) => m.type === "pair.joined");
+    const joined = await b.next((m) => m.type === "pair.done");
     expect(joined.body.deviceName).toBe("test phone");
     b.ws.close();
   });

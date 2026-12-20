@@ -22,6 +22,17 @@ fly launch --config packages/relay/fly.toml       # Fly.io
 Most people never run this by hand: `npx opencoms` with no relay set starts one
 inside the bridge on your LAN.
 
+### Getting a public relay today
+
+| option | cost | good for |
+|---|---|---|
+| `npx opencoms --tunnel` | free, no account | Relay runs on your computer, published over HTTPS by a Cloudflare quick tunnel (`cloudflared` must be installed). Phone works off Wi-Fi, and the MCP URL works in the Claude/ChatGPT apps. URL changes every run, so you re-scan the QR after a restart. |
+| Fly.io (`fly.toml` here) | about $2-3/month for one always-on small machine | A permanent `https://<app>.fly.dev` relay with a volume for `DATA_FILE`. Set `PUBLIC_URL` and the FCM secret with `fly secrets set`. |
+| Any VPS / home server with Docker | your box | `docker run -p 8787:8787 -e PUBLIC_URL=https://... -v relay:/data -e DATA_FILE=/data/relay.json opencoms-relay` behind any HTTPS reverse proxy. |
+
+Avoid hosts that sleep idle services (e.g. free web tiers that spin down): the
+bridge keeps a WebSocket open and a sleeping relay can't send pushes.
+
 | env | meaning |
 |---|---|
 | `PORT`, `HOST` | listen address (default `0.0.0.0:8787`) |
@@ -44,7 +55,7 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
    (bridge token) issues a new one.
 3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
    `devicePub` is required when `e=1`.
-4. The relay sends the bridge a cleartext `pair.joined` envelope `{deviceName, devicePub}`.
+4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.
 
 Every later call sends `Authorization: Bearer <token>`. The token decides the side
 (bridge or device). Devices must send `from: "phone"|"watch"`, the bridge `from: "bridge"`.
@@ -97,6 +108,6 @@ daily reach-out budget (default 10) shared by `notify_me` and `ask_me`.
 ### Additions to propose for packages/protocol
 
 These are used here and should move into the protocol package with W0:
-`pair.joined`, `agents.list.result`, `thread.new.result {thread, agent}`,
-`mood {emotion}` (from `set_mood`), `status.replyTo` and `msg.agent.replyTo`
-(the id of the `msg.user` being answered).
+`mood {emotion}` (from `set_mood`), the sealed body variant `x1s`, and an
+`agent` field on `thread.new.result`. Everything else follows packages/protocol
+(`status.ref` and `msg.agent.replyTo` = id of the `msg.user` being answered).

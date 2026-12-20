@@ -74,7 +74,7 @@ export class Bridge {
   }
 
   async handle(raw: Envelope) {
-    if (raw.type === "pair.joined") {
+    if (raw.type === "pair.done" && raw.from === "relay") {
       const b = raw.body as { deviceName: string; devicePub: string | null };
       if (b.devicePub) this.o.crypto.setPeer(b.devicePub);
       this.log(`device paired: ${b.deviceName}`);
@@ -90,7 +90,7 @@ export class Bridge {
     }
     switch (env.type) {
       case "agents.list":
-        await this.send("agents.list.result", this.agents());
+        await this.send("agents.list.result", { agents: this.agents() });
         return;
       case "thread.new": {
         const agent = (env.body as { agent?: string })?.agent ?? env.agent;
@@ -113,7 +113,7 @@ export class Bridge {
   private async onUserMessage(env: Envelope<UserMsgBody>) {
     const agentId = env.agent ?? this.o.defaultAgent ?? this.o.adapters[0]?.id;
     const thread = env.thread ?? `t_${agentId}`;
-    const status = (s: StatusBody) => this.send("status", { ...s, replyTo: env.id }, { agent: agentId, thread }).catch(() => {});
+    const status = (s: StatusBody) => this.send("status", { ...s, ref: env.id }, { agent: agentId, thread }).catch(() => {});
     await status({ state: "received" }); // SPEC: within 1 s
     const adapter = this.o.adapters.find((a) => a.id === agentId);
     const text = env.body?.text?.trim();

@@ -11,6 +11,7 @@ import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from ".
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, newCode } from "./pairing.js";
+import { startQuickTunnel } from "./tunnel.js";
 
 const HELP = `OpenComs bridge: your AI agents on your watch.
 
@@ -27,6 +28,8 @@ Usage
 Options
   --relay <url>     Use a hosted relay (e.g. https://relay.example.com)
   --local           Run the relay inside the bridge on your LAN (default if no relay set)
+  --tunnel          Like --local, but reachable from anywhere over free HTTPS (needs cloudflared).
+                    Also makes the MCP connector URL work in the Claude and ChatGPT apps.
   --port <n>        LAN relay port (default 8787)
   --host <ip>       Address to advertise in the QR (default: your LAN IP)
   --e2e / --no-e2e  End-to-end encryption (default: on for hosted relays, off for --local)
@@ -47,6 +50,7 @@ const { values: flags, positionals } = parseArgs({
   options: {
     relay: { type: "string" },
     local: { type: "boolean" },
+    tunnel: { type: "boolean" },
     port: { type: "string" },
     host: { type: "string" },
     e2e: { type: "boolean" },
@@ -110,7 +114,7 @@ async function main() {
 }
 
 async function start(cfg: BridgeConfig) {
-  const local = flags.local || (!flags.relay && !cfg.relayUrl);
+  const local = flags.local || flags.tunnel || (!flags.relay && !cfg.relayUrl);
   const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
   let relayUrl = (flags.relay ?? cfg.relayUrl ?? "").replace(/\/$/, "");
 
@@ -118,8 +122,15 @@ async function start(cfg: BridgeConfig) {
     const port = Number(flags.port ?? 8787);
     const host = flags.host ?? lanAddress();
     const relay = await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
+    if (flags.tunnel) {
+      const t = await startQuickTunnel(`http://127.0.0.1:${relay.port}`);
+      relay.setPublicUrl(t.url);
+      process.on("exit", () => t.child.kill());
+      log(`Relay running on this computer, public at ${t.url} (works over mobile data too; new URL each run)`);
+    } else {
+      log(`LAN relay running at ${relay.url} (phone must be on the same Wi-Fi)`);
+    }
     relayUrl = relay.url;
-    log(`LAN relay running at ${relayUrl} (phone must be on the same Wi-Fi)`);
   } else if (flags.relay) {
     cfg.relayUrl = relayUrl;
   }

@@ -6,8 +6,8 @@
  */
 import { randomBytes } from "node:crypto";
 
-export type From = "phone" | "watch" | "bridge" | "mcp";
-export const FROM_VALUES: readonly From[] = ["phone", "watch", "bridge", "mcp"];
+export type From = "phone" | "watch" | "bridge" | "mcp" | "relay";
+export const FROM_VALUES: readonly From[] = ["phone", "watch", "bridge", "mcp", "relay"];
 
 export interface Envelope<B = unknown> {
   v: 0;
@@ -44,8 +44,11 @@ export const MAX_ENVELOPE_BYTES = 256 * 1024;
 
 // ---- body shapes (cleartext) ----
 export type AgentState = "received" | "thinking" | "working" | "done" | "error";
-export interface StatusBody { state: AgentState; note?: string }
+/** `ref` = id of the envelope this status refers to (the msg.user being handled). */
+export interface StatusBody { state: AgentState; note?: string; ref?: string }
+/** kind: claude | openai | grok | openrouter | openclaw | mcp | mock */
 export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean }
+export interface AgentsListResultBody { agents: AgentInfo[] }
 export interface AudioRef { mime: string; b64?: string; ref?: string }
 export interface UserMsgBody { text?: string; audio?: AudioRef; replyTo?: string }
 export interface Segment { text: string; emotion?: string; audio?: AudioRef }
@@ -84,7 +87,7 @@ export function validateEnvelope(x: unknown): string | null {
   if (typeof e.id !== "string" || e.id.length < 1 || e.id.length > 64) return "id must be a string (1-64 chars)";
   if (typeof e.ts !== "number" || !Number.isFinite(e.ts)) return "ts must be a number";
   if (typeof e.pair !== "string" || !e.pair) return "pair must be a string";
-  if (typeof e.from !== "string" || !FROM_VALUES.includes(e.from as From)) return "from must be phone|watch|bridge|mcp";
+  if (typeof e.from !== "string" || !FROM_VALUES.includes(e.from as From)) return "from must be phone|watch|bridge|mcp|relay";
   if (typeof e.type !== "string" || !e.type) return "type must be a string";
   if (e.agent !== undefined && typeof e.agent !== "string") return "agent must be a string";
   if (e.thread !== undefined && typeof e.thread !== "string") return "thread must be a string";

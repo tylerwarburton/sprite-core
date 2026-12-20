@@ -18,6 +18,9 @@ Wi-Fi. No phone app yet? Pair a terminal stand-in instead:
 npx opencoms simulate 'opencoms://pair?...'    # the link printed under the QR
 ```
 
+Away from home Wi-Fi: `npx opencoms --tunnel` publishes the built-in relay over
+free HTTPS with a Cloudflare quick tunnel (install `cloudflared` first).
+
 Hosted relay: `npx opencoms --relay https://relay.example.com` (end-to-end
 encrypted by default). LAN pairings are plaintext until the phone app ships
 encryption; add `--e2e` to force it.

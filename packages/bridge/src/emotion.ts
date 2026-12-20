@@ -16,7 +16,7 @@ export function parseEmotions(raw: string): { text: string; segments: Segment[] 
   };
   for (const m of raw.matchAll(MARKER)) {
     push(raw.slice(last, m.index));
-    emotion = m[1]!.toLowerCase();
+    emotion = m[1]!.toLowerCase().replace(/-/g, "_");
     last = m.index! + m[0].length;
   }
   push(raw.slice(last));

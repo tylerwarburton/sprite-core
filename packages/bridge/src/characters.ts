@@ -21,8 +21,9 @@ export function loadCharacters(dir?: string): Map<string, CharacterLite> {
 
 /** Provider names a character may use in `fronts` for each adapter kind. */
 const FRONTS_ALIASES: Record<string, string[]> = {
-  "claude-code": ["claude", "anthropic"],
-  codex: ["openai", "chatgpt"],
+  claude: ["claude-code", "anthropic"],
+  openai: ["codex", "chatgpt"],
+  mock: ["echo"],
   grok: ["xai"],
 };
 
