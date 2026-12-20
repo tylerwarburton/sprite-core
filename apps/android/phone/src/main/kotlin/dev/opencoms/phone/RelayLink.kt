@@ -169,7 +169,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             val url = relayUrl ?: return
             val p = pair ?: return
             if (wsFails < 2) {
-                when (val r = runSocket(url)) {
+                val r = runSocket(url)
+                when (r) {
                     SocketEnd.FORGOTTEN -> {
                         _error.value = "The relay forgot this phone. Pair again."
                         _state.value = RelayState.OFFLINE
