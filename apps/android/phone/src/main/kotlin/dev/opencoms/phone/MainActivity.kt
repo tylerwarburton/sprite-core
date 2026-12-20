@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -140,6 +141,10 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+        Text(
+            "v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        )
         when (val s = screen) {
             Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
             Screen.Pick -> PickScreen(hub) { screen = Screen.First }
@@ -173,7 +178,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
 @Composable
 private fun WelcomeScreen(onStart: () -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        CharacterFace(Cast.default, "happy", Modifier.size(140.dp))
+        AiBadge(dev.opencoms.protocol.AiBrand("app", "OpenComs", 0xFF7DD3FC), "idle", Modifier.size(140.dp))
         Spacer(Modifier.height(16.dp))
         Text("OpenComs", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -249,7 +254,7 @@ private fun SetupScreen(hub: Hub, v: Vendor, pairLink: String?, onPairLinkUsed: 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CharacterFace(Cast.byId(v.characterId), if (connectedModel != null) "happy" else "idle", Modifier.size(64.dp))
+            AiBadge(Brands.of(v.id), if (connectedModel != null) "happy" else "idle", Modifier.size(64.dp))
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("Connect ${v.name}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -350,7 +355,7 @@ private fun ComputerSetup(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Uni
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CharacterFace(Cast.byId(Vendors.computer.characterId), if (state == RelayState.ONLINE) "happy" else "focused", Modifier.size(64.dp))
+            AiBadge(Brands.of("computer"), if (state == RelayState.CONNECTING) "thinking" else "idle", Modifier.size(64.dp))
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("Connect your computer", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -460,7 +465,7 @@ private fun WatchScreen(hub: Hub, finishLabel: String, onFinish: () -> Unit) {
                     Text("Open OpenComs on your watch. Turn the dial to pick who to talk to, hold the button, talk, let go.", color = Muted, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
-                        hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.characterId, it.name) }
+                        hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
                         sent = true
                     }) { Text(if (sent) "Sent! Check your watch" else "Send a hello to my watch") }
                 }
@@ -504,11 +509,12 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     val contacts = remember(conns, agents, relayState) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    val contact = contacts.firstOrNull { it.characterId == selected } ?: contacts.first()
-    val character = Cast.byId(contact.characterId)
+    val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
+    val character = Cast.byId(contact.id)
+    val brand = Brands.of(contact.kind, contact.name)
     val emotion = when {
-        playing?.agent == contact.characterId -> playing?.emotion ?: "talking"
-        contact.characterId in busy -> "thinking"
+        playing?.agent == contact.id -> playing?.emotion ?: "talking"
+        contact.id in busy -> "thinking"
         else -> "idle"
     }
 
@@ -525,15 +531,15 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
     }
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-        items(contacts, key = { it.characterId }) { c ->
-            val ch = Cast.byId(c.characterId)
-            val on = c.characterId == contact.characterId
+        items(contacts, key = { it.id }) { c ->
+            val b = Brands.of(c.kind, c.name)
+            val on = c.id == contact.id
             Column(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Color(ch.accent).copy(alpha = 0.25f) else Card)
-                    .clickable { selected = c.characterId }.padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Color(b.accent).copy(alpha = 0.25f) else Card)
+                    .clickable { selected = c.id }.padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CharacterFace(ch, if (on) "happy" else "idle", Modifier.size(44.dp))
+                AiBadge(b, if (c.id in busy) "thinking" else "idle", Modifier.size(44.dp))
                 Text(c.name, color = Color.White, fontSize = 13.sp)
             }
         }
@@ -550,15 +556,15 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CharacterFace(character, emotion, Modifier.size(72.dp))
+        AiBadge(brand, emotion, Modifier.size(72.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(contact.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text(contact.detail + if (contact.characterId in busy) "  ·  thinking…" else "", color = Muted, fontSize = 13.sp)
+            Text(contact.detail + if (contact.id in busy) "  ·  thinking…" else "", color = Muted, fontSize = 13.sp)
         }
     }
 
-    val thread = items.filter { it.agent == contact.characterId }
+    val thread = items.filter { it.agent == contact.id }
     val listState = rememberLazyListState()
     LaunchedEffect(thread.size) { if (thread.isNotEmpty()) listState.animateScrollToItem(thread.lastIndex) }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -572,14 +578,14 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
             }
         }
         items(thread, key = { it.id }) { item ->
-            Bubble(item, contact.name, Color(character.accent)) { item.reply?.let { hub.tts.speak(it, character) } }
+            Bubble(item, contact.name, Color(brand.accent)) { item.reply?.let { hub.tts.speak(it, character) } }
         }
     }
 
     var draft by rememberSaveable { mutableStateOf("") }
     val send: () -> Unit = {
         if (draft.isNotBlank()) {
-            hub.sendFromPhone(contact.characterId, draft.trim())
+            hub.sendFromPhone(contact.id, draft.trim())
             draft = ""
         }
     }
@@ -591,7 +597,7 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
             keyboardActions = KeyboardActions(onSend = { send() }),
         )
         Spacer(Modifier.width(8.dp))
-        Button(onClick = send, colors = ButtonDefaults.buttonColors(containerColor = Color(character.accent))) { Text("Send", color = Bg) }
+        Button(onClick = send, colors = ButtonDefaults.buttonColors(containerColor = Color(brand.accent))) { Text("Send", color = Bg) }
     }
 }
 
@@ -653,15 +659,15 @@ private fun StepHeader(step: Int, title: String, subtitle: String) {
 
 @Composable
 private fun VendorRow(v: Vendor, selected: Boolean, enabled: Boolean, trailing: String, onClick: () -> Unit) {
-    val ch = Cast.byId(v.characterId)
+    val b = Brands.of(v.id)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Color(ch.accent).copy(alpha = 0.18f) else Card)
-            .border(1.dp, if (selected) Color(ch.accent) else Color.Transparent, RoundedCornerShape(14.dp))
+            .background(if (selected) Color(b.accent).copy(alpha = 0.18f) else Card)
+            .border(1.dp, if (selected) Color(b.accent) else Color.Transparent, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CharacterFace(ch, if (selected) "happy" else "idle", Modifier.size(40.dp))
+        AiBadge(b, "idle", Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(v.name, color = if (enabled) Color.White else Muted, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

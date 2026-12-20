@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
@@ -93,25 +94,25 @@ class Hub(private val context: Context) {
     }
 
     fun isConnected(vendorId: String): Boolean =
-        if (vendorId == Vendors.computer.id) relay.state.value != RelayState.UNPAIRED
+        if (Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER) relay.state.value != RelayState.UNPAIRED
         else _connections.value.any { it.vendor == vendorId }
 
     /** One entry per thing you can talk to: direct connections, then computer agents. */
-    data class Contact(val characterId: String, val name: String, val kind: String, val detail: String)
+    /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
+    data class Contact(val id: String, val name: String, val kind: String, val detail: String)
 
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
         for (c in _connections.value) {
             val v = Vendors.byId(c.vendor) ?: continue
-            out += Contact(v.characterId, v.name, v.id, c.model)
+            out += Contact(v.id, v.name, v.id, c.model)
         }
         if (relay.state.value != RelayState.UNPAIRED) {
-            for (a in _agents.value.filter { it.online }) {
-                val ch = Cast.all.firstOrNull { it.id == a.characterId }?.id ?: Cast.forKind(a.kind).id
-                if (out.none { it.characterId == ch }) out += Contact(ch, a.name, a.kind, "on your computer")
+            for (a in _agents.value.filter { it.online && it.kind != "mock" }) {
+                out += Contact(PC + a.id, Brands.of(a.id, a.name).name, a.id, "on your computer")
             }
         }
-        if (out.isEmpty()) out += Contact(Cast.default.id, Cast.default.name, "mock", "demo, works offline")
+        if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
     }
 
@@ -147,17 +148,12 @@ class Hub(private val context: Context) {
     }
 
     /** The bridge agent wearing this character, if a computer is paired. */
-    fun relayAgentFor(characterId: String): AgentInfo? {
-        if (relay.state.value == RelayState.UNPAIRED) return null
-        val list = _agents.value
-        return list.firstOrNull { it.characterId == characterId && it.online }
-            ?: list.firstOrNull { it.online && Cast.forKind(it.kind).id == characterId }
+    fun relayAgentFor(contactId: String): AgentInfo? {
+        if (relay.state.value == RelayState.UNPAIRED || !contactId.startsWith(PC)) return null
+        return _agents.value.firstOrNull { PC + it.id == contactId }
     }
 
-    private fun characterForAgent(agentId: String?): String {
-        val a = _agents.value.firstOrNull { it.id == agentId } ?: return Cast.byId(agentId).id
-        return Cast.all.firstOrNull { it.id == a.characterId }?.id ?: Cast.forKind(a.kind).id
-    }
+    private fun characterForAgent(agentId: String?): String = PC + (agentId ?: "agent")
 
     fun brainLabel(characterId: String): String =
         relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
@@ -197,16 +193,14 @@ class Hub(private val context: Context) {
     }
 
     private fun agentsForWatch(): Envelope {
-        val agents = contacts().map { AgentInfo(id = it.characterId, name = it.name, kind = it.kind, characterId = it.characterId, online = true) }
+        val agents = contacts().map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
     }
 
-    fun backendFor(characterId: String): AgentBackend {
-        for (c in _connections.value) {
-            val v = Vendors.byId(c.vendor) ?: continue
-            if (v.characterId == characterId) return DirectBackend(v, c)
-        }
-        return MockBackend
+    fun backendFor(contactId: String): AgentBackend {
+        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return MockBackend
+        val v = Vendors.byId(c.vendor) ?: return MockBackend
+        return DirectBackend(v, c)
     }
 
     fun refreshWatch() {
@@ -256,7 +250,7 @@ class Hub(private val context: Context) {
     }
 
     private fun onUserMessage(env: Envelope, sourceNode: String?) {
-        val agentId = Cast.byId(env.agent).id
+        val agentId = env.agent ?: DEMO
         val text = env.bodyAs<MsgUserBody>().text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
         val history = _items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
@@ -316,6 +310,8 @@ class Hub(private val context: Context) {
     companion object {
         const val TAG = "OpenComsHub"
         const val WATCH_CAPABILITY = "opencoms_watch"
+        const val PC = "pc:"
+        const val DEMO = "demo"
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"

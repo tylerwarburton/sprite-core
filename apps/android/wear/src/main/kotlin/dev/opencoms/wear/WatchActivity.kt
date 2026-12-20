@@ -62,6 +62,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Character
 
@@ -73,7 +74,7 @@ class WatchActivity : ComponentActivity() {
     private val listening = mutableStateOf(false)
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
-    private var currentAgent: String = Cast.default.id
+    private var currentAgent: String = "demo"
 
     private lateinit var voice: VoiceInput
 
@@ -185,7 +186,7 @@ class WatchActivity : ComponentActivity() {
     private fun launchSystemVoice() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to ${Cast.byId(currentAgent).name}")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to ${hub.contacts.value.firstOrNull { it.id == currentAgent }?.name ?: "your AI"}")
         try {
             systemVoice.launch(i)
         } catch (e: Exception) {
@@ -293,7 +294,8 @@ fun WatchScreen(
             PageDots(pager.currentPage, contacts.size, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
         }
         if (listening) {
-            val accent = Color(Cast.byId(contacts.getOrNull(pager.currentPage)?.id).accent)
+            val cur = contacts.getOrNull(pager.currentPage)
+            val accent = Color(Brands.of(cur?.kind, cur?.name).accent)
             ListeningOverlay(heard, level, accent)
         }
     }
@@ -334,14 +336,16 @@ private fun CharacterPage(
     onQuick: (String) -> Unit,
 ) {
     var showQuick by remember { mutableStateOf(false) }
-    val accent = Color(c.accent)
+    val brand = Brands.of(contact.kind, contact.name)
+    val accent = Color(brand.accent)
     Column(
         Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(contact.name, color = accent, fontSize = 15.sp)
-        CharacterFace(c, emotion, Modifier.size(74.dp).clickable { showQuick = !showQuick })
+        Text("v${BuildConfig.VERSION_NAME}", color = Color(0xFF6B7280), fontSize = 9.sp)
+        Text(contact.name, color = Color.White, fontSize = 16.sp)
+        AiBadge(brand, emotion, Modifier.size(70.dp).clickable { showQuick = !showQuick })
         if (showQuick) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 QUICK.forEach { q ->

@@ -14,12 +14,12 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.IconCompat
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
@@ -71,7 +71,6 @@ class WatchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        CharacterAssets.install(this)
         hub = WatchHub(this)
     }
 
@@ -113,14 +112,14 @@ class WatchHub(private val context: Context) {
             runCatching { Protocol.json.decodeFromString(AgentsListResultBody.serializer(), it).agents }.getOrNull()
         }.orEmpty()
         return cached.map { Contact(it.characterId, it.name, it.kind) }
-            .ifEmpty { listOf(Contact(Cast.default.id, Cast.default.name, "mock")) }
+            .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
     }
 
     val speaker = Speaker(context)
 
     init {
         // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
-        _states.update { m -> m + (Cast.default.id to AgentState(last = Emotions.reply(Cast.default.greeting))) }
+        _states.update { m -> m + ("demo" to AgentState(last = Emotions.reply(MockAgent.DEMO_GREETING))) }
     }
 
     private fun setState(agent: String, f: (AgentState) -> AgentState) =
@@ -171,7 +170,7 @@ class WatchHub(private val context: Context) {
     }
 
     fun onEnvelope(env: Envelope) {
-        val agent = env.agent ?: Cast.default.id
+        val agent = env.agent ?: "demo"
         when (env.type) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
@@ -204,7 +203,7 @@ class WatchHub(private val context: Context) {
                 val list = body.agents
                 prefs.edit().putString("contacts", Protocol.json.encodeToString(AgentsListResultBody.serializer(), body)).apply()
                 _contacts.value = list.map { Contact(it.characterId, it.name, it.kind) }
-                    .ifEmpty { listOf(Contact(Cast.default.id, Cast.default.name, "mock")) }
+                    .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
                 _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.characterId == id }?.kind ?: st.kind) } }
                 _phone.value = PhoneLink.CONNECTED
             }
@@ -247,22 +246,18 @@ class WatchHub(private val context: Context) {
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val c = Cast.byId(agent)
-        val displayName = _contacts.value.firstOrNull { it.id == agent }?.name ?: c.name
+        val displayName = _contacts.value.firstOrNull { it.id == agent }?.name ?: "OpenComs"
         val open = Intent(context, WatchActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(WatchActivity.EXTRA_AGENT, agent)
             .putExtra(WatchActivity.EXTRA_PLAY, true)
         val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .apply {
-                val icon = CharacterAssets.icon(context, c)
-                if (icon != null) setSmallIcon(IconCompat.createWithBitmap(icon)) else setSmallIcon(R.drawable.ic_launcher)
-                CharacterAssets.headshot(context, c)?.let { setLargeIcon(it) }
-            }
+            .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(displayName)
             .setContentText(body.summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))
-            .setColor(c.accent.toInt())
+            .setColor(Brands.of(_contacts.value.firstOrNull { it.id == agent }?.kind).accent.toInt())
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

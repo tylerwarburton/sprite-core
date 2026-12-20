@@ -86,13 +86,17 @@ object Vendors {
         defaultModel = "openrouter/auto",
     )
     val computer = Vendor(
-        "computer", "Agents on my computer", "Claude Code, Codex, OpenClaw", "pinch", ApiStyle.COMPUTER,
+        "computer", "Other agents on my computer", "Anything the OpenComs bridge can run", "pinch", ApiStyle.COMPUTER,
     )
+    val claudeCode = Vendor("claude-code", "Claude Code", "Runs on your computer, uses your Claude login", "sage", ApiStyle.COMPUTER)
+    val codex = Vendor("codex", "Codex", "Runs on your computer, uses your ChatGPT login", "spark", ApiStyle.COMPUTER)
+    val openclaw = Vendor("openclaw", "OpenClaw", "Your OpenClaw gateway", "pinch", ApiStyle.COMPUTER)
+    val hermes = Vendor("hermes", "Hermes Agent", "Runs on your computer", "pinch", ApiStyle.COMPUTER)
     val copilot = Vendor(
         "copilot", "Microsoft Copilot", "Coming soon", "pip", ApiStyle.SOON,
     )
 
-    val all = listOf(claude, chatgpt, gemini, grok, openrouter, computer, copilot)
+    val all = listOf(claude, chatgpt, gemini, grok, openrouter, claudeCode, codex, openclaw, hermes, computer, copilot)
 
     fun byId(id: String?): Vendor? = all.firstOrNull { it.id == id }
 }

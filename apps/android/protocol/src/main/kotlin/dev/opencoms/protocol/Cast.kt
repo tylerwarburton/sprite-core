@@ -169,6 +169,8 @@ object Cast {
  * can't reach the phone.
  */
 object MockAgent {
+    const val DEMO_GREETING = "<<<happy>>> Hi! This is the OpenComs demo. <<<talking>>> Hold the button, talk, and let go. Connect your AI in the phone app to get real answers."
+
     private val jokes = listOf(
         "<<<happy>>> Why did the watch go to school? <<<surprised>>> To improve its time management!",
         "<<<thinking>>> I tried to catch fog yesterday. <<<sad>>> Mist.",
@@ -179,20 +181,19 @@ object MockAgent {
     fun reply(character: Character, userText: String, now: LocalTime = LocalTime.now()): String {
         val t = userText.trim()
         val lower = t.lowercase()
-        val who = character.name
         return when {
             t.isEmpty() -> "<<<thinking>>> I didn't catch that. <<<happy>>> Try holding the button a bit longer."
             listOf("hello", "hi ", "hey").any { lower.startsWith(it.trim()) } && lower.length < 20 ->
-                character.greeting
+                DEMO_GREETING
             "time" in lower ->
                 "<<<focused>>> It's ${now.format(DateTimeFormatter.ofPattern("h:mm a"))}. <<<happy>>> Right on time."
             "joke" in lower -> jokes[jokeIx++ % jokes.size]
             "who are you" in lower || "your name" in lower ->
-                "<<<happy>>> I'm $who. <<<talking>>> ${character.bio}"
+                "<<<happy>>> I'm the OpenComs demo. <<<talking>>> Connect Claude, ChatGPT or another AI in the phone app and you'll talk to it right here."
             "how are you" in lower -> "<<<happy>>> Running smooth, thanks for asking! <<<thinking>>> What can I do for you?"
             else ->
-                "<<<happy>>> Got it: \"${t.take(80)}\". <<<thinking>>> I'm $who in demo mode, so I can only echo for now. " +
-                    "<<<talking>>> Add a real agent on your phone and I'll pass it along."
+                "<<<happy>>> Got it: \"${t.take(80)}\". <<<thinking>>> This is demo mode, so I can only echo for now. " +
+                    "<<<talking>>> Connect an AI in the phone app and your message goes straight to it."
         }
     }
 }

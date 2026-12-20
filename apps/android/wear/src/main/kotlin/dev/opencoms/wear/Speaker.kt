@@ -69,18 +69,9 @@ class Speaker(context: Context) {
             return
         }
         current = body to character
-        val voice = try {
-            val voices = tts.voices.orEmpty()
-            character.voiceIds.firstNotNullOfOrNull { id -> voices.firstOrNull { it.name == id } }
-                ?: character.locale?.let { loc ->
-                    voices.firstOrNull { it.locale.toLanguageTag().equals(loc, ignoreCase = true) && !it.isNetworkConnectionRequired }
-                }
-        } catch (e: Exception) {
-            null
-        }
-        if (voice != null) tts.voice = voice else tts.language = Locale.getDefault()
-        tts.setPitch(character.voicePitch)
-        tts.setSpeechRate(character.voiceRate)
+        tts.language = Locale.getDefault()
+        tts.setPitch(1.0f)
+        tts.setSpeechRate(1.05f)
         val segs = body.segments.ifEmpty { listOf(dev.opencoms.protocol.Segment(body.text, "talking")) }
         segs.forEachIndexed { i, s ->
             val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
