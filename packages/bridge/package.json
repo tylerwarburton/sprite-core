@@ -27,6 +27,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "pretest": "pnpm --filter @opencoms/relay build",
+    "predev": "pnpm --filter @opencoms/relay build",
     "prebuild": "pnpm --filter @opencoms/relay build"
   },
   "dependencies": {
