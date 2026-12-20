@@ -204,6 +204,13 @@ describe("LAN address", () => {
     expect(ips).not.toContain("127.0.0.1");
   });
 
+  it("skips a VPN adapter even when it is a 10.x address listed first (PIA on Windows)", async () => {
+    const { lanAddresses } = await import("../src/pairing.js");
+    const a = (address: string) => [{ address, family: "IPv4", internal: false, netmask: "", mac: "", cidr: null }] as any;
+    expect(lanAddresses({ wgpia0: a("10.125.2.63"), "Local Area Connection (PIA)": a("10.125.2.64"), Ethernet: a("192.168.1.228") })[0]).toBe("192.168.1.228");
+    expect(lanAddresses({ "PIA VPN": a("10.125.2.63"), "Ethernet 2": a("10.0.0.20") })[0]).toBe("10.0.0.20");
+  });
+
   it("pair page includes phone-can't-connect help for LAN links", async () => {
     const { writePairPage } = await import("../src/qr.js");
     const { readFileSync } = await import("node:fs");

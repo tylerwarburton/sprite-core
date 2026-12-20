@@ -25,7 +25,7 @@ export async function newCode(p: PairState, bridgePub?: string): Promise<string>
   return pairingUrl({ relayUrl: p.relayUrl, pair: p.pair, code: j.code, bridgePub, secure: p.secure });
 }
 
-const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|br-|veth|utun|tailscale|zerotier|loopback|bluetooth/i;
+const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|br-|veth|utun|tun|tap|wg|wireguard|pia|vpn|nord|proton|mullvad|expressvpn|openvpn|tailscale|zerotier|hamachi|loopback|bluetooth/i;
 
 /**
  * This machine's LAN IPv4 addresses, best first: real Wi-Fi/Ethernet before

@@ -162,6 +162,13 @@ async function main() {
   }
 }
 
+/** Windows: is our inbound firewall rule already there? (netsh exits 1 when it isn't) */
+async function hasFirewallRule(): Promise<boolean> {
+  const { run } = await import("./adapters/spawn.js");
+  const r = await run("netsh", ["advfirewall", "firewall", "show", "rule", "name=OpenComs"], { timeoutMs: 5000 }).catch(() => ({ code: 1, stdout: "" }));
+  return r.code === 0 && /OpenComs/.test(r.stdout);
+}
+
 /**
  * Start the LAN relay on --port, or on 8787 and the next free port after it.
  * A bridge that is already running holds its port; say so instead of crashing.
@@ -206,8 +213,8 @@ async function start(cfg: BridgeConfig) {
       const others = lanAddresses().filter((ip) => ip !== host);
       if (!flags.host && others.length) log(`Other addresses on this computer: ${others.join(", ")}. If the phone can't connect, rerun with --host <the one on your Wi-Fi>.`);
       log(`Check from the phone: open ${relay.url}/healthz in its browser. If it doesn't load, the phone can't reach this computer.`);
-      if (process.platform === "win32")
-        log(`Windows Firewall blocks this by default. If Windows asked, allow Node.js on Private networks; or in an admin terminal run:\n  netsh advfirewall firewall add rule name="OpenComs" dir=in action=allow protocol=TCP localport=${relay.port}`);
+      if (process.platform === "win32" && !(await hasFirewallRule()))
+        log(`Windows Firewall: the rule Windows makes for Node.js when you click Allow often covers only Public networks, so a phone on your home (Private) Wi-Fi is still blocked. Fix it once in an admin terminal:\n  netsh advfirewall firewall add rule name="OpenComs" dir=in action=allow protocol=TCP localport=${relay.port}`);
     }
     relayUrl = relay.url;
   } else if (flags.relay) {
