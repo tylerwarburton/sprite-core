@@ -370,11 +370,11 @@ private fun ColumnScope.SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Uni
             Spacer(Modifier.height(12.dp))
             BigButton("Done") { step = 1 }
         }
-        1 -> Step(v, Scene.SIGN_IN, 1, 3, "Sign in to ${v.name}", "In the page that just opened", onBack = { step = 0 }) {
+        1 -> Step(v, Scene.SIGN_IN, 1, 3, "Sign in to ${v.name}", onBack = { step = 0 }) {
             BigButton("I'm signed in") { step = 2 }
         }
         else -> if (state == RelayState.UNPAIRED) {
-            Step(v, Scene.SCAN, 2, 3, "Scan the code", "It's on your computer screen", onBack = { step = 1 }) {
+            Step(v, Scene.SCAN, 2, 3, "Scan the code", onBack = { step = 1 }) {
                 PairPanel(hub)
             }
         } else {
@@ -479,7 +479,7 @@ private fun ColumnScope.KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
         }
         return
     }
-    Step(v, Scene.PASTE, 1, 2, "Paste it here", "It stays on this phone", onBack = { step = 0 }) {
+    Step(v, Scene.PASTE, 1, 2, "Paste it here", onBack = { step = 0 }) {
         OutlinedTextField(
             value = key, onValueChange = { key = it.trim(); error = null }, label = { Text("${v.name} key") },
             singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
@@ -535,7 +535,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onDone: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 BigButton("Done") { step = 1 }
             }
-            else -> Step(v, Scene.SCAN, 1, 2, "Scan the code", "It's on your computer screen", onBack = { step = 0 }) {
+            else -> Step(v, Scene.SCAN, 1, 2, "Scan the code", onBack = { step = 0 }) {
                 PairPanel(hub)
             }
         }
