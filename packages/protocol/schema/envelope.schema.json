@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opencoms.dev/schema/v0/envelope.json",
+  "title": "OpenComs envelope v0",
+  "type": "object",
+  "required": ["v", "id", "ts", "pair", "from", "type", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 0 },
+    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "ts": { "type": "integer", "minimum": 0 },
+    "pair": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "from": { "enum": ["phone", "watch", "bridge", "mcp", "relay"] },
+    "type": {
+      "enum": ["agents.list", "agents.list.result", "msg.user", "status", "msg.agent", "ask", "answer",
+               "thread.new", "thread.new.result", "pair.offer", "pair.accept", "pair.done", "ping", "pong"]
+    },
+    "agent": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "thread": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "body": { "type": "object" }
+  },
+  "allOf": [
+    { "if": { "properties": { "body": { "required": ["$enc"] } } }, "then": { "properties": { "body": { "$ref": "#/$defs/Encrypted" } } },
+      "else": { "allOf": [
+        { "if": { "properties": { "type": { "const": "msg.user" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/MsgUser" } } } },
+        { "if": { "properties": { "type": { "const": "status" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/Status" } } } },
+        { "if": { "properties": { "type": { "const": "msg.agent" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/MsgAgent" } } } },
+        { "if": { "properties": { "type": { "const": "ask" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/Ask" } } } },
+        { "if": { "properties": { "type": { "const": "answer" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/Answer" } } } },
+        { "if": { "properties": { "type": { "const": "thread.new" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/ThreadNew" } } } },
+        { "if": { "properties": { "type": { "const": "agents.list.result" } } }, "then": { "properties": { "body": { "$ref": "#/$defs/AgentsListResult" } } } }
+      ] } }
+  ],
+  "$defs": {
+    "Encrypted": {
+      "type": "object", "required": ["$enc", "n", "c"], "additionalProperties": false,
+      "properties": { "$enc": { "const": "x1" }, "n": { "type": "string" }, "c": { "type": "string" } }
+    },
+    "Audio": {
+      "type": "object", "required": ["mime"],
+      "properties": { "mime": { "type": "string" }, "b64": { "type": "string" }, "ref": { "type": "string" } },
+      "oneOf": [ { "required": ["b64"] }, { "required": ["ref"] } ]
+    },
+    "MsgUser": {
+      "type": "object",
+      "properties": { "text": { "type": "string" }, "audio": { "$ref": "#/$defs/Audio" }, "replyTo": { "type": "string" } },
+      "anyOf": [ { "required": ["text"] }, { "required": ["audio"] } ]
+    },
+    "Status": {
+      "type": "object", "required": ["state"],
+      "properties": {
+        "state": { "enum": ["received", "thinking", "working", "done", "error"] },
+        "note": { "type": "string" }, "ref": { "type": "string" }
+      }
+    },
+    "Segment": {
+      "type": "object", "required": ["text"],
+      "properties": { "text": { "type": "string" }, "emotion": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "audio": { "$ref": "#/$defs/Audio" } }
+    },
+    "Attachment": {
+      "type": "object", "required": ["kind"],
+      "properties": { "kind": { "enum": ["image", "link", "card"] }, "url": { "type": "string" }, "title": { "type": "string" },
+                      "text": { "type": "string" }, "mime": { "type": "string" }, "ref": { "type": "string" } }
+    },
+    "MsgAgent": {
+      "type": "object", "required": ["text", "segments", "summary"],
+      "properties": {
+        "text": { "type": "string" },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/Segment" } },
+        "attachments": { "type": "array", "items": { "$ref": "#/$defs/Attachment" } },
+        "summary": { "type": "string", "maxLength": 120 },
+        "replyTo": { "type": "string" }
+      }
+    },
+    "Ask": {
+      "type": "object", "required": ["questionId", "text", "allowFreeText", "expiresAt"],
+      "properties": {
+        "questionId": { "type": "string" }, "text": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "allowFreeText": { "type": "boolean" }, "expiresAt": { "type": "integer" }, "default": { "type": "string" }
+      }
+    },
+    "Answer": {
+      "type": "object", "required": ["questionId"],
+      "properties": { "questionId": { "type": "string" }, "choice": { "type": "string" }, "text": { "type": "string" } },
+      "anyOf": [ { "required": ["choice"] }, { "required": ["text"] } ]
+    },
+    "ThreadNew": { "type": "object", "required": ["agent"], "properties": { "agent": { "type": "string" } } },
+    "AgentsListResult": {
+      "type": "object", "required": ["agents"],
+      "properties": { "agents": { "type": "array", "items": {
+        "type": "object", "required": ["id", "name", "kind", "characterId", "online"],
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string" },
+                        "characterId": { "type": "string" }, "online": { "type": "boolean" } } } } }
+    }
+  }
+}

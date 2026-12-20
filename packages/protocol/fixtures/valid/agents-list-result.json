@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAAAF","from":"bridge","type":"agents.list.result","body":{"agents":[{"id":"echo","name":"Echo","kind":"mock","characterId":"echo","online":true}]}}

@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAAAD","from":"mcp","type":"ask","agent":"sage","body":{"questionId":"q1","text":"Deploy to prod?","options":["Yes","No"],"allowFreeText":false,"expiresAt":1734650900000,"default":"No"}}
