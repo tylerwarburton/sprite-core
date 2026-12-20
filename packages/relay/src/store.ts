@@ -27,6 +27,58 @@ export const MAILBOX_LIMIT = 500;
 export const MAIL_TTL_MS = 24 * 60 * 60 * 1000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 
+/**
+ * Tokens carry their pair id ("b_<pair>.<secret>") so a stateless front end
+ * (the Cloudflare Worker) can route a socket to the right pair without a lookup.
+ * Clients treat tokens as opaque.
+ */
+export const makeToken = (prefix: "b" | "d", pairId: string) => `${prefix}_${pairId}.${randomToken()}`;
+export function pairIdFromToken(token: string | undefined | null): string | null {
+  const m = token?.match(/^[bd]_(p_[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/);
+  return m ? m[1]! : null;
+}
+export const newPairId = () => "p_" + randomToken(9);
+
+export function newPairRecord(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): PairRecord {
+  const id = opts.id ?? newPairId();
+  return {
+    id,
+    createdAt: Date.now(),
+    secure: opts.secure,
+    bridgePub: opts.bridgePub,
+    bridgeToken: makeToken("b", id),
+    code: randomToken(9),
+    codeExpiresAt: Date.now() + CODE_TTL_MS,
+    devices: [],
+    mcpSecret: randomToken(18),
+    pushTokens: [],
+    budget: { day: "", used: 0, limit: opts.dailyBudget ?? 10 },
+  };
+}
+
+export function refreshCode(p: PairRecord) {
+  p.code = randomToken(9);
+  p.codeExpiresAt = Date.now() + CODE_TTL_MS;
+}
+
+/** Use the one-time code. Mutates the record on success. */
+export function claimCode(p: PairRecord, code: string, device: { name: string; devicePub?: string }): DeviceRecord | "bad-code" {
+  if (!p.code || p.code !== code || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
+  const d: DeviceRecord = { token: makeToken("d", p.id), name: device.name, devicePub: device.devicePub, createdAt: Date.now() };
+  p.devices.push(d);
+  p.code = undefined;
+  p.codeExpiresAt = undefined;
+  return d;
+}
+
+/** Which side of the pair a token belongs to, if any. */
+export function authInPair(p: PairRecord, token: string | undefined | null): { side: Side; device?: DeviceRecord } | null {
+  if (!token) return null;
+  if (p.bridgeToken === token) return { side: "bridge" };
+  const d = p.devices.find((x) => x.token === token);
+  return d ? { side: "device", device: d } : null;
+}
+
 /** In-memory store with optional JSON-file persistence (self-host friendly). */
 export class Store {
   pairs = new Map<string, PairRecord>();
@@ -41,20 +93,8 @@ export class Store {
     }
   }
 
-  createPair(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number }): PairRecord {
-    const p: PairRecord = {
-      id: "p_" + randomToken(9),
-      createdAt: Date.now(),
-      secure: opts.secure,
-      bridgePub: opts.bridgePub,
-      bridgeToken: "b_" + randomToken(),
-      code: randomToken(9),
-      codeExpiresAt: Date.now() + CODE_TTL_MS,
-      devices: [],
-      mcpSecret: randomToken(18),
-      pushTokens: [],
-      budget: { day: "", used: 0, limit: opts.dailyBudget ?? 10 },
-    };
+  createPair(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): PairRecord {
+    const p = newPairRecord(opts);
     this.pairs.set(p.id, p);
     this.mail.set(p.id, { bridge: [], device: [] });
     this.touch();
@@ -64,8 +104,7 @@ export class Store {
   newCode(pairId: string): PairRecord | undefined {
     const p = this.pairs.get(pairId);
     if (!p) return undefined;
-    p.code = randomToken(9);
-    p.codeExpiresAt = Date.now() + CODE_TTL_MS;
+    refreshCode(p);
     this.touch();
     return p;
   }
@@ -73,22 +112,19 @@ export class Store {
   claim(pairId: string, code: string, device: { name: string; devicePub?: string }): DeviceRecord | "bad-pair" | "bad-code" {
     const p = this.pairs.get(pairId);
     if (!p) return "bad-pair";
-    if (!p.code || p.code !== code || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
-    const d: DeviceRecord = { token: "d_" + randomToken(), name: device.name, devicePub: device.devicePub, createdAt: Date.now() };
-    p.devices.push(d);
-    p.code = undefined;
-    p.codeExpiresAt = undefined;
-    this.touch();
-    return d;
+    const r = claimCode(p, code, device);
+    if (typeof r !== "string") this.touch();
+    return r;
   }
 
   /** Resolve a bearer token to its pair and side. */
   auth(token: string | undefined): { pair: PairRecord; side: Side; device?: DeviceRecord } | null {
     if (!token) return null;
-    for (const p of this.pairs.values()) {
-      if (p.bridgeToken === token) return { pair: p, side: "bridge" };
-      const d = p.devices.find((x) => x.token === token);
-      if (d) return { pair: p, side: "device", device: d };
+    const id = pairIdFromToken(token);
+    const candidates = id ? [this.pairs.get(id)].filter((p): p is PairRecord => !!p) : this.pairs.values();
+    for (const p of candidates) {
+      const a = authInPair(p, token);
+      if (a) return { pair: p, ...a };
     }
     return null;
   }

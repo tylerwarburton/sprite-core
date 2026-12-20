@@ -1,4 +1,3 @@
-import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export interface PushPayload { pair: string; id: string; type: string; agent?: string; summary?: string }
@@ -25,7 +24,7 @@ export class FcmPusher implements Pusher {
   private sa: ServiceAccount;
   private token: { value: string; exp: number } | null = null;
 
-  constructor(serviceAccountJson: string, private fetchImpl: typeof fetch = fetch) {
+  constructor(serviceAccountJson: string, private fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {
     this.sa = JSON.parse(serviceAccountJson) as ServiceAccount;
   }
 
@@ -41,7 +40,7 @@ export class FcmPusher implements Pusher {
     if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
     const now = Math.floor(Date.now() / 1000);
     const tokenUri = this.sa.token_uri ?? "https://oauth2.googleapis.com/token";
-    const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const enc = (o: object) => b64url(new TextEncoder().encode(JSON.stringify(o)));
     const unsigned = `${enc({ alg: "RS256", typ: "JWT" })}.${enc({
       iss: this.sa.client_email,
       scope: "https://www.googleapis.com/auth/firebase.messaging",
@@ -49,7 +48,7 @@ export class FcmPusher implements Pusher {
       iat: now,
       exp: now + 3600,
     })}`;
-    const sig = createSign("RSA-SHA256").update(unsigned).sign(this.sa.private_key).toString("base64url");
+    const sig = await signRs256(this.sa.private_key, unsigned);
     const res = await this.fetchImpl(tokenUri, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -78,4 +77,13 @@ export class FcmPusher implements Pusher {
       ),
     );
   }
+}
+
+const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+
+/** RS256 with WebCrypto, so the same code runs on Node and Cloudflare Workers. */
+async function signRs256(pem: string, data: string): Promise<string> {
+  const der = Buffer.from(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(data))));
 }

@@ -1,4 +1,3 @@
-import type { WebSocket } from "ws";
 import { isEncBody, makeEnvelope, summarize, type AgentMsgBody, type AnswerBody, type Envelope, type From } from "./envelope.js";
 import { sealBody } from "./crypto.js";
 import type { Pusher } from "./push.js";
@@ -8,12 +7,82 @@ import type { PairRecord, Side, Store } from "./store.js";
 export const MCP_AGENT_PREFIX = "mcp";
 export const isMcpAgent = (agent?: string) => !!agent && (agent === MCP_AGENT_PREFIX || agent.startsWith(MCP_AGENT_PREFIX + ":"));
 
-interface PendingAsk {
+/** What the hub needs from a mailbox store (the Node Store, or a Durable Object's SQLite). */
+export type MailStore = Pick<Store, "enqueue" | "pending" | "ack" | "touch">;
+
+/** A live connection the hub can push frames to. */
+export interface Conn {
+  send(data: string): void;
+}
+
+/** Where live connections are tracked: in memory (Node) or by the Workers runtime (hibernatable sockets). */
+export interface Sockets {
+  list(pairId: string, side: Side): Conn[];
+  closeAll(): void;
+}
+
+export interface AskRecord {
   pair: string;
   questionId: string;
   answer?: AnswerBody;
-  waiters: ((a: AnswerBody) => void)[];
   expiresAt: number;
+}
+
+/** Durable MCP state: open ask_me questions and the MCP inbox. In memory by default. */
+export interface HubState {
+  getAsk(key: string): AskRecord | undefined;
+  putAsk(key: string, a: AskRecord): void;
+  /** Drop asks that expired before `before`. */
+  pruneAsks(before: number): void;
+  getInbox(pairId: string): Envelope[];
+  setInbox(pairId: string, list: Envelope[]): void;
+}
+
+export class MemoryHubState implements HubState {
+  private asks = new Map<string, AskRecord>();
+  private inbox = new Map<string, Envelope[]>();
+  getAsk(k: string) {
+    return this.asks.get(k);
+  }
+  putAsk(k: string, a: AskRecord) {
+    this.asks.set(k, a);
+  }
+  pruneAsks(before: number) {
+    for (const [k, a] of this.asks) if (a.expiresAt < before) this.asks.delete(k);
+  }
+  getInbox(p: string) {
+    return this.inbox.get(p) ?? [];
+  }
+  setInbox(p: string, l: Envelope[]) {
+    if (l.length) this.inbox.set(p, l);
+    else this.inbox.delete(p);
+  }
+}
+
+export interface NodeLikeSocket extends Conn {
+  on(ev: "close", fn: () => void): unknown;
+  terminate(): void;
+}
+
+/** In-memory socket registry for the Node relay (`ws` sockets). */
+export class NodeSockets implements Sockets {
+  private map = new Map<string, { bridge: Set<NodeLikeSocket>; device: Set<NodeLikeSocket> }>();
+  add(pairId: string, side: Side, ws: NodeLikeSocket) {
+    const s = this.socks(pairId);
+    s[side].add(ws);
+    ws.on("close", () => s[side].delete(ws));
+  }
+  list(pairId: string, side: Side) {
+    return [...this.socks(pairId)[side]];
+  }
+  closeAll() {
+    for (const s of this.map.values()) for (const ws of [...s.bridge, ...s.device]) ws.terminate();
+  }
+  private socks(pairId: string) {
+    let s = this.map.get(pairId);
+    if (!s) this.map.set(pairId, (s = { bridge: new Set(), device: new Set() }));
+    return s;
+  }
 }
 
 /**
@@ -22,22 +91,31 @@ interface PendingAsk {
  * device with no live socket gets an FCM data push.
  */
 export class Hub {
-  private sockets = new Map<string, { bridge: Set<WebSocket>; device: Set<WebSocket> }>();
-  private asks = new Map<string, PendingAsk>(); // key: pair|questionId
-  /** msg.user envelopes addressed to MCP agents (cleartext by design, see README). */
-  private mcpInbox = new Map<string, Envelope[]>();
+  /** In-flight ask_me calls waiting for an answer (only lives as long as the request). */
+  private waiters = new Map<string, ((a: AnswerBody) => void)[]>();
 
-  constructor(public store: Store, private pusher: Pusher, private log: (m: string) => void = () => {}) {}
+  constructor(
+    public store: MailStore,
+    private pusher: Pusher,
+    private log: (m: string) => void = () => {},
+    public sockets: Sockets = new NodeSockets(),
+    /** msg.user envelopes addressed to MCP agents are kept cleartext by design (see README). */
+    private state: HubState = new MemoryHubState(),
+  ) {}
 
-  attach(pairId: string, side: Side, ws: WebSocket) {
-    const s = this.socks(pairId);
-    s[side].add(ws);
-    ws.on("close", () => s[side].delete(ws));
-    for (const env of this.store.pending(pairId, side)) ws.send(JSON.stringify(env));
+  /** Node relay: register a `ws` socket and flush its mailbox. */
+  attach(pairId: string, side: Side, ws: NodeLikeSocket) {
+    (this.sockets as NodeSockets).add(pairId, side, ws);
+    this.flushTo(pairId, side, ws);
+  }
+
+  /** Send everything still queued for this side down a freshly connected socket. */
+  flushTo(pairId: string, side: Side, conn: Conn) {
+    for (const env of this.store.pending(pairId, side)) conn.send(JSON.stringify(env));
   }
 
   isOnline(pairId: string, side: Side) {
-    return this.socks(pairId)[side].size > 0;
+    return this.sockets.list(pairId, side).length > 0;
   }
 
   /** Accept an envelope from an authenticated sender. Returns an error string or null. */
@@ -51,17 +129,16 @@ export class Hub {
       // Answers to relay-MCP questions are consumed here.
       if (env.type === "answer" && !isEncBody(env.body)) {
         const a = env.body as AnswerBody;
-        const pending = a && this.asks.get(`${pair.id}|${a.questionId}`);
+        const key = a ? `${pair.id}|${a.questionId}` : "";
+        const pending = key ? this.state.getAsk(key) : undefined;
         if (pending) {
-          pending.answer = a;
-          for (const w of pending.waiters.splice(0)) w(a);
+          this.state.putAsk(key, { ...pending, answer: a });
+          for (const w of this.waiters.get(key)?.splice(0) ?? []) w(a);
           return null;
         }
       }
       if (env.type === "msg.user" && isMcpAgent(env.agent)) {
-        const box = this.mcpInbox.get(pair.id) ?? [];
-        box.push(env);
-        this.mcpInbox.set(pair.id, box.slice(-100));
+        this.state.setInbox(pair.id, [...this.state.getInbox(pair.id), env].slice(-100));
         return null;
       }
       this.deliver(pair, "bridge", env);
@@ -73,10 +150,16 @@ export class Hub {
 
   deliver(pair: PairRecord, side: Side, env: Envelope) {
     this.store.enqueue(pair.id, side, env);
-    const live = this.socks(pair.id)[side];
+    const live = this.sockets.list(pair.id, side);
     const frame = JSON.stringify(env);
-    for (const ws of live) ws.send(frame);
-    if (side === "device" && live.size === 0 && pair.pushTokens.length && shouldPush(env)) {
+    for (const ws of live) {
+      try {
+        ws.send(frame);
+      } catch {
+        // Socket is closing; the envelope stays queued until it is acked.
+      }
+    }
+    if (side === "device" && live.length === 0 && pair.pushTokens.length && shouldPush(env)) {
       let summary: string | undefined;
       if (!pair.secure && !isEncBody(env.body)) summary = (env.body as Partial<AgentMsgBody>)?.summary;
       this.pusher
@@ -113,50 +196,47 @@ export class Hub {
   }
 
   registerAsk(pairId: string, questionId: string, expiresAt: number) {
-    this.asks.set(`${pairId}|${questionId}`, { pair: pairId, questionId, waiters: [], expiresAt });
-    for (const [k, a] of this.asks) if (a.expiresAt < Date.now() - 3600_000) this.asks.delete(k);
+    this.state.pruneAsks(Date.now() - 3600_000);
+    this.state.putAsk(`${pairId}|${questionId}`, { pair: pairId, questionId, expiresAt });
   }
 
   getAnswer(pairId: string, questionId: string): { known: boolean; answer?: AnswerBody; expired: boolean } {
-    const a = this.asks.get(`${pairId}|${questionId}`);
+    const a = this.state.getAsk(`${pairId}|${questionId}`);
     if (!a) return { known: false, expired: false };
     return { known: true, answer: a.answer, expired: !a.answer && a.expiresAt < Date.now() };
   }
 
   waitAnswer(pairId: string, questionId: string, ms: number): Promise<AnswerBody | null> {
-    const a = this.asks.get(`${pairId}|${questionId}`);
+    const key = `${pairId}|${questionId}`;
+    const a = this.state.getAsk(key);
     if (!a) return Promise.resolve(null);
     if (a.answer) return Promise.resolve(a.answer);
     return new Promise((resolve) => {
-      const t = setTimeout(() => {
-        a.waiters = a.waiters.filter((w) => w !== done);
-        resolve(null);
-      }, ms);
+      const list = this.waiters.get(key) ?? [];
+      this.waiters.set(key, list);
       const done = (ans: AnswerBody) => {
         clearTimeout(t);
+        this.waiters.delete(key);
         resolve(ans);
       };
-      a.waiters.push(done);
+      const t = setTimeout(() => {
+        const i = list.indexOf(done);
+        if (i >= 0) list.splice(i, 1);
+        if (!list.length) this.waiters.delete(key);
+        resolve(null);
+      }, ms);
+      list.push(done);
     });
   }
 
   drainMcpInbox(pairId: string): Envelope[] {
-    const box = this.mcpInbox.get(pairId) ?? [];
-    this.mcpInbox.delete(pairId);
+    const box = this.state.getInbox(pairId);
+    this.state.setInbox(pairId, []);
     return box;
   }
 
   closeAll() {
-    for (const s of this.sockets.values()) for (const ws of [...s.bridge, ...s.device]) ws.terminate();
-  }
-
-  private socks(pairId: string) {
-    let s = this.sockets.get(pairId);
-    if (!s) {
-      s = { bridge: new Set(), device: new Set() };
-      this.sockets.set(pairId, s);
-    }
-    return s;
+    this.sockets.closeAll();
   }
 }
 

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import { Hub } from "./hub.js";
-import { handleMcpRequest } from "./mcp.js";
+import { handleMcpRequest } from "./mcp-node.js";
 import { MemoryPusher, type Pusher } from "./push.js";
 import { Store } from "./store.js";
 

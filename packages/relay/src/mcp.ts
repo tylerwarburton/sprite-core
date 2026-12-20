@@ -1,6 +1,4 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { summarize, ulid, type AgentMsgBody, type AskBody, type UserMsgBody } from "./envelope.js";
 import type { Hub } from "./hub.js";
@@ -127,16 +125,4 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
   );
 
   return server;
-}
-
-/** Handle one Streamable HTTP MCP request (stateless mode: a fresh server per request). */
-export async function handleMcpRequest(hub: Hub, pair: PairRecord, req: IncomingMessage, res: ServerResponse, body: unknown, opts?: { askWaitMs?: number }) {
-  const server = buildMcpServer(hub, pair, opts);
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  res.on("close", () => {
-    void transport.close();
-    void server.close();
-  });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, body);
 }

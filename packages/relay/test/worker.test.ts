@@ -1,0 +1,189 @@
+/**
+ * The Cloudflare Workers relay (worker/worker.ts), run in the real Workers
+ * runtime (workerd, via wrangler) and driven over HTTP + WebSocket exactly
+ * like phones and bridges drive it.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { unstable_dev, type Unstable_DevWorker } from "wrangler";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { generateKeyPair, makeEnvelope, openSealed, pairIdFromToken, type Envelope } from "../src/index.js";
+
+let worker: Unstable_DevWorker;
+let base = "";
+
+beforeAll(async () => {
+  process.env.WRANGLER_SEND_METRICS = "false";
+  worker = await unstable_dev("worker/worker.ts", {
+    config: "worker/wrangler.toml",
+    vars: { ALLOW_INSECURE: "1", ASK_WAIT_MS: "1500" },
+    persist: false,
+    logLevel: "error",
+    experimental: { disableExperimentalWarning: true },
+  } as Parameters<typeof unstable_dev>[1]);
+  base = `http://${worker.address}:${worker.port}`;
+}, 120_000);
+afterAll(async () => worker?.stop());
+
+async function api(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+  const res = await fetch(base + path, {
+    method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+    headers: { "content-type": "application/json", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
+
+async function pairUp(secure = false) {
+  const bridgeKeys = generateKeyPair();
+  const deviceKeys = generateKeyPair();
+  const created = await api("/v0/pairs", { body: secure ? { bridgePub: bridgeKeys.pub } : { secure: false } });
+  expect(created.status).toBe(201);
+  const claim = await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: created.json.code, deviceName: "test phone", devicePub: deviceKeys.pub } });
+  expect(claim.status).toBe(200);
+  return { pair: created.json.pair as string, bridgeToken: created.json.bridgeToken as string, deviceToken: claim.json.deviceToken as string, mcpUrl: created.json.mcpUrl as string, deviceKeys };
+}
+
+function openWs(token: string) {
+  const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v0/ws?token=${token}`);
+  const inbox: any[] = [];
+  const waiters: (() => void)[] = [];
+  ws.on("message", (d) => {
+    inbox.push(JSON.parse(String(d)));
+    waiters.splice(0).forEach((w) => w());
+  });
+  const next = async (pred: (m: any) => boolean, ms = 5000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const i = inbox.findIndex(pred);
+      if (i >= 0) return inbox.splice(i, 1)[0];
+      if (Date.now() > deadline) throw new Error("timeout waiting for frame");
+      await new Promise<void>((r) => { waiters.push(r); setTimeout(r, 50); });
+    }
+  };
+  return { ws, next, ready: new Promise((r, j) => { ws.once("open", r); ws.once("error", j); }) };
+}
+
+async function mcpClient(url: string) {
+  const client = new Client({ name: "test-agent", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  return client;
+}
+const parse = (r: any) => JSON.parse(r.content[0].text);
+
+describe("hosted relay on Cloudflare Workers", () => {
+  it("answers health checks and advertises its own https origin for MCP", async () => {
+    expect((await api("/healthz")).json).toMatchObject({ ok: true, service: "opencoms-relay", host: "cloudflare" });
+    const p = await pairUp();
+    expect(p.mcpUrl.startsWith(base + "/mcp/" + p.pair + "/")).toBe(true);
+    expect(pairIdFromToken(p.bridgeToken)).toBe(p.pair);
+    expect(pairIdFromToken(p.deviceToken)).toBe(p.pair);
+  });
+
+  it("pairing codes work once, and secure pairs need keys", async () => {
+    const created = await api("/v0/pairs", { body: { secure: false } });
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: "nope" } })).status).toBe(403);
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: created.json.code } })).status).toBe(200);
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: created.json.code } })).status).toBe(403);
+    expect((await api("/v0/pairs", { body: {} })).status).toBe(400);
+    expect((await api("/v0/pairs/p_doesnotexist/claim", { body: { code: "x" } })).status).toBe(404);
+  });
+
+  it("tells the bridge when a device joins and routes device -> bridge live", async () => {
+    const p = await pairUp();
+    const b = openWs(p.bridgeToken);
+    expect((await b.next((m) => m.type === "pair.done")).body.deviceName).toBe("test phone");
+    const env = makeEnvelope({ pair: p.pair, from: "phone", type: "msg.user", agent: "claude-code", body: { text: "hello" } });
+    const r = await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: env });
+    expect(r.json).toMatchObject({ accepted: [env.id], bridgeOnline: true });
+    expect((await b.next((m) => m.type === "msg.user")).body.text).toBe("hello");
+    b.ws.close();
+  });
+
+  it("phone long-poll gets bridge replies as they arrive, and ack clears them", async () => {
+    const p = await pairUp();
+    const b = openWs(p.bridgeToken);
+    await b.ready;
+    const start = Date.now();
+    const poll = api(`/v0/pairs/${p.pair}/envelopes?wait=10`, { token: p.deviceToken });
+    const reply = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", agent: "claude-code", body: { text: "Hi.", segments: [{ text: "Hi." }], summary: "Hi." } });
+    setTimeout(() => b.ws.send(JSON.stringify(reply)), 300);
+    const r = await poll;
+    expect(r.json.envelopes.map((e: Envelope) => e.id)).toEqual([reply.id]);
+    expect(r.json.bridgeOnline).toBe(true);
+    expect(Date.now() - start).toBeLessThan(4000);
+    await api(`/v0/pairs/${p.pair}/ack`, { token: p.deviceToken, body: { ids: [reply.id] } });
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken })).json.envelopes).toEqual([]);
+    b.ws.close();
+  });
+
+  it("keeps mail for an offline bridge and flushes it when the socket connects", async () => {
+    const p = await pairUp();
+    const env = makeEnvelope({ pair: p.pair, from: "phone", type: "msg.user", body: { text: "while you were away" } });
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: env })).json.bridgeOnline).toBe(false);
+    const b = openWs(p.bridgeToken);
+    expect((await b.next((m) => m.id === env.id)).body.text).toBe("while you were away");
+    b.ws.send(JSON.stringify({ ctl: "ping" }));
+    expect(await b.next((m) => m.ctl === "pong")).toMatchObject({ otherOnline: false });
+    b.ws.close();
+  });
+
+  it("rejects spoofed senders, foreign tokens and bad socket tokens", async () => {
+    const p = await pairUp();
+    const q = await pairUp();
+    const spoof = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", body: {} });
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: spoof })).status).toBe(400);
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: q.deviceToken, body: spoof })).status).toBe(401);
+    const forged = openWs(p.bridgeToken.replace(/\.[^.]+$/, ".forged"));
+    await expect(forged.ready).rejects.toThrow(/401/);
+    const garbage = openWs("nonsense");
+    await expect(garbage.ready).rejects.toThrow(/401/);
+  });
+
+  it("unlink revokes the tokens and wipes the pairing", async () => {
+    const p = await pairUp();
+    expect((await api(`/v0/pairs/${p.pair}`, { method: "DELETE", token: p.deviceToken })).status).toBe(200);
+    expect((await api(`/v0/pairs/${p.pair}`, { token: p.bridgeToken })).status).toBe(404);
+  });
+
+  it("remote MCP: six tools, sealed notify_me for secure pairs", async () => {
+    const p = await pairUp(true);
+    const d = openWs(p.deviceToken);
+    await d.ready;
+    const c = await mcpClient(p.mcpUrl);
+    expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual(["ask_me", "check_inbox", "get_answer", "notify_me", "reply", "set_mood"]);
+    await c.callTool({ name: "notify_me", arguments: { text: "Build finished. All green.", emotion: "happy" } });
+    const env = await d.next((m) => m.type === "msg.agent");
+    expect(env.body.$enc).toBe("x1s");
+    expect(openSealed<any>(p.deviceKeys.priv, env)).toMatchObject({ text: "Build finished. All green.", summary: "Build finished." });
+    await c.close();
+    d.ws.close();
+    expect((await fetch(p.mcpUrl.replace(/[^/]+$/, "wrong"), { method: "POST", body: "{}" })).status).toBe(401);
+  });
+
+  it("remote MCP: ask_me answered live, and a late answer is kept for get_answer", async () => {
+    const p = await pairUp();
+    const d = openWs(p.deviceToken);
+    await d.ready;
+    d.ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.type === "ask" && m.body.text === "Deploy now?") {
+        d.ws.send(JSON.stringify(makeEnvelope({ pair: p.pair, from: "watch", type: "answer", body: { questionId: m.body.questionId, choice: "Ship it" } })));
+      }
+    });
+    const c = await mcpClient(p.mcpUrl);
+    expect(parse(await c.callTool({ name: "ask_me", arguments: { question: "Deploy now?", options: ["Ship it", "Wait"] } }))).toMatchObject({ status: "answered", choice: "Ship it" });
+
+    const late = parse(await c.callTool({ name: "ask_me", arguments: { question: "Lunch?", expires_in_s: 60 } }));
+    expect(late.status).toBe("pending");
+    await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: makeEnvelope({ pair: p.pair, from: "phone", type: "answer", body: { questionId: late.questionId, text: "tacos" } }) });
+    expect(parse(await c.callTool({ name: "get_answer", arguments: { questionId: late.questionId } }))).toMatchObject({ status: "answered", text: "tacos" });
+
+    await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: makeEnvelope({ pair: p.pair, from: "watch", type: "msg.user", agent: "mcp:claude-app", body: { text: "check the logs" } }) });
+    expect(parse(await c.callTool({ name: "check_inbox", arguments: {} })).messages.map((m: any) => m.text)).toEqual(["check the logs"]);
+    expect(parse(await c.callTool({ name: "check_inbox", arguments: {} })).messages).toEqual([]);
+    await c.close();
+    d.ws.close();
+  });
+});

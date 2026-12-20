@@ -12,6 +12,7 @@ import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, lanAddresses, newCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
+import { chooseRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
 import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
@@ -33,8 +34,8 @@ Usage
   npx opencoms reset            Forget the pairing
 
 Options
-  --relay <url>     Use a hosted relay (e.g. https://relay.example.com)
-  --local           Run the relay inside the bridge on your LAN (default if no relay set)
+  --relay <url>     Use your own relay (e.g. https://relay.example.com)
+  --local           Same-Wi-Fi mode: run the relay inside the bridge on your LAN
   --tunnel          Like --local, but reachable from anywhere over free HTTPS (needs cloudflared).
                     Also makes the MCP connector URL work in the Claude and ChatGPT apps.
   --port <n>        LAN relay port (default 8787)
@@ -196,14 +197,24 @@ async function startLocalRelay(host: string) {
 }
 
 async function start(cfg: BridgeConfig) {
-  const local = flags.local || flags.tunnel || (!flags.relay && !cfg.relayUrl);
+  let choice = chooseRelay(flags, cfg.relayUrl);
+  if (choice.mode !== "local" && !(await relayReachable(choice.url))) {
+    if (choice.mode === "hosted") {
+      log(`Can't reach the OpenComs relay (${choice.url}) right now, so using same-Wi-Fi mode for this run.`);
+      choice = { mode: "local", tunnel: false };
+    } else {
+      log(`Can't reach ${choice.url}/healthz. Check the URL, or run with --local for same-Wi-Fi mode.`);
+    }
+  }
+  const local = choice.mode === "local";
   const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
-  let relayUrl = (flags.relay ?? cfg.relayUrl ?? "").replace(/\/$/, "");
+  let relayUrl = choice.mode === "local" ? "" : choice.url;
+  if (choice.mode === "hosted") log(`Using the OpenComs relay at ${relayUrl} (end-to-end encrypted; works on any network).`);
 
   if (local) {
     const host = flags.host ?? lanAddress();
     const relay = await startLocalRelay(host);
-    if (flags.tunnel) {
+    if (choice.mode === "local" && choice.tunnel) {
       const t = await startQuickTunnel(`http://127.0.0.1:${relay.port}`);
       relay.setPublicUrl(t.url);
       process.on("exit", () => t.child.kill());

@@ -26,6 +26,7 @@ inside the bridge on your LAN.
 
 | option | cost | good for |
 |---|---|---|
+| **Cloudflare Workers** (`worker/`, the project's hosted relay) | $0 on the free plan at hobby scale; idle sockets hibernate and cost nothing | The default for everyone: phone and bridge both dial out, so no firewall, VPN or Wi-Fi setup. One Durable Object (SQLite) per pairing. Deploy with `pnpm --filter @opencoms/relay worker:deploy`; see [docs/HOSTED_RELAY.md](../../docs/HOSTED_RELAY.md). |
 | `npx opencoms --tunnel` | free, no account | Relay runs on your computer, published over HTTPS by a Cloudflare quick tunnel (`cloudflared` must be installed). Phone works off Wi-Fi, and the MCP URL works in the Claude/ChatGPT apps. URL changes every run, so you re-scan the QR after a restart. |
 | Fly.io (`fly.toml` here) | about $2-3/month for one always-on small machine | A permanent `https://<app>.fly.dev` relay with a volume for `DATA_FILE`. Set `PUBLIC_URL` and the FCM secret with `fly secrets set`. |
 | Any VPS / home server with Docker | your box | `docker run -p 8787:8787 -e PUBLIC_URL=https://... -v relay:/data -e DATA_FILE=/data/relay.json opencoms-relay` behind any HTTPS reverse proxy. |
@@ -56,6 +57,10 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
 3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
    `devicePub` is required when `e=1`.
 4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.
+
+Tokens are opaque to clients. They happen to start with the pair id
+(`b_<pair>.<secret>`, `d_<pair>.<secret>`) so the Cloudflare front Worker can
+route a socket to its pairing without a lookup table.
 
 Every later call sends `Authorization: Bearer <token>`. The token decides the side
 (bridge or device). Devices must send `from: "phone"|"watch"`, the bridge `from: "bridge"`.

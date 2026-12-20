@@ -1,0 +1,37 @@
+/**
+ * Which relay the bridge talks to.
+ *
+ * Default: the project's hosted relay. Phone and bridge both dial out to it,
+ * so pairing works through firewalls, VPNs and different networks with no
+ * setup. `--local` keeps the old same-Wi-Fi relay inside the bridge as an
+ * optional fast path; `--relay <url>` (or a saved relayUrl) uses your own.
+ */
+
+/** The project's hosted relay (Cloudflare Workers, packages/relay/worker). OPENCOMS_RELAY overrides it. */
+export const HOSTED_RELAY_URL = "";
+
+export type RelayChoice = { mode: "local"; tunnel: boolean } | { mode: "hosted" | "custom"; url: string };
+
+export function chooseRelay(
+  flags: { local?: boolean; tunnel?: boolean; relay?: string },
+  saved: string | undefined,
+  hosted: string = process.env.OPENCOMS_RELAY ?? HOSTED_RELAY_URL,
+): RelayChoice {
+  const clean = (u: string) => u.trim().replace(/\/$/, "");
+  if (flags.local || flags.tunnel) return { mode: "local", tunnel: !!flags.tunnel };
+  if (flags.relay) return { mode: "custom", url: clean(flags.relay) };
+  if (saved) return { mode: "custom", url: clean(saved) };
+  if (hosted) return { mode: "hosted", url: clean(hosted) };
+  return { mode: "local", tunnel: false };
+}
+
+/** True when the relay answers /healthz like an OpenComs relay. */
+export async function relayReachable(url: string, timeoutMs = 6000, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const r = await fetchImpl(`${url}/healthz`, { signal: AbortSignal.timeout(timeoutMs) });
+    const j = (await r.json().catch(() => null)) as { service?: string } | null;
+    return r.ok && j?.service === "opencoms-relay";
+  } catch {
+    return false;
+  }
+}
