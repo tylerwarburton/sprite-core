@@ -28,6 +28,8 @@ export interface Relay {
   hub: Hub;
   store: Store;
   server: Server;
+  /** Change the advertised URL (e.g. once a tunnel is up). */
+  setPublicUrl(url: string): void;
   close(): Promise<void>;
 }
 
@@ -234,8 +236,15 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   publicUrl = publicUrl.replace(/\/$/, "");
 
   return {
-    url: publicUrl,
-    wsUrl: publicUrl.replace(/^http/, "ws") + "/v0/ws",
+    get url() {
+      return publicUrl;
+    },
+    get wsUrl() {
+      return publicUrl.replace(/^http/, "ws") + "/v0/ws";
+    },
+    setPublicUrl(u: string) {
+      publicUrl = u.replace(/\/$/, "");
+    },
     port,
     hub,
     store,
