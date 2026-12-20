@@ -1,0 +1,93 @@
+package dev.opencoms.protocol
+
+import java.io.File
+import java.time.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class ProtocolTest {
+    private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../packages/protocol/fixtures")
+
+    @Test
+    fun decodesAllValidFixtures() {
+        val files = File(fixtures, "valid").listFiles()!!.filter { it.extension == "json" }
+        assertTrue(files.isNotEmpty(), "no fixtures found at $fixtures")
+        for (f in files) {
+            val env = Envelope.decode(f.readText())
+            assertEquals(0, env.v, f.name)
+            assertTrue(Ulid.REGEX.matches(env.id), f.name)
+            if (env.isEncrypted) continue
+            when (env.type) {
+                Types.MSG_USER -> env.bodyAs<MsgUserBody>()
+                Types.STATUS -> env.bodyAs<StatusBody>()
+                Types.MSG_AGENT -> assertTrue(env.bodyAs<MsgAgentBody>().segments.isNotEmpty())
+                Types.ASK -> env.bodyAs<AskBody>()
+                Types.ANSWER -> env.bodyAs<AnswerBody>()
+                Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun roundTripsMsgAgentFixture() {
+        val raw = File(fixtures, "valid/msg-agent.json").readText()
+        val env = Envelope.decode(raw)
+        val again = Envelope.decode(env.encode())
+        assertEquals(env, again)
+        val body = again.bodyAs<MsgAgentBody>()
+        assertEquals("happy", body.segments[0].emotion)
+    }
+
+    @Test
+    fun makeOmitsNullsAndKeepsVersion() {
+        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = "hi"), from = Senders.WATCH, agent = "echo")
+        val s = env.encode()
+        assertTrue("\"v\":0" in s, s)
+        assertTrue("null" !in s, s)
+        assertTrue(Ulid.REGEX.matches(env.id))
+    }
+
+    @Test
+    fun enforcesSizeLimit() {
+        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = "x".repeat(300 * 1024)), from = Senders.PHONE)
+        assertFailsWith<IllegalArgumentException> { env.encode() }
+    }
+
+    @Test
+    fun parsesEmotionMarkersLikeTs() {
+        val s = Emotions.parse("<<<happy>>> Done! <<<focused-2>>> Next up: tests.")
+        assertEquals(listOf(Segment("Done!", "happy"), Segment("Next up: tests.", "focused")), s)
+        assertEquals(
+            listOf(Segment("Hello", "talking"), Segment("bye", "sad")),
+            Emotions.parse("Hello <<<sad>>> bye", "talking"),
+        )
+        assertEquals("Yes no", Emotions.strip("<<<happy>>>Yes <<<sad-3>>> no"))
+    }
+
+    @Test
+    fun summarizeCaps() {
+        val s = Emotions.summarize("word ".repeat(60))
+        assertTrue(s.length <= Protocol.MAX_SUMMARY_CHARS)
+        assertTrue(s.endsWith("…"))
+    }
+
+    @Test
+    fun mockAgentRepliesWithMarkersForEveryCharacter() {
+        for (c in Cast.all) {
+            val raw = MockAgent.reply(c, "what time is it", LocalTime.of(9, 5))
+            assertTrue("9:05" in raw, raw)
+            val body = Emotions.reply(raw)
+            assertTrue(body.segments.isNotEmpty())
+            assertTrue("<<<" !in body.text)
+        }
+        assertTrue(MockAgent.reply(Cast.echo, "build me a rocket").contains("rocket"))
+    }
+
+    @Test
+    fun castIdsUniqueAndGreetingsParse() {
+        assertEquals(Cast.all.size, Cast.all.map { it.id }.toSet().size)
+        for (c in Cast.all) assertTrue(Emotions.parse(c.greeting).all { it.emotion in CORE_EMOTIONS }, c.id)
+    }
+}

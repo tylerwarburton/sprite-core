@@ -4,4 +4,7 @@ dist/
 build/
 local.properties
 *.keystore
+!apps/android/debug.keystore
 .env
+.kotlin/
+*.apk

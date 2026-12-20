@@ -1,0 +1,265 @@
+package dev.opencoms.wear
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.Wearable
+import com.google.android.gms.wearable.WearableListenerService
+import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.EmptyBody
+import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.MockAgent
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.MsgUserBody
+import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.StatusStates
+import dev.opencoms.protocol.Types
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.util.concurrent.ConcurrentHashMap
+
+data class AgentState(
+    val status: String? = null,
+    val thinking: Boolean = false,
+    val last: MsgAgentBody? = null,
+    val kind: String? = null,
+)
+
+enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
+
+class WatchApp : Application() {
+    lateinit var hub: WatchHub
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        hub = WatchHub(this)
+    }
+
+    companion object {
+        lateinit var instance: WatchApp
+            private set
+    }
+}
+
+/**
+ * Watch-side state. Sends msg.user to the phone over the Data Layer; falls back
+ * to the on-watch mock agent when the phone isn't reachable, so the app always
+ * answers.
+ */
+class WatchHub(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val timeouts = ConcurrentHashMap<String, Job>()
+
+    private val _states = MutableStateFlow(Cast.all.associate { it.id to AgentState() })
+    val states: StateFlow<Map<String, AgentState>> = _states.asStateFlow()
+
+    private val _phone = MutableStateFlow(PhoneLink.UNKNOWN)
+    val phone: StateFlow<PhoneLink> = _phone.asStateFlow()
+
+    /** Emits an agent id whenever a fresh reply should be shown and played. */
+    private val _replies = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val replies: SharedFlow<String> = _replies.asSharedFlow()
+
+    @Volatile var foreground = false
+
+    val speaker = Speaker(context)
+
+    init {
+        // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
+        _states.update { m -> m + (Cast.echo.id to AgentState(last = Emotions.reply(Cast.echo.greeting))) }
+    }
+
+    private fun setState(agent: String, f: (AgentState) -> AgentState) =
+        _states.update { m -> m + (agent to f(m[agent] ?: AgentState())) }
+
+    fun refreshPhone() {
+        scope.launch {
+            val node = phoneNode()
+            _phone.value = if (node != null) PhoneLink.CONNECTED else PhoneLink.NONE
+            if (node != null) send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), node)
+        }
+    }
+
+    fun sendText(agentId: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            setState(agentId) { it.copy(status = "Didn't catch that. Hold and talk.", thinking = false) }
+            return
+        }
+        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean), from = Senders.WATCH, agent = agentId)
+        setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true) }
+        scope.launch {
+            val node = phoneNode()
+            if (node == null) {
+                _phone.value = PhoneLink.NONE
+                localReply(agentId, clean, env.id, "Phone not connected, demo reply")
+                return@launch
+            }
+            _phone.value = PhoneLink.CONNECTED
+            timeouts[env.id] = scope.launch {
+                delay(ACK_TIMEOUT_MS)
+                timeouts.remove(env.id)
+                localReply(agentId, clean, env.id, "Phone didn't answer, demo reply")
+            }
+            if (!send(env, node)) {
+                timeouts.remove(env.id)?.cancel()
+                localReply(agentId, clean, env.id, "Couldn't reach phone, demo reply")
+            }
+        }
+    }
+
+    private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
+        delay(400)
+        val body = Emotions.reply(MockAgent.reply(Cast.byId(agentId), text), replyTo = replyTo)
+        deliver(agentId, body, note)
+    }
+
+    fun onEnvelope(env: Envelope) {
+        val agent = env.agent ?: Cast.echo.id
+        when (env.type) {
+            Types.STATUS -> {
+                val s = env.bodyAs<StatusBody>()
+                s.ref?.let { timeouts.remove(it)?.cancel() }
+                val label = when (s.state) {
+                    StatusStates.RECEIVED -> "Got it"
+                    StatusStates.THINKING -> "Thinking…"
+                    StatusStates.WORKING -> s.note ?: "Working…"
+                    StatusStates.DONE -> null
+                    else -> s.note ?: "Something went wrong"
+                }
+                setState(agent) { it.copy(status = label, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING)) }
+            }
+            Types.MSG_AGENT -> {
+                val body = env.bodyAs<MsgAgentBody>()
+                body.replyTo?.let { timeouts.remove(it)?.cancel() }
+                deliver(agent, body, null)
+            }
+            Types.AGENTS_LIST_RESULT -> {
+                val list = env.bodyAs<AgentsListResultBody>().agents
+                _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.id == id }?.kind ?: st.kind) } }
+                _phone.value = PhoneLink.CONNECTED
+            }
+            Types.PONG -> _phone.value = PhoneLink.CONNECTED
+        }
+    }
+
+    private fun deliver(agent: String, body: MsgAgentBody, note: String?) {
+        setState(agent) { it.copy(last = body, status = note, thinking = false) }
+        buzz()
+        if (foreground) {
+            _replies.tryEmit(agent)
+            speaker.speak(body, Cast.byId(agent))
+        } else {
+            notify(agent, body)
+        }
+    }
+
+    fun play(agent: String) {
+        val body = _states.value[agent]?.last ?: return
+        speaker.speak(body, Cast.byId(agent))
+    }
+
+    private fun buzz() {
+        try {
+            val v = context.getSystemService(Vibrator::class.java) ?: return
+            v.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+            Log.w(TAG, "vibrate failed", e)
+        }
+    }
+
+    private fun notify(agent: String, body: MsgAgentBody) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Agent replies", NotificationManager.IMPORTANCE_HIGH))
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val c = Cast.byId(agent)
+        val open = Intent(context, WatchActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(WatchActivity.EXTRA_AGENT, agent)
+            .putExtra(WatchActivity.EXTRA_PLAY, true)
+        val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle(c.name)
+            .setContentText(body.summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))
+            .setColor(c.accent.toInt())
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        NotificationManagerCompat.from(context).notify(agent.hashCode(), n)
+    }
+
+    private suspend fun phoneNode(): String? = try {
+        val nodes = Wearable.getCapabilityClient(context)
+            .getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
+        (nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull())?.id
+    } catch (e: Exception) {
+        Log.w(TAG, "capability lookup failed", e)
+        null
+    }
+
+    private suspend fun send(env: Envelope, node: String): Boolean = try {
+        Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, env.encode().toByteArray(Charsets.UTF_8)).await()
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "send failed", e)
+        false
+    }
+
+    companion object {
+        const val TAG = "OpenComsWatch"
+        const val PHONE_CAPABILITY = "opencoms_phone"
+        const val CHANNEL = "replies"
+        const val ACK_TIMEOUT_MS = 6_000L
+    }
+}
+
+/** Receives envelopes from the phone over the Wear Data Layer. */
+class WatchListenerService : WearableListenerService() {
+    override fun onMessageReceived(event: MessageEvent) {
+        if (event.path != Protocol.WEAR_PATH) return
+        try {
+            WatchApp.instance.hub.onEnvelope(Envelope.decode(event.data))
+        } catch (e: Exception) {
+            Log.w(WatchHub.TAG, "bad envelope", e)
+        }
+    }
+}

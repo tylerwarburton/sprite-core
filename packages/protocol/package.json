@@ -1,0 +1,20 @@
+{
+  "name": "@opencoms/protocol",
+  "version": "0.0.1",
+  "description": "OpenComs protocol v0: envelope + message types, JSON Schemas, helpers",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts", "./schema/*": "./schema/*" },
+  "files": ["src", "schema", "fixtures"],
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.0"
+  }
+}

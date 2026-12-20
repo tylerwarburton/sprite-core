@@ -1,0 +1,221 @@
+package dev.opencoms.protocol
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.serializer
+import java.security.SecureRandom
+
+/**
+ * Kotlin mirror of packages/protocol (SPEC.md §3). The TS types + JSON Schema
+ * are the source of truth; ProtocolFixturesTest decodes the shared fixtures to
+ * keep the two in step.
+ */
+object Protocol {
+    const val VERSION = 0
+    const val MAX_ENVELOPE_BYTES = 256 * 1024
+    const val MAX_SUMMARY_CHARS = 120
+
+    /** Wear OS Data Layer message path between phone and watch. */
+    const val WEAR_PATH = "/opencoms/v0/env"
+
+    /** Pair id used for the phone<->watch link before any bridge is paired. */
+    const val LOCAL_PAIR = "p_local"
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    }
+}
+
+object Types {
+    const val AGENTS_LIST = "agents.list"
+    const val AGENTS_LIST_RESULT = "agents.list.result"
+    const val MSG_USER = "msg.user"
+    const val STATUS = "status"
+    const val MSG_AGENT = "msg.agent"
+    const val ASK = "ask"
+    const val ANSWER = "answer"
+    const val THREAD_NEW = "thread.new"
+    const val PING = "ping"
+    const val PONG = "pong"
+}
+
+object Senders {
+    const val PHONE = "phone"
+    const val WATCH = "watch"
+    const val BRIDGE = "bridge"
+    const val MCP = "mcp"
+}
+
+object StatusStates {
+    const val RECEIVED = "received"
+    const val THINKING = "thinking"
+    const val WORKING = "working"
+    const val DONE = "done"
+    const val ERROR = "error"
+}
+
+val CORE_EMOTIONS = listOf("idle", "listening", "thinking", "talking", "happy", "sad", "surprised", "focused")
+
+@Serializable
+data class Envelope(
+    val v: Int = Protocol.VERSION,
+    val id: String,
+    val ts: Long,
+    val pair: String,
+    val from: String,
+    val type: String,
+    val agent: String? = null,
+    val thread: String? = null,
+    val body: JsonObject = JsonObject(emptyMap()),
+) {
+    val isEncrypted: Boolean get() = body.containsKey("\$enc")
+
+    fun <T> bodyAs(serializer: KSerializer<T>): T = Protocol.json.decodeFromJsonElement(serializer, body)
+
+    inline fun <reified T> bodyAs(): T = bodyAs(serializer<T>())
+
+    fun encode(): String {
+        val s = Protocol.json.encodeToString(serializer(), this)
+        val size = s.toByteArray(Charsets.UTF_8).size
+        require(size <= Protocol.MAX_ENVELOPE_BYTES) {
+            "envelope $id is $size bytes; limit ${Protocol.MAX_ENVELOPE_BYTES}. Send large payloads by ref."
+        }
+        return s
+    }
+
+    companion object {
+        fun decode(s: String): Envelope = Protocol.json.decodeFromString(serializer(), s)
+
+        fun decode(bytes: ByteArray): Envelope = decode(bytes.toString(Charsets.UTF_8))
+
+        inline fun <reified T> make(
+            type: String,
+            body: T,
+            from: String,
+            pair: String = Protocol.LOCAL_PAIR,
+            agent: String? = null,
+            thread: String? = null,
+            id: String = Ulid.next(),
+            ts: Long = System.currentTimeMillis(),
+        ): Envelope = Envelope(
+            id = id, ts = ts, pair = pair, from = from, type = type, agent = agent, thread = thread,
+            body = Protocol.json.encodeToJsonElement(serializer<T>(), body).jsonObject,
+        )
+    }
+}
+
+@Serializable
+data class AudioRef(val mime: String, val b64: String? = null, val ref: String? = null)
+
+@Serializable
+data class MsgUserBody(val text: String? = null, val audio: AudioRef? = null, val replyTo: String? = null)
+
+@Serializable
+data class StatusBody(val state: String, val note: String? = null, val ref: String? = null)
+
+@Serializable
+data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)
+
+@Serializable
+data class Attachment(
+    val kind: String,
+    val url: String? = null,
+    val title: String? = null,
+    val text: String? = null,
+    val mime: String? = null,
+    val ref: String? = null,
+)
+
+@Serializable
+data class MsgAgentBody(
+    val text: String,
+    val segments: List<Segment>,
+    val attachments: List<Attachment>? = null,
+    val summary: String,
+    val replyTo: String? = null,
+)
+
+@Serializable
+data class AskBody(
+    val questionId: String,
+    val text: String,
+    val options: List<String>? = null,
+    val allowFreeText: Boolean,
+    val expiresAt: Long,
+    val default: String? = null,
+)
+
+@Serializable
+data class AnswerBody(val questionId: String, val choice: String? = null, val text: String? = null)
+
+@Serializable
+data class AgentInfo(val id: String, val name: String, val kind: String, val characterId: String, val online: Boolean)
+
+@Serializable
+data class AgentsListResultBody(val agents: List<AgentInfo>)
+
+@Serializable
+class EmptyBody
+
+/** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
+object Ulid {
+    private const val B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    private val rnd = SecureRandom()
+    val REGEX = Regex("^[0-9A-HJKMNP-TV-Z]{26}$")
+
+    fun next(now: Long = System.currentTimeMillis()): String {
+        val sb = StringBuilder(26)
+        var t = now
+        val time = CharArray(10)
+        for (i in 9 downTo 0) {
+            time[i] = B32[(t % 32).toInt()]
+            t /= 32
+        }
+        sb.append(time)
+        repeat(16) { sb.append(B32[rnd.nextInt(32)]) }
+        return sb.toString()
+    }
+}
+
+/** Emotion markers `<<<happy>>>` / `<<<happy-2>>>` → segments (SPEC §3). */
+object Emotions {
+    private val MARKER = Regex("<<<([a-zA-Z][a-zA-Z0-9_]*)(?:-(\\d+))?>>>")
+    private val WS = Regex("\\s+")
+
+    fun parse(text: String, defaultEmotion: String? = null): List<Segment> {
+        val out = mutableListOf<Segment>()
+        var current = defaultEmotion
+        var last = 0
+        fun push(chunk: String) {
+            val t = chunk.replace(WS, " ").trim()
+            if (t.isNotEmpty()) out += Segment(text = t, emotion = current)
+        }
+        for (m in MARKER.findAll(text)) {
+            push(text.substring(last, m.range.first))
+            current = m.groupValues[1].lowercase()
+            last = m.range.last + 1
+        }
+        push(text.substring(last))
+        return out
+    }
+
+    fun strip(text: String): String = text.replace(MARKER, " ").replace(WS, " ").trim()
+
+    fun summarize(text: String, max: Int = Protocol.MAX_SUMMARY_CHARS): String {
+        val clean = strip(text)
+        if (clean.length <= max) return clean
+        val cut = clean.substring(0, max - 1)
+        val sp = cut.lastIndexOf(' ')
+        return (if (sp > max * 0.6) cut.substring(0, sp) else cut) + "…"
+    }
+
+    fun reply(raw: String, defaultEmotion: String = "talking", replyTo: String? = null): MsgAgentBody {
+        val text = strip(raw)
+        return MsgAgentBody(text = text, segments = parse(raw, defaultEmotion), summary = summarize(text), replyTo = replyTo)
+    }
+}

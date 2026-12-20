@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Whole CI pipeline. The workflow file just checks out and runs this, so the
+# pipeline can change without touching .github/workflows.
+set -uo pipefail
+export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+status=0
+
+echo "::group::TypeScript packages"
+npx -y pnpm@9.15.0 install --frozen-lockfile && npx -y pnpm@9.15.0 -r test || { status=1; echo "::error title=TS tests failed::see log"; }
+echo "::endgroup::"
+
+echo "::group::Android"
+pushd apps/android >/dev/null
+./gradlew --no-daemon --continue :protocol:test :phone:testDebugUnitTest :wear:testDebugUnitTest \
+  :phone:assembleDebug :wear:assembleDebug 2>&1 | tee build.log
+gstatus=${PIPESTATUS[0]}
+popd >/dev/null
+echo "::endgroup::"
+if [ "$gstatus" -ne 0 ]; then
+  msg=$(grep -E "^e: |error:|What went wrong|FAILED|Could not|Exception|warning:.*unresolved" -A2 apps/android/build.log | head -100 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+  echo "::error title=Android build failed::${msg}"
+  exit 1
+fi
+
+mkdir -p out
+cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk out/opencoms-phone.apk
+cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk out/opencoms-watch.apk
+ls -la out
+
+if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GH_TOKEN:-}" ]; then
+  gh release delete opencoms-dev --yes --cleanup-tag || true
+  gh release create opencoms-dev out/opencoms-phone.apk out/opencoms-watch.apk \
+    --prerelease --target "$GITHUB_SHA" \
+    --title "OpenComs dev build #${GITHUB_RUN_NUMBER}" \
+    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
+  echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/tag/opencoms-dev"
+fi
+exit $status
