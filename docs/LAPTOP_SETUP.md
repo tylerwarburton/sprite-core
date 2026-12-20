@@ -155,9 +155,16 @@ node packages/bridge/dist/cli.js
 ```
 
 It prints a QR code. Scan it with the phone camera (it opens OpenComs).
-This uses the project's hosted relay, so there is nothing to open in
-Windows Firewall and no Cloudflare account needed. Once the npm package is
-current, `npx opencoms` does the same without a clone.
+With the hosted relay as the default (PR #8), both sides dial out to it, so
+there is nothing to open in Windows Firewall and no Cloudflare account
+needed. Until PR #8 is merged, point the bridge at the relay yourself:
+
+```powershell
+node packages/bridge/dist/cli.js --relay https://opencoms-relay.tylerw9954.workers.dev
+```
+
+Once the npm package is current, `npx opencoms` does the same without a
+clone.
 
 ## 9. Relay deploys (only when you change the relay)
 
