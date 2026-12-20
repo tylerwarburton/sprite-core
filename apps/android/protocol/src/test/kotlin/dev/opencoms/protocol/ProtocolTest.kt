@@ -89,7 +89,8 @@ class ProtocolTest {
     fun installsW5CastFromCharactersDir() {
         val dir = File(System.getProperty("characters.dir") ?: "../../../characters")
         Cast.install { path -> File(dir, path).takeIf { it.isFile }?.readText() }
-        assertEquals(listOf("pip", "sage", "spark", "jinx", "atlas", "pinch"), Cast.all.map { it.id })
+        assertEquals(listOf("pip", "sage", "spark", "jinx", "atlas", "pinch"), Cast.all.map { it.id }.take(6))
+        assertTrue("lumen" in Cast.all.map { it.id })
         assertEquals("pip", Cast.default.id)
         assertEquals("sage", Cast.forKind("claude").id)
         val pip = Cast.byId("pip")

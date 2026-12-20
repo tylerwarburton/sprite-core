@@ -56,11 +56,64 @@ class Hub(private val context: Context) {
     private val _watch = MutableStateFlow(WatchLink.UNKNOWN)
     val watch: StateFlow<WatchLink> = _watch.asStateFlow()
 
-    private val _openRouterKey = MutableStateFlow(prefs.getString(KEY_OR, "").orEmpty())
-    val openRouterKey: StateFlow<String> = _openRouterKey.asStateFlow()
+    /** AI accounts connected directly from the phone with the user's own key. */
+    private val _connections = MutableStateFlow(ConnectionsCodec.decode(prefs.getString(KEY_CONNECTIONS, null)))
+    val connections: StateFlow<List<Connection>> = _connections.asStateFlow()
 
-    private val _model = MutableStateFlow(prefs.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty().ifBlank { DEFAULT_MODEL })
-    val model: StateFlow<String> = _model.asStateFlow()
+    /** Vendors picked on the "which AIs do you use?" screen. */
+    private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.toSet())
+    val picked: StateFlow<Set<String>> = _picked.asStateFlow()
+
+    private val _onboarded = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
+    val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
+
+    fun setPicked(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_PICKED, ids).apply()
+        _picked.value = ids
+    }
+
+    fun setOnboarded(done: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDED, done).apply()
+        _onboarded.value = done
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun connect(conn: Connection) {
+        val list = _connections.value.filter { it.vendor != conn.vendor } + conn
+        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        _connections.value = list
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun disconnect(vendorId: String) {
+        val list = _connections.value.filter { it.vendor != vendorId }
+        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        _connections.value = list
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun isConnected(vendorId: String): Boolean =
+        if (vendorId == Vendors.computer.id) relay.state.value != RelayState.UNPAIRED
+        else _connections.value.any { it.vendor == vendorId }
+
+    /** One entry per thing you can talk to: direct connections, then computer agents. */
+    data class Contact(val characterId: String, val name: String, val kind: String, val detail: String)
+
+    fun contacts(): List<Contact> {
+        val out = mutableListOf<Contact>()
+        for (c in _connections.value) {
+            val v = Vendors.byId(c.vendor) ?: continue
+            out += Contact(v.characterId, v.name, v.id, c.model)
+        }
+        if (relay.state.value != RelayState.UNPAIRED) {
+            for (a in _agents.value.filter { it.online }) {
+                val ch = Cast.all.firstOrNull { it.id == a.characterId }?.id ?: Cast.forKind(a.kind).id
+                if (out.none { it.characterId == ch }) out += Contact(ch, a.name, a.kind, "on your computer")
+            }
+        }
+        if (out.isEmpty()) out += Contact(Cast.default.id, Cast.default.name, "mock", "demo, works offline")
+        return out
+    }
 
     val tts = Speaker(context)
 
@@ -107,7 +160,7 @@ class Hub(private val context: Context) {
     }
 
     fun brainLabel(characterId: String): String =
-        relayAgentFor(characterId)?.let { "computer: ${it.name}" } ?: backendFor(characterId).label
+        relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
 
     private fun onRelayEnvelope(env: Envelope) {
         when (env.type) {
@@ -144,23 +197,16 @@ class Hub(private val context: Context) {
     }
 
     private fun agentsForWatch(): Envelope {
-        val agents = Cast.all.map {
-            val relayAgent = relayAgentFor(it.id)
-            AgentInfo(id = it.id, name = it.name, kind = relayAgent?.kind ?: backendFor(it.id).kind, characterId = it.id, online = true)
-        }
+        val agents = contacts().map { AgentInfo(id = it.characterId, name = it.name, kind = it.kind, characterId = it.characterId, online = true) }
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
     }
 
-    fun setOpenRouter(key: String, model: String) {
-        prefs.edit().putString(KEY_OR, key.trim()).putString(KEY_MODEL, model.trim().ifBlank { DEFAULT_MODEL }).apply()
-        _openRouterKey.value = key.trim()
-        _model.value = model.trim().ifBlank { DEFAULT_MODEL }
-    }
-
-    /** The default character (Pip) always stays the offline demo; everyone else goes live once a key is set. */
-    fun backendFor(agentId: String): AgentBackend {
-        val key = _openRouterKey.value
-        return if (agentId != Cast.default.id && key.isNotBlank()) OpenRouterBackend(key, _model.value) else MockBackend
+    fun backendFor(characterId: String): AgentBackend {
+        for (c in _connections.value) {
+            val v = Vendors.byId(c.vendor) ?: continue
+            if (v.characterId == characterId) return DirectBackend(v, c)
+        }
+        return MockBackend
     }
 
     fun refreshWatch() {
@@ -188,11 +234,10 @@ class Hub(private val context: Context) {
     }
 
     /** Push a sample agent message to the watch, to test notifications without talking. */
-    fun pingWatchAsAgent(agentId: String) {
-        val c = Cast.byId(agentId)
-        val body = Emotions.reply("<<<happy>>> Hey, it's ${c.name}! <<<talking>>> This is what it looks like when an agent reaches out to you.")
-        val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId)
-        addItem(ChatItem(env.id, agentId, false, body.text, "phone", reply = body))
+    fun pingWatchAsAgent(characterId: String, name: String) {
+        val body = Emotions.reply("<<<happy>>> Hey, it's $name! <<<talking>>> Hold the button and talk to me any time.")
+        val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = characterId)
+        addItem(ChatItem(env.id, characterId, false, body.text, "phone", reply = body))
         scope.launch { sendToWatch(env, null) }
     }
 
@@ -271,8 +316,8 @@ class Hub(private val context: Context) {
     companion object {
         const val TAG = "OpenComsHub"
         const val WATCH_CAPABILITY = "opencoms_watch"
-        const val DEFAULT_MODEL = "openrouter/auto"
-        private const val KEY_OR = "openrouter_key"
-        private const val KEY_MODEL = "openrouter_model"
+        private const val KEY_CONNECTIONS = "connections"
+        private const val KEY_PICKED = "picked_vendors"
+        private const val KEY_ONBOARDED = "onboarded"
     }
 }

@@ -96,6 +96,10 @@ object Cast {
         Character("pinch", "Pinch", "openclaw", "A scrappy, tireless crab who grabs tasks.",
             "You are Pinch. Hands-on, determined, upbeat. $WATCH_RULES", 0xFFFFD3A8, 1.25f, 1.1f, 1,
             "<<<focused>>> Pinch reporting. Give me a job."),
+        // Face for Gemini connections until W5 draws a sprite sheet for it.
+        Character("lumen", "Lumen", "gemini", "A bright, curious spark of light.",
+            "You are a bright, curious and helpful assistant. $WATCH_RULES", 0xFF8AB4F8, 1.0f, 1.02f, 3,
+            "<<<happy>>> Hi! Ask me anything."),
     )
 
     @Volatile var all: List<Character> = builtIn
@@ -123,7 +127,7 @@ object Cast {
             runCatching { fromJson(Protocol.json.decodeFromString(CharacterJson.serializer(), text), "$id") }.getOrNull()
         }
         if (loaded.isEmpty()) return
-        all = loaded
+        all = loaded + builtIn.filter { b -> loaded.none { it.id == b.id } }
         defaultId = index.default
         fronts = index.fronts
     }
