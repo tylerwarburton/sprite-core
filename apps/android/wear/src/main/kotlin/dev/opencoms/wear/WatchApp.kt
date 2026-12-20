@@ -19,6 +19,7 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
@@ -52,9 +53,16 @@ data class AgentState(
     val thinking: Boolean = false,
     val last: MsgAgentBody? = null,
     val kind: String? = null,
+    /** emotion driven by the latest status (received→listening, thinking, working→focused, done→happy, error→sad) */
+    val mood: String? = null,
 )
 
 enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
+
+/** Someone you can talk to, as the phone reported it (e.g. "Claude" wearing the sage face). */
+data class Contact(val id: String, val name: String, val kind: String) {
+    val isDemo: Boolean get() = kind == "mock"
+}
 
 class WatchApp : Application() {
     lateinit var hub: WatchHub
@@ -93,11 +101,25 @@ class WatchHub(private val context: Context) {
 
     @Volatile var foreground = false
 
+    private val prefs = context.getSharedPreferences("opencoms_watch", Context.MODE_PRIVATE)
+
+    /** Connected AIs, from the phone's agents.list.result; cached so the watch opens instantly. */
+    private val _contacts = MutableStateFlow(loadContacts())
+    val contacts: StateFlow<List<Contact>> = _contacts.asStateFlow()
+
+    private fun loadContacts(): List<Contact> {
+        val cached = prefs.getString("contacts", null)?.let {
+            runCatching { Protocol.json.decodeFromString(AgentsListResultBody.serializer(), it).agents }.getOrNull()
+        }.orEmpty()
+        return cached.map { Contact(it.characterId, it.name, it.kind) }
+            .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
+    }
+
     val speaker = Speaker(context)
 
     init {
         // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
-        _states.update { m -> m + (Cast.echo.id to AgentState(last = Emotions.reply(Cast.echo.greeting))) }
+        _states.update { m -> m + ("demo" to AgentState(last = Emotions.reply(MockAgent.DEMO_GREETING))) }
     }
 
     private fun setState(agent: String, f: (AgentState) -> AgentState) =
@@ -110,6 +132,8 @@ class WatchHub(private val context: Context) {
             if (node != null) send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), node)
         }
     }
+
+    fun hint(agentId: String, text: String) = setState(agentId) { it.copy(status = text, thinking = false, last = null) }
 
     fun sendText(agentId: String, text: String) {
         val clean = text.trim()
@@ -146,11 +170,11 @@ class WatchHub(private val context: Context) {
     }
 
     fun onEnvelope(env: Envelope) {
-        val agent = env.agent ?: Cast.echo.id
+        val agent = env.agent ?: "demo"
         when (env.type) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
-                s.ref?.let { timeouts.remove(it)?.cancel() }
+                s.about?.let { timeouts.remove(it)?.cancel() }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
@@ -158,7 +182,16 @@ class WatchHub(private val context: Context) {
                     StatusStates.DONE -> null
                     else -> s.note ?: "Something went wrong"
                 }
-                setState(agent) { it.copy(status = label, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING)) }
+                val mood = when (s.state) {
+                    StatusStates.RECEIVED -> "listening"
+                    StatusStates.THINKING -> "thinking"
+                    StatusStates.WORKING -> "focused"
+                    StatusStates.DONE -> "happy"
+                    else -> "sad"
+                }
+                setState(agent) {
+                    it.copy(status = label, mood = mood, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING))
+                }
             }
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
@@ -166,16 +199,21 @@ class WatchHub(private val context: Context) {
                 deliver(agent, body, null)
             }
             Types.AGENTS_LIST_RESULT -> {
-                val list = env.bodyAs<AgentsListResultBody>().agents
-                _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.id == id }?.kind ?: st.kind) } }
+                val body = env.bodyAs<AgentsListResultBody>()
+                val list = body.agents
+                prefs.edit().putString("contacts", Protocol.json.encodeToString(AgentsListResultBody.serializer(), body)).apply()
+                _contacts.value = list.map { Contact(it.characterId, it.name, it.kind) }
+                    .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
+                _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.characterId == id }?.kind ?: st.kind) } }
                 _phone.value = PhoneLink.CONNECTED
             }
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
+            Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
         }
     }
 
     private fun deliver(agent: String, body: MsgAgentBody, note: String?) {
-        setState(agent) { it.copy(last = body, status = note, thinking = false) }
+        setState(agent) { it.copy(last = body, status = note, thinking = false, mood = null) }
         buzz()
         if (foreground) {
             _replies.tryEmit(agent)
@@ -208,6 +246,7 @@ class WatchHub(private val context: Context) {
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val c = Cast.byId(agent)
+        val displayName = _contacts.value.firstOrNull { it.id == agent }?.name ?: "OpenComs"
         val open = Intent(context, WatchActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(WatchActivity.EXTRA_AGENT, agent)
@@ -215,10 +254,10 @@ class WatchHub(private val context: Context) {
         val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(c.name)
+            .setContentTitle(displayName)
             .setContentText(body.summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))
-            .setColor(c.accent.toInt())
+            .setColor(Brands.of(_contacts.value.firstOrNull { it.id == agent }?.kind).accent.toInt())
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

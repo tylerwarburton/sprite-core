@@ -22,6 +22,7 @@ export const MESSAGE_TYPES = [
   "pair.done",
   "ping",
   "pong",
+  "mood",
 ] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
@@ -66,8 +67,10 @@ export interface MsgUserBody {
 export interface StatusBody {
   state: StatusState;
   note?: string;
-  /** id of the envelope this status refers to */
+  /** id of the msg.user this status refers to */
   ref?: string;
+  /** alias of ref accepted from older bridges; prefer ref */
+  replyTo?: string;
 }
 
 export interface Segment {
@@ -110,6 +113,34 @@ export interface AnswerBody {
   text?: string;
 }
 
+/** Character reacts without a message (from the MCP tool set_mood). */
+export interface MoodBody {
+  emotion: string;
+}
+
+export interface ThreadNewResultBody {
+  thread: string;
+  /** agent the new thread belongs to */
+  agent?: string;
+}
+
+/**
+ * Encrypted bodies. x1: shared key between device and bridge.
+ * x1s: sealed by the relay's remote MCP endpoint to the device public key
+ * (`e` = ephemeral X25519 public key). See packages/relay/README.md.
+ */
+export interface EncryptedBody {
+  $enc: "x1";
+  n: string;
+  c: string;
+}
+export interface SealedBody {
+  $enc: "x1s";
+  e: string;
+  n: string;
+  c: string;
+}
+
 export interface ThreadNewBody {
   agent: string;
 }
@@ -127,12 +158,13 @@ export interface BodyByType {
   ask: AskBody;
   answer: AnswerBody;
   "thread.new": ThreadNewBody;
-  "thread.new.result": { thread: string };
+  "thread.new.result": ThreadNewResultBody;
   "pair.offer": Record<string, unknown>;
   "pair.accept": Record<string, unknown>;
   "pair.done": Record<string, unknown>;
   ping: Record<string, never>;
   pong: Record<string, never>;
+  mood: MoodBody;
 }
 
 export interface Envelope<T extends MessageType = MessageType> {

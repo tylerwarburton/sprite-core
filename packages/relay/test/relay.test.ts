@@ -1,0 +1,250 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  decryptBody, deriveKey, encryptBody, generateKeyPair, makeEnvelope, MemoryPusher, openSealed, startRelay, summarize, ulid,
+  validateEnvelope, type Envelope, type Relay,
+} from "../src/index.js";
+
+let relay: Relay;
+let pusher: MemoryPusher;
+
+beforeEach(async () => {
+  pusher = new MemoryPusher();
+  relay = await startRelay({ port: 0, host: "127.0.0.1", pusher, allowInsecure: true, askWaitMs: 1500, log: () => {} });
+});
+afterEach(async () => relay.close());
+
+async function api(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+  const res = await fetch(relay.url + path, {
+    method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+    headers: { "content-type": "application/json", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  return { status: res.status, json: (await res.json().catch(() => null)) as any };
+}
+
+async function pairUp(secure = false) {
+  const bridgeKeys = generateKeyPair();
+  const deviceKeys = generateKeyPair();
+  const created = await api("/v0/pairs", { body: secure ? { bridgePub: bridgeKeys.pub } : { secure: false } });
+  expect(created.status).toBe(201);
+  const claim = await api(`/v0/pairs/${created.json.pair}/claim`, {
+    body: { code: created.json.code, deviceName: "test phone", devicePub: deviceKeys.pub },
+  });
+  expect(claim.status).toBe(200);
+  return { pair: created.json.pair as string, bridgeToken: created.json.bridgeToken as string, deviceToken: claim.json.deviceToken as string, mcpUrl: created.json.mcpUrl as string, bridgeKeys, deviceKeys };
+}
+
+function openWs(token: string) {
+  const ws = new WebSocket(`${relay.wsUrl}?token=${token}`);
+  const inbox: any[] = [];
+  const waiters: (() => void)[] = [];
+  ws.on("message", (d) => {
+    inbox.push(JSON.parse(String(d)));
+    waiters.splice(0).forEach((w) => w());
+  });
+  const next = async (pred: (m: any) => boolean, ms = 3000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const i = inbox.findIndex(pred);
+      if (i >= 0) return inbox.splice(i, 1)[0];
+      if (Date.now() > deadline) throw new Error("timeout waiting for frame");
+      await new Promise<void>((r) => { waiters.push(r); setTimeout(r, 50); });
+    }
+  };
+  return { ws, inbox, next, ready: new Promise((r) => ws.once("open", r)) };
+}
+
+describe("envelope helpers", () => {
+  it("makes valid ULIDs and envelopes", () => {
+    const id = ulid();
+    expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(validateEnvelope(makeEnvelope({ pair: "p", from: "phone", type: "msg.user", body: { text: "hi" } }))).toBeNull();
+    expect(validateEnvelope({ v: 1 })).toMatch(/v must be 0/);
+    expect(validateEnvelope({ ...makeEnvelope({ pair: "p", from: "phone", type: "x", body: {} }), from: "evil" })).toMatch(/from/);
+  });
+  it("summarizes to the first sentence within 120 chars", () => {
+    expect(summarize("Done. The build passed.")).toBe("Done.");
+    expect(summarize("x".repeat(200)).length).toBe(120);
+  });
+});
+
+describe("x1 crypto", () => {
+  it("round-trips between two key pairs and binds the header", () => {
+    const a = generateKeyPair();
+    const b = generateKeyPair();
+    const env = makeEnvelope({ pair: "p_1", from: "phone", type: "msg.user", body: null as unknown });
+    const kA = deriveKey(a.priv, b.pub, "p_1");
+    const kB = deriveKey(b.priv, a.pub, "p_1");
+    env.body = encryptBody(kA, env, { text: "secret" });
+    expect(decryptBody(kB, env)).toEqual({ text: "secret" });
+    expect(() => decryptBody(kB, { ...env, type: "msg.agent" })).toThrow();
+  });
+});
+
+describe("pairing", () => {
+  it("rejects a reused or wrong code", async () => {
+    const created = await api("/v0/pairs", { body: { secure: false } });
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: "nope" } })).status).toBe(403);
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: created.json.code } })).status).toBe(200);
+    expect((await api(`/v0/pairs/${created.json.pair}/claim`, { body: { code: created.json.code } })).status).toBe(403);
+  });
+  it("refuses plaintext pairs unless allowed", async () => {
+    const strict = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });
+    const r = await fetch(strict.url + "/v0/pairs", { method: "POST", body: JSON.stringify({ secure: false }) });
+    expect(r.status).toBe(400);
+    await strict.close();
+  });
+  it("tells the bridge when a device joins", async () => {
+    const p = await pairUp();
+    const b = openWs(p.bridgeToken);
+    const joined = await b.next((m) => m.type === "pair.done");
+    expect(joined.body.deviceName).toBe("test phone");
+    b.ws.close();
+  });
+});
+
+describe("routing", () => {
+  it("delivers device -> bridge over WebSocket and reports bridgeOnline", async () => {
+    const p = await pairUp();
+    const b = openWs(p.bridgeToken);
+    await b.ready;
+    const env = makeEnvelope({ pair: p.pair, from: "phone", type: "msg.user", agent: "openrouter", body: { text: "hello" } });
+    const r = await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: env });
+    expect(r.json).toMatchObject({ accepted: [env.id], bridgeOnline: true });
+    expect((await b.next((m) => m.type === "msg.user")).body.text).toBe("hello");
+    b.ws.close();
+  });
+
+  it("queues for an offline device, pushes, and long-polls until acked", async () => {
+    const p = await pairUp();
+    await api(`/v0/pairs/${p.pair}/push-token`, { token: p.deviceToken, body: { token: "fcm-123" } });
+    const b = openWs(p.bridgeToken);
+    await b.ready;
+    const reply = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", agent: "openrouter", body: { text: "Hi.", segments: [{ text: "Hi." }], summary: "Hi." } });
+    b.ws.send(JSON.stringify(reply));
+    await b.next((m) => m.ctl === "accepted");
+    expect(pusher.sent).toHaveLength(1);
+    expect(pusher.sent[0]!.tokens).toEqual(["fcm-123"]);
+    expect(pusher.sent[0]!.payload).toMatchObject({ id: reply.id, type: "msg.agent", summary: "Hi." });
+
+    const polled = await api(`/v0/pairs/${p.pair}/envelopes?wait=1`, { token: p.deviceToken });
+    expect(polled.json.envelopes.map((e: Envelope) => e.id)).toEqual([reply.id]);
+    await api(`/v0/pairs/${p.pair}/ack`, { token: p.deviceToken, body: { ids: [reply.id] } });
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken })).json.envelopes).toEqual([]);
+    b.ws.close();
+  });
+
+  it("long poll returns as soon as something arrives", async () => {
+    const p = await pairUp();
+    const start = Date.now();
+    const poll = api(`/v0/pairs/${p.pair}/envelopes?wait=5`, { token: p.deviceToken });
+    setTimeout(() => {
+      void api(`/v0/pairs/${p.pair}/envelopes`, { token: p.bridgeToken, body: makeEnvelope({ pair: p.pair, from: "bridge", type: "status", body: { state: "received" } }) });
+    }, 200);
+    const r = await poll;
+    expect(r.json.envelopes[0].type).toBe("status");
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it("flushes the mailbox when a socket connects", async () => {
+    const p = await pairUp();
+    const env = makeEnvelope({ pair: p.pair, from: "phone", type: "msg.user", body: { text: "while you were away" } });
+    await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: env });
+    const b = openWs(p.bridgeToken);
+    expect((await b.next((m) => m.id === env.id)).body.text).toBe("while you were away");
+    b.ws.close();
+  });
+
+  it("rejects spoofed senders and foreign tokens", async () => {
+    const p = await pairUp();
+    const q = await pairUp();
+    const spoof = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", body: {} });
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: spoof })).status).toBe(400);
+    expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: q.deviceToken, body: spoof })).status).toBe(401);
+  });
+
+  it("unlink revokes the tokens", async () => {
+    const p = await pairUp();
+    expect((await api(`/v0/pairs/${p.pair}`, { method: "DELETE", token: p.deviceToken })).status).toBe(200);
+    expect((await api(`/v0/pairs/${p.pair}`, { token: p.bridgeToken })).status).toBe(401);
+  });
+});
+
+describe("remote MCP", () => {
+  async function mcpClient(url: string) {
+    const client = new Client({ name: "test-agent", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    return client;
+  }
+  const parse = (r: any) => JSON.parse(r.content[0].text);
+
+  it("lists the six tools and rejects a wrong secret", async () => {
+    const p = await pairUp();
+    const c = await mcpClient(p.mcpUrl);
+    const names = (await c.listTools()).tools.map((t) => t.name).sort();
+    expect(names).toEqual(["ask_me", "check_inbox", "get_answer", "notify_me", "reply", "set_mood"]);
+    await c.close();
+    const bad = await fetch(p.mcpUrl.replace(/[^/]+$/, "wrong"), { method: "POST", body: "{}" });
+    expect(bad.status).toBe(401);
+  });
+
+  it("notify_me reaches the device, sealed when the pair is secure", async () => {
+    const p = await pairUp(true);
+    const d = openWs(p.deviceToken);
+    await d.ready;
+    const c = await mcpClient(p.mcpUrl);
+    await c.callTool({ name: "notify_me", arguments: { text: "Build finished. All green.", emotion: "happy" } });
+    const env = await d.next((m) => m.type === "msg.agent");
+    expect(env.from).toBe("mcp");
+    expect(env.body.$enc).toBe("x1s");
+    const body = openSealed<any>(p.deviceKeys.priv, env);
+    expect(body).toMatchObject({ text: "Build finished. All green.", summary: "Build finished.", segments: [{ emotion: "happy" }] });
+    await c.close();
+    d.ws.close();
+  });
+
+  it("ask_me returns the answer the watch sends", async () => {
+    const p = await pairUp();
+    const d = openWs(p.deviceToken);
+    await d.ready;
+    d.ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.type === "ask") {
+        d.ws.send(JSON.stringify(makeEnvelope({ pair: p.pair, from: "watch", type: "answer", body: { questionId: m.body.questionId, choice: "Ship it" } })));
+      }
+    });
+    const c = await mcpClient(p.mcpUrl);
+    const r = parse(await c.callTool({ name: "ask_me", arguments: { question: "Deploy now?", options: ["Ship it", "Wait"] } }));
+    expect(r).toMatchObject({ status: "answered", choice: "Ship it" });
+    expect(parse(await c.callTool({ name: "get_answer", arguments: { questionId: r.questionId } }))).toMatchObject({ status: "answered" });
+    await c.close();
+    d.ws.close();
+  });
+
+  it("ask_me goes pending when unanswered, and check_inbox drains watch messages", async () => {
+    const p = await pairUp();
+    const c = await mcpClient(p.mcpUrl);
+    const r = parse(await c.callTool({ name: "ask_me", arguments: { question: "Lunch?", expires_in_s: 60 } }));
+    expect(r.status).toBe("pending");
+    await api(`/v0/pairs/${p.pair}/envelopes`, {
+      token: p.deviceToken,
+      body: makeEnvelope({ pair: p.pair, from: "watch", type: "msg.user", agent: "mcp:claude-app", body: { text: "check the logs" } }),
+    });
+    const inbox = parse(await c.callTool({ name: "check_inbox", arguments: {} }));
+    expect(inbox.messages.map((m: any) => m.text)).toEqual(["check the logs"]);
+    expect(parse(await c.callTool({ name: "check_inbox", arguments: {} })).messages).toEqual([]);
+    await c.close();
+  });
+
+  it("enforces the daily budget", async () => {
+    const p = await pairUp();
+    relay.store.pairs.get(p.pair)!.budget.limit = 1;
+    const c = await mcpClient(p.mcpUrl);
+    expect((await c.callTool({ name: "notify_me", arguments: { text: "one" } })).isError).toBeFalsy();
+    expect((await c.callTool({ name: "notify_me", arguments: { text: "two" } })).isError).toBe(true);
+    await c.close();
+  });
+});

@@ -21,4 +21,5 @@ dependencies {
 tasks.test {
     // Parity check: Kotlin decodes the same fixtures the TS schema tests use.
     systemProperty("fixtures.dir", rootProject.file("../../packages/protocol/fixtures").absolutePath)
+    systemProperty("characters.dir", rootProject.file("../../characters").absolutePath)
 }

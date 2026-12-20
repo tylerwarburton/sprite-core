@@ -70,8 +70,8 @@ class Speaker(context: Context) {
         }
         current = body to character
         tts.language = Locale.getDefault()
-        tts.setPitch(character.voicePitch)
-        tts.setSpeechRate(character.voiceRate)
+        tts.setPitch(1.0f)
+        tts.setSpeechRate(1.05f)
         val segs = body.segments.ifEmpty { listOf(dev.opencoms.protocol.Segment(body.text, "talking")) }
         segs.forEachIndexed { i, s ->
             val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD

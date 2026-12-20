@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
+import qrcode from "qrcode-terminal";
+import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
+import { allAdapters, detectAdapters } from "./adapters/index.js";
+import { Bridge } from "./bridge.js";
+import { assignCharacters, loadCharacters } from "./characters.js";
+import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from "./config.js";
+import { DeviceClient } from "./device.js";
+import { BodyCrypto } from "./link.js";
+import { createPair, lanAddress, newCode } from "./pairing.js";
+import { startQuickTunnel } from "./tunnel.js";
+
+const HELP = `OpenComs bridge: your AI agents on your watch.
+
+Usage
+  npx opencoms [start]          Pair (QR) and run. With no relay configured, runs a relay on your LAN.
+  npx opencoms agents           Show which agents were found on this machine
+  npx opencoms say "text"       Send a message to your wrist
+  npx opencoms ask "question" [--options "Yes,No"]
+  npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
+  npx opencoms relay            Run a standalone relay (self-hosting)
+  npx opencoms mcp-url          Print your personal MCP connector URL
+  npx opencoms reset            Forget the pairing
+
+Options
+  --relay <url>     Use a hosted relay (e.g. https://relay.example.com)
+  --local           Run the relay inside the bridge on your LAN (default if no relay set)
+  --tunnel          Like --local, but reachable from anywhere over free HTTPS (needs cloudflared).
+                    Also makes the MCP connector URL work in the Claude and ChatGPT apps.
+  --port <n>        LAN relay port (default 8787)
+  --host <ip>       Address to advertise in the QR (default: your LAN IP)
+  --e2e / --no-e2e  End-to-end encryption (default: on for hosted relays, off for --local)
+  --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
+  --characters <dir>  Folder of characters/<id>/character.json
+  --new             Make a new pairing even if one exists
+
+Agents are found automatically:
+  OpenRouter   OPENROUTER_API_KEY            (model: OPENROUTER_MODEL, default openrouter/auto)
+  OpenClaw     gateway on 127.0.0.1:18789 with chatCompletions enabled (OPENCLAW_GATEWAY_URL/TOKEN)
+  Claude Code  \`claude\` on PATH, signed in
+  Codex        \`codex\` on PATH, signed in
+  Grok         XAI_API_KEY                   (model: XAI_MODEL, default grok-4.7)
+  Echo         always on, for testing pairing`;
+
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    relay: { type: "string" },
+    local: { type: "boolean" },
+    tunnel: { type: "boolean" },
+    port: { type: "string" },
+    host: { type: "string" },
+    e2e: { type: "boolean" },
+    "no-e2e": { type: "boolean" },
+    agent: { type: "string" },
+    characters: { type: "string" },
+    options: { type: "string" },
+    new: { type: "boolean" },
+    name: { type: "string" },
+    help: { type: "boolean", short: "h" },
+  },
+});
+
+const cmd = positionals[0] ?? "start";
+const log = (m: string) => console.log(`${new Date().toLocaleTimeString()}  ${m}`);
+
+function showQr(link: string) {
+  qrcode.generate(link, { small: true });
+  console.log(`\nScan with the OpenComs phone app, or paste this link:\n${link}\n(one-time code, valid 10 minutes)\n`);
+}
+
+async function main() {
+  if (flags.help || cmd === "help") return console.log(HELP);
+  const cfg = loadConfig();
+  if (!cfg.keys) {
+    cfg.keys = generateKeyPair();
+    saveConfig(cfg);
+  }
+
+  switch (cmd) {
+    case "start":
+      return start(cfg);
+    case "agents": {
+      const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
+      for (const { adapter, ok } of found) console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(12)} ${adapter.id}${ok ? "" : "  (not found)"}`);
+      return;
+    }
+    case "say":
+    case "ask":
+      return sayOrAsk(cfg, cmd, positionals.slice(1).join(" "));
+    case "simulate":
+      return simulate(positionals[1]);
+    case "relay": {
+      const port = Number(flags.port ?? process.env.PORT ?? 8787);
+      const r = await startRelay({ port, publicUrl: process.env.PUBLIC_URL, dataFile: process.env.DATA_FILE, allowInsecure: process.env.ALLOW_INSECURE === "1" });
+      return log(`relay listening on :${r.port}`);
+    }
+    case "mcp-url":
+      if (!cfg.pairing?.mcpUrl) return console.log("Not paired yet. Run `npx opencoms` first.");
+      console.log(cfg.pairing.mcpUrl);
+      if (cfg.pairing.mcpUrl.startsWith("http://")) console.log("(This is a LAN URL; Claude/ChatGPT connectors need a hosted https relay.)");
+      return;
+    case "reset":
+      delete cfg.pairing;
+      saveConfig(cfg);
+      return console.log("Pairing forgotten. Run `npx opencoms` to pair again.");
+    default:
+      console.log(HELP);
+      process.exitCode = 1;
+  }
+}
+
+async function start(cfg: BridgeConfig) {
+  const local = flags.local || flags.tunnel || (!flags.relay && !cfg.relayUrl);
+  const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
+  let relayUrl = (flags.relay ?? cfg.relayUrl ?? "").replace(/\/$/, "");
+
+  if (local) {
+    const port = Number(flags.port ?? 8787);
+    const host = flags.host ?? lanAddress();
+    const relay = await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
+    if (flags.tunnel) {
+      const t = await startQuickTunnel(`http://127.0.0.1:${relay.port}`);
+      relay.setPublicUrl(t.url);
+      process.on("exit", () => t.child.kill());
+      log(`Relay running on this computer, public at ${t.url} (works over mobile data too; new URL each run)`);
+    } else {
+      log(`LAN relay running at ${relay.url} (phone must be on the same Wi-Fi)`);
+    }
+    relayUrl = relay.url;
+  } else if (flags.relay) {
+    cfg.relayUrl = relayUrl;
+  }
+
+  // A pairing is tied to one relay; make a new one if the relay or encryption choice changed.
+  if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
+    const p = await createPair(relayUrl, { secure, bridgePub: cfg.keys!.pub });
+    cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl };
+    saveConfig(cfg);
+    showQr(p.link);
+  } else if (!cfg.pairing.deviceName) {
+    showQr(await newCode(cfg.pairing, cfg.keys!.pub));
+  }
+  const pairing = cfg.pairing;
+  if (!secure) log("End-to-end encryption is OFF for this LAN pairing (use --e2e once the phone app supports it).");
+
+  const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
+  const adapters = found.filter((f) => f.ok).map((f) => f.adapter);
+  const chars = loadCharacters(flags.characters ?? join(process.cwd(), "characters"));
+  assignCharacters(adapters, chars);
+  log(`agents: ${adapters.map((a) => a.name).join(", ")}`);
+  if (adapters.length === 1) log("Only the Echo test agent is on. Set OPENROUTER_API_KEY (or install Claude Code / Codex) for a real agent.");
+
+  const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
+  const bridge = new Bridge({
+    relayUrl,
+    pair: pairing.pair,
+    token: pairing.bridgeToken,
+    crypto,
+    adapters,
+    defaultAgent: flags.agent ?? cfg.defaultAgent ?? adapters.find((a) => a.id !== "echo")?.id,
+    characterPrompt: (id) => chars.get(id)?.behavior,
+    log,
+    onDeviceJoined: ({ deviceName, devicePub }) => {
+      const c = loadConfig();
+      if (c.pairing) {
+        c.pairing.deviceName = deviceName;
+        if (devicePub) c.pairing.devicePub = devicePub;
+        saveConfig(c);
+      }
+      log(`✓ Paired with ${deviceName}. Say something on your watch.`);
+    },
+  });
+  bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
+  await bridge.start();
+  log(`MCP connector URL: ${pairing.mcpUrl}`);
+  console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
+
+  const rl = createInterface({ input: process.stdin });
+  rl.on("line", async (line) => {
+    const l = line.trim();
+    try {
+      if (l === "qr") showQr(await newCode(pairing, cfg.keys!.pub));
+      else if (l.startsWith("say ")) await bridge.say(l.slice(4));
+    } catch (e) {
+      log((e as Error).message);
+    }
+  });
+  process.on("SIGINT", () => {
+    bridge.stop();
+    process.exit(0);
+  });
+}
+
+async function sayOrAsk(cfg: BridgeConfig, kind: "say" | "ask", text: string) {
+  const p = cfg.pairing;
+  if (!p) throw new Error("Not paired yet. Run `npx opencoms` first.");
+  if (!text) throw new Error(`Usage: npx opencoms ${kind} "text"`);
+  const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [] });
+  await bridge.start();
+  if (kind === "say") {
+    await bridge.say(text, flags.agent ?? "echo");
+    console.log("sent");
+  } else {
+    const a = await bridge.ask(text, { options: flags.options?.split(",").map((s) => s.trim()), agent: flags.agent });
+    console.log(a ? a.choice ?? a.text : "no answer (timed out)");
+  }
+  bridge.stop();
+  process.exit(0);
+}
+
+async function simulate(link?: string) {
+  if (!link) throw new Error("Usage: npx opencoms simulate 'opencoms://pair?...'");
+  const d = await DeviceClient.claim(link, flags.name ?? "terminal simulator");
+  console.log("Paired as a simulated phone.");
+  const agents = await d.agents();
+  let agent = flags.agent ?? agents.find((a) => a.id !== "echo")?.id ?? agents[0]?.id ?? "echo";
+  console.log(`Agents: ${agents.map((a) => a.id).join(", ")}. Talking to ${agent}. Type "/agent <id>" to switch.`);
+  d.onEnvelope((e: Envelope) => {
+    if (e.type === "status") console.log(`  [${e.agent}] ${(e.body as StatusBody).state}${(e.body as StatusBody).note ? ": " + (e.body as StatusBody).note : ""}`);
+    if (e.type === "msg.agent") {
+      const b = e.body as AgentMsgBody;
+      console.log(`\n${e.agent}: ${b.segments.map((s) => (s.emotion ? `(${s.emotion}) ` : "") + s.text).join(" ")}\n  notification: "${b.summary}"\n`);
+    }
+    if (e.type === "ask") {
+      const b = e.body as AskBody;
+      console.log(`\n? ${b.text}${b.options ? "  [" + b.options.join(" / ") + "]" : ""}  (answer with "/answer ${b.questionId} <choice>")\n`);
+    }
+  });
+  const rl = createInterface({ input: process.stdin, prompt: "> " });
+  rl.prompt();
+  rl.on("line", async (line) => {
+    const l = line.trim();
+    if (l.startsWith("/agent ")) agent = l.slice(7).trim();
+    else if (l.startsWith("/answer ")) {
+      const [, qid, ...rest] = l.split(" ");
+      await d.send("answer", { questionId: qid, choice: rest.join(" ") });
+    } else if (l) await d.send("msg.user", { text: l }, { agent });
+    rl.prompt();
+  });
+}
+
+main().catch((e) => {
+  console.error((e as Error).message);
+  process.exit(1);
+});

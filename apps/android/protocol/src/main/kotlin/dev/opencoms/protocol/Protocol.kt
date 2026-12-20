@@ -42,6 +42,7 @@ object Types {
     const val THREAD_NEW = "thread.new"
     const val PING = "ping"
     const val PONG = "pong"
+    const val MOOD = "mood"
 }
 
 object Senders {
@@ -116,7 +117,10 @@ data class AudioRef(val mime: String, val b64: String? = null, val ref: String? 
 data class MsgUserBody(val text: String? = null, val audio: AudioRef? = null, val replyTo: String? = null)
 
 @Serializable
-data class StatusBody(val state: String, val note: String? = null, val ref: String? = null)
+data class StatusBody(val state: String, val note: String? = null, val ref: String? = null, val replyTo: String? = null) {
+    /** id of the msg.user this status is about (ref, or replyTo from older senders) */
+    val about: String? get() = ref ?: replyTo
+}
 
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)
@@ -219,3 +223,7 @@ object Emotions {
         return MsgAgentBody(text = text, segments = parse(raw, defaultEmotion), summary = summarize(text), replyTo = replyTo)
     }
 }
+
+/** `mood` envelope body: make the character react without a message (SPEC §4 set_mood). */
+@Serializable
+data class MoodBody(val emotion: String)

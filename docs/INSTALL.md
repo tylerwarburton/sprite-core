@@ -1,0 +1,42 @@
+# Install OpenComs (dev build) on an Android phone + Wear OS watch
+
+Downloads: https://github.com/tylerwarburton/sprite-core/releases/tag/opencoms-dev
+(`opencoms-phone.apk` and `opencoms-watch.apk`, rebuilt on every push).
+
+Both apps are signed with the same public dev key, so each new build installs over the last one.
+Works with any Android 8+ phone and any Wear OS 3+ watch (Galaxy Watch 4 and newer, Pixel Watch, etc.).
+
+## 1. Phone (2 minutes)
+1. On the phone, open the release link above in Chrome and tap **opencoms-phone.apk**.
+2. When asked, allow Chrome to install unknown apps, then tap **Install**.
+3. Open OpenComs. It should say "Watch found, but OpenComs isn't installed on it yet".
+
+## 2. Watch from a Windows PC (5 minutes)
+Easiest: download [`scripts/install-opencoms.ps1`](../scripts/install-opencoms.ps1), right-click > Run with PowerShell, and answer its prompts. It fetches adb and the APKs for you.
+
+Manual steps:
+1. Download https://dl.google.com/android/repository/platform-tools-latest-windows.zip and unzip it (e.g. to `C:\platform-tools`).
+2. Watch: **Settings > About watch > Software information**, tap **Software version** 5 times. Developer options appear.
+3. Watch: make sure it's on the same Wi-Fi as the PC (**Settings > Connections > Wi-Fi**).
+4. Watch: **Settings > Developer options**, turn on **ADB debugging** and **Wireless debugging**. Tap **Pair new device**; note the IP:port and code.
+5. PowerShell in the platform-tools folder:
+   ```powershell
+   .\adb pair 192.168.1.42:37123 123456      # pairing IP:port and code from the watch
+   .\adb connect 192.168.1.42:41234          # IP:port on the main Wireless debugging screen
+   .\adb install -r C:\Users\you\Downloads\opencoms-watch.apk
+   ```
+6. Turn Wireless debugging off afterwards to save battery.
+
+## 3. Use it
+- Watch: swipe between characters, **hold the round button, talk, let go**. The face listens, thinks, then talks back.
+- Tap a character's face for quick prompts (handy in noisy rooms).
+- Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
+
+## 4. Connect your computer's agents (optional)
+On a computer on the same Wi-Fi, from the repo: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js --local`.
+Scan the QR it prints with the phone camera (it opens OpenComs) or paste the `opencoms://pair` link in **Agents & keys**.
+
+## Troubleshooting
+- "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.
+- Replies say "demo reply": the watch couldn't reach the phone app. Open OpenComs on the phone once.
+- No voice: install or enable a text-to-speech engine (Settings > General > Text-to-speech) on the watch.

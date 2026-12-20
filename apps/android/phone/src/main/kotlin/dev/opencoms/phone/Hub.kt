@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
@@ -56,24 +57,150 @@ class Hub(private val context: Context) {
     private val _watch = MutableStateFlow(WatchLink.UNKNOWN)
     val watch: StateFlow<WatchLink> = _watch.asStateFlow()
 
-    private val _openRouterKey = MutableStateFlow(prefs.getString(KEY_OR, "").orEmpty())
-    val openRouterKey: StateFlow<String> = _openRouterKey.asStateFlow()
+    /** AI accounts connected directly from the phone with the user's own key. */
+    private val _connections = MutableStateFlow(ConnectionsCodec.decode(prefs.getString(KEY_CONNECTIONS, null)))
+    val connections: StateFlow<List<Connection>> = _connections.asStateFlow()
 
-    private val _model = MutableStateFlow(prefs.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty().ifBlank { DEFAULT_MODEL })
-    val model: StateFlow<String> = _model.asStateFlow()
+    /** Vendors picked on the "which AIs do you use?" screen. */
+    private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.toSet())
+    val picked: StateFlow<Set<String>> = _picked.asStateFlow()
+
+    private val _onboarded = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
+    val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
+
+    fun setPicked(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_PICKED, ids).apply()
+        _picked.value = ids
+    }
+
+    fun setOnboarded(done: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDED, done).apply()
+        _onboarded.value = done
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun connect(conn: Connection) {
+        val list = _connections.value.filter { it.vendor != conn.vendor } + conn
+        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        _connections.value = list
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun disconnect(vendorId: String) {
+        val list = _connections.value.filter { it.vendor != vendorId }
+        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        _connections.value = list
+        scope.launch { sendToWatch(agentsForWatch(), null) }
+    }
+
+    fun isConnected(vendorId: String): Boolean =
+        if (Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER) relay.state.value != RelayState.UNPAIRED
+        else _connections.value.any { it.vendor == vendorId }
+
+    /** One entry per thing you can talk to: direct connections, then computer agents. */
+    /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
+    data class Contact(val id: String, val name: String, val kind: String, val detail: String)
+
+    fun contacts(): List<Contact> {
+        val out = mutableListOf<Contact>()
+        for (c in _connections.value) {
+            val v = Vendors.byId(c.vendor) ?: continue
+            out += Contact(v.id, v.name, v.id, c.model)
+        }
+        if (relay.state.value != RelayState.UNPAIRED) {
+            for (a in _agents.value.filter { it.online && it.kind != "mock" }) {
+                out += Contact(PC + a.id, Brands.of(a.id, a.name).name, a.id, "on your computer")
+            }
+        }
+        if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
+        return out
+    }
 
     val tts = Speaker(context)
 
-    fun setOpenRouter(key: String, model: String) {
-        prefs.edit().putString(KEY_OR, key.trim()).putString(KEY_MODEL, model.trim().ifBlank { DEFAULT_MODEL }).apply()
-        _openRouterKey.value = key.trim()
-        _model.value = model.trim().ifBlank { DEFAULT_MODEL }
+    /** Agents the paired bridge reported (agents.list.result). */
+    private val _agents = MutableStateFlow<List<AgentInfo>>(emptyList())
+    val agents: StateFlow<List<AgentInfo>> = _agents.asStateFlow()
+
+    private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
+
+    val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
+
+    init {
+        relay.start()
+        if (relay.state.value != RelayState.UNPAIRED) scope.launch { requestAgents() }
     }
 
-    /** Echo always stays the offline demo; everyone else goes live once a key is set. */
-    fun backendFor(agentId: String): AgentBackend {
-        val key = _openRouterKey.value
-        return if (agentId != Cast.echo.id && key.isNotBlank()) OpenRouterBackend(key, _model.value) else MockBackend
+    suspend fun pairWith(link: String): Result<Unit> {
+        val parsed = runCatching { PairingLink.parse(link) }.getOrElse { return Result.failure(it) }
+        return relay.claim(parsed).onSuccess { requestAgents() }
+    }
+
+    fun unpair() {
+        relay.unpair()
+        _agents.value = emptyList()
+    }
+
+    private suspend fun requestAgents() {
+        val p = relay.pair ?: return
+        relay.send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.PHONE, pair = p))
+    }
+
+    /** The bridge agent wearing this character, if a computer is paired. */
+    fun relayAgentFor(contactId: String): AgentInfo? {
+        if (relay.state.value == RelayState.UNPAIRED || !contactId.startsWith(PC)) return null
+        return _agents.value.firstOrNull { PC + it.id == contactId }
+    }
+
+    private fun characterForAgent(agentId: String?): String = PC + (agentId ?: "agent")
+
+    fun brainLabel(characterId: String): String =
+        relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
+
+    private fun onRelayEnvelope(env: Envelope) {
+        when (env.type) {
+            Types.AGENTS_LIST_RESULT -> {
+                _agents.value = env.bodyAs<AgentsListResultBody>().agents
+                scope.launch { sendToWatch(agentsForWatch(), null) }
+            }
+            "pair.done", "pair.joined" -> scope.launch { requestAgents() }
+            Types.STATUS -> {
+                val s = env.bodyAs<StatusBody>()
+                val p = s.about?.let { pending[it] } ?: return
+                if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
+            }
+            Types.MSG_AGENT -> {
+                val body = env.bodyAs<MsgAgentBody>()
+                val p = body.replyTo?.let { pending.remove(it) }
+                val character = p?.character ?: characterForAgent(env.agent)
+                if (p != null) _busy.update { it - character }
+                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                val out = env.copy(agent = character, from = Senders.PHONE)
+                if (p == null || p.fromWatch) scope.launch { sendToWatch(out, p?.sourceNode) } else tts.speak(body, Cast.byId(character))
+            }
+            Types.ASK -> {
+                val a = env.bodyAs<dev.opencoms.protocol.AskBody>()
+                val character = characterForAgent(env.agent)
+                val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
+                val body = Emotions.reply("<<<surprised>>> $text")
+                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null) }
+            }
+            Types.MOOD -> scope.launch { sendToWatch(env.copy(agent = characterForAgent(env.agent), from = Senders.PHONE), null) }
+            else -> Log.i(TAG, "relay: ignoring ${env.type}")
+        }
+    }
+
+    private fun agentsForWatch(): Envelope {
+        val agents = contacts().map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
+        return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
+    }
+
+    fun backendFor(contactId: String): AgentBackend {
+        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return MockBackend
+        val v = Vendors.byId(c.vendor) ?: return MockBackend
+        return DirectBackend(v, c)
     }
 
     fun refreshWatch() {
@@ -101,11 +228,10 @@ class Hub(private val context: Context) {
     }
 
     /** Push a sample agent message to the watch, to test notifications without talking. */
-    fun pingWatchAsAgent(agentId: String) {
-        val c = Cast.byId(agentId)
-        val body = Emotions.reply("<<<happy>>> Hey, it's ${c.name}! <<<talking>>> This is what it looks like when an agent reaches out to you.")
-        val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId)
-        addItem(ChatItem(env.id, agentId, false, body.text, "phone", reply = body))
+    fun pingWatchAsAgent(characterId: String, name: String) {
+        val body = Emotions.reply("<<<happy>>> Hey, it's $name! <<<talking>>> Hold the button and talk to me any time.")
+        val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = characterId)
+        addItem(ChatItem(env.id, characterId, false, body.text, "phone", reply = body))
         scope.launch { sendToWatch(env, null) }
     }
 
@@ -113,11 +239,8 @@ class Hub(private val context: Context) {
         when (env.type) {
             Types.MSG_USER -> onUserMessage(env, sourceNode)
             Types.AGENTS_LIST -> scope.launch {
-                val agents = Cast.all.map {
-                    val b = backendFor(it.id)
-                    AgentInfo(id = it.id, name = it.name, kind = b.kind, characterId = it.id, online = true)
-                }
-                sendToWatch(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE), sourceNode)
+                if (relay.state.value != RelayState.UNPAIRED) requestAgents()
+                sendToWatch(agentsForWatch(), sourceNode)
             }
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
@@ -127,13 +250,21 @@ class Hub(private val context: Context) {
     }
 
     private fun onUserMessage(env: Envelope, sourceNode: String?) {
-        val agentId = env.agent ?: Cast.echo.id
+        val agentId = env.agent ?: DEMO
         val text = env.bodyAs<MsgUserBody>().text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
         val history = _items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
         addItem(ChatItem(env.id, agentId, true, text, env.from))
         _busy.update { it + agentId }
         scope.launch {
+            val relayAgent = relayAgentFor(agentId)
+            val relayPair = relay.pair
+            if (relayAgent != null && relayPair != null) {
+                pending[env.id] = Pending(agentId, sourceNode, fromWatch)
+                // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
+                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
+                pending.remove(env.id)
+            }
             if (fromWatch) {
                 sendToWatch(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 sendToWatch(status(agentId, StatusStates.THINKING, env.id), sourceNode)
@@ -179,8 +310,10 @@ class Hub(private val context: Context) {
     companion object {
         const val TAG = "OpenComsHub"
         const val WATCH_CAPABILITY = "opencoms_watch"
-        const val DEFAULT_MODEL = "openrouter/auto"
-        private const val KEY_OR = "openrouter_key"
-        private const val KEY_MODEL = "openrouter_model"
+        const val PC = "pc:"
+        const val DEMO = "demo"
+        private const val KEY_CONNECTIONS = "connections"
+        private const val KEY_PICKED = "picked_vendors"
+        private const val KEY_ONBOARDED = "onboarded"
     }
 }

@@ -1,13 +1,20 @@
 package dev.opencoms.phone
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +30,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -41,34 +50,52 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
-import dev.opencoms.protocol.Character
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF0E1116)
 private val Card = Color(0xFF1A1F27)
 private val Muted = Color(0xFF8B95A5)
+private val Good = Color(0xFF68D391)
+private val Warn = Color(0xFFF6AD55)
+private val Bad = Color(0xFFFC8181)
+private val Brand = Color(0xFF7DD3FC)
 
 class MainActivity : ComponentActivity() {
+    private val pairLink = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hub = (application as OpenComsApp).hub
+        pairLink.value = intent?.dataString?.takeIf { it.startsWith("opencoms://") }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Bg)) {
-                Surface(Modifier.fillMaxSize(), color = Bg) { PhoneScreen(hub) }
+            MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Bg, primary = Brand)) {
+                Surface(Modifier.fillMaxSize(), color = Bg) { PhoneRoot(hub, pairLink.value) { pairLink.value = null } }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.dataString?.takeIf { it.startsWith("opencoms://") }?.let { pairLink.value = it }
     }
 
     override fun onResume() {
@@ -77,170 +104,611 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Onboarding: Welcome → Pick → First → Setup (per AI) → Watch → Home. */
+private sealed interface Screen {
+    data object Welcome : Screen
+    data object Pick : Screen
+    data object First : Screen
+    data class Setup(val vendor: String) : Screen
+    data object Watch : Screen
+    data object Home : Screen
+    data object Connections : Screen
+}
+
 @Composable
-fun PhoneScreen(hub: Hub) {
+fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
+    val onboarded by hub.onboarded.collectAsStateWithLifecycle()
+    var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
+    LaunchedEffect(pairLink) { if (pairLink != null) screen = Screen.Setup(Vendors.computer.id) }
+
+    val back: Screen? = when (screen) {
+        Screen.Welcome, Screen.Home -> null
+        Screen.Pick -> Screen.Welcome
+        Screen.First -> Screen.Pick
+        is Screen.Setup -> if (onboarded) Screen.Connections else Screen.First
+        Screen.Watch -> if (onboarded) Screen.Connections else Screen.First
+        Screen.Connections -> Screen.Home
+    }
+    BackHandler(enabled = back != null) { back?.let { screen = it } }
+
+    val nextAfterSetup: () -> Screen = {
+        if (onboarded) {
+            Screen.Connections
+        } else {
+            val next = Vendors.all.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
+            if (next != null) Screen.First else Screen.Watch
+        }
+    }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+        Text(
+            "v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        )
+        when (val s = screen) {
+            Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
+            Screen.Pick -> PickScreen(hub) { screen = Screen.First }
+            Screen.First -> FirstScreen(hub, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch })
+            is Screen.Setup -> SetupScreen(
+                hub, Vendors.byId(s.vendor) ?: Vendors.claude, pairLink,
+                onPairLinkUsed = onPairLinkUsed,
+                onDone = { screen = nextAfterSetup() },
+            )
+            Screen.Watch -> WatchScreen(hub, finishLabel = if (onboarded) "Done" else "Finish setup") {
+                hub.setOnboarded(true)
+                screen = Screen.Home
+            }
+            Screen.Home -> HomeScreen(hub, onConnections = { screen = Screen.Connections })
+            Screen.Connections -> ConnectionsScreen(
+                hub,
+                onSetup = { screen = Screen.Setup(it) },
+                onWatch = { screen = Screen.Watch },
+                onBack = { screen = Screen.Home },
+                onRestart = {
+                    hub.setOnboarded(false)
+                    screen = Screen.Welcome
+                },
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- onboarding
+
+@Composable
+private fun WelcomeScreen(onStart: () -> Unit) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        AiBadge(dev.opencoms.protocol.AiBrand("app", "OpenComs", 0xFF7DD3FC), "idle", Modifier.size(140.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("OpenComs", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Talk to your AI from your watch.\nHold to talk, let go, hear the answer.",
+            color = Muted, fontSize = 16.sp, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(32.dp))
+        BigButton("Get started", onStart)
+        Spacer(Modifier.height(12.dp))
+        Text("Three steps: pick your AIs, connect one, connect your watch.", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun PickScreen(hub: Hub, onNext: () -> Unit) {
+    var sel by remember { mutableStateOf(hub.picked.value) }
+    Column(Modifier.fillMaxSize()) {
+        StepHeader(1, "Which AIs do you use?", "Pick all that apply. You can add more later.")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Vendors.all.forEach { v ->
+                val soon = v.style == ApiStyle.SOON
+                val on = v.id in sel
+                VendorRow(v, selected = on, enabled = !soon, trailing = if (soon) "Coming soon" else if (on) "✓" else "") {
+                    sel = if (on) sel - v.id else sel + v.id
+                }
+            }
+        }
+        BigButton("Continue", enabled = sel.isNotEmpty()) {
+            hub.setPicked(sel)
+            onNext()
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun FirstScreen(hub: Hub, onSetup: (String) -> Unit, onSkip: () -> Unit) {
+    val picked by hub.picked.collectAsStateWithLifecycle()
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val list = Vendors.all.filter { it.id in picked && it.style != ApiStyle.SOON }
+    val done = remember(conns, relayState, picked) { list.filter { hub.isConnected(it.id) }.map { it.id }.toSet() }
+    Column(Modifier.fillMaxSize()) {
+        StepHeader(2, if (done.isNotEmpty()) "Set up the next one" else "Which one do you want to set up first?", "Takes about a minute each.")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            list.forEach { v ->
+                val ok = v.id in done
+                VendorRow(v, selected = ok, enabled = true, trailing = if (ok) "Connected" else "Set up ›") { onSetup(v.id) }
+            }
+        }
+        BigButton(if (done.isNotEmpty()) "Next: connect your watch" else "Skip, connect my watch", onSkip)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SetupScreen(hub: Hub, v: Vendor, pairLink: String?, onPairLinkUsed: () -> Unit, onDone: () -> Unit) {
+    if (v.style == ApiStyle.COMPUTER) {
+        ComputerSetup(hub, pairLink, onPairLinkUsed, onDone)
+        return
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val existing = remember(v.id) { hub.connections.value.firstOrNull { it.vendor == v.id } }
+    var key by remember(v.id) { mutableStateOf(existing?.apiKey.orEmpty()) }
+    var model by remember(v.id) { mutableStateOf(existing?.model.orEmpty()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var connectedModel by remember(v.id) { mutableStateOf(existing?.model) }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AiBadge(Brands.of(v.id), if (connectedModel != null) "happy" else "idle", Modifier.size(64.dp))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Connect ${v.name}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(v.blurb, color = Muted, fontSize = 14.sp)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (connectedModel != null) {
+            Panel {
+                Text("✓ ${v.name} is connected", color = Good, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Using $connectedModel. Your key stays on this phone.", color = Muted, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            BigButton("Continue", onDone)
+            TextButton(onClick = {
+                hub.disconnect(v.id)
+                connectedModel = null
+                key = ""
+            }) { Text("Disconnect ${v.name}", color = Bad) }
+        } else {
+            Panel {
+                Text("You need an API key from ${v.name}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                v.keySteps.forEachIndexed { i, step ->
+                    Text("${i + 1}. $step", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { openUrl(context, v.keyUrl) }) { Text("Open ${v.name} key page ↗") }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = key, onValueChange = { key = it.trim(); error = null }, label = { Text("Paste your ${v.name} key") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+            )
+            Row {
+                TextButton(onClick = {
+                    readClipboard(context)?.let {
+                        key = it
+                        error = null
+                    }
+                }) { Text("Paste from clipboard") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showAdvanced = !showAdvanced }) { Text(if (showAdvanced) "Hide advanced" else "Advanced") }
+            }
+            if (showAdvanced) {
+                OutlinedTextField(
+                    value = model, onValueChange = { model = it.trim() }, label = { Text("Model (empty = pick automatically)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val prefix = v.keyPrefix
+            if (prefix != null && key.isNotEmpty() && !key.startsWith(prefix)) {
+                Text("${v.name} keys usually start with $prefix", color = Warn, fontSize = 13.sp)
+            }
+            error?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(12.dp))
+            BigButton(if (busy) "Checking your key…" else "Connect ${v.name}", enabled = key.length > 8 && !busy) {
+                busy = true
+                error = null
+                scope.launch {
+                    val res = DirectBackend.verify(v, key)
+                    res.onSuccess { picked ->
+                        val m = model.ifBlank { picked }
+                        hub.connect(Connection(v.id, key, m))
+                        connectedModel = m
+                    }
+                    res.onFailure { error = it.message ?: "Couldn't connect" }
+                    busy = false
+                }
+            }
+            TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip for now", color = Muted) }
+        }
+    }
+}
+
+@Composable
+private fun ComputerSetup(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit, onDone: () -> Unit) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    val relayError by hub.relay.error.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    var link by remember(pairLink) { mutableStateOf(pairLink.orEmpty()) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val pair: () -> Unit = {
+        working = true
+        result = null
+        scope.launch {
+            val r = hub.pairWith(link)
+            result = r.exceptionOrNull()?.let { it.message ?: "Pairing failed" }
+            working = false
+            onPairLinkUsed()
+        }
+    }
+    LaunchedEffect(pairLink) { if (pairLink != null && hub.relay.state.value == RelayState.UNPAIRED) pair() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AiBadge(Brands.of("computer"), if (state == RelayState.CONNECTING) "thinking" else "idle", Modifier.size(64.dp))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Connect your computer", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Use Claude Code, Codex and OpenClaw from your watch", color = Muted, fontSize = 14.sp)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (state != RelayState.UNPAIRED) {
+            Panel {
+                val (label, color) = when (state) {
+                    RelayState.ONLINE -> "✓ Connected to your computer" to Good
+                    RelayState.CONNECTING -> "Connecting…" to Warn
+                    else -> (relayError ?: "Computer offline. Is the bridge still running?") to Bad
+                }
+                Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (agents.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Found on your computer:", color = Color.White, fontSize = 14.sp)
+                    agents.forEach { Text("• ${it.name}" + if (it.online) "" else " (not running)", color = Muted, fontSize = 14.sp) }
+                } else {
+                    Text("Looking for agents on your computer…", color = Muted, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            BigButton("Continue", onDone)
+            TextButton(onClick = { hub.unpair() }) { Text("Disconnect computer", color = Bad) }
+        } else {
+            Panel {
+                Text("1. On your computer, open a terminal and run:", color = Color.White, fontSize = 15.sp)
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Bg).padding(10.dp)) {
+                    Text(BRIDGE_COMMAND, color = Brand, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                }
+                TextButton(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("command", BRIDGE_COMMAND))
+                }) { Text("Copy command") }
+                Text("It finds the agents installed on that computer and shows a QR code.", color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("2. Point your phone's camera at the QR code and tap the link.", color = Color.White, fontSize = 15.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Phone and computer on the same Wi-Fi for now.", color = Muted, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Or paste the link it prints:", color = Muted, fontSize = 13.sp)
+            OutlinedTextField(
+                value = link, onValueChange = { link = it.trim() }, label = { Text("opencoms://pair?…") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = { readClipboard(context)?.let { link = it } }) { Text("Paste from clipboard") }
+            result?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(12.dp))
+            BigButton(if (working) "Connecting…" else "Connect", enabled = link.startsWith("opencoms://") && !working, onClick = pair)
+            TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip for now", color = Muted) }
+        }
+    }
+}
+
+private const val BRIDGE_COMMAND = "npx opencoms"
+
+@Composable
+private fun WatchScreen(hub: Hub, finishLabel: String, onFinish: () -> Unit) {
+    val watch by hub.watch.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var sent by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            hub.refreshWatch()
+            delay(3000)
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        StepHeader(3, "Connect your watch", "Any Wear OS watch: Galaxy Watch, Pixel Watch and more.")
+        Panel {
+            val (label, color) = when (watch) {
+                WatchLink.CONNECTED -> "✓ Your watch is connected" to Good
+                WatchLink.WATCH_NO_APP -> "Watch found. Now install OpenComs on it." to Warn
+                WatchLink.NONE -> "No watch paired with this phone yet" to Bad
+                WatchLink.UNKNOWN -> "Looking for your watch…" to Muted
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.width(8.dp))
+                Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(10.dp))
+            when (watch) {
+                WatchLink.NONE, WatchLink.UNKNOWN -> {
+                    Text(
+                        "Pair your watch with this phone in the Galaxy Wearable app (Samsung) or the Pixel Watch app, then come back.",
+                        color = Muted, fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { openWatchCompanion(context) }) { Text("Open watch app ↗") }
+                }
+                WatchLink.WATCH_NO_APP -> {
+                    Text("This early build isn't on the Play Store yet, so the watch app goes on from a computer:", color = Muted, fontSize = 14.sp)
+                    Text("1. Watch: Settings > About watch > Software info > tap Software version 5 times.", color = Muted, fontSize = 14.sp)
+                    Text("2. Settings > Developer options > turn on ADB debugging and Wireless debugging.", color = Muted, fontSize = 14.sp)
+                    Text("3. On your PC run the OpenComs installer and enter the code from Wireless debugging > Pair new device.", color = Muted, fontSize = 14.sp)
+                    OutlinedButton(
+                        onClick = { openUrl(context, "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md") },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) { Text("Full instructions ↗") }
+                }
+                WatchLink.CONNECTED -> {
+                    Text("Open OpenComs on your watch. Turn the dial to pick who to talk to, hold the button, talk, let go.", color = Muted, fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
+                        sent = true
+                    }) { Text(if (sent) "Sent! Check your watch" else "Send a hello to my watch") }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        BigButton(finishLabel, onFinish)
+        if (watch != WatchLink.CONNECTED) {
+            TextButton(onClick = onFinish, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("I'll do this later", color = Muted) }
+        }
+    }
+}
+
+private fun openUrl(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private fun readClipboard(context: Context): String? {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+private fun openWatchCompanion(context: Context) {
+    val pm = context.packageManager
+    val launch = listOf("com.samsung.android.app.watchmanager", "com.google.android.apps.wear.companion", "com.google.android.wearable.app")
+        .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+        ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=wear%20os%20companion"))
+    runCatching { context.startActivity(launch) }
+}
+
+// ---------------------------------------------------------------- home
+
+@Composable
+private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
-    val key by hub.openRouterKey.collectAsStateWithLifecycle()
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf(Cast.echo.id) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    val character = Cast.byId(selected)
+    val contacts = remember(conns, agents, relayState) { hub.contacts() }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
+    val character = Cast.byId(contact.id)
+    val brand = Brands.of(contact.kind, contact.name)
     val emotion = when {
-        playing?.agent == selected -> playing?.emotion ?: "talking"
-        selected in busy -> "thinking"
+        playing?.agent == contact.id -> playing?.emotion ?: "talking"
+        contact.id in busy -> "thinking"
         else -> "idle"
     }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("OpenComs", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-            TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Done" else "Agents & keys") }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("OpenComs", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+        val dot = when (watch) {
+            WatchLink.CONNECTED -> Good
+            WatchLink.WATCH_NO_APP -> Warn
+            else -> Bad
         }
-        WatchBanner(watch, onRefresh = hub::refreshWatch)
+        Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+        Text(if (watch == WatchLink.CONNECTED) " Watch" else " No watch", color = Muted, fontSize = 13.sp)
+        TextButton(onClick = onConnections) { Text("Connections") }
+    }
 
-        if (showSettings) {
-            SettingsCard(hub, key)
-            return@Column
-        }
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-            items(Cast.all) { c ->
-                CharacterChip(c, c.id == selected, hub.backendFor(c.id).label) { selected = c.id }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
+        items(contacts, key = { it.id }) { c ->
+            val b = Brands.of(c.kind, c.name)
+            val on = c.id == contact.id
+            Column(
+                Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Color(b.accent).copy(alpha = 0.25f) else Card)
+                    .clickable { selected = c.id }.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AiBadge(b, if (c.id in busy) "thinking" else "idle", Modifier.size(44.dp))
+                Text(c.name, color = Color.White, fontSize = 13.sp)
             }
         }
+        item {
+            Column(
+                Modifier.clip(RoundedCornerShape(14.dp)).background(Card).clickable(onClick = onConnections)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Text("+", color = Brand, fontSize = 28.sp) }
+                Text("Add AI", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CharacterFace(character, emotion, Modifier.size(96.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(character.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text(character.bio, color = Muted, fontSize = 13.sp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AiBadge(brand, emotion, Modifier.size(72.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(contact.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(contact.detail + if (contact.id in busy) "  ·  thinking…" else "", color = Muted, fontSize = 13.sp)
+        }
+    }
+
+    val thread = items.filter { it.agent == contact.id }
+    val listState = rememberLazyListState()
+    LaunchedEffect(thread.size) { if (thread.isNotEmpty()) listState.animateScrollToItem(thread.lastIndex) }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (thread.isEmpty()) {
+            item {
                 Text(
-                    "Brain: " + hub.backendFor(character.id).label + if (selected in busy) "  ·  thinking…" else "",
-                    color = Color(character.accent), fontSize = 12.sp,
+                    if (contact.kind == "mock") "Connect an AI under Connections to get real answers. Meanwhile you can try the demo here or from your watch."
+                    else "Hold the button on your watch and talk to ${contact.name}, or type below.",
+                    color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp),
                 )
             }
         }
-        OutlinedButton(onClick = { hub.pingWatchAsAgent(selected) }, modifier = Modifier.padding(top = 6.dp)) {
-            Text("Send a test message to my watch")
+        items(thread, key = { it.id }) { item ->
+            Bubble(item, contact.name, Color(brand.accent)) { item.reply?.let { hub.tts.speak(it, character) } }
         }
+    }
 
-        val thread = items.filter { it.agent == selected }
-        val listState = rememberLazyListState()
-        LaunchedEffect(thread.size) { if (thread.isNotEmpty()) listState.animateScrollToItem(thread.lastIndex) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (thread.isEmpty()) {
-                item {
-                    Text(
-                        "Open OpenComs on your watch, hold the big button and talk. Or type below. " +
-                            "Replies come back with ${character.name}'s voice.",
-                        color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp),
-                    )
-                }
-            }
-            items(thread, key = { it.id }) { Bubble(it, character) { hub.tts.speak(it.reply!!, character) } }
+    var draft by rememberSaveable { mutableStateOf("") }
+    val send: () -> Unit = {
+        if (draft.isNotBlank()) {
+            hub.sendFromPhone(contact.id, draft.trim())
+            draft = ""
         }
-
-        var draft by rememberSaveable { mutableStateOf("") }
-        val send = {
-            if (draft.isNotBlank()) {
-                hub.sendFromPhone(selected, draft.trim()); draft = ""
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Message ${character.name}") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = send, colors = ButtonDefaults.buttonColors(containerColor = Color(character.accent))) {
-                Text("Send", color = Bg)
-            }
-        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+        OutlinedTextField(
+            value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+            placeholder = { Text("Message ${contact.name}") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = send, colors = ButtonDefaults.buttonColors(containerColor = Color(brand.accent))) { Text("Send", color = Bg) }
     }
 }
 
 @Composable
-private fun WatchBanner(link: WatchLink, onRefresh: () -> Unit) {
-    val (text, color) = when (link) {
-        WatchLink.CONNECTED -> "Watch connected" to Color(0xFF68D391)
-        WatchLink.WATCH_NO_APP -> "Watch found, but OpenComs isn't installed on it yet" to Color(0xFFF6AD55)
-        WatchLink.NONE -> "No watch connected. Pair it in the Galaxy Wearable or Pixel Watch app." to Color(0xFFFC8181)
-        WatchLink.UNKNOWN -> "Looking for your watch…" to Muted
+private fun ConnectionsScreen(hub: Hub, onSetup: (String) -> Unit, onWatch: () -> Unit, onBack: () -> Unit, onRestart: () -> Unit) {
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val watch by hub.watch.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Back") }
+            Text("Connections", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Text("Your AIs", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        Vendors.all.forEach { v ->
+            val soon = v.style == ApiStyle.SOON
+            val done = if (v.style == ApiStyle.COMPUTER) relayState != RelayState.UNPAIRED else conns.any { it.vendor == v.id }
+            VendorRow(
+                v, selected = done, enabled = !soon,
+                trailing = when {
+                    soon -> "Coming soon"
+                    done -> "Connected"
+                    else -> "Connect ›"
+                },
+            ) { onSetup(v.id) }
+            Spacer(Modifier.height(8.dp))
+        }
+        Text("Your watch", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable(onClick = onWatch).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Watch", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(
+                when (watch) {
+                    WatchLink.CONNECTED -> "Connected"
+                    WatchLink.WATCH_NO_APP -> "App not installed"
+                    else -> "Not connected"
+                },
+                color = if (watch == WatchLink.CONNECTED) Good else Warn, fontSize = 14.sp,
+            )
+        }
+        TextButton(onClick = onRestart, modifier = Modifier.padding(top = 16.dp)) { Text("Run setup again", color = Muted) }
     }
+}
+
+// ---------------------------------------------------------------- pieces
+
+@Composable
+private fun StepHeader(step: Int, title: String, subtitle: String) {
+    Spacer(Modifier.height(20.dp))
+    Text("Step $step of 3", color = Brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(4.dp))
+    Text(subtitle, color = Muted, fontSize = 14.sp)
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun VendorRow(v: Vendor, selected: Boolean, enabled: Boolean, trailing: String, onClick: () -> Unit) {
+    val b = Brands.of(v.id)
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(Card).clickable(onClick = onRefresh).padding(10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Color(b.accent).copy(alpha = 0.18f) else Card)
+            .border(1.dp, if (selected) Color(b.accent) else Color.Transparent, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = Color.White, fontSize = 13.sp)
+        AiBadge(b, "idle", Modifier.size(40.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(v.name, color = if (enabled) Color.White else Muted, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(v.blurb, color = Muted, fontSize = 13.sp)
+        }
+        Text(trailing, color = if (selected) Good else Muted, fontSize = 14.sp)
     }
 }
 
 @Composable
-private fun CharacterChip(c: Character, selected: Boolean, label: String, onClick: () -> Unit) {
-    Column(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) Color(c.accent).copy(alpha = 0.25f) else Card)
-            .clickable(onClick = onClick).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CharacterFace(c, if (selected) "happy" else "idle", Modifier.size(44.dp))
-        Text(c.name, color = Color.White, fontSize = 12.sp)
-        Text(label, color = Muted, fontSize = 10.sp)
-    }
+private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp), content = content)
 }
 
 @Composable
-private fun Bubble(item: ChatItem, c: Character, onPlay: () -> Unit) {
+private fun BigButton(text: String, onClick: () -> Unit) = BigButton(text, true, onClick)
+
+@Composable
+private fun BigButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().height(54.dp),
+        shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Brand),
+    ) { Text(text, color = Bg, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun Bubble(item: ChatItem, name: String, accent: Color, onPlay: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (item.fromUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (item.fromUser) Color(0xFF2D3748) else Color(c.accent).copy(alpha = 0.18f))
+                .background(if (item.fromUser) Color(0xFF2D3748) else accent.copy(alpha = 0.18f))
                 .then(if (item.reply != null) Modifier.clickable(onClick = onPlay) else Modifier)
                 .padding(10.dp),
         ) {
             Text(item.text, color = Color.White, fontSize = 15.sp)
             val meta = buildString {
-                append(if (item.fromUser) "you" else c.name)
+                append(if (item.fromUser) "you" else name)
                 if (item.origin == "watch") append(" · from watch")
                 if (item.reply != null) append(" · tap to play")
             }
             Text(meta, color = Muted, fontSize = 11.sp)
         }
-    }
-}
-
-@Composable
-private fun SettingsCard(hub: Hub, currentKey: String) {
-    var key by remember { mutableStateOf(currentKey) }
-    var model by remember { mutableStateOf(hub.model.value) }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp)) {
-        Text("Give your characters a real brain", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Today: paste an OpenRouter key and every character except Echo answers with a real model, in its own personality. " +
-                "Coming next: scan the QR from `npx opencoms` on your computer to connect Claude Code, Codex, OpenClaw and more.",
-            color = Muted, fontSize = 13.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = key, onValueChange = { key = it }, label = { Text("OpenRouter API key") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text("Model (default openrouter/auto)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
-        Row(Modifier.padding(top = 10.dp)) {
-            Button(onClick = { hub.setOpenRouter(key, model) }) { Text("Save") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { key = ""; hub.setOpenRouter("", model) }) { Text("Use demo brains") }
-        }
-        Text("The key stays on this phone.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
