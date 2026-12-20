@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { ClaudeCodeAdapter, CodexAdapter, grok, openClaw, openRouter, parseEmotions } from "../src/index.js";
+import type { AgentTurn } from "../src/index.js";
+
+const turn = (o: Partial<AgentTurn> = {}): AgentTurn => ({ text: "hi", thread: "t1", history: [], system: "SYS", ...o });
+
+describe("parseEmotions", () => {
+  it("splits on markers, keeps intensity-free emotion names, strips markers", () => {
+    expect(parseEmotions("Hello. <<<happy-2>>> Great news! <<< sad >>>But late.")).toEqual({
+      text: "Hello. Great news! But late.",
+      segments: [{ text: "Hello." }, { text: "Great news!", emotion: "happy" }, { text: "But late.", emotion: "sad" }],
+    });
+  });
+  it("handles text without markers", () => {
+    expect(parseEmotions("Plain reply.").segments).toEqual([{ text: "Plain reply." }]);
+  });
+});
+
+function fakeFetch(reply: unknown, capture: { url?: string; init?: RequestInit }[] = [], status = 200): typeof fetch {
+  return (async (url: string, init: RequestInit) => {
+    capture.push({ url, init });
+    return new Response(JSON.stringify(reply), { status, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+}
+
+describe("OpenAI-compatible adapters", () => {
+  it("OpenRouter sends system + history + message and reads the reply", async () => {
+    const calls: { url?: string; init?: RequestInit }[] = [];
+    const a = openRouter({ apiKey: "k", fetchImpl: fakeFetch({ choices: [{ message: { content: "Yo." } }] }, calls) });
+    const out = await a.send(turn({ history: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }] }), () => {});
+    expect(out).toBe("Yo.");
+    expect(calls[0]!.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    const body = JSON.parse(String(calls[0]!.init!.body));
+    expect(body.model).toBe("openrouter/auto");
+    expect(body.messages.map((m: any) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect((calls[0]!.init!.headers as any).authorization).toBe("Bearer k");
+  });
+  it("surfaces HTTP errors", async () => {
+    const a = grok({ apiKey: "k", fetchImpl: fakeFetch({ error: "bad key" }, [], 401) });
+    await expect(a.send(turn(), () => {})).rejects.toThrow(/Grok returned 401/);
+  });
+  it("OpenClaw is stateful per thread via the user field and targets the agent", async () => {
+    const calls: { url?: string; init?: RequestInit }[] = [];
+    const a = openClaw({ url: "http://gw:18789", token: "t", fetchImpl: fakeFetch({ choices: [{ message: { content: "ok" } }] }, calls) });
+    await a.send(turn({ history: [{ role: "user", content: "old" }] }), () => {});
+    const body = JSON.parse(String(calls[0]!.init!.body));
+    expect(calls[0]!.url).toBe("http://gw:18789/v1/chat/completions");
+    expect(body).toMatchObject({ model: "openclaw/default", user: "opencoms:t1" });
+    expect(body.messages).toHaveLength(2);
+  });
+  it("availability depends on a key", async () => {
+    expect(await openRouter({ apiKey: "" }).available()).toBe(false);
+    expect(await openRouter({ apiKey: "x" }).available()).toBe(true);
+  });
+});
+
+describe("CLI adapters (fake runner)", () => {
+  it("Claude Code: parses JSON, resumes the session on the next turn", async () => {
+    const calls: string[][] = [];
+    const runner = (async (_cmd: string, args: string[]) => {
+      calls.push(args);
+      return { code: 0, stdout: JSON.stringify({ type: "result", result: "Done.", session_id: "s-1", is_error: false }), stderr: "" };
+    }) as any;
+    const a = new ClaudeCodeAdapter({ runner });
+    expect(await a.send(turn(), () => {})).toBe("Done.");
+    await a.send(turn({ text: "again" }), () => {});
+    expect(calls[0]).toEqual(["-p", "hi", "--output-format", "json", "--append-system-prompt", "SYS"]);
+    expect(calls[1]!.slice(-2)).toEqual(["--resume", "s-1"]);
+  });
+  it("Claude Code: reports failures", async () => {
+    const runner = (async () => ({ code: 1, stdout: JSON.stringify({ result: "Not logged in", is_error: true }), stderr: "" })) as any;
+    await expect(new ClaudeCodeAdapter({ runner }).send(turn(), () => {})).rejects.toThrow(/Not logged in/);
+  });
+  it("Codex: reads the JSONL stream, reports work, resumes the thread", async () => {
+    const calls: string[][] = [];
+    const states: string[] = [];
+    const runner = (async (_cmd: string, args: string[], o: { onLine: (l: string) => void }) => {
+      calls.push(args);
+      for (const ev of [
+        { type: "thread.started", thread_id: "th-9" },
+        { type: "item.started", item: { type: "command_execution" } },
+        { type: "item.completed", item: { type: "agent_message", text: "All tests pass." } },
+        { type: "turn.completed" },
+      ]) o.onLine(JSON.stringify(ev));
+      return { code: 0, stdout: "", stderr: "" };
+    }) as any;
+    const a = new CodexAdapter({ runner, cwd: "/w" });
+    expect(await a.send(turn(), (s) => states.push(s.state))).toBe("All tests pass.");
+    expect(states).toEqual(["thinking", "working"]);
+    expect(calls[0]!.slice(0, 5)).toEqual(["exec", "--json", "--skip-git-repo-check", "-C", "/w"]);
+    expect(calls[0]!.at(-1)).toContain("SYS");
+    await a.send(turn({ text: "next" }), () => {});
+    expect(calls[1]!.slice(-3)).toEqual(["resume", "th-9", "next"]);
+  });
+});

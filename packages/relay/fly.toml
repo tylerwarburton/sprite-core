@@ -1,0 +1,21 @@
+# fly launch --config packages/relay/fly.toml --dockerfile packages/relay/Dockerfile
+app = "opencoms-relay"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  DATA_FILE = "/data/relay.json"
+  # PUBLIC_URL = "https://opencoms-relay.fly.dev"
+
+[mounts]
+  source = "relay_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
