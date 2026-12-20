@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.X1
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,7 +42,7 @@ enum class RelayState { UNPAIRED, CONNECTING, ONLINE, OFFLINE }
 
 /**
  * Phone side of the relay: claim a pairing, then long-poll the mailbox and ack.
- * Plaintext (e=0) pairings only in this build; E2E (x1) comes next.
+ * e=0 (LAN) pairings are plaintext; hosted pairings (e=1) use E2E suite x1.
  */
 class RelayLink(context: Context, private val scope: CoroutineScope, private val onEnvelope: (Envelope) -> Unit) {
     private val prefs = context.getSharedPreferences("opencoms_relay", Context.MODE_PRIVATE)
@@ -58,6 +59,18 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     private var poller: Job? = null
 
+    /** E2E (suite x1) for hosted relays; e=0 LAN pairings stay plaintext. */
+    val secure: Boolean get() = prefs.getBoolean(K_SECURE, false)
+    private val myPriv: String? get() = prefs.getString(K_PRIV, null)
+    @Volatile private var cachedKey: ByteArray? = null
+    private fun key(): ByteArray? {
+        if (!secure) return null
+        cachedKey?.let { return it }
+        val priv = myPriv ?: return null
+        val peer = prefs.getString(K_PEER, null) ?: return null
+        return X1.deriveKey(priv, peer, pair ?: return null).also { cachedKey = it }
+    }
+
     @Serializable
     private data class ClaimResp(val deviceToken: String? = null, val error: String? = null)
 
@@ -71,12 +84,12 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     suspend fun claim(link: PairingLink): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            if (link.secure) {
-                error("This build only supports local dev pairing. Run the bridge with --local (it prints e=0 links).")
-            }
+            val keys = if (link.secure) X1.generateKeyPair() else null
+            if (link.secure && link.bridgePub.isNullOrBlank()) error("This pairing code is missing the computer's key (k=). Show a new QR.")
             val body = buildJsonObject {
                 put("code", link.code)
                 put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}")
+                if (keys != null) put("devicePub", keys.pub)
             }.toString()
             val (code, text) = try {
                 http("POST", "${link.relayUrl}/v0/pairs/${link.pair}/claim", body, auth = null)
@@ -87,7 +100,9 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             val resp = runCatching { Protocol.json.decodeFromString(ClaimResp.serializer(), text) }.getOrNull()
             val tok = resp?.deviceToken
             if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
-            prefs.edit().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, tok).apply()
+            prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, tok)
+                .putBoolean(K_SECURE, link.secure).putString(K_PRIV, keys?.priv).putString(K_PEER, link.bridgePub).commit()
+            cachedKey = null
             _error.value = null
             _state.value = RelayState.CONNECTING
             poller?.cancel()
@@ -119,7 +134,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         val url = relayUrl ?: return@withContext false
         val p = pair ?: return@withContext false
         try {
-            val (code, text) = http("POST", "$url/v0/pairs/$p/envelopes", env.encode(), token)
+            val wire = if (secure) X1.seal(key() ?: error("no E2E key; pair again"), env) else env
+            val (code, text) = http("POST", "$url/v0/pairs/$p/envelopes", wire.encode(), token)
             if (code !in 200..299) Log.w(TAG, "relay refused ${env.type}: $code $text")
             code in 200..299
         } catch (e: Exception) {
@@ -148,10 +164,16 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 val raw = Protocol.json.decodeFromString(PollResp.serializer(), text).envelopes
                 val ids = mutableListOf<String>()
                 for (el in raw) {
-                    val env = runCatching { Protocol.json.decodeFromJsonElement(Envelope.serializer(), el) }.getOrNull() ?: continue
-                    ids += env.id
-                    if (env.isEncrypted) {
-                        Log.w(TAG, "skipping encrypted envelope ${env.id}; E2E not in this build")
+                    val raw1 = runCatching { Protocol.json.decodeFromJsonElement(Envelope.serializer(), el) }.getOrNull() ?: continue
+                    ids += raw1.id
+                    val env = try {
+                        X1.open(raw1, key(), myPriv)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "dropping ${raw1.type} ${raw1.id}: ${e.message}")
+                        continue
+                    }
+                    if (secure && !raw1.isEncrypted && !env.type.startsWith("pair.") && env.from != "mcp" && env.from != "relay") {
+                        Log.w(TAG, "refusing plaintext ${env.type} on an encrypted pairing")
                         continue
                     }
                     try {
@@ -202,5 +224,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         private const val K_URL = "url"
         private const val K_PAIR = "pair"
         private const val K_TOKEN = "token"
+        private const val K_SECURE = "secure"
+        private const val K_PRIV = "priv"
+        private const val K_PEER = "peer"
     }
 }
