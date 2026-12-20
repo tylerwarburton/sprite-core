@@ -77,34 +77,15 @@ object Cast {
 
     // Built-in fallbacks matching the W5 starter cast (characters/). Real data is
     // loaded from character.json at app start via install().
+    // Generic fallback; real entries come from characters/ (real AI names only, no mascots).
     private val builtIn = listOf(
-        Character("pip", "Pip", "any", "Your friendly first companion. Works offline.",
-            "You are Pip. Warm, encouraging, plain-spoken. $WATCH_RULES", 0xFF7DD3FC, 1.15f, 1.05f, 0,
-            "<<<happy>>> Hi, I'm Pip! <<<talking>>> Hold the button, talk, and let go. I'll answer right here."),
-        Character("sage", "Sage", "claude", "A calm, thoughtful sprout.",
-            "You are Sage. Thoughtful, candid and kind. $WATCH_RULES", 0xFFF2C9A0, 0.95f, 0.95f, 2,
-            "<<<focused>>> Sage here. Bring me something tricky."),
-        Character("spark", "Spark", "openai", "Quick, upbeat and full of ideas.",
-            "You are Spark. Energetic, optimistic, practical. $WATCH_RULES", 0xFFFFE66D, 1.1f, 1.08f, 0,
-            "<<<happy>>> Spark online! What are we building?"),
-        Character("jinx", "Jinx", "grok", "A mischievous cosmic cat with opinions.",
-            "You are Jinx. Playful, friendly-sarcastic, always lands on a real answer. $WATCH_RULES", 0xFFFF8FD8, 1.05f, 1.02f, 1,
-            "<<<surprised>>> Oh, you're here. <<<happy>>> Let's make it interesting."),
-        Character("atlas", "Atlas", "openrouter", "A well-travelled little planet with two moons.",
-            "You are Atlas. Steady, worldly and resourceful. $WATCH_RULES", 0xFF7FB2FF, 0.9f, 1.0f, 3,
-            "<<<happy>>> Atlas here. Ask me anything."),
-        Character("pinch", "Pinch", "openclaw", "A scrappy, tireless crab who grabs tasks.",
-            "You are Pinch. Hands-on, determined, upbeat. $WATCH_RULES", 0xFFFFD3A8, 1.25f, 1.1f, 1,
-            "<<<focused>>> Pinch reporting. Give me a job."),
-        // Face for Gemini connections until W5 draws a sprite sheet for it.
-        Character("lumen", "Lumen", "gemini", "A bright, curious spark of light.",
-            "You are a bright, curious and helpful assistant. $WATCH_RULES", 0xFF8AB4F8, 1.0f, 1.02f, 3,
+        Character("agent", "Agent", "any", "A helpful AI agent.", "You are a helpful assistant. $WATCH_RULES", 0xFF7DD3FC, 1f, 1f, 0,
             "<<<happy>>> Hi! Ask me anything."),
     )
 
     @Volatile var all: List<Character> = builtIn
         private set
-    @Volatile var defaultId: String = "pip"
+    @Volatile var defaultId: String = "agent"
         private set
     @Volatile var fronts: Map<String, String> = builtIn.associate { it.fronts to it.id }
         private set

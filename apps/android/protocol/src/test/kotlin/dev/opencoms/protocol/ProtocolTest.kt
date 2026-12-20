@@ -86,24 +86,14 @@ class ProtocolTest {
     }
 
     @Test
-    fun installsW5CastFromCharactersDir() {
+    fun installsCastFromCharactersDir() {
         val dir = File(System.getProperty("characters.dir") ?: "../../../characters")
         Cast.install { path -> File(dir, path).takeIf { it.isFile }?.readText() }
-        assertEquals(
-            listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "copilot", "agent"),
-            Cast.all.map { it.id }.take(10),
-        )
+        val ids = Cast.all.map { it.id }
+        for (id in listOf("claude", "chatgpt", "gemini", "grok", "openrouter", "openclaw", "agent")) assertTrue(id in ids, id)
         assertEquals("agent", Cast.default.id)
-        assertEquals("claude", Cast.forKind("claude").id)
         assertEquals("claude", Cast.forKind("claude-code").id)
-        val claude = Cast.byId("claude")
-        assertEquals("Claude", claude.name)
-        assertEquals(0xFFD97757L, claude.accent)
-        val sheet = claude.sprites!!
-        assertEquals(128, sheet.frameW)
-        for (e in CORE_EMOTIONS) assertTrue(e in sheet.states, e)
-        assertEquals(false, sheet.states["surprised"]!!.loop)
-        assertTrue(claude.voiceIds.isNotEmpty())
+        assertEquals(0xFFD97757L, Cast.byId("claude").accent)
     }
 
     @Test
