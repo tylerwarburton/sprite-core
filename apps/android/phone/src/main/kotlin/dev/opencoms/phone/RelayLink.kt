@@ -65,13 +65,13 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     val relayUrl: String? get() = prefs.getString(K_URL, null)
     val pair: String? get() = prefs.getString(K_PAIR, null)
-    private val token: String? get() = prefs.getString(K_TOKEN, null)
+    private val token: String? get() = Secrets.unwrap(prefs.getString(K_TOKEN, null))
 
     private var poller: Job? = null
 
     /** E2E (suite x1) for hosted relays; e=0 LAN pairings stay plaintext. */
     val secure: Boolean get() = prefs.getBoolean(K_SECURE, false)
-    private val myPriv: String? get() = prefs.getString(K_PRIV, null)
+    private val myPriv: String? get() = Secrets.unwrap(prefs.getString(K_PRIV, null))
     @Volatile private var cachedKey: ByteArray? = null
     private fun key(): ByteArray? {
         if (!secure) return null
@@ -110,8 +110,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             val resp = runCatching { Protocol.json.decodeFromString(ClaimResp.serializer(), text) }.getOrNull()
             val tok = resp?.deviceToken
             if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
-            prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, tok)
-                .putBoolean(K_SECURE, link.secure).putString(K_PRIV, keys?.priv).putString(K_PEER, link.bridgePub).commit()
+            prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, Secrets.wrap(tok))
+                .putBoolean(K_SECURE, link.secure).putString(K_PRIV, Secrets.wrap(keys?.priv)).putString(K_PEER, link.bridgePub).commit()
             cachedKey = null
             _error.value = null
             _state.value = RelayState.CONNECTING

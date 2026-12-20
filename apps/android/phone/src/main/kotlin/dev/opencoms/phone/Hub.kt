@@ -58,7 +58,7 @@ class Hub(private val context: Context) {
     val watch: StateFlow<WatchLink> = _watch.asStateFlow()
 
     /** AI accounts connected directly from the phone with the user's own key. */
-    private val _connections = MutableStateFlow(ConnectionsCodec.decode(prefs.getString(KEY_CONNECTIONS, null)))
+    private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
     val connections: StateFlow<List<Connection>> = _connections.asStateFlow()
 
     /** Vendors picked on the "which AIs do you use?" screen. */
@@ -81,14 +81,14 @@ class Hub(private val context: Context) {
 
     fun connect(conn: Connection) {
         val list = _connections.value.filter { it.vendor != conn.vendor } + conn
-        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
         _connections.value = list
         scope.launch { sendToWatch(agentsForWatch(), null) }
     }
 
     fun disconnect(vendorId: String) {
         val list = _connections.value.filter { it.vendor != vendorId }
-        prefs.edit().putString(KEY_CONNECTIONS, ConnectionsCodec.encode(list)).apply()
+        prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
         _connections.value = list
         scope.launch { sendToWatch(agentsForWatch(), null) }
     }
