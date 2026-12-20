@@ -19,10 +19,23 @@ export function loadCharacters(dir?: string): Map<string, CharacterLite> {
   return out;
 }
 
-/** Point each adapter at the character that `fronts` its kind, if one exists. */
+/** Provider names a character may use in `fronts` for each adapter kind. */
+const FRONTS_ALIASES: Record<string, string[]> = {
+  "claude-code": ["claude", "anthropic"],
+  codex: ["openai", "chatgpt"],
+  grok: ["xai"],
+};
+
+/**
+ * Point each adapter at the character that `fronts` its kind (or a provider
+ * alias); adapters with no match get the `fronts: "any"` default character.
+ */
 export function assignCharacters(adapters: Adapter[], chars: Map<string, CharacterLite>) {
+  const list = [...chars.values()];
+  const fallback = list.find((x) => x.fronts === "any");
   for (const a of adapters) {
-    const c = [...chars.values()].find((x) => x.fronts === a.kind || x.fronts === a.id);
+    const names = [a.kind, a.id, ...(FRONTS_ALIASES[a.kind] ?? [])];
+    const c = list.find((x) => x.fronts && names.includes(x.fronts)) ?? fallback;
     if (c) a.characterId = c.id;
   }
 }
