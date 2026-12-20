@@ -93,14 +93,20 @@ Rules
 
 ## 4. Integrations (many paths, side by side)
 
+Subscriptions first: wherever a vendor allows it, OpenComs uses the plan the
+person already pays for, and API keys are the fallback. Per-vendor rules and
+sources: `docs/subscriptions.md`.
+
 | Path | Direction | Needs computer on? | Notes |
 |---|---|---|---|
 | **Remote MCP connector** (`https://<relay>/mcp/<pair>`) added in Claude app, ChatGPT dev mode, Cursor, VS Code, Gemini CLI | agent → you; you → agent when the agent next checks in | No | Tools below. OAuth 2.1 or bearer token. MCP 2026-07-28 + Tasks extension, back-compat with 2025-11-25. |
 | **Bridge: OpenRouter** | both | No if bridge on an always-on box; otherwise yes | One-tap OAuth PKCE in the phone app; key stored on the bridge. |
 | **Bridge: OpenClaw** | both | Wherever OpenClaw runs | Pair with `openclaw qr --voice-node` scope or gateway token. |
-| **Bridge: Claude Code** | both | Yes | Uses the person's own Claude Code login. Prefer Channels (MCP push into a live session); fallback headless `claude -p`. |
-| **Bridge: Codex** | both | Yes | Uses the person's own ChatGPT login in Codex CLI (`codex exec`). |
-| **Bridge: Grok** | both | Bridge host | xAI API key now; xAI subscription OAuth only after confirming terms. |
+| **Bridge: Claude Code** | both | Yes | **Claude plan.** Unmodified `claude` CLI signed in by the person (`npx opencoms link claude`). Headless `claude -p`; Channels later (custom channels need a dev flag during the preview). |
+| **Bridge: ChatGPT** | both | Yes (phone-only is a spike) | **ChatGPT Plus/Pro plan** via Sign in with ChatGPT plan usage, open to open-source local apps (`npx opencoms link chatgpt`). Or Codex CLI (`codex exec`). |
+| **Bridge: Grok Build** | both | Yes | **SuperGrok / X Premium+ plan** via xAI's `grok` CLI (`grok -p`). xAI API key remains a fallback. |
+| **Bridge: Copilot** | both | Yes | **GitHub Copilot plan** via GitHub's `copilot` CLI (`copilot -p`). |
+| Gemini, Microsoft Copilot | | | Plans can't be linked (vendor terms / no API). Gemini via AI Studio key. See docs/subscriptions.md. |
 | **Webhook / CLI** `npx opencoms say|ask` | agent/script → you | No | For cron jobs, CI, scripts. |
 
 MCP tools (same on local bridge MCP and remote relay MCP)
@@ -138,8 +144,8 @@ Agent badges: one per supported agent, shown under the product's real name (Clau
 ## 6. Pairing and onboarding
 
 1. Install phone app (watch app installs alongside). Starter character greets you with a sample message (works offline).
-2. On your computer: `npx opencoms` → prints a QR. Scan it in the phone app. Done: bridge, phone and relay are paired, keys exchanged inside the QR (single use, 10 min).
-3. Bridge auto-detects installed agents (Claude Code, Codex, OpenClaw, OpenRouter key) and offers each; each one "hatches" its character on the watch.
+2. On your computer: `npx opencoms setup claude chatgpt` (the vendors picked in the app) links each subscription through the vendor's own sign-in, then prints a QR. Scan it in the phone app. Done: bridge, phone and relay are paired, keys exchanged inside the QR (single use, 10 min).
+3. Bridge auto-detects linked agents (Claude Code, ChatGPT, Codex, Grok Build, Copilot, OpenClaw, OpenRouter key) and reports each with `vendor` + `auth` (`subscription` / `api-key` / `local`); each one "hatches" its character on the watch.
 4. Optional: copy your personal MCP URL into Claude/ChatGPT as a connector.
 5. Notification permission asked in context the first time an agent wants to reach you.
 

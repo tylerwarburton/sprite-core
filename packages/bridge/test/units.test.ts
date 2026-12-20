@@ -37,7 +37,7 @@ describe("OpenAI-compatible adapters", () => {
   });
   it("surfaces HTTP errors", async () => {
     const a = grok({ apiKey: "k", fetchImpl: fakeFetch({ error: "bad key" }, [], 401) });
-    await expect(a.send(turn(), () => {})).rejects.toThrow(/Grok returned 401/);
+    await expect(a.send(turn(), () => {})).rejects.toThrow(/Grok \(API key\) returned 401/);
   });
   it("OpenClaw is stateful per thread via the user field and targets the agent", async () => {
     const calls: { url?: string; init?: RequestInit }[] = [];

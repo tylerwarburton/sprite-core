@@ -158,7 +158,17 @@ data class AskBody(
 data class AnswerBody(val questionId: String, val choice: String? = null, val text: String? = null)
 
 @Serializable
-data class AgentInfo(val id: String, val name: String, val kind: String, val characterId: String, val online: Boolean)
+data class AgentInfo(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val characterId: String,
+    val online: Boolean,
+    /** AI account: claude, chatgpt, grok, copilot, gemini, openrouter, openclaw... */
+    val vendor: String? = null,
+    /** "subscription" (the person's own plan), "api-key" or "local" */
+    val auth: String? = null,
+)
 
 @Serializable
 data class AgentsListResultBody(val agents: List<AgentInfo>)

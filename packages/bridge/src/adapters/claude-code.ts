@@ -5,7 +5,9 @@ export interface CliOptions { cwd?: string; bin?: string; timeoutMs?: number; ru
 
 /**
  * Claude Code in headless mode (`claude -p`), using the person's own Claude
- * Code login. One Claude Code session per OpenComs thread (`--resume`).
+ * Code login (their Pro/Max plan). This is the path Anthropic allows: the
+ * unmodified `claude` binary, signed in by the person through Anthropic's own
+ * flow (`claude auth login`). OpenComs never touches Claude credentials. One Claude Code session per OpenComs thread (`--resume`).
  * Channels (push into a live session) is planned as the preferred path (spike V2).
  */
 export class ClaudeCodeAdapter implements Adapter {
@@ -13,6 +15,8 @@ export class ClaudeCodeAdapter implements Adapter {
   kind = "claude";
   name = "Claude Code";
   characterId = "claude-code";
+  vendor = "claude";
+  auth = "subscription" as const;
   private sessions = new Map<string, string>();
   constructor(private o: CliOptions = {}) {}
 

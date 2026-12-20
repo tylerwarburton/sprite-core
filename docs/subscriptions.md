@@ -1,0 +1,101 @@
+# Linking your AI subscriptions (not API keys)
+
+OpenComs should talk to the AI accounts people already pay for. API keys stay
+as a fallback, but they bill separately from a ChatGPT or Claude plan, so the
+default path for every vendor is "link my subscription". This page says how,
+per vendor, and where a vendor doesn't allow it. Checked December 20, 2026;
+vendor rules change often, so re-check the sources before a release.
+
+## The rule we follow
+
+We only use a subscription the way its vendor allows:
+
+- the vendor's **own sign-in page** (we never ask for, see or store a password),
+- the vendor's **own, unmodified tool** where the vendor only allows its own
+  client to use plan credentials, and
+- each person's usage stays **on their own account**: OpenComs never pays for,
+  pools or resells anyone's AI usage.
+
+## Per vendor
+
+| Vendor | Plans | Can OpenComs use the plan? | How | Computer needed? |
+|---|---|---|---|---|
+| **Claude** (Anthropic) | Pro, Max, Team | **Yes, through Claude Code** | The bridge runs Anthropic's unmodified `claude` CLI, which the person signs in to with `claude auth login`. `claude -p` usage draws from the plan's limits. | Yes |
+| **ChatGPT** (OpenAI) | Plus, Pro | **Yes, directly** | "Sign in with ChatGPT" with plan usage. OpenAI opened it to open-source and locally run apps without an application; OpenComs is both. Loopback PKCE sign-in, then the Responses API with the person's token. Alternative: Codex CLI (`codex login`). | Yes today (see "Phone-only ChatGPT" below) |
+| **Grok** (xAI) | SuperGrok, X Premium+ | **Yes, through Grok Build** | The bridge runs xAI's `grok` CLI (`grok login`, headless `grok -p`). xAI ships headless mode and ACP for building your own bots and orchestration on it. Direct OAuth for third-party apps exists only for OpenCode so far. | Yes |
+| **GitHub Copilot** | Free, Pro, Pro+ | **Yes, through Copilot CLI** | The bridge runs GitHub's `copilot` CLI (`copilot login`, `copilot -p`). GitHub's Copilot SDK documents apps using the signed-in user's subscription. | Yes |
+| **Gemini** (Google) | AI Pro, Ultra | **No** | Google's Gemini CLI terms name third-party use of its sign-in as a violation that can get the account suspended, and Google has banned accounts for it. Use a free Google AI Studio API key instead. | No (phone calls the API) |
+| **Microsoft Copilot** | M365, Copilot Pro | **No** | No public API or sign-in for other apps. GitHub Copilot is the supported Copilot. | |
+| **OpenClaw / Hermes** | n/a | Uses whatever accounts the person configured in OpenClaw/Hermes | Local gateway on the computer. | Yes |
+| **OpenRouter** | credits | n/a (not a subscription) | API key, or OpenRouter's own OAuth PKCE sign-in from the phone. | No |
+
+What each vendor rules out:
+
+- **Claude:** no "Sign in with Claude" in our own app and no handling of
+  Claude.ai tokens. Anthropic's legal page: third-party developers may not offer
+  Claude.ai login or route requests through Free/Pro/Max credentials, and
+  "may not collect, store, or intermediate Claude.ai credentials or session
+  tokens", but this "does not prevent an end user from signing in to the
+  unmodified Claude Code binary with their own Claude subscription". So the
+  phone can never use a Claude plan directly; the bridge drives Claude Code.
+- **ChatGPT:** if OpenComs ever becomes a paid or remotely hosted service, it
+  has to go through OpenAI's interest form first. The token only works on the
+  Responses API with `store:false` and `stream:true`; no `previous_response_id`,
+  no hosted tools.
+- **Gemini:** don't drive `gemini` or `agy` from OpenComs with a consumer
+  login, even though it's technically possible.
+
+## How the person links an account
+
+On the computer, one command (the phone app shows it, with a copy button):
+
+```bash
+npx opencoms setup claude chatgpt
+```
+
+For each account it: installs the vendor's CLI if needed (asks first), opens
+the vendor's sign-in page, sends one test message ("Linked to OpenComs."), and
+finally prints the pairing QR. `npx opencoms accounts` shows what's linked.
+
+The phone onboarding (Welcome → pick your AIs → pick one to set up first → set
+it up → connect your watch) then offers, per vendor:
+
+1. **Use my subscription (recommended)** for Claude, ChatGPT, Grok, Copilot:
+   shows the `npx opencoms setup <ids>` command for the vendors picked, and
+   waits for the bridge to pair. The vendor turns green when the bridge reports
+   an agent with that `vendor` and `auth: "subscription"` in
+   `agents.list.result`.
+2. **Use an API key instead**: the existing paste-and-verify screen, with the
+   note that keys bill separately from the plan.
+3. For Gemini and Microsoft Copilot, a plain sentence saying why a plan can't
+   be linked, then the key option (Gemini) or "not available" (Microsoft).
+
+## Phone-only ChatGPT (next step)
+
+Sign in with ChatGPT needs a loopback redirect (`http://127.0.0.1:<port>/auth/callback`)
+on the device that runs the browser. An Android app can do that itself (local
+listener + Custom Tab), which would give ChatGPT on the watch with no computer.
+OpenAI's docs only describe desktop loopback, so this needs a spike on a real
+phone before we promise it.
+
+## The other direction: your agent reaching your watch
+
+Separate from the above: the Claude and ChatGPT apps can add the OpenComs
+remote MCP URL (`npx opencoms mcp-url`, needs a hosted https relay or
+`--tunnel`) as a custom connector, so the agent in those apps can
+`notify_me`/`ask_me` on the watch, on the person's plan. Claude Code
+**Channels** (an MCP server pushing messages into a live Claude Code session)
+would let the watch talk into an open Claude Code session, but custom channels
+still need `--dangerously-load-development-channels` in an interactive session
+during the research preview, so it stays a later option.
+
+## Sources
+
+- Anthropic, Claude Code legal and compliance (authentication and credential use): https://code.claude.com/docs/en/legal-and-compliance
+- Anthropic, Use the Claude Agent SDK with your plan: https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-plan
+- Anthropic, Channels reference: https://code.claude.com/docs/en/channels-reference
+- OpenAI, Sign in with ChatGPT for open-source apps: https://developers.openai.com/siwc/token-sharing-open-source (sign-in, models-and-inference, profiles-and-sessions, preview-limitations subpages)
+- OpenAI Help, Using your ChatGPT plan in other apps and sites: https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites
+- xAI, Grok Build CLI: https://x.ai/news/grok-build-cli ; Grok in OpenCode: https://x.ai/news/grok-opencode
+- GitHub, Copilot SDK authentication: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate
+- Gemini CLI terms: https://www.geminicli.com/docs/resources/tos-privacy

@@ -12,6 +12,8 @@ export class CodexAdapter implements Adapter {
   kind = "openai";
   name = "Codex";
   characterId = "codex";
+  vendor = "chatgpt";
+  auth = "subscription" as const;
   private threads = new Map<string, string>();
   constructor(private o: CliOptions = {}) {}
 

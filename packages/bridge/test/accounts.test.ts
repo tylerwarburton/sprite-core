@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ChatGptAdapter, CopilotAdapter, GrokBuildAdapter, readResponseStream, allAdapters } from "../src/adapters/index.js";
+import { buildAuthorizeUrl, chatGptAccessToken, chatGptLinked, loadStore, signInWithChatGpt } from "../src/accounts/chatgpt-auth.js";
+import { ACCOUNTS, accountById } from "../src/accounts/index.js";
+import type { AgentTurn } from "../src/index.js";
+import type { RunResult } from "../src/adapters/spawn.js";
+
+const turn = (o: Partial<AgentTurn> = {}): AgentTurn => ({ text: "hi", thread: "t1", history: [], system: "SYS", ...o });
+
+const sse = (events: unknown[]) =>
+  new Response(new ReadableStream({
+    start(c) {
+      for (const e of events) c.enqueue(new TextEncoder().encode(`event: x\ndata: ${JSON.stringify(e)}\n\n`));
+      c.close();
+    },
+  }), { headers: { "content-type": "text/event-stream" } });
+
+const jwt = (claims: object) => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "oc-"));
+  process.env.OPENCOMS_HOME = home;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  rmSync(home, { recursive: true, force: true });
+  delete process.env.OPENCOMS_HOME;
+});
+
+describe("Responses stream", () => {
+  it("joins deltas and needs response.completed", async () => {
+    const out = await readResponseStream(sse([{ type: "response.output_text.delta", delta: "Hel" }, { type: "response.output_text.delta", delta: "lo." }, { type: "response.completed", response: {} }]).body!);
+    expect(out).toBe("Hello.");
+    await expect(readResponseStream(sse([{ type: "response.output_text.delta", delta: "Hel" }]).body!)).rejects.toThrow(/cut off/);
+  });
+  it("explains plan limits in plain words", async () => {
+    await expect(readResponseStream(sse([{ type: "response.failed", response: { error: { code: "subscription_sharing_usage_limit_exceeded" } } }]).body!)).rejects.toThrow(/plan's limit/);
+  });
+});
+
+describe("ChatGPT plan adapter", () => {
+  it("picks a listed model, sends store:false stream:true with history and instructions", async () => {
+    const calls: { url: string; body?: any; auth?: string }[] = [];
+    const f = (async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined, auth: (init.headers as Record<string, string>)?.authorization });
+      if (url.endsWith("/models")) return new Response(JSON.stringify({ data: [{ slug: "gpt-x", visibility: "list" }, { slug: "gpt-x-mini", visibility: "list" }, { slug: "hidden-mini", visibility: "hide" }] }));
+      return sse([{ type: "response.output_text.delta", delta: "Hi there." }, { type: "response.completed", response: {} }]);
+    }) as unknown as typeof fetch;
+    const a = new ChatGptAdapter({ fetchImpl: f, token: async () => "tok", linked: () => true });
+    expect(await a.available()).toBe(true);
+    const out = await a.send(turn({ history: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }] }), () => {});
+    expect(out).toBe("Hi there.");
+    const r = calls.find((c) => c.url.endsWith("/responses"))!;
+    expect(r.auth).toBe("Bearer tok");
+    expect(r.body).toMatchObject({ model: "gpt-x-mini", instructions: "SYS", store: false, stream: true });
+    expect(r.body.input).toEqual([{ role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "hi" }]);
+    expect(r.body.previous_response_id).toBeUndefined();
+  });
+  it("is not available until linked", async () => {
+    expect(await new ChatGptAdapter().available()).toBe(false);
+  });
+});
+
+describe("Sign in with ChatGPT", () => {
+  it("authorize URL has the documented params", () => {
+    const u = new URL(buildAuthorizeUrl({ hostId: "urn:uuid:1", redirectUri: "http://127.0.0.1:5555/auth/callback", state: "s", nonce: "n", challenge: "c" }));
+    expect(u.origin + u.pathname).toBe("https://auth.openai.com/api/accounts/authorize");
+    const p = Object.fromEntries(u.searchParams);
+    expect(p).toMatchObject({ client_id: "dynamic_agent_client", agent_name_hint: "OpenComs", ext_agent_host_id: "urn:uuid:1", response_type: "code", resource: "https://api.openai.com/v1", code_challenge_method: "S256" });
+    expect(p.scope.split(" ")).toEqual(expect.arrayContaining(["openid", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"]));
+  });
+
+  it("loopback sign-in saves the grant (0600), then refreshes it", async () => {
+    let tokenForm: URLSearchParams | undefined;
+    let nonce = "";
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (url: string, init: RequestInit = {}) => {
+      if (url.startsWith("http://127.0.0.1")) return realFetch(url, init);
+      tokenForm = new URLSearchParams(String(init.body));
+      if (tokenForm.get("grant_type") === "refresh_token") return new Response(JSON.stringify({ access_token: "at2", refresh_token: "rt2", expires_in: 3600 }));
+      return new Response(JSON.stringify({ access_token: "at1", refresh_token: "rt1", expires_in: 1, scope: "openid offline_access resource.invoke chatgpt.tokens.use.direct", id_token: jwt({ sub: "u1", aud: "cid_1", nonce, email: "a@b.c", exp: Date.now() / 1000 + 600 }) }));
+    }) as typeof fetch);
+
+    const creds = await signInWithChatGpt({
+      open: false,
+      log: (m) => {
+        // play the browser: OpenAI redirects back to our loopback with a code
+        const auth = new URL(m.match(/https:\/\/auth\.openai\.com\S+/)![0]);
+        nonce = auth.searchParams.get("nonce")!;
+        const cb = new URL(auth.searchParams.get("redirect_uri")!);
+        expect(cb.hostname).toBe("127.0.0.1");
+        cb.search = new URLSearchParams({ code: "code1", state: auth.searchParams.get("state")!, client_id: "cid_1" }).toString();
+        setTimeout(() => realFetch(cb), 10);
+      },
+    });
+    expect(creds).toMatchObject({ client_id: "cid_1", access_token: "at1", sub: "u1", email: "a@b.c" });
+    expect(tokenForm?.get("code_verifier")).toBeTruthy();
+    expect(tokenForm?.get("resource")).toBe("https://api.openai.com/v1");
+    expect(chatGptLinked()).toBe(true);
+    if (process.platform !== "win32") expect(statSync(join(home, "chatgpt.json")).mode & 0o777).toBe(0o600);
+    expect(loadStore().host_id).toMatch(/^urn:uuid:/);
+
+    // token expires in 1s, so the next call refreshes with the issued client id
+    expect(await chatGptAccessToken()).toBe("at2");
+    expect(Object.fromEntries(tokenForm!)).toMatchObject({ grant_type: "refresh_token", client_id: "cid_1", refresh_token: "rt1" });
+    expect(loadStore().creds?.refresh_token).toBe("rt2");
+  });
+
+  it("rejects a sign-in without plan usage", async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (url: string, init?: RequestInit) =>
+      url.startsWith("http://127.0.0.1") ? realFetch(url, init) : new Response(JSON.stringify({ access_token: "a", refresh_token: "r", scope: "openid profile email" }))) as typeof fetch);
+    await expect(
+      signInWithChatGpt({
+        open: false,
+        log: (m) => {
+          const auth = new URL(m.match(/https:\/\/auth\.openai\.com\S+/)![0]);
+          const cb = new URL(auth.searchParams.get("redirect_uri")!);
+          cb.search = new URLSearchParams({ code: "c", state: auth.searchParams.get("state")!, client_id: "cid" }).toString();
+          setTimeout(() => realFetch(cb), 10);
+        },
+      }),
+    ).rejects.toThrow(/plan usage wasn't granted/);
+    expect(chatGptLinked()).toBe(false);
+  });
+});
+
+describe("CLI subscription agents", () => {
+  const runner = (calls: string[][], out = "Done.") => (async (_cmd: string, args: string[]) => {
+    calls.push(args);
+    return { code: 0, stdout: out + "\n", stderr: "" } as RunResult;
+  }) as any;
+
+  it("Copilot keeps one session per thread and sends the style prompt once", async () => {
+    const calls: string[][] = [];
+    const a = new CopilotAdapter({ runner: runner(calls) });
+    expect(await a.send(turn(), () => {})).toBe("Done.");
+    await a.send(turn({ text: "again" }), () => {});
+    expect(calls[0]![0]).toBe("-p");
+    expect(calls[0]![1]).toContain("SYS");
+    expect(calls[1]![1]).toBe("again");
+    const sid = (c: string[]) => c[c.indexOf("--session-id") + 1];
+    expect(sid(calls[0]!)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sid(calls[1]!)).toBe(sid(calls[0]!));
+    expect(a.auth).toBe("subscription");
+  });
+
+  it("Grok Build puts recent turns in a headless prompt", async () => {
+    const calls: string[][] = [];
+    const a = new GrokBuildAdapter({ runner: runner(calls, "Sure.") });
+    await a.send(turn({ history: [{ role: "user", content: "earlier" }] }), () => {});
+    expect(calls[0]![0]).toBe("-p");
+    expect(calls[0]![1]).toContain("User: earlier");
+    expect(calls[0]![1]).toContain("User: hi");
+  });
+});
+
+describe("accounts", () => {
+  it("lists subscriptions first and says which plans can't be linked", () => {
+    expect(allAdapters({}).slice(0, 5).map((a) => a.id)).toEqual(["claude-code", "chatgpt", "codex", "grok-build", "copilot"]);
+    expect(allAdapters({}).slice(0, 5).every((a) => a.auth === "subscription")).toBe(true);
+    expect(accountById("gemini")?.planLink).toBe(false);
+    expect(accountById("gemini")?.why).toMatch(/Google/);
+    expect(accountById("openai")?.id).toBe("chatgpt");
+    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot"]);
+  });
+});

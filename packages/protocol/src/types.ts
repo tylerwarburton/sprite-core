@@ -56,6 +56,10 @@ export interface AgentInfo {
   kind: string;
   characterId: string;
   online: boolean;
+  /** AI account this agent talks to: claude | chatgpt | grok | copilot | gemini | openrouter | openclaw | ... */
+  vendor?: string;
+  /** how it's paid for: the person's own subscription plan, an API key, or local */
+  auth?: "subscription" | "api-key" | "local";
 }
 
 export interface MsgUserBody {

@@ -12,10 +12,17 @@ import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, newCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
+import { linkAccount, showAccounts } from "./accounts/link-flow.js";
+import { accountById } from "./accounts/index.js";
+import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 
 const HELP = `OpenComs bridge: your AI agents on your watch.
 
 Usage
+  npx opencoms setup claude chatgpt   Link your AI subscriptions, then pair your phone (one command)
+  npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
+  npx opencoms accounts         Which subscriptions are linked on this computer
+  npx opencoms unlink chatgpt   Remove the ChatGPT sign-in (also disconnect it in ChatGPT settings)
   npx opencoms [start]          Pair (QR) and run. With no relay configured, runs a relay on your LAN.
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms say "text"       Send a message to your wrist
@@ -36,13 +43,20 @@ Options
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
+  --yes             link/setup: don't ask before installing or signing in
+  --codex           link chatgpt: use the Codex CLI instead of Sign in with ChatGPT
 
-Agents are found automatically:
-  OpenRouter   OPENROUTER_API_KEY            (model: OPENROUTER_MODEL, default openrouter/auto)
+Your subscriptions (no API keys, uses the plan you already pay for):
+  Claude       Pro/Max/Team    Claude Code on this computer, signed in (\`claude auth login\`)
+  ChatGPT      Plus/Pro        Sign in with ChatGPT (plan usage), or Codex CLI (\`codex login\`)
+  Grok         SuperGrok/X Premium+   Grok Build CLI (\`grok login\`)
+  Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
+  Gemini       not possible: Google forbids other apps using its subscription sign-in; use an AI Studio key
+
+Also found automatically:
   OpenClaw     gateway on 127.0.0.1:18789 with chatCompletions enabled (OPENCLAW_GATEWAY_URL/TOKEN)
-  Claude Code  \`claude\` on PATH, signed in
-  Codex        \`codex\` on PATH, signed in
-  Grok         XAI_API_KEY                   (model: XAI_MODEL, default grok-4.7)
+  OpenRouter   OPENROUTER_API_KEY            (model: OPENROUTER_MODEL, default openrouter/auto)
+  Grok API     XAI_API_KEY                   (model: XAI_MODEL, default grok-4.7)
   Echo         always on, for testing pairing`;
 
 const { values: flags, positionals } = parseArgs({
@@ -60,6 +74,8 @@ const { values: flags, positionals } = parseArgs({
     options: { type: "string" },
     new: { type: "boolean" },
     name: { type: "string" },
+    yes: { type: "boolean", short: "y" },
+    codex: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -83,9 +99,35 @@ async function main() {
   switch (cmd) {
     case "start":
       return start(cfg);
+    case "accounts":
+      return showAccounts();
+    case "link":
+    case "setup": {
+      const ids = positionals.slice(1).flatMap((x) => x.split(",")).filter(Boolean);
+      if (!ids.length && cmd === "link") return showAccounts();
+      let linked = 0;
+      for (const id of ids) if (await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: cfg.agents ?? {}, workDir: workDir() })) linked++;
+      if (ids.length && linked < ids.length) console.log(`\n${linked} of ${ids.length} linked. Fix the ones above and run the same command again.`);
+      if (cmd === "setup") {
+        console.log("\nNow pair your phone:");
+        return start(cfg);
+      }
+      if (!linked) process.exitCode = 1;
+      return;
+    }
+    case "unlink": {
+      const a = accountById(positionals[1] ?? "");
+      if (a?.id === "chatgpt") {
+        unlinkChatGpt();
+        return console.log("ChatGPT sign-in removed from this computer. To fully revoke it: ChatGPT > Settings > Security and login > Login connections > OpenComs > Disconnect.");
+      }
+      if (a?.login) return console.log(`${a.name} uses its own CLI sign-in. Sign out with: ${a.bin} logout`);
+      return console.log("Usage: npx opencoms unlink chatgpt");
+    }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
-      for (const { adapter, ok } of found) console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(12)} ${adapter.id}${ok ? "" : "  (not found)"}`);
+      for (const { adapter, ok } of found)
+        console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(15)} ${adapter.id.padEnd(11)} ${adapter.auth === "subscription" ? "your plan" : adapter.auth ?? ""}${ok ? "" : "  (not found)"}`);
       return;
     }
     case "say":
@@ -151,8 +193,8 @@ async function start(cfg: BridgeConfig) {
   const adapters = found.filter((f) => f.ok).map((f) => f.adapter);
   const chars = loadCharacters(flags.characters ?? join(process.cwd(), "characters"));
   assignCharacters(adapters, chars);
-  log(`agents: ${adapters.map((a) => a.name).join(", ")}`);
-  if (adapters.length === 1) log("Only the Echo test agent is on. Set OPENROUTER_API_KEY (or install Claude Code / Codex) for a real agent.");
+  log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
+  if (adapters.length === 1) log("Only the Echo test agent is on. Link a subscription: `npx opencoms link claude` (or chatgpt, grok, copilot).");
 
   const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
   const bridge = new Bridge({

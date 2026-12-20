@@ -554,6 +554,16 @@
               },
               "online": {
                 "type": "boolean"
+              },
+              "vendor": {
+                "type": "string"
+              },
+              "auth": {
+                "enum": [
+                  "subscription",
+                  "api-key",
+                  "local"
+                ]
               }
             }
           }

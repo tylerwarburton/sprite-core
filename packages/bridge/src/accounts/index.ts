@@ -1,0 +1,157 @@
+import { spawn } from "node:child_process";
+import { onPath, run } from "../adapters/spawn.js";
+import { chatGptLinked } from "./chatgpt-auth.js";
+
+export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | "openclaw";
+
+export interface Step { display: string; cmd: string; args: string[]; shell?: boolean }
+
+export interface AccountStatus { linked: boolean; installed?: boolean; detail: string }
+
+export interface Account {
+  id: VendorId;
+  name: string;
+  /** which paid plans this links */
+  plans: string;
+  /** can OpenComs use the person's subscription for this vendor? */
+  planLink: boolean;
+  /** how it works, one sentence */
+  how: string;
+  /** why a plan can't be linked, and what to do instead */
+  why?: string;
+  /** bridge agent id(s) this account turns on */
+  agents: string[];
+  bin?: string;
+  install?: () => Step | undefined;
+  login?: Step;
+  status(): Promise<AccountStatus>;
+}
+
+const win = process.platform === "win32";
+const npmInstall = (pkg: string): Step => ({ display: `npm install -g ${pkg}`, cmd: "npm", args: ["install", "-g", pkg] });
+
+async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; detail: string }>): Promise<AccountStatus> {
+  if (!(await onPath(bin))) return { linked: false, installed: false, detail: `\`${bin}\` isn't installed` };
+  if (!check) return { linked: false, installed: true, detail: "installed (sign-in is checked when you link)" };
+  try {
+    return { installed: true, ...(await check()) };
+  } catch (e) {
+    return { linked: false, installed: true, detail: (e as Error).message };
+  }
+}
+
+export const ACCOUNTS: Account[] = [
+  {
+    id: "claude",
+    name: "Claude",
+    plans: "Claude Pro, Max or Team",
+    planLink: true,
+    how: "Runs Anthropic's own Claude Code on this computer, signed in with your Claude account. Anthropic allows this; OpenComs never sees your Claude login.",
+    agents: ["claude-code"],
+    bin: "claude",
+    install: () => npmInstall("@anthropic-ai/claude-code"),
+    login: { display: "claude auth login", cmd: "claude", args: ["auth", "login"] },
+    status: () =>
+      cliStatus("claude", async () => {
+        const r = await run("claude", ["auth", "status", "--json"], { timeoutMs: 20_000 });
+        const j = JSON.parse(r.stdout || "{}") as { loggedIn?: boolean; authMethod?: string; email?: string; subscriptionType?: string };
+        if (!j.loggedIn) return { linked: false, detail: "installed, not signed in" };
+        const viaKey = /api.?key|console/i.test(j.authMethod ?? "");
+        return {
+          linked: true,
+          detail: viaKey
+            ? `signed in with an API key (${j.authMethod}); run \`claude auth login\` to use your plan instead`
+            : `signed in with your Claude account${j.subscriptionType ? ` (${j.subscriptionType})` : ""}`,
+        };
+      }),
+  },
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    plans: "ChatGPT Plus or Pro",
+    planLink: true,
+    how: "Sign in with ChatGPT in your browser and allow OpenComs to use your plan. OpenAI offers this to open-source apps; messages count toward your ChatGPT usage, and you can cap or disconnect it in ChatGPT settings.",
+    agents: ["chatgpt", "codex"],
+    status: async () => {
+      if (chatGptLinked()) return { linked: true, detail: "signed in with ChatGPT (plan usage)" };
+      if (await onPath("codex")) {
+        const r = await run("codex", ["login", "status"], { timeoutMs: 20_000 }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
+        if (r.code === 0) return { linked: true, detail: `Codex: ${(r.stdout || r.stderr).trim().split("\n")[0]}` };
+      }
+      return { linked: false, detail: "not signed in" };
+    },
+  },
+  {
+    id: "grok",
+    name: "Grok",
+    plans: "SuperGrok or X Premium+",
+    planLink: true,
+    how: "Runs xAI's own Grok Build CLI on this computer, signed in with your Grok account (xAI built it with a headless mode for scripts and bots).",
+    agents: ["grok-build"],
+    bin: "grok",
+    install: () => (win ? undefined : { display: "curl -fsSL https://grok.com/product/build/install.sh | bash", cmd: "curl -fsSL https://grok.com/product/build/install.sh | bash", args: [], shell: true }),
+    login: { display: "grok login", cmd: "grok", args: ["login"] },
+    status: () => cliStatus("grok"),
+  },
+  {
+    id: "copilot",
+    name: "GitHub Copilot",
+    plans: "GitHub Copilot Free, Pro or Pro+",
+    planLink: true,
+    how: "Runs GitHub's own Copilot CLI on this computer, signed in with your GitHub account. GitHub supports apps using your Copilot plan this way.",
+    agents: ["copilot"],
+    bin: "copilot",
+    install: () => npmInstall("@github/copilot"),
+    login: { display: "copilot login", cmd: "copilot", args: ["login"] },
+    status: () => cliStatus("copilot"),
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    plans: "Google AI Pro or Ultra",
+    planLink: false,
+    how: "Free Google AI Studio API key, pasted in the phone app.",
+    why: "Google's terms forbid other apps from using the Gemini/Antigravity CLI sign-in, and Google has suspended accounts for it. A free AI Studio key (aistudio.google.com/apikey) works instead.",
+    agents: [],
+    status: async () => ({ linked: false, detail: "plan linking not allowed by Google; use an AI Studio key in the phone app" }),
+  },
+  {
+    id: "microsoft",
+    name: "Microsoft Copilot",
+    plans: "Microsoft 365 / Copilot Pro",
+    planLink: false,
+    how: "Not available.",
+    why: "Microsoft's consumer Copilot has no way for other apps to use it. GitHub Copilot (above) is the supported Copilot.",
+    agents: [],
+    status: async () => ({ linked: false, detail: "no public way to connect" }),
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    plans: "OpenRouter credits",
+    planLink: false,
+    how: "API key (OPENROUTER_API_KEY), or one-tap OpenRouter sign-in in the phone app.",
+    agents: ["openrouter"],
+    status: async () => ({ linked: !!process.env.OPENROUTER_API_KEY, detail: process.env.OPENROUTER_API_KEY ? "OPENROUTER_API_KEY set" : "no key" }),
+  },
+  {
+    id: "openclaw",
+    name: "OpenClaw",
+    plans: "whatever your OpenClaw uses",
+    planLink: false,
+    how: "Your own OpenClaw gateway on this computer; it keeps using the accounts you set up in OpenClaw.",
+    agents: ["openclaw"],
+    status: async () => ({ linked: false, detail: "found automatically when the gateway is running" }),
+  },
+];
+
+export const accountById = (id: string) => ACCOUNTS.find((a) => a.id === id || (id === "openai" && a.id === "chatgpt") || (id === "anthropic" && a.id === "claude") || (id === "xai" && a.id === "grok") || (id === "github" && a.id === "copilot") || (id === "google" && a.id === "gemini"));
+
+/** Run a command attached to this terminal (for installs and browser sign-ins). */
+export function runInteractive(s: Step): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(s.cmd, s.args, { stdio: "inherit", shell: s.shell || win });
+    child.on("error", () => resolve(127));
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+}

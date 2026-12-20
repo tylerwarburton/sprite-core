@@ -13,12 +13,18 @@ export interface AgentTurn {
   signal?: AbortSignal;
 }
 
+export type AgentAuth = "subscription" | "api-key" | "local";
+
 export interface Adapter {
   /** agent id used in envelopes (`agent` field) */
   id: string;
   kind: string;
   name: string;
   characterId: string;
+  /** which AI account this talks to: claude | chatgpt | grok | copilot | gemini | openrouter | openclaw | ... */
+  vendor?: string;
+  /** how it's paid for: the person's own subscription plan, an API key, or something local (OpenClaw, echo) */
+  auth?: AgentAuth;
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;

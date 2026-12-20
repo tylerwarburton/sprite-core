@@ -41,7 +41,7 @@ export class Bridge {
   }
 
   agents(): AgentInfo[] {
-    return this.o.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true }));
+    return this.o.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {

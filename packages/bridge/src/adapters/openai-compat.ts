@@ -5,6 +5,8 @@ export interface OpenAICompatOptions {
   kind: string;
   name: string;
   characterId?: string;
+  vendor?: string;
+  auth?: "subscription" | "api-key" | "local";
   baseUrl: string;
   apiKey?: string;
   model: string;
@@ -23,11 +25,15 @@ export class OpenAICompatAdapter implements Adapter {
   kind: string;
   name: string;
   characterId: string;
+  vendor?: string;
+  auth?: "subscription" | "api-key" | "local";
   constructor(private o: OpenAICompatOptions) {
     this.id = o.id;
     this.kind = o.kind;
     this.name = o.name;
     this.characterId = o.characterId ?? o.id;
+    this.vendor = o.vendor ?? o.id;
+    this.auth = o.auth ?? "api-key";
   }
 
   async available() {
@@ -81,7 +87,7 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
   return new OpenAICompatAdapter({
     id: "grok",
     kind: "grok",
-    name: "Grok",
+    name: "Grok (API key)",
     baseUrl: process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
     apiKey: o.apiKey ?? process.env.XAI_API_KEY,
     model: o.model ?? process.env.XAI_MODEL ?? "grok-4.7",
@@ -100,6 +106,7 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; fetc
     id: "openclaw",
     kind: "openclaw",
     name: "OpenClaw",
+    auth: "local",
     baseUrl: `${(o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "")}/v1`,
     apiKey: token,
     model: `openclaw/${o.agent ?? process.env.OPENCLAW_AGENT ?? "default"}`,
