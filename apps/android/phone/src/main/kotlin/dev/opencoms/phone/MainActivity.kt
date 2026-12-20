@@ -439,6 +439,9 @@ private fun PairPanel(hub: Hub) {
         }, onError = { result = it })
     }
     result?.let { Text(it, color = Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+    Spacer(Modifier.height(10.dp))
+    Text("Lost the code? Type qr in the terminal, or run", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Text("npx opencoms start --new", color = Brand, fontFamily = FontFamily.Monospace, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     if (!showPaste) {
         TextButton(onClick = { showPaste = true }, modifier = Modifier.fillMaxWidth()) { Text("Paste the link instead", color = Muted) }
         return
