@@ -1,11 +1,13 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.Protocol
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,6 +31,9 @@ import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.Base64
 import java.util.TreeMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 data class VoiceOption(val id: String, val name: String, val note: String = "")
@@ -432,8 +437,99 @@ object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenl
 
 // ---------------------------------------------------------------- live session
 
+/** One connection to a speech service, as [SpeechPress] uses it. */
+interface Listening {
+    fun audio(pcm: ByteArray)
+    fun finish()
+    fun cancel()
+}
+
 /**
- * One press of the talk button: feed 16 kHz audio with [audio], then call [finish].
+ * One press of the talk button. Keeps the sound, so when the service drops out
+ * halfway, a new connection hears the whole message again and nothing is lost.
+ */
+class SpeechPress(
+    private val open: (onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) -> Listening?,
+    private val onPartial: (String) -> Unit,
+    private val timeoutMs: Long = 9_000,
+    // Connections report while holding their own lock, so their news is handled on another thread.
+    private val events: ExecutorService = Executors.newSingleThreadExecutor(),
+) {
+    private val sound = java.io.ByteArrayOutputStream()
+    private val result = CompletableDeferred<Result<String>>()
+    private var live: Listening? = null
+    private var tries = 0
+    private var finishing = false
+    private var best = ""
+
+    val millis: Int get() = sound.size() / 32
+
+    init { connect() }
+
+    @Synchronized
+    private fun connect() {
+        tries++
+        val mine = tries
+        val l = open(
+            { t -> later { partial(mine, t) } },
+            { t -> later { if (mine == tries) result.complete(Result.success(t)) } },
+            { why -> later { dropped(mine, why) } },
+        )
+        if (l == null) {
+            result.complete(Result.failure(IOException("no speech service linked")))
+            return
+        }
+        live = l
+        val all = sound.toByteArray()
+        for (at in all.indices step 3_200) l.audio(all.copyOfRange(at, minOf(at + 3_200, all.size)))
+        if (finishing) l.finish()
+    }
+
+    @Synchronized
+    private fun partial(from: Int, text: String) {
+        if (from != tries) return
+        // While a second connection catches up, the words already on screen stay.
+        if (text.length >= best.length || from == 1) {
+            best = text
+            onPartial(text)
+        }
+    }
+
+    @Synchronized
+    private fun dropped(from: Int, why: String) {
+        if (from != tries || result.isCompleted) return
+        if (tries < 2) connect() else result.complete(if (best.isEmpty()) Result.failure(IOException(why)) else Result.success(best))
+    }
+
+    @Synchronized
+    fun audio(pcm: ByteArray) {
+        sound.write(pcm)
+        live?.audio(pcm)
+    }
+
+    suspend fun finish(): Result<String> {
+        synchronized(this) {
+            finishing = true
+            live?.finish()
+        }
+        return withTimeoutOrNull(timeoutMs) { result.await() }
+            ?: synchronized(this) { if (best.isEmpty()) Result.failure(IOException("the speech service didn't answer")) else Result.success(best) }
+    }
+
+    @Synchronized
+    fun cancel() {
+        live?.cancel()
+        events.shutdown()
+    }
+
+    private fun later(f: () -> Unit) {
+        // Refused after cancel(), when nobody is listening any more.
+        try { events.execute(f) } catch (_: RejectedExecutionException) { }
+    }
+}
+
+/**
+ * One connection: feed 16 kHz audio with [audio], then call [finish].
  * Exactly one of [onFinal] / [onError] is called, unless it is cancelled first.
  */
 class SttSession(
@@ -442,7 +538,7 @@ class SttSession(
     private val onPartial: (String) -> Unit,
     private val onFinal: (String) -> Unit,
     private val onError: (String) -> Unit,
-) {
+) : Listening {
     private val heard = Transcript()
     private val timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
     private val waiting = ArrayDeque<ByteArray>()
@@ -469,13 +565,13 @@ class SttSession(
     })
 
     @Synchronized
-    fun audio(pcm: ByteArray) {
+    override fun audio(pcm: ByteArray) {
         if (over || finishing) return
         if (ready) ws?.let { send(it, pcm) } else waiting += pcm
     }
 
     @Synchronized
-    fun finish() {
+    override fun finish() {
         if (over || finishing) return
         finishing = true
         heard.done = false
@@ -484,7 +580,7 @@ class SttSession(
     }
 
     @Synchronized
-    fun cancel() {
+    override fun cancel() {
         if (over) return
         over = true
         ws?.cancel()
@@ -519,7 +615,8 @@ class SttSession(
         dialect.onMessage(msg, heard)
         val err = heard.error
         when {
-            err != null && heard.text.isEmpty() -> end { onError(err) }
+            // Mid-message, an error is not the end of what is being said: the caller starts over with the sound it kept.
+            err != null && (!finishing || heard.text.isEmpty()) -> end { onError(err) }
             err != null -> settle()
             finishing && heard.done -> settle()
             else -> {
@@ -536,7 +633,7 @@ class SttSession(
     @Synchronized
     private fun closed(why: String?) {
         if (over) return
-        if (heard.text.isNotEmpty() || finishing && ready) settle() else end { onError(why?.takeIf { it.isNotBlank() } ?: "connection closed") }
+        if (finishing && (heard.text.isNotEmpty() || ready)) settle() else end { onError(why?.takeIf { it.isNotBlank() } ?: "connection closed") }
     }
 
     @Synchronized

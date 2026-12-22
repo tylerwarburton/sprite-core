@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.Wearable
@@ -14,11 +15,13 @@ import dev.opencoms.protocol.HeardEvent
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SpeechRequest
 import dev.opencoms.protocol.VoiceWire
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlin.math.log10
@@ -41,29 +44,34 @@ class PhoneListener(
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sound = Channel<ByteArray>(Channel.UNLIMITED)
-    private var job: Job? = null
     private var channel: ChannelClient.Channel? = null
     @Volatile private var recording = false
     private var over = false
+    private val released = CompletableDeferred<Unit>()
     private var last: String? = null
 
     fun start() {
         recording = true
         scope.launch { record() }
-        job = scope.launch {
+        scope.launch {
             try {
                 talkToPhone()
             } catch (e: Exception) {
                 Log.w(TAG, "phone speech to text failed: ${e.message}")
             }
+            // If the phone gives up early, the message still only ends when the button is released.
+            released.await()
             finish(last)
         }
     }
 
     /** Button released: the phone finishes the sentence, or we use what we have after a few seconds. */
     fun stop() {
-        recording = false
-        main.postDelayed({ finish(last) }, 9_000)
+        // People let go while the last word is still being said.
+        main.postDelayed({
+            recording = false
+            released.complete(Unit)
+        }, TAIL_MS)
     }
 
     fun cancel() {
@@ -109,16 +117,23 @@ class PhoneListener(
         channel = ch
         val output = channels.getOutputStream(ch).await()
         val input = channels.getInputStream(ch).await()
+        val began = SystemClock.elapsedRealtime()
         val sender = scope.launch {
+            var sent = 0
             runCatching {
                 output.use { o ->
                     o.write((Protocol.json.encodeToString(SpeechRequest.serializer(), SpeechRequest(agent)) + "\n").toByteArray())
                     for (chunk in sound) {
                         o.write(chunk)
                         o.flush()
+                        sent += chunk.size
                     }
                 }
-            }
+            }.onFailure { Log.w(TAG, "sending sound stopped: ${it.message}") }
+            Log.i(TAG, "sent ${sent / 32} ms of speech in ${SystemClock.elapsedRealtime() - began} ms")
+            // The clock starts when the phone has everything, however slow Bluetooth was.
+            delay(10_000)
+            finish(last)
         }
         input.bufferedReader().use { r ->
             while (true) {
@@ -128,9 +143,11 @@ class PhoneListener(
                     main.post { if (!over) onPartial(t) }
                 }
                 e.final?.let { last = it.ifBlank { last } }
+                if (e.error != null) Log.w(TAG, "phone: ${e.error}")
                 if (e.final != null || e.error != null) break
             }
         }
+        // Once the answer is in, the sender has nothing left to wait for.
         sender.cancel()
     }
 
@@ -138,15 +155,19 @@ class PhoneListener(
         if (over) return@post
         over = true
         release()
+        Log.i(TAG, "heard ${text?.length ?: 0} characters")
         onFinal(text)
     }
 
     private fun release() {
         recording = false
         main.removeCallbacksAndMessages(null)
-        job?.cancel()
+        scope.cancel()
         channel?.let { phone.close(it) }
     }
 
-    companion object { private const val TAG = "OpenComsVoice" }
+    companion object {
+        private const val TAG = "OpenComsVoice"
+        private const val TAIL_MS = 300L
+    }
 }

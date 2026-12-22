@@ -8,13 +8,11 @@ import dev.opencoms.protocol.HeardEvent
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SpeechRequest
 import dev.opencoms.protocol.VoiceWire
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -52,23 +50,16 @@ class VoiceChannelService : WearableListenerService() {
 
     private suspend fun listen(voice: VoiceCenter, input: InputStream, output: OutputStream) {
         val req = Protocol.json.decodeFromString(SpeechRequest.serializer(), readLine(input))
-        val done = CompletableDeferred<Unit>()
         fun tell(e: HeardEvent) = synchronized(output) {
             runCatching {
                 output.write((Protocol.json.encodeToString(HeardEvent.serializer(), e) + "\n").toByteArray())
                 output.flush()
             }
         }
-        val session = voice.listen(
-            req.agent,
+        val press = SpeechPress(
+            open = { onPartial, onFinal, onError -> voice.listen(req.agent, onPartial, onFinal, onError) },
             onPartial = { tell(HeardEvent(partial = it)) },
-            onFinal = { tell(HeardEvent(final = it)); done.complete(Unit) },
-            onError = { Log.w(TAG, "speech to text failed: $it"); tell(HeardEvent(error = it)); done.complete(Unit) },
         )
-        if (session == null) {
-            tell(HeardEvent(error = "no speech service linked"))
-            return
-        }
         try {
             val buf = ByteArray(3_200) // 0.1 s
             while (true) {
@@ -78,13 +69,15 @@ class VoiceChannelService : WearableListenerService() {
                     if (r < 0) break
                     n += r
                 }
-                if (n > 1) session.audio(buf.copyOf(n - n % 2))
+                if (n > 1) press.audio(buf.copyOf(n - n % 2))
                 if (n < buf.size) break
             }
-            session.finish()
-            withTimeoutOrNull(8_000) { done.await() }
+            val heard = press.finish()
+            Log.i(TAG, "heard ${press.millis} ms of speech as ${heard.getOrNull()?.length ?: 0} characters")
+            heard.onSuccess { tell(HeardEvent(final = it)) }
+                .onFailure { Log.w(TAG, "speech to text failed: ${it.message}"); tell(HeardEvent(error = it.message ?: "failed")) }
         } finally {
-            session.cancel()
+            press.cancel()
         }
     }
 

@@ -125,8 +125,8 @@ internal fun TalkPage(
         Modifier.fillMaxSize().holdToTalk(onPressStart, onPressEnd, onTap).semantics(mergeDescendants = false) {
             contentDescription = "${contact.name}. Press and hold to talk"
             onClick("Play the last answer") { onTap(); true }
-            // screen readers: a long press starts the same way; the recognizer stops by itself after a pause
-            onLongClick("Talk") { onPressStart(); true }
+            // screen readers can't hold: one long press starts, the next one sends
+            onLongClick(if (listening) "Send" else "Talk") { if (listening) onPressEnd() else onPressStart(); true }
         },
     ) {
         val d = maxHeight
