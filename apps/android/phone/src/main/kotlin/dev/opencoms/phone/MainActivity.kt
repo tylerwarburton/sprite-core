@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as OpenComsApp).hub.refreshWatch()
+        (application as OpenComsApp).hub.askWatchVersion()
+        (application as OpenComsApp).hub.updates.check()
         (application as OpenComsApp).hub.relay.nudge()
     }
 }
@@ -69,6 +71,7 @@ private sealed interface Screen {
     data object Settings : Screen
     data object Details : Screen
     data object Voice : Screen
+    data object Updates : Screen
 }
 
 @Composable
@@ -93,6 +96,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
         Screen.Settings -> Screen.Home
         Screen.Details -> Screen.Settings
         Screen.Voice -> Screen.Settings
+        Screen.Updates -> Screen.Settings
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
@@ -126,12 +130,14 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
                 Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) })
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 Screen.Voice -> VoiceSettingsScreen(hub, back)
+                Screen.Updates -> UpdateScreen(hub, back)
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
                     onDetails = { screen = Screen.Details },
                     onWatch = { screen = Screen.Watch(Screen.Settings) },
                     onVoice = { screen = Screen.Voice },
+                    onUpdates = { screen = Screen.Updates },
                     onRestart = {
                         hub.setOnboarded(false)
                         screen = Screen.Welcome

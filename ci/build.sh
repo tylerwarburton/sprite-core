@@ -37,21 +37,27 @@ cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk "out/opencoms-watch-
 # stable names too, for the installer script and bookmarks
 cp "out/opencoms-phone-v${ver}.apk" out/opencoms-phone.apk
 cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
+# What the phone app reads to see whether there is something newer (Updates.kt).
+app() { printf '{"url":"https://github.com/%s/releases/download/opencoms-v%s/%s","sha256":"%s","size":%s}' "$GITHUB_REPOSITORY" "$ver" "$1" "$(sha256sum "out/$1" | cut -d' ' -f1)" "$(stat -c %s "out/$1")"; }
+printf '{"version":"%s","build":%s,"phone":%s,"watch":%s}\n' "$ver" "${GITHUB_RUN_NUMBER:-0}" \
+  "$(app "opencoms-phone-v${ver}.apk")" "$(app "opencoms-watch-v${ver}.apk")" > out/update.json
+cat out/update.json
 ls -la out
 
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
-  gh release delete opencoms-dev --yes --cleanup-tag || true
-  gh release create opencoms-dev out/*.apk \
-    --prerelease --target "$GITHUB_SHA" \
-    --title "OpenComs v${ver}-dev" \
-    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
   # A permanent release per build, so versioned links keep working after newer builds.
   gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver}" \
     --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || status=1
-  # Keep the newest 20 per-build releases.
-  gh release list --limit 200 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("opencoms-v"))] | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' \
+  # Last, because its update.json points at the release above.
+  gh release delete opencoms-dev --yes --cleanup-tag || true
+  gh release create opencoms-dev out/*.apk out/update.json \
+    --prerelease --target "$GITHUB_SHA" \
+    --title "OpenComs v${ver}-dev" \
+    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
+  # Keep the newest 20 per-build releases. The bridge's npm releases share the tag prefix but aren't prereleases: never touch those.
+  gh release list --limit 200 --json tagName,createdAt,isPrerelease --jq '[.[] | select(.isPrerelease and (.tagName | startswith("opencoms-v")))] | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' \
     | while read -r old; do gh release delete "$old" --yes --cleanup-tag || true; done
   echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/download/opencoms-v${ver}/opencoms-phone-v${ver}.apk"
 fi

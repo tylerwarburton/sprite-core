@@ -1,0 +1,150 @@
+package dev.opencoms.phone
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+
+/** Phone, watch and computer as they are now. A null part isn't there. */
+internal data class Parts(val phone: PartStatus, val watch: PartStatus?, val computer: PartStatus?) {
+    private val all get() = listOfNotNull(phone, watch, computer)
+    val summary: String
+        get() = when {
+            all.any { it.state == PartState.PROBLEM } -> "Needs attention"
+            all.any { it.state == PartState.UPDATE } -> "Update available"
+            else -> "Version $versionLabel"
+        }
+    /** something the person should look at, shown as a dot on the menu */
+    val notable get() = phone.state == PartState.UPDATE || all.any { it.state == PartState.PROBLEM }
+}
+
+@Composable
+internal fun rememberParts(hub: Hub): Parts {
+    val release by hub.updates.release.collectAsStateWithLifecycle()
+    val link by hub.watch.collectAsStateWithLifecycle()
+    val watch by hub.watchVersion.collectAsStateWithLifecycle()
+    val relay by hub.relay.state.collectAsStateWithLifecycle()
+    val reach by hub.computer.reach.collectAsStateWithLifecycle()
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    return Parts(
+        phoneStatus(versionLabel, BuildConfig.VERSION_CODE, release),
+        watchStatus(link, watch, versionLabel, BuildConfig.VERSION_CODE),
+        computerStatus(relay, reach, setup),
+    )
+}
+
+@Composable
+internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val parts = rememberParts(hub)
+    val install by hub.updates.install.collectAsStateWithLifecycle()
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        hub.updates.check(now = true)
+        hub.askWatchVersion()
+    }
+    // The computer restarts during an update, so keep asking until it is back.
+    LaunchedEffect(Unit) {
+        while (true) {
+            hub.computer.refresh()
+            delay(15_000)
+        }
+    }
+    Page(onBack, title = "Updates", bottom = if (parts.phone.state != PartState.UPDATE) null else {
+        {
+            when (val i = install) {
+                is Install.Downloading -> DownloadBar(i.part)
+                Install.Confirming -> BigButton("Installing…", enabled = false) {}
+                else -> BigButton("Update phone") {
+                    if (hub.updates.allowed()) hub.updates.installPhone() else hub.updates.askPermission(context)
+                }
+            }
+            val hint = (install as? Install.Failed)?.note
+                ?: if (hub.updates.allowed()) null else "Android asks once if OpenComs may install its own updates."
+            if (hint != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(hint, color = if (install is Install.Failed) Warn else Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+    }) {
+        Spacer(Modifier.height(12.dp))
+        CardGroup {
+            PartRow("Phone", parts.phone) { Icon(Glyph.CHECK, Ink, 22.dp) }
+            parts.watch?.let {
+                RowDivider()
+                PartRow("Watch", it) { Icon(Glyph.WATCH, Ink, 28.dp) }
+            }
+            parts.computer?.let {
+                RowDivider()
+                PartRow(setup?.computer ?: "Computer", it) { Icon(Glyph.BARS, Ink, 24.dp) }
+            }
+        }
+        val computer = setup?.update?.state
+        when {
+            parts.computer?.detail == OLD_COMPUTER && parts.computer.state == PartState.PROBLEM -> {
+                Spacer(Modifier.height(12.dp))
+                CommandBox("$BRIDGE_COMMAND@latest")
+            }
+            computer == "waiting" && parts.computer?.state == PartState.UPDATE -> Centered { QuietButton("Update computer now", Brand) { hub.computer.update() } }
+            computer == "failed" && parts.computer?.state == PartState.PROBLEM -> Centered { QuietButton("Try the computer again", Brand) { hub.computer.update() } }
+        }
+        if (parts.watch?.state == PartState.UPDATE) Centered { QuietButton("How to update the watch", Brand) { openUrl(context, INSTALL_DOC) } }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun PartRow(name: String, s: PartStatus, icon: @Composable () -> Unit) {
+    val color = when (s.state) {
+        PartState.GOOD -> Good
+        PartState.UPDATE, PartState.BUSY -> Brand
+        PartState.PROBLEM -> Warn
+        PartState.UNKNOWN -> Muted
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Ink, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            Text(s.detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            if (s.note != null) Text(s.note, color = color, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (s.state == PartState.GOOD) Icon(Glyph.CHECK, Good, 18.dp) else Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+    }
+}
+
+@Composable
+private fun DownloadBar(part: Float) {
+    Text("Downloading… ${(part * 100).toInt()}%", color = Ink, fontSize = 15.sp)
+    Spacer(Modifier.height(10.dp))
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Hairline)) {
+        Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(Brand))
+    }
+}

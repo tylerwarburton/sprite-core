@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
+import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
@@ -19,9 +20,12 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.UnsupportedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +62,22 @@ class Hub(private val context: Context) {
 
     private val _watch = MutableStateFlow(WatchLink.UNKNOWN)
     val watch: StateFlow<WatchLink> = _watch.asStateFlow()
+
+    private val _watchVersion = MutableStateFlow<WatchVersion>(WatchVersion.Asking)
+    val watchVersion: StateFlow<WatchVersion> = _watchVersion.asStateFlow()
+    private var watchAsk: Job? = null
+
+    val updates = Updates(context, scope)
+
+    /** Tell the watch our version; it answers with its own. One that doesn't answer is from before this question. */
+    fun askWatchVersion() {
+        watchAsk?.cancel()
+        watchAsk = scope.launch {
+            if (!sendToWatch(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.VERSION_CODE), from = Senders.PHONE), null)) return@launch
+            delay(10_000)
+            _watchVersion.value = WatchVersion.TooOld
+        }
+    }
 
     /** AI accounts connected directly from the phone with the user's own key. */
     private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
@@ -224,6 +244,7 @@ class Hub(private val context: Context) {
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
+            Types.UNSUPPORTED -> computer.onHeard()
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return
@@ -330,7 +351,18 @@ class Hub(private val context: Context) {
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
-            else -> Log.i(TAG, "ignoring ${env.type}")
+            Types.ABOUT -> {
+                watchAsk?.cancel()
+                _watchVersion.value = WatchVersion.Is(env.bodyAs())
+            }
+            Types.UNSUPPORTED -> {
+                watchAsk?.cancel()
+                _watchVersion.value = WatchVersion.TooOld
+            }
+            else -> scope.launch {
+                Log.i(TAG, "too old for ${env.type}")
+                sendToWatch(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.PHONE), sourceNode)
+            }
         }
     }
 
@@ -376,8 +408,8 @@ class Hub(private val context: Context) {
 
     private fun addItem(item: ChatItem) = _items.update { (it + item).takeLast(200) }
 
-    private suspend fun sendToWatch(env: Envelope, preferredNode: String?) {
-        try {
+    private suspend fun sendToWatch(env: Envelope, preferredNode: String?): Boolean {
+        return try {
             val bytes = env.encode().toByteArray(Charsets.UTF_8)
             val targets = if (preferredNode != null) {
                 listOf(preferredNode)
@@ -390,8 +422,10 @@ class Hub(private val context: Context) {
             for (node in targets) {
                 Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, bytes).await()
             }
+            targets.isNotEmpty()
         } catch (e: Exception) {
             Log.w(TAG, "send to watch failed", e)
+            false
         }
     }
 

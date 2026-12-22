@@ -12,10 +12,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
@@ -150,6 +152,32 @@ class ScreenshotTest {
         rule.onNodeWithText("42 of 300").assertExists()
         rule.onNodeWithText("ChatGPT doesn't share this with other apps.").assertExists()
         press("Back"); rule.onNodeWithText("Connection details").assertExists()
+    }
+
+    @Test fun updates() {
+        paired(); show()
+        force(hub, "_watchVersion", WatchVersion.Is(AboutBody("0.0.9", 0)))
+        val file = AppFile("https://x", "", 1)
+        force(hub.updates, "_release", AppRelease("9.9.9", 1_000_000, file, file))
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.2", "DESKTOP-1", update = SetupUpdate("waiting", "0.1.3")))
+        settle(); shot("21-home-update")
+        press("Settings")
+        rule.onNodeWithText("Update available").assertExists()
+        tap("Updates"); shot("22-updates")
+        rule.onNodeWithText("Update phone").assertExists()
+        rule.onNodeWithText("Update computer now").assertExists()
+        force(hub.updates, "_install", Install.Downloading(0.4f)); settle(); shot("23-downloading")
+        rule.onNodeWithText("Downloading… 40%").assertExists()
+        // everything newest: nothing to press
+        force(hub.updates, "_install", Install.Idle)
+        force(hub.updates, "_release", null)
+        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.VERSION_CODE)))
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.3", "DESKTOP-1", update = SetupUpdate("current")))
+        settle(); shot("24-up-to-date")
+        rule.onNodeWithText("Update phone").assertDoesNotExist()
+        rule.onNodeWithText("Update computer now").assertDoesNotExist()
+        force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("25-old-computer")
+        rule.onNodeWithText("npx opencoms@latest").assertExists()
     }
 
     @Test fun home() {

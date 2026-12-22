@@ -68,6 +68,12 @@ class ComputerLink(
         _state.update { s -> s?.copy(job = null, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
     }
 
+    /** Ask it to update itself. It decides to what, and restarts when it isn't answering anyone. */
+    fun update() {
+        act(SetupActions.UPDATE, null)
+        _state.update { s -> s?.copy(update = s.update?.copy(state = "updating", note = null)) }
+    }
+
     fun cancel() = act(SetupActions.CANCEL, null)
 
     private fun act(action: String, vendor: String?, install: Boolean? = null) {

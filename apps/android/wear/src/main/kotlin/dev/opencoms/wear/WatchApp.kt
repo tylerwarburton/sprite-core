@@ -18,6 +18,7 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
@@ -32,6 +33,7 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.UnsupportedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -230,7 +232,15 @@ class WatchHub(private val context: Context) {
             }
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
+            // The phone says when the two don't match; the watch only answers.
+            Types.ABOUT -> reply(Envelope.make(Types.ABOUT, AboutBody(BuildConfig.VERSION_NAME.removeSuffix("-dev"), BuildConfig.VERSION_CODE), from = Senders.WATCH))
+            Types.UNSUPPORTED -> Log.w(TAG, "the phone is too old for ${env.bodyAs<UnsupportedBody>().type}")
+            else -> reply(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.WATCH))
         }
+    }
+
+    private fun reply(env: Envelope) {
+        scope.launch { phoneNode()?.let { send(env, it) } }
     }
 
     /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */

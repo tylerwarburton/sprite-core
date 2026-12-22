@@ -38,11 +38,25 @@ the owner copies it in once (step 4 below).
    tarball, then publishes with provenance. A published version can't be
    replaced, only superseded by a higher version.
 
+Computers that run OpenComs pick a release up by themselves within about 6 hours:
+they check that this workflow built it from the tag of the same version, install
+it next to the running one, switch in a pause of 10 minutes, and go back if it
+doesn't connect. So:
+
+- A release that isn't tagged `opencoms-v<version>` or isn't built by
+  `release-bridge.yml` in this repository is refused. Before moving or renaming
+  the repository or workflow, ship a version that accepts both (`src/update/release.ts`).
+- To stop a bad release, run `npm deprecate opencoms@<version> "<why>"`, then
+  publish a higher version. Computers never go to a lower version.
+- Newer versions must keep reading the `config.json` that older ones wrote, and
+  the messages between launcher and bridge (`src/update/launcher.ts`) can only be added to.
+- 0.1.1 and older can't update themselves: those need `npx opencoms@latest` once.
+
 Check it worked: `npx opencoms@latest --help` from any folder.
 
 ## How the package is built
 
 `pnpm --filter opencoms build` runs `scripts/bundle.mjs` (esbuild). The
-workspace relay is bundled in, so only `opencoms` is published; npm
-dependencies stay external. `pnpm pack` in `packages/bridge` makes the same
+workspace relay and all npm dependencies are bundled in, so the one signed
+package is everything that runs. Add new dependencies to `devDependencies`. `pnpm pack` in `packages/bridge` makes the same
 tarball the workflow publishes.

@@ -95,7 +95,7 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
-            left = { IconButton(Glyph.MENU, "Settings", onSettings) },
+            left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
             right = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch)) },
         )
         LazyRow(
@@ -254,7 +254,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -277,9 +277,15 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             }
         }
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(20.dp))
+        val parts = rememberParts(hub)
+        CardGroup {
+            ListRow("Updates", parts.summary, onUpdates, leading = { Icon(Glyph.CHECK, Ink, 22.dp) }) {
+                if (parts.notable) Box(Modifier.size(10.dp).clip(CircleShape).background(Brand)) else RowStatus(false)
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             QuietButton("Run setup again", onClick = onRestart)
-            Text("Version $versionLabel", color = Muted.copy(alpha = 0.75f), fontSize = 12.sp)
         }
     }
 }
