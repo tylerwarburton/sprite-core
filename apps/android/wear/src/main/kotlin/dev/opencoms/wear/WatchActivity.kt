@@ -87,6 +87,7 @@ class WatchActivity : ComponentActivity() {
                 hub.sendText(currentAgent, text.orEmpty())
             },
             onLevel = { level.value = it },
+            agent = { currentAgent },
         )
         handleIntent(intent)
         setContent {
