@@ -1,0 +1,256 @@
+package dev.opencoms.phone
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+
+/** Colours and shared controls for every phone screen. */
+internal val Bg = Color(0xFF0E1116)
+internal val Card = Color(0xFF181D25)
+internal val Hairline = Color(0xFF262D38)
+internal val Ink = Color(0xFFF3F5F8)
+internal val Muted = Color(0xFF8B95A5)
+internal val Good = Color(0xFF68D391)
+internal val Warn = Color(0xFFF6AD55)
+internal val Bad = Color(0xFFFC8181)
+internal val Brand = Color(0xFF7DD3FC)
+
+private val CardShape = RoundedCornerShape(20.dp)
+
+/** "0.1.95-dev" shows as "0.1.95", the same number as in the download's file name. Shown in Settings only. */
+internal val versionLabel = BuildConfig.VERSION_NAME.removeSuffix("-dev")
+
+// ---------------------------------------------------------------- layout
+
+/** Same bar on every screen: a centred title, one action each side. */
+@Composable
+internal fun TopBar(title: String = "OpenComs", left: @Composable () -> Unit = {}, right: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 6.dp)) {
+        Box(Modifier.align(Alignment.CenterStart)) { left() }
+        Text(
+            title, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        Box(Modifier.align(Alignment.CenterEnd)) { right() }
+    }
+}
+
+/** Top bar, scrolling middle, and the main action pinned at the bottom where a thumb reaches it. */
+@Composable
+internal fun Page(
+    onBack: (() -> Unit)? = null,
+    bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    title: String = "OpenComs",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, left = { if (onBack != null) IconButton(Glyph.BACK, "Back", onBack) })
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
+        if (bottom != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
+        }
+    }
+}
+
+@Composable
+internal fun Heading(title: String, hint: String? = null) {
+    Text(
+        title, color = Ink, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em,
+        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+    )
+    if (!hint.isNullOrEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        Text(hint, color = Muted, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Where you are in a flow: short bars, the finished ones filled. */
+@Composable
+internal fun Progress(index: Int, total: Int, color: Color = Brand) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = "Step ${index + 1} of $total" },
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        for (i in 0 until total) {
+            val w by animateDpAsState(if (i == index) 28.dp else 14.dp, label = "w")
+            val c by animateColorAsState(if (i <= index) color else Hairline, label = "c")
+            Box(Modifier.size(w, 4.dp).clip(CircleShape).background(c))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- controls
+
+@Composable
+internal fun BigButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Brand, contentColor = Bg, disabledContainerColor = Card, disabledContentColor = Muted,
+        ),
+    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+internal fun QuietButton(text: String, color: Color = Muted, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(text, color = color, fontSize = 15.sp, textAlign = TextAlign.Center) }
+}
+
+/** 48dp tap target, 22dp drawing. */
+@Composable
+internal fun IconButton(glyph: Glyph, label: String, onClick: () -> Unit, dot: Color? = null) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(glyph, Ink, 22.dp)
+        if (dot != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp).size(12.dp).clip(CircleShape).background(Bg).padding(2.dp).clip(CircleShape).background(dot))
+        }
+    }
+}
+
+/** Rows that belong together share one card, split by hairlines. */
+@Composable
+internal fun CardGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(CardShape).background(Card), content = content)
+}
+
+@Composable
+internal fun RowDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Hairline))
+}
+
+@Composable
+internal fun ListRow(
+    title: String, detail: String? = null, onClick: () -> Unit, highlight: Color? = null,
+    leading: @Composable () -> Unit, trailing: @Composable RowScope.() -> Unit,
+) {
+    val bg by animateColorAsState(highlight?.copy(alpha = 0.12f) ?: Color.Transparent, label = "row")
+    Row(
+        Modifier.fillMaxWidth().background(bg).clickable(onClick = onClick).heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ink, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        trailing()
+    }
+}
+
+/** Round tick, filled when chosen. */
+@Composable
+internal fun Tick(on: Boolean) {
+    val fill by animateColorAsState(if (on) Brand else Color.Transparent, label = "tick")
+    Box(
+        Modifier.size(24.dp).clip(CircleShape).background(fill).border(1.5.dp, if (on) Brand else Muted.copy(alpha = 0.6f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (on) Icon(Glyph.CHECK, Bg, 14.dp) }
+}
+
+@Composable
+internal fun Pill(text: String, color: Color) {
+    Text(
+        text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+// ---------------------------------------------------------------- icons
+
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, MENU, COPY }
+
+/** Line icons on a 24-unit grid, one stroke weight. */
+@Composable
+internal fun Icon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) { drawGlyph(glyph, color) }
+}
+
+private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
+    val u = size.minDimension / 24f
+    val line = Stroke(2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun poly(vararg p: Float, close: Boolean = false) = Path().apply {
+        moveTo(p[0] * u, p[1] * u)
+        for (i in 2 until p.size step 2) lineTo(p[i] * u, p[i + 1] * u)
+        if (close) close()
+    }
+    fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
+        drawRoundRect(color, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u), style = line)
+    when (g) {
+        Glyph.BACK -> drawPath(poly(15f, 5f, 8f, 12f, 15f, 19f), color, style = line)
+        Glyph.NEXT -> drawPath(poly(9f, 5f, 16f, 12f, 9f, 19f), color, style = line)
+        Glyph.CHECK -> drawPath(poly(5f, 12.5f, 10f, 17.5f, 19f, 7f), color, style = Stroke(3f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        Glyph.PLUS -> {
+            drawPath(poly(12f, 5f, 12f, 19f), color, style = line)
+            drawPath(poly(5f, 12f, 19f, 12f), color, style = line)
+        }
+        Glyph.SEND -> {
+            drawPath(poly(12f, 20f, 12f, 4.5f), color, style = line)
+            drawPath(poly(5.5f, 11f, 12f, 4.5f, 18.5f, 11f), color, style = line)
+        }
+        Glyph.PLAY -> drawPath(poly(7f, 4.5f, 19.5f, 12f, 7f, 19.5f, close = true), color, style = Fill)
+        Glyph.WATCH -> {
+            drawCircle(color, 6.5f * u, Offset(12f * u, 12f * u), style = line)
+            drawPath(poly(8.6f, 5.8f, 9.4f, 2f, 14.6f, 2f, 15.4f, 5.8f), color, style = line)
+            drawPath(poly(8.6f, 18.2f, 9.4f, 22f, 14.6f, 22f, 15.4f, 18.2f), color, style = line)
+            drawPath(poly(12f, 9.5f, 12f, 12f, 13.8f, 13.2f), color, style = line)
+        }
+        Glyph.MENU -> for (y in listOf(6f, 12f, 18f)) drawPath(poly(3.5f, y, 20.5f, y), color, style = line)
+        Glyph.COPY -> {
+            box(9f, 9f, 11f, 11f, 2.5f)
+            drawPath(poly(5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f), color, style = line)
+        }
+    }
+}
