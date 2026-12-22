@@ -7,6 +7,8 @@ Protocol v0 (SPEC.md §3): envelope + message types, JSON Schema, helpers.
 - `fixtures/valid|invalid`: shared fixtures. The Kotlin mirror (`apps/android/protocol`) decodes the same files in its tests.
 - Helpers: `makeEnvelope`, `encodeEnvelope` (256 KB limit), `ulid`, `parseEmotionMarkers`, `stripEmotionMarkers`, `summarize`, `agentReply`.
 
+`setup.get`, `setup.do` and `setup.state` let the phone link AIs on the computer, from fixed lists only (SPEC.md §3). `pair.accept` proves the phone read the QR (§6).
+
 Encrypted bodies: `{"$enc":"x1",n,c}` between device and bridge, `{"$enc":"x1s",e,n,c}` sealed by the relay's remote MCP endpoint to the device key (crypto in packages/relay/README.md). `mood {emotion}` makes a character react without a message (MCP `set_mood`).
 
 Wear Data Layer path between phone and watch: `/opencoms/v0/env` (message bytes = UTF-8 envelope JSON).

@@ -26,6 +26,9 @@ class ProtocolTest {
                 Types.ASK -> env.bodyAs<AskBody>()
                 Types.ANSWER -> env.bodyAs<AnswerBody>()
                 Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
+                Types.PAIR_ACCEPT -> assertEquals(43, env.bodyAs<PairAcceptBody>().proof.length)
+                Types.SETUP_DO -> assertEquals("s_1", env.bodyAs<SetupDoBody>().session)
+                Types.SETUP_STATE -> assertEquals("ABCD-1234", env.bodyAs<SetupStateBody>().job?.code)
             }
         }
     }
