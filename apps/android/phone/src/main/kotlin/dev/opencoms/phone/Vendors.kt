@@ -41,7 +41,7 @@ data class Vendor(
     val preferModels: List<String> = emptyList(),
     val avoidModels: List<String> = listOf("embed", "tts", "audio", "realtime", "transcribe", "image", "vision", "search", "moderation", "whisper", "dall", "live", "codex"),
     val defaultModel: String? = null,
-    /** plans that can be linked through the bridge (`npx opencoms setup <id>`); null = no plan linking */
+    /** plans that can be linked through the bridge (setup.do); null = no plan linking */
     val plans: String? = null,
     /** shown when a plan can't be linked, to say why */
     val noPlanNote: String? = null,

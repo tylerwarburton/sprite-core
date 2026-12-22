@@ -13,6 +13,8 @@ import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.math.ec.rfc7748.X25519
 import java.security.SecureRandom
 import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * End-to-end body encryption, suite "x1" (packages/relay/src/crypto.ts):
@@ -47,6 +49,29 @@ object X1 {
         val h = HKDFBytesGenerator(SHA256Digest())
         h.init(HKDFParameters(shared, pairId.toByteArray(Charsets.UTF_8), "opencoms/x1".toByteArray(Charsets.UTF_8)))
         return ByteArray(32).also { h.generateBytes(it, 0, 32) }
+    }
+
+    /**
+     * Proves to the bridge that the owner of [devicePub] read the QR (SPEC §6). [secret] is the
+     * QR's `s`, which the relay never sees, so the relay can't pair a key of its own.
+     */
+    fun pairProof(secret: String, pairId: String, bridgePub: String, devicePub: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(unb64(secret), "HmacSHA256"))
+        return b64(mac.doFinal("opencoms/pair1|$pairId|$bridgePub|$devicePub".toByteArray(Charsets.UTF_8)))
+    }
+
+    /** What the relay's MCP endpoint sends. It never speaks for the computer. */
+    private val MCP_TYPES = setOf(Types.MSG_AGENT, Types.ASK, Types.MOOD)
+
+    /**
+     * May the phone act on this envelope of an encrypted pairing? Only the computer can make an x1
+     * body. The relay can make sealed and plain ones, so those count only for what it's meant to send.
+     */
+    fun accepts(raw: Envelope): Boolean = when ((raw.body["\$enc"] as? JsonPrimitive)?.content) {
+        "x1" -> raw.from == Senders.BRIDGE
+        "x1s" -> raw.from == Senders.MCP && raw.type in MCP_TYPES
+        else -> raw.type.startsWith("pair.")
     }
 
     fun aad(e: Envelope): ByteArray = "${e.v}|${e.id}|${e.pair}|${e.from}|${e.type}".toByteArray(Charsets.UTF_8)

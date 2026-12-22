@@ -86,6 +86,7 @@ export class SetupHost {
   private job?: SetupJob;
   private running?: AbortController;
   private vendors: SetupVendorInfo[] = [];
+  private looks = 0;
   private accounts: Account[];
   private log: (m: string) => void;
 
@@ -94,11 +95,18 @@ export class SetupHost {
     this.log = o.log ?? (() => {});
   }
 
-  /** Current state; asks each vendor's CLI unless a link is in progress. */
+  /** Current state. Asking each vendor's CLI takes seconds, so after the first time that happens behind the answer. */
   async state(): Promise<SetupState> {
     if (!this.o.allowed()) return this.snapshot();
-    if (!this.running || !this.vendors.length) await this.look();
+    if (!this.vendors.length) await this.look();
+    else if (!this.running) void this.lookAgain();
     return this.snapshot();
+  }
+
+  private async lookAgain() {
+    const before = JSON.stringify(this.vendors);
+    await this.look().catch(() => {});
+    if (JSON.stringify(this.vendors) !== before) this.onChange(this.snapshot());
   }
 
   /** Handle one setup.do. `id` is the envelope id, which is authenticated and used once. */
@@ -116,7 +124,8 @@ export class SetupHost {
     const vendor = r.vendor!;
     if (r.action === "unlink") {
       await this.unlink(vendor);
-      return this.state();
+      await this.look();
+      return this.snapshot();
     }
     const ctl = new AbortController();
     this.running = ctl;
@@ -167,8 +176,10 @@ export class SetupHost {
   }
 
   private async look() {
+    const mine = ++this.looks;
     const choices = this.o.choices();
-    this.vendors = await Promise.all(SETUP_VENDORS.map(async (id) => ({ id, ...vendorState(await this.account(id).status(), choices[id]) })));
+    const found = await Promise.all(SETUP_VENDORS.map(async (id) => ({ id, ...vendorState(await this.account(id).status(), choices[id]) })));
+    if (mine === this.looks) this.vendors = found; // a later look knows more
   }
 
   private async unlink(vendor: SetupVendor) {

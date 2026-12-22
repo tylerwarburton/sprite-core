@@ -295,6 +295,7 @@ async function start(cfg: BridgeConfig) {
   });
   bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
   await bridge.start();
+  void setup.state().catch(() => {}); // ready to answer the phone
   log(`MCP connector URL: ${pairing.mcpUrl}`);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
 

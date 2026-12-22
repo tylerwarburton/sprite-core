@@ -47,24 +47,27 @@ What each vendor rules out:
 
 ## How the person links an account
 
-On the computer, one command (the phone app shows it, with a copy button):
+In the phone app. The computer needs one command, once: `npx opencoms`, then a
+scan of its QR. From then on the phone asks the bridge to link or unlink an AI
+(SPEC.md §3, `setup.do`).
 
-```bash
-npx opencoms setup claude chatgpt
-```
+The bridge checks whether the vendor's CLI is there (if not, the phone shows the
+install command and asks), starts the vendor's sign-in, and sends one test
+message. Where the sign-in finishes:
 
-For each account it: installs the vendor's CLI if needed (asks first), opens
-the vendor's sign-in page, sends one test message ("Linked to OpenComs."), and
-finally prints the pairing QR. `npx opencoms accounts` shows what's linked.
+| | |
+|---|---|
+| GitHub Copilot, Grok | On the phone: the vendor's page plus a one-time code |
+| Claude, ChatGPT | In the computer's browser; the vendor's sign-in has to finish there |
+
+Unlinking makes OpenComs stop using the account. It deletes the ChatGPT sign-in,
+which OpenComs made, and leaves the person's own CLI sign-ins alone.
 
 The phone onboarding (Welcome → pick your AIs → pick one to set up first → set
-it up → connect your watch) then offers, per vendor:
+it up → connect your watch) offers, per vendor:
 
-1. **Use my subscription (recommended)** for Claude, ChatGPT, Grok, Copilot:
-   shows the `npx opencoms setup <ids>` command for the vendors picked, and
-   waits for the bridge to pair. The vendor turns green when the bridge reports
-   an agent with that `vendor` and `auth: "subscription"` in
-   `agents.list.result`.
+1. **Use my plan** for Claude, ChatGPT, Grok, Copilot: pairs the computer if
+   needed, then links as above.
 2. **Use an API key instead**: the existing paste-and-verify screen, with the
    note that keys bill separately from the plan.
 3. For Gemini and Microsoft Copilot, a plain sentence saying why a plan can't

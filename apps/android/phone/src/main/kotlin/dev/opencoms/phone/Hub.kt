@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonObject
 
 data class ChatItem(
     val id: String,
@@ -108,6 +109,8 @@ class Hub(private val context: Context) {
     /** The bridge agent using this vendor's subscription, if the computer has linked it. */
     fun subscriptionAgent(vendorId: String): AgentInfo? {
         if (relay.state.value == RelayState.UNPAIRED) return null
+        // Installed but maybe not signed in: not linked until the computer says so.
+        if (computer.vendorState(vendorId).let { it != null && it != "linked" }) return null
         return _agents.value.firstOrNull { it.vendor == vendorId && it.auth == "subscription" }
     }
 
@@ -154,6 +157,14 @@ class Hub(private val context: Context) {
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
+    /** Setup of the paired computer, run from here. */
+    val computer = ComputerLink(scope) { type, body -> sendToComputer(type, body) }
+
+    private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
+        val pair = relay.pair ?: return false
+        return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
+    }
+
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
     init {
@@ -161,17 +172,27 @@ class Hub(private val context: Context) {
         // Ask the computer for its agents every time the link (re)connects, so a restarted
         // app or bridge never leaves the watch on the Demo fallback.
         scope.launch {
-            relay.state.collect { if (it == RelayState.ONLINE) requestAgents() }
+            relay.state.collect {
+                if (it == RelayState.ONLINE) {
+                    computer.refresh()
+                    requestAgents()
+                }
+            }
         }
     }
 
     suspend fun pairWith(link: String): Result<Unit> {
         val parsed = runCatching { PairingLink.parse(link) }.getOrElse { return Result.failure(it) }
-        return relay.claim(parsed).onSuccess { requestAgents() }
+        return relay.claim(parsed).onSuccess {
+            computer.clear()
+            computer.refresh()
+            requestAgents()
+        }
     }
 
     fun unpair() {
         relay.unpair()
+        computer.clear()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
     }
@@ -197,10 +218,12 @@ class Hub(private val context: Context) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
+                computer.onHeard()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { sendToWatch(agentsForWatch(), null) }
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
+            Types.SETUP_STATE -> computer.onState(env.bodyAs())
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return

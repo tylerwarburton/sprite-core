@@ -5,7 +5,10 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.PairAcceptBody
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.X1
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +37,8 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.net.URL
 
-/** Parsed `opencoms://pair?r=&p=&c=&k=&e=` link (packages/relay/README.md). */
-data class PairingLink(val relayUrl: String, val pair: String, val code: String, val bridgePub: String?, val secure: Boolean) {
+/** Parsed `opencoms://pair?r=&p=&c=&k=&e=&s=` link (packages/relay/README.md). [secret] is for the computer only: never send it. */
+data class PairingLink(val relayUrl: String, val pair: String, val code: String, val bridgePub: String?, val secure: Boolean, val secret: String? = null) {
     companion object {
         fun parse(text: String): PairingLink {
             val u = Uri.parse(text.trim())
@@ -43,7 +46,7 @@ data class PairingLink(val relayUrl: String, val pair: String, val code: String,
             val r = u.getQueryParameter("r") ?: error("link is missing r")
             val p = u.getQueryParameter("p") ?: error("link is missing p")
             val c = u.getQueryParameter("c") ?: error("link is missing c")
-            return PairingLink(r.trimEnd('/'), p, c, u.getQueryParameter("k"), u.getQueryParameter("e") != "0")
+            return PairingLink(r.trimEnd('/'), p, c, u.getQueryParameter("k"), u.getQueryParameter("e") != "0", u.getQueryParameter("s"))
         }
     }
 }
@@ -110,6 +113,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             val resp = runCatching { Protocol.json.decodeFromString(ClaimResp.serializer(), text) }.getOrNull()
             val tok = resp?.deviceToken
             if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
+            if (keys != null && link.secret != null) prove(link, keys, tok)
             prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, Secrets.wrap(tok))
                 .putBoolean(K_SECURE, link.secure).putString(K_PRIV, Secrets.wrap(keys?.priv)).putString(K_PEER, link.bridgePub).commit()
             cachedKey = null
@@ -118,6 +122,18 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             poller?.cancel()
             poller = scope.launch(Dispatchers.IO) { pollLoop() }
         }
+    }
+
+    /** Show the computer that this phone's key belongs to whoever read its QR. Older bridges don't ask for it (no `s`). */
+    private suspend fun prove(link: PairingLink, keys: X1.KeyPair, token: String) {
+        val proof = X1.pairProof(link.secret!!, link.pair, link.bridgePub!!, keys.pub)
+        val env = Envelope.make(Types.PAIR_ACCEPT, PairAcceptBody(keys.pub, proof), from = Senders.PHONE, pair = link.pair).encode()
+        repeat(3) { attempt ->
+            val code = runCatching { http("POST", "${link.relayUrl}/v0/pairs/${link.pair}/envelopes", env, token).first }.getOrDefault(0)
+            if (code in 200..299) return
+            delay(500L * (attempt + 1))
+        }
+        error("The connection dropped while pairing. Type qr on the computer and scan the new code.")
     }
 
     /** Plain-words reason the phone couldn't reach the computer. */
@@ -300,14 +316,14 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
     /** Opens (E2E) and dispatches one raw envelope; returns its id to ack, or null if unreadable. */
     private fun handleRaw(el: kotlinx.serialization.json.JsonElement): String? {
         val raw = runCatching { Protocol.json.decodeFromJsonElement(Envelope.serializer(), el) }.getOrNull() ?: return null
+        if (secure && !X1.accepts(raw)) {
+            Log.w(TAG, "refusing ${raw.type} from ${raw.from}: not from the paired computer")
+            return raw.id
+        }
         val env = try {
             X1.open(raw, key(), myPriv)
         } catch (e: Exception) {
             Log.w(TAG, "dropping ${raw.type} ${raw.id}: ${e.message}")
-            return raw.id
-        }
-        if (secure && !raw.isEncrypted && !env.type.startsWith("pair.") && env.from != "mcp" && env.from != "relay") {
-            Log.w(TAG, "refusing plaintext ${env.type} on an encrypted pairing")
             return raw.id
         }
         try {

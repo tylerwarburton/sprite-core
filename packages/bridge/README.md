@@ -3,26 +3,35 @@
 `npx opencoms` runs next to your AI agents, connects out to the relay (no open
 ports), and puts each agent on your watch as a character (SPEC.md §2).
 
-## Quick start: use the AI plans you already pay for
+## Quick start
 
 ```bash
-npx opencoms setup claude chatgpt      # link your subscriptions, then show the pairing QR
+npx opencoms
 ```
 
-(Until the first npm release, run it from a clone: `pnpm install`, then
-`pnpm --filter opencoms dev setup claude chatgpt`. Releasing: docs/RELEASING.md.)
+Run it on the computer, scan the QR with the phone app, and do the rest on the
+phone: pick an AI, link the plan you already pay for, unlink it again. No API
+keys. Leave the command running while you use the AIs on this computer.
 
-`setup` walks you through each account: it installs the vendor's own CLI if
-needed (asks first), opens the vendor's own sign-in page in your browser, sends
-one test message, then prints the QR for the phone app. No API keys. Check what's
-linked any time with `npx opencoms accounts`.
+(From a clone: `pnpm install`, then `pnpm --filter opencoms dev`. Releasing:
+docs/RELEASING.md.)
+
+When the phone links an AI, the bridge installs the vendor's own CLI if needed
+(the phone asks first and shows the exact command), starts the vendor's own
+sign-in, and sends one test message. Copilot and Grok sign-ins finish on the
+phone with a code; Claude and ChatGPT open in this computer's browser, because
+those sign-ins have to finish there.
+
+The phone can only ask for a fixed set of actions: link, unlink or cancel, for
+one of the accounts below. It can't send a command to run. The bridge takes
+these only over an encrypted pairing whose phone has proved it read the QR.
 
 | Account | Plan it uses | How OpenComs connects | Command |
 |---|---|---|---|
 | Claude | Pro, Max, Team | Anthropic's unmodified Claude Code, signed in by you (`claude auth login`). Anthropic's terms allow this; OpenComs never sees Claude credentials. | `npx opencoms link claude` |
 | ChatGPT | Plus, Pro | **Sign in with ChatGPT** with plan usage, which OpenAI offers to open-source, locally run apps. Browser sign-in, tokens stay in `~/.opencoms/chatgpt.json` (0600). Cap or disconnect it in ChatGPT Settings. | `npx opencoms link chatgpt` |
 | ChatGPT (Codex) | Plus, Pro | OpenAI's Codex CLI, signed in by you (`codex login`). | `npx opencoms link chatgpt --codex` |
-| Grok | SuperGrok, X Premium+ | xAI's Grok Build CLI (`grok login`, headless `grok -p`). macOS/Linux installer; Windows via WSL. | `npx opencoms link grok` |
+| Grok | SuperGrok, X Premium+ | xAI's Grok Build CLI (`grok login`, headless `grok -p`). | `npx opencoms link grok` |
 | GitHub Copilot | Free, Pro, Pro+ | GitHub's Copilot CLI (`copilot login`, `copilot -p`). | `npx opencoms link copilot` |
 | Gemini | AI Pro, Ultra | **Not possible.** Google's terms forbid other apps from using Gemini/Antigravity CLI sign-in. Use a free AI Studio key in the phone app. | |
 | Microsoft Copilot | M365, Copilot Pro | **Not possible.** No public way for apps to use it. | |
@@ -51,8 +60,8 @@ npx opencoms simulate 'opencoms://pair?...'    # the link printed under the QR
 Other ways to connect:
 
 - `npx opencoms --local`: same-Wi-Fi mode. The relay runs inside the bridge on
-  port 8787 and the phone connects to your computer directly (plaintext unless
-  `--e2e`). This is also the automatic fallback if the hosted relay can't be
+  port 8787 and the phone connects to your computer directly, still end-to-end
+  encrypted. This is also the automatic fallback if the hosted relay can't be
   reached.
 - `npx opencoms --relay https://relay.example.com`: your own relay
   (packages/relay). `OPENCOMS_RELAY=<url>` changes the default.
@@ -83,11 +92,14 @@ prompt (short, conclusion first, `<<<emotion>>>` markers), plus the character's
 ## Commands
 
 ```
-npx opencoms setup claude chatgpt   link subscriptions, then pair
+npx opencoms                        run it; pair with the phone the first time
+npx opencoms [--relay URL | --local] [--agent id] [--new]
+
+Without the phone:
 npx opencoms link <account>         claude | chatgpt [--codex] | grok | copilot
 npx opencoms accounts               which subscriptions are linked
-npx opencoms unlink chatgpt         forget the ChatGPT sign-in
-npx opencoms [start] [--relay URL | --local] [--agent id] [--new]
+npx opencoms unlink <account>       stop using that subscription
+npx opencoms setup                  show a new pairing code, then run
 npx opencoms agents                 which agents were found
 npx opencoms say "Build done"       message your wrist (scripts, cron, CI)
 npx opencoms ask "Deploy?" --options "Yes,No"

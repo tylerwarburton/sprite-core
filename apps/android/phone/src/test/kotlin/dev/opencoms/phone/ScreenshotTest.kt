@@ -14,6 +14,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupVendorInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Rule
@@ -79,11 +82,52 @@ class ScreenshotTest {
         tap("Continue"); shot("3-first")
         tap("Claude"); shot("4-setup")
         tap("Use my Claude plan"); shot("5-command")
-        tap("Done"); tap("I'm signed in"); shot("6-scan")
+        rule.onNodeWithText("npx opencoms").assertExists()
+        tap("Done"); shot("6-scan")
         // Back walks the setup steps one at a time instead of leaving the setup.
-        press("Back"); rule.onNodeWithText("Sign in to Claude").assertExists()
         press("Back"); rule.onNodeWithText("Run this on your computer").assertExists()
         press("Back"); rule.onNodeWithText("Use my Claude plan").assertExists()
+    }
+
+    private fun computer(job: SetupJob? = null, control: String = "ok") {
+        hub.computer.onState(SetupStateBody(
+            "s_1", control, "0.2.0", "DESKTOP-1",
+            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), SetupVendorInfo("copilot", "unknown")), job,
+        ))
+        settle()
+    }
+
+    /** With a computer paired, linking an AI needs no command: the phone asks and shows progress. */
+    @Test fun linkFromPhone() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
+        show(); computer()
+        press("Settings"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        rule.onNodeWithText("npx opencoms", substring = true).assertDoesNotExist()
+        computer(SetupJob("copilot", "confirm_install", installs = "npm install -g @github/copilot")); shot("12-install")
+        rule.onNodeWithText("Install GitHub Copilot on DESKTOP-1?").assertExists()
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/device", code = "ABCD-1234")); shot("13-sign-in-code")
+        rule.onNodeWithText("ABCD-1234").assertExists()
+        // a page that isn't GitHub's is never offered
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com.evil.io/login", code = "ABCD-1234"))
+        rule.onNodeWithText("Open sign-in page").assertDoesNotExist()
+        computer(SetupJob("copilot", "sign_in")); shot("14-sign-in-computer")
+        computer(SetupJob("copilot", "failed", note = "GitHub Copilot's sign-in didn't finish.")); shot("15-failed")
+        rule.onNodeWithText("Try again").assertExists()
+        computer(control = "rescan"); shot("16-rescan")
+        rule.onNodeWithText("Scan a new code").assertExists()
+        force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
+        rule.onNodeWithText("npx opencoms@latest").assertExists()
+    }
+
+    @Test fun unlinkFromPhone() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
+        show(); computer()
+        press("Settings"); tap("ChatGPT"); shot("18-linked")
+        tap("Unlink ChatGPT")
+        rule.onNodeWithText("Use my ChatGPT plan").assertExists()
     }
 
     @Test fun home() {

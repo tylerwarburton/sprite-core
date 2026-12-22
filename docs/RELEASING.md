@@ -1,6 +1,6 @@
 # Releasing the bridge (`npx opencoms`)
 
-The phone app tells people to run `npx opencoms setup ...`. That downloads the
+The phone app tells people to run `npx opencoms`. That downloads the
 `opencoms` package from npm, which the release workflow
 (`.github/workflows/release-bridge.yml`) publishes. The workflow file is kept at
 `ci/release-bridge.yml` because Claude can't add files under `.github/workflows`;

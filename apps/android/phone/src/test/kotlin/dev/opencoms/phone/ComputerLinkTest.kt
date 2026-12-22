@@ -1,0 +1,73 @@
+package dev.opencoms.phone
+
+import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.SetupDoBody
+import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.Types
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ComputerLinkTest {
+    private val sent = java.util.Collections.synchronizedList(mutableListOf<Pair<String, JsonObject>>())
+    private fun link(waitMs: Long = 60_000) =
+        ComputerLink(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), waitMs) { t, b -> sent.add(t to b) }
+
+    private fun state(session: String) = SetupStateBody(session, "ok", vendors = listOf(SetupVendorInfo("claude", "off")))
+    private fun asked(i: Int) = Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), sent[i].second)
+
+    @Test fun asksForStateBeforeAnythingElse() {
+        val c = link()
+        c.link("claude")
+        assertEquals(listOf(Types.SETUP_GET), sent.map { it.first })
+    }
+
+    @Test fun repeatsARequestOnceWhenTheComputerRestarted() {
+        val c = link()
+        c.onState(state("s_1"))
+        c.link("claude")
+        assertEquals("checking", c.state.value?.job?.step)
+        c.onState(state("s_2"))
+        c.onState(state("s_3"))
+        assertEquals(listOf("s_1", "s_2"), listOf(asked(0).session, asked(1).session))
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun anAnsweredRequestIsNotRepeated() {
+        val c = link()
+        c.onState(state("s_1"))
+        c.unlink("claude")
+        c.onState(state("s_1"))
+        c.onState(state("s_2"))
+        assertEquals(1, sent.size)
+        assertNull(asked(0).install)
+    }
+
+    @Test fun tellsAnOldComputerFromOneThatIsOff() = runBlocking {
+        val off = link(waitMs = 50)
+        off.refresh()
+        withTimeout(5_000) { off.reach.first { it == ComputerReach.SILENT } }
+        val old = link(waitMs = 50)
+        old.refresh()
+        old.onHeard()
+        withTimeout(5_000) { old.reach.first { it == ComputerReach.OLD } }
+        old.onState(state("s_1"))
+        assertEquals(ComputerReach.READY, old.reach.value)
+    }
+
+    @Test fun opensOnlyTheVendorsOwnSignInPage() {
+        assertEquals("https://github.com/login/device", signInUrl("copilot", "https://github.com/login/device"))
+        assertEquals("https://accounts.x.ai/d?user_code=A", signInUrl("grok", "https://accounts.x.ai/d?user_code=A"))
+        for (bad in listOf("http://github.com/login", "https://github.com.evil.io/", "https://github.com@evil.io/", "https://evilgithub.com/", "javascript:alert(1)", "", null))
+            assertNull(bad, signInUrl("copilot", bad))
+        assertNull(signInUrl("claude", "https://claude.ai/"))
+    }
+}

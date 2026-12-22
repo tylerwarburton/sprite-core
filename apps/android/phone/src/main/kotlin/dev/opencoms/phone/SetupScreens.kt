@@ -164,10 +164,18 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
-    val sub = remember(agents, relayState) { hub.subscriptionAgent(v.id) }
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val sub = remember(agents, relayState, setup) { hub.subscriptionAgent(v.id) }
     val keyConn = conns.firstOrNull { it.vendor == v.id }
     when {
-        sub != null -> Connected(v, "Your ${v.name} plan", "Unlink my computer", onBack, onDone) { hub.unpair() }
+        sub != null -> {
+            // Older computers can't unlink one AI, only the whole computer.
+            val one = setup?.control == "ok"
+            Connected(v, "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone) {
+                if (one) hub.computer.unlink(v.id) else hub.unpair()
+                mode = "choose"
+            }
+        }
         keyConn != null && mode != "sub" -> Connected(v, "API key", "Disconnect", onBack, onDone) { hub.disconnect(v.id) }
         mode == "choose" -> Page(onBack, bottom = { QuietButton("Skip for now", onClick = onDone) }) {
             VendorHeader(v, 112.dp)
@@ -179,7 +187,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                 OptionCard("Use an API key", "Billed separately") { mode = "key" }
             }
         }
-        mode == "sub" -> SubscriptionSetup(hub, v, onBack = { mode = "choose" })
+        mode == "sub" -> ComputerFlow(hub, v, onBack = { mode = "choose" })
         else -> KeySetup(hub, v, onBack = if (v.plans != null) ({ mode = "choose" }) else onBack)
     }
 }
@@ -191,7 +199,7 @@ private fun VendorHeader(v: Vendor, size: Dp) {
     }
 }
 
-private fun accentOf(v: Vendor) = Color(Brands.of(v.id, v.name).accent)
+internal fun accentOf(v: Vendor) = Color(Brands.of(v.id, v.name).accent)
 
 @Composable
 private fun Picture(scene: Scene, v: Vendor) {
@@ -200,7 +208,7 @@ private fun Picture(scene: Scene, v: Vendor) {
 
 /** One step: whose setup this is, how far along, a looping drawing, a short title, the controls. */
 @Composable
-private fun Step(
+internal fun Step(
     v: Vendor, scene: Scene, index: Int, total: Int, title: String, hint: String? = null, onBack: () -> Unit,
     bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -260,43 +268,15 @@ private fun OptionCard(title: String, detail: String?, recommended: Boolean = fa
     }
 }
 
-/** Links just this one vendor's plan. */
-private fun setupCommand(v: Vendor) = "npx opencoms setup ${v.id}"
-
-private const val BRIDGE_COMMAND = "npx opencoms"
+internal const val BRIDGE_COMMAND = "npx opencoms"
 
 @Composable
-private fun SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
-    val state by hub.relay.state.collectAsStateWithLifecycle()
-    var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
-    LaunchedEffect(state) {
-        // Keep asking the computer what it has linked until this vendor shows up.
-        while (state != RelayState.UNPAIRED) {
-            hub.refreshAgents()
-            delay(4000)
-        }
-    }
-    when {
-        step == 0 -> Step(v, Scene.TERMINAL, 0, 3, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
-            CommandBox(setupCommand(v))
-        }
-        step == 1 -> Step(v, Scene.SIGN_IN, 1, 3, "Sign in to ${v.name}", onBack = { step = 0 }, bottom = { BigButton("I'm signed in") { step = 2 } })
-        state == RelayState.UNPAIRED -> ScanStep(hub, v, 2, 3) { step = 1 }
-        else -> Step(
-            v, Scene.TERMINAL, 2, 3, "Waiting for ${v.name}…",
-            if (state == RelayState.ONLINE) "Finish signing in on your computer" else "Connecting to your computer", onBack = { step = 1 },
-            bottom = { QuietButton("Show the command again") { step = 0 } },
-        ) { Spinner(v) }
-    }
-}
-
-@Composable
-private fun ColumnScope.Spinner(v: Vendor) {
+internal fun ColumnScope.Spinner(v: Vendor) {
     CircularProgressIndicator(color = accentOf(v), trackColor = Hairline, modifier = Modifier.align(Alignment.CenterHorizontally).size(36.dp))
 }
 
 @Composable
-private fun CommandBox(command: String) {
+internal fun CommandBox(command: String) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -324,7 +304,7 @@ private fun CommandBox(command: String) {
 
 /** Scan the pairing QR (or paste the opencoms://pair link printed under it). */
 @Composable
-private fun ScanStep(hub: Hub, v: Vendor, index: Int, total: Int, onBack: () -> Unit) {
+internal fun ScanStep(hub: Hub, v: Vendor, index: Int, total: Int, title: String = "Scan the code", hint: String? = null, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf("") }
@@ -339,7 +319,7 @@ private fun ScanStep(hub: Hub, v: Vendor, index: Int, total: Int, onBack: () -> 
             working = false
         }
     }
-    Step(v, Scene.SCAN, index, total, "Scan the code", onBack = onBack, bottom = {
+    Step(v, Scene.SCAN, index, total, title, hint, onBack = onBack, bottom = {
         if (showPaste) {
             BigButton(if (working) "Connecting…" else "Connect", enabled = link.startsWith("opencoms://") && !working) { pairNow(link) }
             QuietButton("Scan instead") { showPaste = false }
@@ -367,9 +347,7 @@ private fun ScanStep(hub: Hub, v: Vendor, index: Int, total: Int, onBack: () -> 
                 trailingIcon = { TextButton(onClick = { readClipboard(context)?.let { link = it.trim() } }) { Text("Paste") } },
             )
         } else {
-            Text("Lost the code? Type qr in the terminal, or run", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(4.dp))
-            Text("npx opencoms start --new", color = Ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("No code? Type qr where the command runs.", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -502,7 +480,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
 
 private const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
 
-private fun openUrl(context: Context, url: String) {
+internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
