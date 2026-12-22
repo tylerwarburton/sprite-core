@@ -16,10 +16,10 @@ pushd apps/android >/dev/null
 gstatus=${PIPESTATUS[0]}
 popd >/dev/null
 echo "::endgroup::"
-# Branch builds: put the phone screenshots in the log, so a UI change can be looked at before it merges.
+# Branch builds: put the app screenshots in the log, so a UI change can be looked at before it merges.
 if [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ]; then
-  echo "::group::Phone screenshots (base64 PNG)"
-  for f in apps/android/phone/build/shots/*.png; do
+  echo "::group::App screenshots (base64 PNG)"
+  for f in apps/android/{phone,wear}/build/shots/*.png; do
     [ -f "$f" ] && { echo "SHOT-BEGIN $(basename "$f")"; base64 -w 2000 "$f"; echo "SHOT-END"; }
   done
   echo "::endgroup::"
