@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -36,7 +38,7 @@ android {
         if (privateKey != null) create("private") {
             storeFile = layout.buildDirectory.file("private.keystore").get().asFile.apply {
                 parentFile.mkdirs()
-                writeBytes(java.util.Base64.getMimeDecoder().decode(privateKey))
+                writeBytes(Base64.getMimeDecoder().decode(privateKey))
             }
             storePassword = System.getenv("OPENCOMS_KEYSTORE_PASSWORD")
             keyAlias = "opencoms"
