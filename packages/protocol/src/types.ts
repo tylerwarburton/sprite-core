@@ -13,6 +13,7 @@ export const MESSAGE_TYPES = [
   "msg.user",
   "status",
   "msg.agent",
+  "msg.agent.part",
   "ask",
   "answer",
   "thread.new",
@@ -102,6 +103,20 @@ export interface MsgAgentBody {
   replyTo?: string;
 }
 
+/**
+ * A piece of a reply, sent while the agent is still writing it. Always followed
+ * by a complete msg.agent with the same replyTo, which replaces every part.
+ */
+export interface MsgAgentPartBody {
+  /** id of the msg.user being answered */
+  replyTo: string;
+  /** 0, 1, 2... within one reply */
+  seq: number;
+  /** whole sentences, no emotion markers */
+  text: string;
+  emotion?: string;
+}
+
 export interface AskBody {
   questionId: string;
   text: string;
@@ -159,6 +174,7 @@ export interface BodyByType {
   "msg.user": MsgUserBody;
   status: StatusBody;
   "msg.agent": MsgAgentBody;
+  "msg.agent.part": MsgAgentPartBody;
   ask: AskBody;
   answer: AnswerBody;
   "thread.new": ThreadNewBody;
