@@ -4,7 +4,7 @@ Follow this top to bottom on a fresh Windows 10/11 laptop. It takes about
 30 minutes, most of it downloads. Every command goes in **PowerShell**
 (Start menu > type `PowerShell` > Enter) unless it says Git Bash.
 
-When you finish you will have the same layout as the desktop PC:
+When you finish you will have the same layout as the desktop:
 
 ```
 C:\Users\<you>\Desktop\AI\OpenComs\
@@ -54,7 +54,7 @@ claude --version
 ```
 
 Run `claude` once and sign in with the same Claude account you use on the
-PC. If you use the Claude desktop app instead, install it from
+desktop. If you use the Claude desktop app instead, install it from
 https://claude.ai/download and sign in there.
 
 ## 3. Sign in to Git and GitHub
@@ -89,14 +89,18 @@ To get the latest changes later: `git pull` inside `repos\sprite-core`.
 ## 5. Let Claude reach the laptop
 
 1. Install the Claude desktop app from https://claude.ai/download and sign in
-   with the same account as the PC. Leave it running.
+   with the same account as the desktop. Leave it running.
 2. In the app: **Settings > Claude Code > Remote Control > Add folder**, and
    pick `C:\Users\<you>\Desktop\AI\OpenComs`.
 3. In the Claude project, ask Claude to use the laptop and approve the card
    that appears.
 
+If the app doesn't show those Remote Control settings, use the terminal
+instead: open PowerShell in that folder, run `claude remote-control`, sign
+in if asked, and leave the window open.
+
 From then on, project threads can run builds, adb and the bridge on the
-laptop the same way they do on the PC.
+laptop the same way they do on the desktop.
 
 ## 6. Get the latest APKs
 
@@ -180,7 +184,7 @@ pnpm worker:deploy
 
 Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
 
-## Working from both the PC and the laptop
+## Working from both the desktop and the laptop
 
 - **Code:** both computers have their own clone. Before you start on one,
   `git pull`. Before you switch away, commit and `git push` (or let Claude
@@ -194,8 +198,8 @@ Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
   instead (turn on **USB debugging**, plug in, accept the prompt, then
   `adb install -r opencoms-phone.apk`).
 - **Bridge:** the phone app is paired with one computer at a time. Scanning
-  the QR from the laptop's bridge replaces the PC's pairing, and scanning the
-  PC's QR again switches it back. Each computer keeps its own settings in
+  the QR from the laptop's bridge replaces the desktop's pairing, and scanning the
+  desktop's QR again switches it back. Each computer keeps its own settings in
   `%USERPROFILE%\.opencoms\`.
 
 ## Checklist
