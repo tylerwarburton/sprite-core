@@ -171,7 +171,7 @@ class ScreenshotTest {
         // everything newest: nothing to press
         force(hub.updates, "_install", Install.Idle)
         force(hub.updates, "_release", null)
-        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.VERSION_CODE)))
+        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.BUILD)))
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.3", "DESKTOP-1", update = SetupUpdate("current")))
         settle(); shot("24-up-to-date")
         rule.onNodeWithText("Update phone").assertDoesNotExist()

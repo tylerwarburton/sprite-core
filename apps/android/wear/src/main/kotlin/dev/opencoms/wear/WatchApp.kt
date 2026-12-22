@@ -233,7 +233,7 @@ class WatchHub(private val context: Context) {
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
-            Types.ABOUT -> reply(Envelope.make(Types.ABOUT, AboutBody(BuildConfig.VERSION_NAME.removeSuffix("-dev"), BuildConfig.VERSION_CODE), from = Senders.WATCH))
+            Types.ABOUT -> reply(Envelope.make(Types.ABOUT, AboutBody(BuildConfig.VERSION_NAME.removeSuffix("-dev"), BuildConfig.BUILD), from = Senders.WATCH))
             Types.UNSUPPORTED -> Log.w(TAG, "the phone is too old for ${env.bodyAs<UnsupportedBody>().type}")
             else -> reply(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.WATCH))
         }

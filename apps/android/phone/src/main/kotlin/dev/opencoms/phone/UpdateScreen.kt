@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
+private const val PLAY_PAGE = "https://play.google.com/store/apps/details?id=dev.opencoms"
+
 /** Phone, watch and computer as they are now. A null part isn't there. */
 internal data class Parts(val phone: PartStatus, val watch: PartStatus?, val computer: PartStatus?) {
     private val all get() = listOfNotNull(phone, watch, computer)
@@ -48,8 +50,8 @@ internal fun rememberParts(hub: Hub): Parts {
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     return Parts(
-        phoneStatus(versionLabel, BuildConfig.VERSION_CODE, release),
-        watchStatus(link, watch, versionLabel, BuildConfig.VERSION_CODE),
+        phoneStatus(versionLabel, BuildConfig.BUILD, release),
+        watchStatus(link, watch, versionLabel, BuildConfig.BUILD),
         computerStatus(relay, reach, setup),
     )
 }
@@ -90,7 +92,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
     }) {
         Spacer(Modifier.height(12.dp))
         CardGroup {
-            PartRow("Phone", parts.phone) { Icon(Glyph.CHECK, Ink, 22.dp) }
+            PartRow("Phone", parts.phone) { Icon(Glyph.PHONE, Ink, 26.dp) }
             parts.watch?.let {
                 RowDivider()
                 PartRow("Watch", it) { Icon(Glyph.WATCH, Ink, 28.dp) }
@@ -109,7 +111,10 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
             computer == "waiting" && parts.computer?.state == PartState.UPDATE -> Centered { QuietButton("Update computer now", Brand) { hub.computer.update() } }
             computer == "failed" && parts.computer?.state == PartState.PROBLEM -> Centered { QuietButton("Try the computer again", Brand) { hub.computer.update() } }
         }
-        if (parts.watch?.state == PartState.UPDATE) Centered { QuietButton("How to update the watch", Brand) { openUrl(context, INSTALL_DOC) } }
+        if (parts.watch?.state == PartState.UPDATE) Centered {
+            if (BuildConfig.PLAY) QuietButton("Open Google Play", Brand) { openUrl(context, PLAY_PAGE) }
+            else QuietButton("How to update the watch", Brand) { openUrl(context, INSTALL_DOC) }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -12,7 +12,7 @@ echo "::endgroup::"
 echo "::group::Android"
 pushd apps/android >/dev/null
 ./gradlew --no-daemon --continue :protocol:test :phone:testDebugUnitTest :wear:testDebugUnitTest \
-  :phone:assembleDebug :wear:assembleDebug 2>&1 | tee build.log
+  :phone:assembleDebug :wear:assembleDebug :phone:bundleRelease :wear:bundleRelease 2>&1 | tee build.log
 gstatus=${PIPESTATUS[0]}
 popd >/dev/null
 echo "::endgroup::"
@@ -30,10 +30,24 @@ if [ "$gstatus" -ne 0 ]; then
   exit 1
 fi
 
+# Google Play rejects an app that can install apps, so the Play build must not ask for it.
+play_manifest=$(find apps/android/phone/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
+if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver" "$play_manifest"; then
+  echo "::error title=Play build can install apps::${play_manifest:-no merged manifest found}"
+  exit 1
+fi
+
 mkdir -p out
 ver="0.1.${GITHUB_RUN_NUMBER:-0}"
 cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk "out/opencoms-phone-v${ver}.apk"
 cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk "out/opencoms-watch-v${ver}.apk"
+# What gets uploaded to Google Play. Only with the private key: Play keeps the first key it sees.
+play=()
+if [ -n "${OPENCOMS_KEYSTORE_BASE64:-}" ]; then
+  play=("out/opencoms-phone-play-v${ver}.aab" "out/opencoms-watch-play-v${ver}.aab")
+  cp apps/android/phone/build/outputs/bundle/release/phone-release.aab "${play[0]}"
+  cp apps/android/wear/build/outputs/bundle/release/wear-release.aab "${play[1]}"
+fi
 # stable names too, for the installer script and bookmarks
 cp "out/opencoms-phone-v${ver}.apk" out/opencoms-phone.apk
 cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
@@ -46,7 +60,7 @@ ls -la out
 
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
   # A permanent release per build, so versioned links keep working after newer builds.
-  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver}" \
     --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || status=1
@@ -66,7 +80,7 @@ fi
 # usual versioned names but never touches the "latest" opencoms-dev release.
 if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ] \
   && git log -1 --format=%B | grep -qF '[test-apk]'; then
-  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver} (test build)" \
     --notes "Test build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}, not merged yet." || status=1

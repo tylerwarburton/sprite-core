@@ -127,6 +127,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
 
     /** Looks at most every few hours, unless the person asks. */
     fun check(now: Boolean = false) {
+        if (BuildConfig.PLAY) return // Google Play updates that build, and doesn't allow an app to do it itself
         if (!now && System.currentTimeMillis() - checkedAt < 6 * 3_600_000L) return
         scope.launch(Dispatchers.IO) {
             try {

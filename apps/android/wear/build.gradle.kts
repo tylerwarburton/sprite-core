@@ -5,6 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+// The private key, once there is one (docs/RELEASING.md). Until then everything uses the public key in this repo.
+val privateKey: String? = System.getenv("OPENCOMS_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "dev.opencoms.wear"
     compileSdk = 35
@@ -14,8 +18,10 @@ android {
         applicationId = "dev.opencoms"
         minSdk = 30
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}-dev"
+        // Google Play wants a different number for phone and watch, so the shared one is BuildConfig.BUILD.
+        versionCode = (buildNumber ?: 1) * 10 + 1
+        versionName = "0.1.${buildNumber ?: 0}"
+        buildConfigField("int", "BUILD", "${buildNumber ?: 1}")
     }
 
     signingConfigs {
@@ -27,13 +33,27 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (privateKey != null) create("private") {
+            storeFile = layout.buildDirectory.file("private.keystore").get().asFile.apply {
+                parentFile.mkdirs()
+                writeBytes(java.util.Base64.getMimeDecoder().decode(privateKey))
+            }
+            storePassword = System.getenv("OPENCOMS_KEYSTORE_PASSWORD")
+            keyAlias = "opencoms"
+            keyPassword = System.getenv("OPENCOMS_KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("debug") }
+        // GitHub downloads are the debug build, Google Play gets the release build. Same key, so one installs over the other.
+        val key = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
+        debug {
+            signingConfig = key
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = key
         }
     }
     compileOptions {

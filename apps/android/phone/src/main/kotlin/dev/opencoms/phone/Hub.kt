@@ -73,7 +73,7 @@ class Hub(private val context: Context) {
     fun askWatchVersion() {
         watchAsk?.cancel()
         watchAsk = scope.launch {
-            if (!sendToWatch(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.VERSION_CODE), from = Senders.PHONE), null)) return@launch
+            if (!sendToWatch(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), null)) return@launch
             delay(10_000)
             _watchVersion.value = WatchVersion.TooOld
         }
