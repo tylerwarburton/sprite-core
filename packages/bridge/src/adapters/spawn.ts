@@ -1,19 +1,103 @@
 import { spawn } from "node:child_process";
-import { access } from "node:fs/promises";
-import { constants } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, constants, readFileSync } from "node:fs";
+import { posix, win32 } from "node:path";
 
-export async function onPath(cmd: string): Promise<boolean> {
-  const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD").split(";") : [""];
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    for (const ext of exts) {
-      try {
-        await access(join(dir, cmd + ext), constants.X_OK);
-        return true;
-      } catch {}
+/**
+ * Running agent CLIs (claude, codex, copilot, grok) safely on every OS.
+ *
+ * Prompts and chat history go to these CLIs as arguments, so they must never
+ * pass through a shell: a quote or `&` in a message would run commands, and on
+ * Windows a newline cuts the command short. On Windows the CLIs are usually
+ * `.exe` files (run directly) or npm `.cmd` shims (we run the shim's script
+ * with Node directly). Only an unknown `.cmd`/`.bat` goes through cmd.exe, with
+ * every argument escaped.
+ */
+
+export interface ResolveEnv {
+  platform: NodeJS.Platform;
+  path: string;
+  pathext: string;
+  exists: (file: string) => boolean;
+  readFile: (file: string) => string;
+  node: string;
+}
+
+const realEnv = (): ResolveEnv => ({
+  platform: process.platform,
+  path: process.env.PATH ?? process.env.Path ?? "",
+  pathext: process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD",
+  exists: (f) => {
+    try {
+      accessSync(f, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  readFile: (f) => readFileSync(f, "utf8"),
+  node: process.execPath,
+});
+
+/** Full path of `cmd` on PATH (with PATHEXT on Windows), or null. */
+export function which(cmd: string, env: ResolveEnv = realEnv()): string | null {
+  const win = env.platform === "win32";
+  const P = win ? win32 : posix;
+  const exts = win ? ["", ...env.pathext.split(";").filter(Boolean)] : [""];
+  const hasExt = win && /\.[a-z0-9]+$/i.test(cmd);
+  const dirs = /[\\/]/.test(cmd) ? [""] : env.path.split(win ? ";" : ":").filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of hasExt ? [""] : exts) {
+      if (win && ext === "" && !hasExt) continue; // bare names on Windows need an extension
+      const file = dir ? P.join(dir, cmd + ext) : cmd + ext;
+      if (env.exists(file)) return file;
     }
   }
-  return false;
+  return null;
+}
+
+export async function onPath(cmd: string): Promise<boolean> {
+  return which(cmd) !== null;
+}
+
+/** What to actually spawn for `cmd args` so that no shell ever parses the arguments. */
+export interface Launch { file: string; args: string[]; verbatim: boolean }
+
+// npm's cmd-shim: `"%_prog%"  "%dp0%\node_modules\pkg\cli.js" %*` (older shims use %~dp0)
+const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"\s+%\*/i;
+
+export function resolveLaunch(cmd: string, args: string[], env: ResolveEnv = realEnv()): Launch {
+  if (env.platform !== "win32") return { file: cmd, args, verbatim: false };
+  const file = which(cmd, env);
+  if (!file) return { file: cmd, args, verbatim: false }; // spawn reports ENOENT
+  if (!/\.(cmd|bat)$/i.test(file)) return { file, args, verbatim: false };
+
+  let script: string | undefined;
+  try {
+    script = CMD_SHIM_SCRIPT.exec(env.readFile(file))?.[1];
+  } catch {
+    // unreadable: fall through to cmd.exe
+  }
+  if (script) return { file: env.node, args: [win32.join(win32.dirname(file), script), ...args], verbatim: false };
+
+  // Unknown batch file: cmd.exe has to run it. cmd can't carry newlines, so they become spaces.
+  const line = [escapeCmdCommand(file), ...args.map((a) => escapeCmdArg(a.replace(/\r?\n/g, " ")))].join(" ");
+  return { file: "cmd.exe", args: ["/d", "/s", "/c", `"${line}"`], verbatim: true };
+}
+
+const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+
+function escapeCmdCommand(file: string): string {
+  return file.replace(CMD_META, "^$1");
+}
+
+/**
+ * Quote for CreateProcess, then caret-escape twice: once for cmd.exe /c and
+ * once more because a batch file re-parses `%*`.
+ */
+export function escapeCmdArg(arg: string): string {
+  let a = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+  a = `"${a}"`;
+  return a.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
 }
 
 export interface RunResult { code: number; stdout: string; stderr: string }
@@ -21,7 +105,8 @@ export interface RunResult { code: number; stdout: string; stderr: string }
 /** Run a CLI with no shell, stdin closed, line callback for stdout, and a timeout. */
 export function run(cmd: string, args: string[], o: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void } = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+    const l = resolveLaunch(cmd, args);
+    const child = spawn(l.file, l.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
     let stdout = "";
     let stderr = "";
     let buf = "";

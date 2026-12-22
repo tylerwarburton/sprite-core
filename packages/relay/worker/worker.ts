@@ -13,7 +13,7 @@ import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Soc
 import { handleMcpFetch } from "../src/mcp-fetch.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
 import {
-  authInPair, claimCode, MAIL_TTL_MS, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode,
+  authInPair, claimCode, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode,
   type PairRecord, type Side,
 } from "../src/store.js";
 
@@ -223,7 +223,7 @@ export class PairRoom extends DurableObject<Env> {
     // ---- remote MCP: /mcp/<pair>/<secret> (or Bearer <secret>) ----
     if (parts[0] === "mcp") {
       const secret = parts[2] ?? bearer(req);
-      if (!secret || secret !== pair.mcpSecret) return json(401, { error: "unknown MCP URL" });
+      if (!secret || !sameSecret(secret, pair.mcpSecret)) return json(401, { error: "unknown MCP URL" });
       const body = req.method === "POST" ? await readJson(req) : undefined;
       const res = await handleMcpFetch(this.hub, pair, req, body, { askWaitMs: Number(this.env.ASK_WAIT_MS) || undefined });
       const out = new Response(res.body, res);

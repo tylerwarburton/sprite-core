@@ -1,3 +1,4 @@
+import { sameSecret } from "../src/store.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -246,5 +247,16 @@ describe("remote MCP", () => {
     expect((await c.callTool({ name: "notify_me", arguments: { text: "one" } })).isError).toBeFalsy();
     expect((await c.callTool({ name: "notify_me", arguments: { text: "two" } })).isError).toBe(true);
     await c.close();
+  });
+});
+
+describe("sameSecret", () => {
+  it("matches only identical non-empty strings", () => {
+    expect(sameSecret("abc", "abc")).toBe(true);
+    expect(sameSecret("abc", "abd")).toBe(false);
+    expect(sameSecret("abc", "abcd")).toBe(false);
+    expect(sameSecret("", "")).toBe(false);
+    expect(sameSecret(undefined, undefined)).toBe(false);
+    expect(sameSecret("abc", null)).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { allAdapters, detectAdapters } from "./adapters/index.js";
 import { Bridge } from "./bridge.js";
-import { assignCharacters, loadCharacters } from "./characters.js";
+import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
@@ -24,7 +24,7 @@ Usage
   npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink chatgpt   Remove the ChatGPT sign-in (also disconnect it in ChatGPT settings)
-  npx opencoms [start]          Pair (QR) and run. With no relay configured, runs a relay on your LAN.
+  npx opencoms [start]          Pair (QR) and run, through the OpenComs relay (any network). --local for same-Wi-Fi.
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms say "text"       Send a message to your wrist
   npx opencoms ask "question" [--options "Yes,No"]
@@ -247,7 +247,7 @@ async function start(cfg: BridgeConfig) {
 
   const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
   const adapters = found.filter((f) => f.ok).map((f) => f.adapter);
-  const chars = loadCharacters(flags.characters ?? join(process.cwd(), "characters"));
+  const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   assignCharacters(adapters, chars);
   log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
   if (adapters.length === 1) log("Only the Echo test agent is on. Link a subscription: `npx opencoms link claude` (or chatgpt, grok, copilot).");

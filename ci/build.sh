@@ -31,7 +31,7 @@ cp "out/opencoms-phone-v${ver}.apk" out/opencoms-phone.apk
 cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
 ls -la out
 
-if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GH_TOKEN:-}" ]; then
+if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
   gh release delete opencoms-dev --yes --cleanup-tag || true
   gh release create opencoms-dev out/*.apk \
     --prerelease --target "$GITHUB_SHA" \

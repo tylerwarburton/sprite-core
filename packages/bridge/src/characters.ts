@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Adapter } from "./adapters/types.js";
 
 export interface CharacterLite { id: string; name: string; fronts?: string; behavior?: string }
@@ -17,6 +18,15 @@ export function loadCharacters(dir?: string): Map<string, CharacterLite> {
     } catch {}
   }
   return out;
+}
+
+/**
+ * Where the character files are: ./characters when run inside the repo, the
+ * copy bundled into the published package (dist/characters), or the repo's
+ * characters/ when running from source.
+ */
+export function defaultCharactersDir(cwd = process.cwd(), here = dirname(fileURLToPath(import.meta.url))): string | undefined {
+  return [join(cwd, "characters"), join(here, "characters"), join(here, "..", "..", "..", "characters")].find((d) => loadCharacters(d).size > 0);
 }
 
 /** Provider names a character may use in `fronts` for each adapter kind. */
