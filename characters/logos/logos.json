@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "note": "Official vendor marks. Only marks whose owner allows apps to show them to say 'connects to X' are listed under marks. Every entry records where the file came from and the rule that allows it. Run tools/logos.py after any change to regenerate the Android code.",
+  "marks": {
+    "github": {
+      "file": "github.svg",
+      "brands": ["copilot"],
+      "owner": "GitHub",
+      "source": "https://github.com/primer/octicons/blob/main/icons/mark-github-24.svg (GitHub's own icon set); same mark as https://brand.github.com/GitHub_Logos.zip",
+      "terms": "https://brand.github.com/foundations/logo",
+      "allows": "\"Use a permitted GitHub logo to inform others that your project integrates with GitHub.\" Not more prominent than our own name, no recolour beyond GitHub's black/white variants, never as our app icon.",
+      "color": "#FFFFFF",
+      "surface": "#24292F"
+    }
+  },
+  "pending": {
+    "grok": "Allowed (SpaceXSI brand guidelines: logos used exactly as provided, only to refer to Grok). File: https://spacexsi.com/images/brand/spacex-logos-svg.zip. Not yet added: host blocked from the build container.",
+    "openrouter": "Allowed (https://openrouter.ai/brand: don't stretch, recolor or remix). File: https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-cloud.svg. Not yet added: host blocked from the build container.",
+    "claude": "Needs Anthropic's permission. The official claude-logo.svg is licensed only for the 'Sign in with Claude' button of registered Claude OAuth apps (Linked Identity Terms s4).",
+    "chatgpt": "Needs OpenAI's permission (https://openai.com/brand: 'Don't use the logo without permission'). Ask partnercomms@openai.com.",
+    "codex": "Same as chatgpt (OpenAI).",
+    "gemini": "Google asks API apps to name Gemini in plain text and to use product icons only when necessary, never alone (partnermarketinghub.withgoogle.com, product co-branding).",
+    "openclaw": "No logo licence published; OpenClaw's own brand notes say not to redistribute its logo or mascot without a recorded grant.",
+    "hermes": "No logo licence published by Nous Research (code is MIT, the mark is not covered).",
+    "ms-copilot": "Not connectable (no API), so no mark is shown."
+  }
+}
