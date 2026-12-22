@@ -1,0 +1,6 @@
+spacex-logos-svg.zip
+  url:  https://spacexsi.com/images/brand/spacex-logos-svg.zip
+  page: https://spacexsi.com/legal/brand-guidelines
+grok-favicon.svg (original name favicon.svg)
+  url:  https://grok.com/images/favicon.svg
+  page: https://grok.com (site icon; not part of the SpaceXSI brand download)

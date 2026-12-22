@@ -1,27 +1,130 @@
 {
-  "version": 1,
-  "note": "Official vendor marks. Only marks whose owner allows apps to show them to say 'connects to X' are listed under marks. Every entry records where the file came from and the rule that allows it. Run tools/logos.py after any change to regenerate the Android code.",
+  "version": 2,
+  "note": "Official vendor marks, unchanged, from vendor-kits/ (each kit's SOURCES.txt has the download URLs). `cleared` is true only where the vendor's published rules allow this use; the others are shown on the project owner's decision and need the vendor's OK before a store listing. Run tools/logos.py after any change.",
   "marks": {
+    "claude": {
+      "file": "vendor-kits/claude/claude-logo.svg",
+      "brands": [
+        "claude",
+        "claude-code"
+      ],
+      "owner": "Anthropic",
+      "terms": "https://www.anthropic.com/legal/linked-identity-terms",
+      "allows": "Anthropic publishes this file for the 'Sign in with Claude' button only. Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#F5F4ED",
+      "fit": "contain",
+      "scale": 0.58
+    },
+    "chatgpt": {
+      "file": "vendor-kits/openai/OpenAI-logos/OpenAI-logos/SVGs/OAI_OpenAI-Blossom_White.svg",
+      "brands": [
+        "chatgpt",
+        "openai"
+      ],
+      "owner": "OpenAI",
+      "terms": "https://openai.com/brand/",
+      "allows": "OpenAI: 'Don't use the logo without permission or outside OpenAI's terms' (ask partnercomms@openai.com). Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#0D0D0D",
+      "fit": "contain",
+      "scale": 1.0
+    },
+    "codex": {
+      "file": "vendor-kits/openai/OpenAI-logos/OpenAI-logos/SVGs/OAI_OpenAI-Blossom_Black.svg",
+      "brands": [
+        "codex"
+      ],
+      "owner": "OpenAI",
+      "terms": "https://openai.com/brand/",
+      "allows": "Same as chatgpt. Codex has no standalone icon (only a Blossom + 'Codex' lockup), so it shows the black Blossom on white to tell it apart from ChatGPT. Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#FFFFFF",
+      "fit": "contain",
+      "scale": 1.0
+    },
+    "gemini": {
+      "file": "vendor-kits/gemini/gemini_sparkle_aurora_33f86dc0c0257da337c63.svg",
+      "brands": [
+        "gemini",
+        "google"
+      ],
+      "owner": "Google",
+      "terms": "https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/",
+      "allows": "Google asks API apps to name Gemini in text and use product icons only when necessary. Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#1E1F20",
+      "fit": "contain",
+      "scale": 0.62
+    },
+    "grok": {
+      "file": "vendor-kits/grok/grok-favicon.svg",
+      "brands": [
+        "grok",
+        "xai"
+      ],
+      "owner": "SpaceX Super Intelligence (xAI)",
+      "terms": "https://spacexsi.com/legal/brand-guidelines",
+      "allows": "Marks may be used to accurately refer to Grok, exactly as provided. The brand zip holds no Grok mark, so this is grok.com's own site icon. Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#000000",
+      "fit": "cover",
+      "scale": 1.0
+    },
+    "openrouter": {
+      "file": "vendor-kits/openrouter/openrouter-logos/openrouter-logos/transparent/glyph/svg/glyph-grape.svg",
+      "brands": [
+        "openrouter"
+      ],
+      "owner": "OpenRouter",
+      "terms": "https://openrouter.ai/brand",
+      "allows": "Brand page offers these files; don't stretch, recolor or remix. Grape is the light-background colourway.",
+      "cleared": true,
+      "surface": "#FFFFFF",
+      "fit": "contain",
+      "scale": 0.6
+    },
+    "openclaw": {
+      "file": "vendor-kits/openclaw/openclaw-mascot.svg",
+      "brands": [
+        "openclaw"
+      ],
+      "owner": "OpenClaw",
+      "terms": "https://openclaw.ai",
+      "allows": "No logo licence published. Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#1A1A1F",
+      "fit": "contain",
+      "scale": 0.74
+    },
+    "hermes": {
+      "file": "vendor-kits/hermes/icon-master-dark.svg",
+      "brands": [
+        "hermes"
+      ],
+      "owner": "Nous Research",
+      "terms": "https://github.com/NousResearch/hermes-agent",
+      "allows": "Official app icon from the Hermes Agent repo (code MIT, mark not covered). Tyler (project owner) approved showing every vendor's official logo on Dec 22 2026, after being told which vendors require permission. Ask the vendor before any store listing or marketing use.",
+      "cleared": false,
+      "surface": "#000000",
+      "fit": "cover",
+      "scale": 1.0
+    },
     "github": {
-      "file": "github.svg",
-      "brands": ["copilot"],
+      "file": "vendor-kits/github/GitHub_Logos/GitHub Logos/SVG/GitHub_Invertocat_White.svg",
+      "brands": [
+        "copilot"
+      ],
       "owner": "GitHub",
-      "source": "https://github.com/primer/octicons/blob/main/icons/mark-github-24.svg (GitHub's own icon set); same mark as https://brand.github.com/GitHub_Logos.zip",
       "terms": "https://brand.github.com/foundations/logo",
-      "allows": "\"Use a permitted GitHub logo to inform others that your project integrates with GitHub.\" Not more prominent than our own name, no recolour beyond GitHub's black/white variants, never as our app icon.",
-      "color": "#FFFFFF",
-      "surface": "#24292F"
+      "allows": "\"Use a permitted GitHub logo to inform others that your project integrates with GitHub.\" Not more prominent than our own name, unmodified, never as our app icon.",
+      "cleared": true,
+      "surface": "#24292F",
+      "fit": "contain",
+      "scale": 0.6
     }
   },
-  "pending": {
-    "grok": "Allowed (SpaceXSI brand guidelines: logos used exactly as provided, only to refer to Grok). File: https://spacexsi.com/images/brand/spacex-logos-svg.zip. Not yet added: host blocked from the build container.",
-    "openrouter": "Allowed (https://openrouter.ai/brand: don't stretch, recolor or remix). File: https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-cloud.svg. Not yet added: host blocked from the build container.",
-    "claude": "Needs Anthropic's permission. The official claude-logo.svg is licensed only for the 'Sign in with Claude' button of registered Claude OAuth apps (Linked Identity Terms s4).",
-    "chatgpt": "Needs OpenAI's permission (https://openai.com/brand: 'Don't use the logo without permission'). Ask partnercomms@openai.com.",
-    "codex": "Same as chatgpt (OpenAI).",
-    "gemini": "Google asks API apps to name Gemini in plain text and to use product icons only when necessary, never alone (partnermarketinghub.withgoogle.com, product co-branding).",
-    "openclaw": "No logo licence published; OpenClaw's own brand notes say not to redistribute its logo or mascot without a recorded grant.",
-    "hermes": "No logo licence published by Nous Research (code is MIT, the mark is not covered).",
+  "none": {
     "ms-copilot": "Not connectable (no API), so no mark is shown."
   }
 }

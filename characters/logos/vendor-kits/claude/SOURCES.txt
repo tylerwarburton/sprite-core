@@ -1,0 +1,3 @@
+claude-logo.svg
+  url:  https://platform.claude.com/docs/en/manage-claude/oauth-apps/buttons (Logo file section, claude-logo.svg)
+  page: https://platform.claude.com/docs/en/manage-claude/oauth-apps/buttons

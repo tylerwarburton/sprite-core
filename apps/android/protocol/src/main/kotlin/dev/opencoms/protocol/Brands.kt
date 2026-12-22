@@ -1,17 +1,13 @@
 package dev.opencoms.protocol
 
 /**
- * One path of an official vendor mark, copied unchanged from the owner's SVG.
- * [fill] is ARGB.
+ * An official vendor mark (characters/logos/logos.json records its source file
+ * and the vendor's rules). The apps draw it from the drawable `logo_<id>`, a
+ * round badge face rendered from the vendor's file. [surface] is that face's
+ * disc colour (ARGB). [cleared] is true only where the vendor's published rules
+ * allow this use; the rest are shown on the project owner's decision.
  */
-data class MarkPath(val d: String, val fill: Long)
-
-/**
- * An official vendor mark (see characters/logos/logos.json for its source and
- * the owner's rule that lets us show it). [viewBox] is the square SVG size the
- * path data is drawn in; [surface] is the ARGB disc colour the mark sits on.
- */
-data class BrandMark(val id: String, val viewBox: Float, val surface: Long, val paths: List<MarkPath>)
+data class BrandMark(val id: String, val surface: Long, val cleared: Boolean)
 
 /**
  * How an AI is shown in the apps: its own product name, a colour and, only
