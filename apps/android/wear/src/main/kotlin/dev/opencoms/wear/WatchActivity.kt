@@ -53,6 +53,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.Cast
 
 class WatchActivity : ComponentActivity() {
     private val hub get() = (application as WatchApp).hub
@@ -255,7 +256,8 @@ fun WatchScreen(
             }
             val st = states[contact.id] ?: AgentState()
             val current = page == pager.currentPage
-            val speaking = playing?.takeIf { it.agent == contact.id }
+            // The speaker reports its character's id, which AIs without their own character share.
+            val speaking = playing?.takeIf { it.agent == contact.id || (current && it.agent == Cast.byId(contact.id).id) }
             val emotion: String = when {
                 speaking != null -> speaking.emotion ?: "talking"
                 current && listening -> "listening"
