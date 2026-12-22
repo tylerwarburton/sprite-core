@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -138,8 +140,8 @@ internal fun TalkPage(
         ) { s ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (s) {
-                    // the badge draws its disc at 76% of its box, so this disc is about 62% of the screen
-                    Stage.LOGO -> Box(Modifier.padding(top = d * 0.05f)) { AiBadge(brand, emotion, Modifier.size(d * 0.74f)) }
+                    // the badge draws its disc at 76% of its box, so this disc is about 62% of the screen; it may overhang the box
+                    Stage.LOGO -> Box(Modifier.padding(top = d * 0.05f)) { AiBadge(brand, emotion, Modifier.requiredSize(d * 0.82f)) }
                     Stage.YOU -> Words(said, if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
@@ -151,14 +153,14 @@ internal fun TalkPage(
         }
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.085f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
-                listening -> Footer("Let go to send", accent)
+                listening -> Footer("Let go to send", accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
-                    Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted)
+                    Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)
                 }
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Mic(accent, 14.dp)
-                    Footer("Press and hold to talk", Muted)
+                    Mic(accent, d * 0.062f)
+                    Footer("Press and hold to talk", Muted, d)
                 }
             }
         }
@@ -167,9 +169,10 @@ internal fun TalkPage(
 
 private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(30_000L)
 
+/** Sized from the screen, because the round edge leaves this line no room to grow. */
 @Composable
-private fun Footer(text: String, color: Color) {
-    Text(text, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Footer(text: String, color: Color, d: Dp) {
+    Text(text, color = color, fontSize = with(LocalDensity.current) { (d * 0.053f).toSp() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Big when short, smaller when long, scrolls when it doesn't fit. [follow] = how far through to keep in view. */
