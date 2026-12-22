@@ -169,7 +169,9 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
         suspend fun verify(vendor: Vendor, key: String): Result<String> = withContext(Dispatchers.IO) {
             runCatching {
                 val headers = if (vendor.style == ApiStyle.ANTHROPIC) anthropicHeaders(key) else bearer(key)
-                val (code, body) = Http.call("GET", "${vendor.baseUrl}/models", headers, null)
+                // OpenRouter lists its models to anyone, so only its key page can tell a wrong key.
+                val page = if (vendor.id == "openrouter") "key" else "models"
+                val (code, body) = Http.call("GET", "${vendor.baseUrl}/$page", headers, null)
                 if (code == 401 || code == 403) error("That key was rejected. Copy it again and paste the whole thing.")
                 if (code !in 200..299) error("${vendor.name} returned error $code: ${Http.errorMessage(body).take(120)}")
                 vendor.defaultModel ?: pickModel(vendor, body) ?: error("Connected, but no chat model was found on this account.")

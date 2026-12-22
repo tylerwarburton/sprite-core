@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Adapter, AgentTurn } from "./types.js";
+import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
 
 export interface CliOptions { cwd?: string; bin?: string; timeoutMs?: number; runner?: typeof run }
@@ -25,6 +26,7 @@ class LiveSession {
   sessionId?: string;
   /** gets what claude says when no message is waiting for an answer */
   onUnasked: (text: string) => void = () => {};
+  onLimit: (info: unknown) => void = () => {};
   dead = false;
   /** claude has started on the message it was last given */
   began = false;
@@ -107,6 +109,7 @@ class LiveSession {
       return;
     }
     if (ev.session_id) this.sessionId = ev.session_id;
+    if (ev.type === "rate_limit_event") return this.onLimit(ev.rate_limit_info);
     if (ev.parent_tool_use_id) return; // a subagent's own chatter
     const t = this.turn;
     // claude echoes our message when it starts on it. Anything before that
@@ -155,6 +158,7 @@ export class ClaudeCodeAdapter implements Adapter {
   private spare?: LiveSession;
   private queue = new Map<string, Promise<unknown>>();
   private sweeper?: NodeJS.Timeout;
+  private limits = new ClaudeUsage();
   constructor(private o: ClaudeOptions = {}) {}
 
   available() {
@@ -226,7 +230,13 @@ export class ClaudeCodeAdapter implements Adapter {
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", system,
     ];
     if (sid) args.push("--resume", sid);
-    return new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system);
+    const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system);
+    s.onLimit = (info) => this.limits.add(info);
+    return s;
+  }
+
+  async usage() {
+    return this.limits.read();
   }
 
   /**

@@ -1,4 +1,5 @@
 import type { StatusBody } from "@opencoms/relay";
+import type { VendorUsage } from "../usage.js";
 
 export interface ChatMsg { role: "user" | "assistant"; content: string }
 
@@ -34,6 +35,8 @@ export interface Adapter {
   onMessage?: (m: { thread: string; text: string }) => void;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
+  /** how much of the plan is used, if the vendor's tool reports it */
+  usage?(): Promise<VendorUsage | undefined>;
   /** stop anything the adapter keeps running */
   close?(): void;
 }

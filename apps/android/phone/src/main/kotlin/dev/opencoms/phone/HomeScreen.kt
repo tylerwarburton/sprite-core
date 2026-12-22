@@ -254,7 +254,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onWatch: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -265,7 +265,13 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         CardGroup {
             ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
         }
-        if (on.isNotEmpty()) VendorGroup("Connected", on, true, onSetup)
+        if (on.isNotEmpty()) {
+            VendorGroup("Connected", on, true, onSetup)
+            Spacer(Modifier.height(12.dp))
+            CardGroup {
+                ListRow("Connection details", "Where each AI runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
+            }
+        }
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
         Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             QuietButton("Run setup again", onClick = onRestart)

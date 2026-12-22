@@ -62,6 +62,17 @@ function host(o: Partial<SetupHostOptions> = {}) {
 }
 
 describe("what a phone may ask for", () => {
+
+  it("reports usage only for linked AIs whose tool says it, in the agreed format", async () => {
+    const usage = { at: 1, limits: [{ name: "5-hour limit", state: "near" as const, usedPercent: 81.5, resetsAt: 2 }] };
+    const { h, world } = host({ usage: async (v) => (v === "chatgpt" ? undefined : usage) });
+    world.claude = { linked: true, installed: true, detail: "signed in" };
+    world.chatgpt = { linked: true, detail: "signed in" };
+    const s = await h.state();
+    expect(s.vendors.map((v) => v.usage)).toEqual([usage, undefined, undefined, undefined]);
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+  });
+
   it("agrees with the protocol's fixtures", () => {
     for (const f of readdirSync(protocol("fixtures/valid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("valid", f).body), f).not.toBeNull();
     for (const f of readdirSync(protocol("fixtures/invalid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("invalid", f).body), f).toBeNull();

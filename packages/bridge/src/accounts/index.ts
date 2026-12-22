@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { onPath, resolveLaunch, run } from "../adapters/spawn.js";
+import { copilotAccount } from "../usage.js";
 import { chatGptLinked } from "./chatgpt-auth.js";
 
 export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | "openclaw";
@@ -117,7 +118,12 @@ export const ACCOUNTS: Account[] = [
     install: () => npmInstall("@github/copilot"),
     login: { display: "copilot login", cmd: "copilot", args: ["login"] },
     deviceLogin: { display: "copilot login --device-code", cmd: "copilot", args: ["login", "--device-code"], hosts: ["github.com"] },
-    status: () => cliStatus("copilot"),
+    status: async () => {
+      const s = await cliStatus("copilot");
+      const a = s.installed ? await copilotAccount() : undefined;
+      if (!a) return s; // an older CLI: only a test message can tell
+      return a.signedIn ? { ...s, linked: true, detail: "signed in with your GitHub account" } : { ...s, signedOut: true, detail: "installed, not signed in" };
+    },
   },
   {
     id: "gemini",

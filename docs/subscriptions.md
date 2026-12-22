@@ -73,6 +73,21 @@ it up → connect your watch) offers, per vendor:
 3. For Gemini and Microsoft Copilot, a plain sentence saying why a plan can't
    be linked, then the key option (Gemini) or "not available" (Microsoft).
 
+## Usage, only where the vendor reports it
+
+Phone app, Settings, Connection details. Checked December 22, 2026.
+
+| | Where the numbers come from |
+|---|---|
+| Claude plan | Claude Code reports a limit while it answers (`rate_limit_event`): its state, reset time and, mostly when usage is high, a percentage |
+| GitHub Copilot | The Copilot CLI (`account.getQuota`, the call GitHub's SDK documents) |
+| OpenRouter key | OpenRouter's `GET /api/v1/key`, asked by the phone |
+| ChatGPT plan | Not shared with other apps. The person sees it in ChatGPT, Settings, Usage |
+| Grok plan | Not shared with other apps. `/usage` inside Grok Build shows it |
+| Claude, OpenAI, Gemini, xAI keys | Not available to a normal API key |
+
+OpenComs never estimates: the app says so where a vendor reports nothing.
+
 ## Phone-only ChatGPT (next step)
 
 Sign in with ChatGPT needs a loopback redirect (`http://127.0.0.1:<port>/auth/callback`)

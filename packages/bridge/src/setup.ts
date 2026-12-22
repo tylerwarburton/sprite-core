@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
+import type { VendorUsage } from "./usage.js";
 import { onPath, resolveLaunch } from "./adapters/spawn.js";
 
 /**
@@ -19,7 +20,7 @@ export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
-export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; usage?: VendorUsage }
 export interface SetupState {
   session: string;
   control: "ok" | "rescan";
@@ -59,6 +60,8 @@ export interface SetupHostOptions {
   refresh: () => Promise<void>;
   /** send one short message through the vendor's agent; an error message, or null when it answered */
   test: (vendor: SetupVendor, signal: AbortSignal) => Promise<string | null>;
+  /** how much of the plan is used, when the vendor reports it */
+  usage?: (vendor: SetupVendor) => Promise<VendorUsage | undefined>;
   version?: string;
   computer?: string;
   log?: (m: string) => void;
@@ -178,7 +181,13 @@ export class SetupHost {
   private async look() {
     const mine = ++this.looks;
     const choices = this.o.choices();
-    const found = await Promise.all(SETUP_VENDORS.map(async (id) => ({ id, ...vendorState(await this.account(id).status(), choices[id]) })));
+    const found = await Promise.all(
+      SETUP_VENDORS.map(async (id): Promise<SetupVendorInfo> => {
+        const v = { id, ...vendorState(await this.account(id).status(), choices[id]) };
+        const usage = v.state === "linked" ? await this.o.usage?.(id).catch(() => undefined) : undefined;
+        return usage ? { ...v, usage } : v;
+      }),
+    );
     if (mine === this.looks) this.vendors = found; // a later look knows more
   }
 

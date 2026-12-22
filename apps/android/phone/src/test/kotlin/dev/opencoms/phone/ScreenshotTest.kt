@@ -17,6 +17,8 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.UsageLimit
+import dev.opencoms.protocol.VendorUsage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Rule
@@ -128,6 +130,26 @@ class ScreenshotTest {
         press("Settings"); tap("ChatGPT"); shot("18-linked")
         tap("Unlink ChatGPT")
         rule.onNodeWithText("Use my ChatGPT plan").assertExists()
+    }
+
+    /** The advanced view: where each AI runs, how it's signed in, and usage only where the vendor reports it. */
+    @Test fun connectionDetails() {
+        paired()
+        force(hub, "_agents", listOf("claude", "chatgpt", "grok", "copilot").map { AgentInfo(it, it, it, it, true, it, "subscription") })
+        show()
+        val at = System.currentTimeMillis()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
+            SetupVendorInfo("claude", "linked", "signed in with your Claude account (max)", VendorUsage(at, listOf(UsageLimit("5-hour limit", "near", 81.5)))),
+            SetupVendorInfo("chatgpt", "linked", "signed in with ChatGPT (plan usage)"),
+            SetupVendorInfo("grok", "linked"),
+            SetupVendorInfo("copilot", "linked", "signed in with your GitHub account", VendorUsage(at, listOf(UsageLimit("Premium requests", null, 14.0, 42.0, 300.0)))),
+        )))
+        settle()
+        press("Settings"); shot("19-settings"); tap("Connection details"); shot("20-details")
+        rule.onNodeWithText("82% used").assertExists()
+        rule.onNodeWithText("42 of 300").assertExists()
+        rule.onNodeWithText("ChatGPT doesn't share this with other apps.").assertExists()
+        press("Back"); rule.onNodeWithText("Connection details").assertExists()
     }
 
     @Test fun home() {

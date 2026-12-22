@@ -30,6 +30,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
     text("subagent noise", { parent_tool_use_id: "toolu_1" });
   }
+  if (said === "limits") out({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.815, resetsAt: 4102444800 } });
   text("Answer ");
   text(++n + ".");
   out({ type: "result", is_error: false, result: "Answer " + n + " to " + said });
@@ -65,6 +66,14 @@ describe.skipIf(process.platform === "win32")("Claude Code, kept running", () =>
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", "SYS",
     ]);
+  });
+
+  it("passes on what claude says about the plan's limits, and nothing before it does", async () => {
+    const { a } = make();
+    await a.send(turn("one"), none);
+    expect(await a.usage()).toBeUndefined();
+    await a.send(turn("limits"), none);
+    expect((await a.usage())?.limits).toEqual([{ name: "5-hour limit", state: "near", usedPercent: 81.5, resetsAt: 4102444800000 }]);
   });
 
   it("keeps conversations apart and answers one message at a time in each", async () => {

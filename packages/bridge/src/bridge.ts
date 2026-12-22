@@ -74,6 +74,11 @@ export class Bridge {
     if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
   }
 
+  /** How much of this AI's plan is used, if its tool reports it. */
+  async usage(vendor: string) {
+    return this.adapters.find((a) => a.vendor === vendor && a.usage)?.usage?.();
+  }
+
   start() {
     for (const a of this.adapters) a.warm?.(this.system(a));
     return this.link.connect();

@@ -1,0 +1,72 @@
+package dev.opencoms.phone
+
+import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.UsageLimit
+import dev.opencoms.protocol.VendorUsage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneOffset
+
+class ConnectionDetailsTest {
+    private val now = Instant.parse("2026-12-22T15:00:00Z").toEpochMilli()
+    private val hour = 3_600_000L
+    private fun plan(id: String) = AgentInfo("$id-agent", id, id, id, true, id, "subscription")
+    private fun all(
+        keys: List<Connection> = emptyList(), checks: Map<String, KeyCheck> = emptyMap(), agents: List<AgentInfo> = emptyList(),
+        relay: RelayState = RelayState.ONLINE, reach: ComputerReach = ComputerReach.READY, setup: SetupStateBody? = null,
+    ) = ConnectionDetails.all(keys, checks, agents, relay, reach, setup, now, ZoneOffset.UTC)
+
+    @Test fun saysWhereEachAiRuns() {
+        val setup = SetupStateBody("s", "ok", computer = "DESKTOP-1", vendors = listOf(SetupVendorInfo("claude", "linked", "signed in with your Claude account (max)"), SetupVendorInfo("grok", "off")))
+        val list = all(
+            listOf(Connection("openrouter", "k", "openrouter/auto")), mapOf("openrouter" to KeyCheck()),
+            listOf(plan("claude"), plan("grok"), AgentInfo("echo", "Echo", "mock", "agent", true)), setup = setup,
+        )
+        assertEquals(listOf("OpenRouter" to "This phone", "Claude" to "DESKTOP-1"), list.map { it.name to it.where })
+        assertEquals("Signed in with your Claude account (max)", list[1].signIn)
+        assertEquals("openrouter/auto", list[0].model)
+    }
+
+    @Test fun neverMakesUpUsage() {
+        val d = all(agents = listOf(plan("claude"), plan("chatgpt"), plan("grok"), plan("copilot")))
+        assertEquals(4, d.size)
+        d.forEach { assertEquals(emptyList<UsageRow>(), it.usage); assert(it.usageNote != null) }
+    }
+
+    @Test fun showsWhatTheVendorReported() {
+        fun row(l: UsageLimit) = ConnectionDetails.row(l, now, ZoneOffset.UTC)
+        assertEquals(UsageRow("5-hour limit", "82% used", 0.815f, "Resets at 5:00 PM"), row(UsageLimit("5-hour limit", "near", 81.5, resetsAt = now + 2 * hour)))
+        assertEquals(UsageRow("Weekly limit", "Within the limit", null, "Resets Thursday at 3:00 PM"), row(UsageLimit("Weekly limit", "ok", resetsAt = now + 48 * hour)))
+        assertEquals(UsageRow("Premium requests", "42 of 300", 0.14f, "Resets Jan 1"), row(UsageLimit("Premium requests", null, 14.0, 42.0, 300.0, now + 10 * 24 * hour)))
+        val s = SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("copilot", "linked", usage = VendorUsage(now, listOf(UsageLimit("Premium requests", used = 3.0, total = 50.0))))))
+        val d = all(agents = listOf(plan("copilot")), setup = s).single()
+        assertEquals("3 of 50", d.usage.single().value)
+        assertNull(d.usageNote)
+    }
+
+    @Test fun saysWhenSomethingIsWrong() {
+        assertEquals(Health.BAD, all(agents = listOf(plan("claude")), reach = ComputerReach.SILENT).single().health)
+        assertEquals(Health.BAD, all(agents = listOf(plan("claude")), relay = RelayState.OFFLINE).single().health)
+        assertEquals(emptyList<ConnectionDetail>(), all(agents = listOf(plan("claude")), relay = RelayState.UNPAIRED))
+        val key = listOf(Connection("claude", "k"))
+        assertEquals("Checking…", all(key).single().status)
+        assertEquals("That key was rejected.", all(key, mapOf("claude" to KeyCheck("That key was rejected."))).single().status)
+    }
+
+    @Test fun readsOpenRoutersOwnNumbers() {
+        val body = """{"data":{"label":"x","limit":100,"limit_remaining":74.5,"limit_reset":"monthly","usage":25.5,"usage_daily":0.004,"usage_monthly":25.5,"free_model_daily_requests":{"used":12,"limit":50,"remaining":38}}}"""
+        assertEquals(
+            listOf(
+                UsageRow("Key limit", "$25.50 of $100.00", 0.255f, "Resets monthly"), UsageRow("Today", "under $0.01"),
+                UsageRow("This month", "$25.50"), UsageRow("Free-model messages today", "12 of 50", 0.24f),
+            ),
+            ConnectionDetails.openRouterUsage(body),
+        )
+        assertEquals(listOf("Today"), ConnectionDetails.openRouterUsage("""{"data":{"limit":null,"limit_remaining":null,"usage_daily":0}}""").map { it.label })
+        assertEquals(emptyList<UsageRow>(), ConnectionDetails.openRouterUsage("[]"))
+    }
+}

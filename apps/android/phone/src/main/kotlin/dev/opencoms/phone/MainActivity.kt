@@ -67,6 +67,7 @@ private sealed interface Screen {
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
     data object Settings : Screen
+    data object Details : Screen
 }
 
 @Composable
@@ -89,6 +90,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
         is Screen.Setup -> if (onboarded) Screen.Settings else Screen.First
         is Screen.Watch -> s.from
         Screen.Settings -> Screen.Home
+        Screen.Details -> Screen.Settings
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
@@ -120,9 +122,11 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
                 Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) })
+                Screen.Details -> ConnectionDetailsScreen(hub, back)
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
+                    onDetails = { screen = Screen.Details },
                     onWatch = { screen = Screen.Watch(Screen.Settings) },
                     onRestart = {
                         hub.setOnboarded(false)
