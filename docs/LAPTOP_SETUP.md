@@ -104,15 +104,20 @@ laptop the same way they do on the desktop.
 
 ## 6. Get the latest APKs
 
-Download the two stable files into `builds\` (they always point at the
-newest CI build):
+Download the newest CI build into `builds\`, keeping the version in the
+file names (e.g. `opencoms-phone-v0.1.90.apk`):
 
 ```powershell
 $ws = "$env:USERPROFILE\Desktop\AI\OpenComs"
-$base = "https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-dev"
-Invoke-WebRequest "$base/opencoms-phone.apk" -OutFile "$ws\builds\opencoms-phone.apk"
-Invoke-WebRequest "$base/opencoms-watch.apk" -OutFile "$ws\builds\opencoms-watch.apk"
+$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/sprite-core/releases/tags/opencoms-dev"
+$rel.assets | Where-Object { $_.name -like "opencoms-*-v*.apk" } | ForEach-Object {
+  Invoke-WebRequest $_.browser_download_url -OutFile "$ws\builds\$($_.name)"
+}
 ```
+
+Every build also has its own permanent release, so an older version stays
+downloadable: `https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-v0.1.N/opencoms-phone-v0.1.N.apk`
+(same for `opencoms-watch-v0.1.N.apk`; the newest 20 builds are kept).
 
 ## 7. Pair the phone and watch with adb (wireless)
 
@@ -144,8 +149,8 @@ IP:port shown by `adb devices`):
 
 ```powershell
 cd "$env:USERPROFILE\Desktop\AI\OpenComs\builds"
-adb -s <phone-ip:port> install -r opencoms-phone.apk
-adb -s <watch-ip:port> install -r opencoms-watch.apk
+adb -s <phone-ip:port> install -r opencoms-phone-v0.1.N.apk   # the version you downloaded
+adb -s <watch-ip:port> install -r opencoms-watch-v0.1.N.apk
 ```
 
 Turn Wireless debugging off on both when you're done to save battery. The

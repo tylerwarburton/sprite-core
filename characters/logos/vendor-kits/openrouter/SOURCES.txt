@@ -1,0 +1,3 @@
+openrouter-logos.zip
+  url:  https://openrouter.ai/brand/logos/openrouter-logos.zip
+  page: https://openrouter.ai/brand

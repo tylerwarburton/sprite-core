@@ -139,7 +139,7 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
 
 Core emotion set every character must have: `idle, listening, thinking, talking, happy, sad, surprised, focused`. Characters may add more.
 
-Agent badges: one per supported agent, shown under the product's real name (Claude, ChatGPT, Codex, Gemini, Grok, OpenRouter, OpenClaw, Hermes, Copilot) plus a generic `agent` default. Names are used only to identify the service the user connected. Badges are our own art (colour disc + monogram + animated state effects) unless the vendor allows its official mark, which then sits unchanged on its own disc (`characters/logos/logos.json` records each file's source and the owner's rule; vendors without permission keep the monogram), no imitations of official voices, and docs say OpenComs is not affiliated with the vendors.
+Agent badges: one per supported agent, shown under the product's real name (Claude, ChatGPT, Codex, Gemini, Grok, OpenRouter, OpenClaw, Hermes, Copilot) plus a generic `agent` default. Names are used only to identify the service the user connected. Badges show each vendor's official logo on its own disc (`characters/logos/`: the vendor's file unchanged, its source URL and brand rules recorded; the project owner approved all of them, and those not cleared by the vendor's published rules need its OK before a store listing), with our animated state effects around it; anything without a logo gets our monogram badge; no imitations of official voices, and docs say OpenComs is not affiliated with the vendors.
 
 ## 6. Pairing and onboarding
 

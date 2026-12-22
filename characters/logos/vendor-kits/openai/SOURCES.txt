@@ -1,0 +1,9 @@
+OpenAI-logos.zip
+  url:  https://assets.ctfassets.net/kftzwdyauwt9/1HZOG40P2AQ264b9J2jklX/c16adce3ceff2f2c98669a1c5e100dd9/OpenAI-logos.zip
+  page: https://openai.com/brand/
+ChatGPT-logos.zip
+  url:  https://assets.ctfassets.net/kftzwdyauwt9/1exDDHrBLBTSASb0tFm1dC/ae14d5e40ce969486e52455205d447aa/ChatGPT-logos.zip
+  page: https://openai.com/brand/
+Codex-logos.zip
+  url:  https://assets.ctfassets.net/kftzwdyauwt9/2AG56hwUrWBCUH2PaLrLSq/0f4346b572a7f17cf59eef4b2322572c/Codex-logos.zip
+  page: https://openai.com/brand/

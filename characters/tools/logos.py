@@ -1,110 +1,179 @@
 #!/usr/bin/env python3
-"""Turn the official vendor marks in characters/logos/ into Kotlin for the apps.
+"""Turn the official vendor marks in characters/logos/ into app assets.
 
-    python3 characters/tools/logos.py          # writes BrandMarks.kt
-    python3 characters/tools/logos.py --check  # exit 1 if BrandMarks.kt is stale (CI)
+    python3 characters/tools/logos.py          # render PNGs + write Kotlin (needs node + playwright)
+    python3 characters/tools/logos.py --check  # exit 1 if anything generated is stale (no browser needed)
 
-logos/logos.json lists each mark, the file it comes from, the brands that use it
-and the owner's rule that allows it. Only `marks` are exported; `pending` is a
-record of vendors whose mark we may not (yet) show. SVGs must be plain <path>
-elements (official files usually are); the path data is copied unchanged so the
-mark is never redrawn or reshaped.
+logos/logos.json lists each mark: the official file in logos/vendor-kits/ (kept
+byte-for-byte as downloaded), the brands that use it, the disc colour it sits on
+and how it fits the disc. The vendor file is rendered as-is by Chromium (no
+redrawing or recolouring) onto a round badge face, 256 px, which the phone and
+watch apps draw with the state rings around it.
+
+Writes:
+    apps/android/{phone,wear}/src/main/res/drawable-nodpi/logo_<id>.png
+    apps/android/{phone,wear}/src/main/kotlin/dev/opencoms/<app>/LogoRes.kt
+    apps/android/protocol/src/main/kotlin/dev/opencoms/protocol/BrandMarks.kt
+    characters/logos/rendered.json   (source hashes, used by --check)
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import tempfile
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LOGOS = os.path.join(ROOT, "logos")
-OUT = os.path.join(ROOT, "..", "apps", "android", "protocol", "src", "main", "kotlin",
-                   "dev", "opencoms", "protocol", "BrandMarks.kt")
-SVG = "{http://www.w3.org/2000/svg}"
+ANDROID = os.path.normpath(os.path.join(ROOT, "..", "apps", "android"))
+APPS = {"phone": "dev/opencoms/phone", "wear": "dev/opencoms/wear"}
+PROTOCOL_KT = os.path.join(ANDROID, "protocol", "src", "main", "kotlin", "dev", "opencoms", "protocol", "BrandMarks.kt")
+MANIFEST = os.path.join(LOGOS, "rendered.json")
+SIZE = 256
+
+RENDER_JS = r"""
+const { chromium } = require('playwright');
+const jobs = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1 });
+  for (const j of jobs) {
+    const fit = j.fit === 'cover'
+      ? `width:${j.box}px;height:${j.box}px;object-fit:cover`
+      : `max-width:${j.box}px;max-height:${j.box}px;width:${j.box}px;height:${j.box}px;object-fit:contain`;
+    await p.goto(j.html);
+    await p.setContent(`<html><body style="margin:0;background:transparent">
+      <div id="d" style="width:${j.size}px;height:${j.size}px;border-radius:50%;overflow:hidden;background:${j.surface};
+        display:flex;align-items:center;justify-content:center">
+        <img src="${j.src}" style="${fit}"></div></body></html>`);
+    await p.waitForFunction(() => document.querySelector('img').complete);
+    await p.waitForTimeout(150);
+    await p.locator('#d').screenshot({ path: j.out, omitBackground: true });
+  }
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def load():
+    return json.load(open(os.path.join(LOGOS, "logos.json")))
+
+
+def kt_name(key: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", key.lower())
 
 
 def argb(hex_color: str) -> str:
     h = hex_color.lstrip("#")
-    if len(h) == 3:
-        h = "".join(c * 2 for c in h)
     if len(h) != 6:
         raise ValueError(f"colour {hex_color!r}: use #RRGGBB")
     return f"0xFF{h.upper()}"
 
 
-def read_svg(path: str, color: str | None):
-    root = ET.parse(path).getroot()
-    vb = root.get("viewBox")
-    if not vb:
-        raise ValueError(f"{path}: no viewBox")
-    x, y, w, h = (float(v) for v in vb.split())
-    if x or y or w != h:
-        raise ValueError(f"{path}: viewBox must be square and start at 0 0, got {vb}")
-    paths = []
-    for el in root.iter():
-        tag = el.tag.replace(SVG, "")
-        if tag in ("g", "svg", "title", "desc", "defs"):
-            continue
-        if tag != "path":
-            raise ValueError(f"{path}: only <path> is supported, found <{tag}>")
-        d = re.sub(r"\s+", " ", el.get("d", "")).strip()
-        fill = color or el.get("fill") or "#000000"
-        paths.append((d, argb(fill)))
-    if not paths:
-        raise ValueError(f"{path}: no paths")
-    return w, paths
+def fingerprint(m: dict) -> str:
+    h = hashlib.sha256(open(os.path.join(LOGOS, m["file"]), "rb").read())
+    h.update(json.dumps([m["surface"], m.get("fit", "contain"), m.get("scale", 1.0), SIZE]).encode())
+    return h.hexdigest()
 
 
-def render() -> str:
-    spec = json.load(open(os.path.join(LOGOS, "logos.json")))
+def png_path(app: str, key: str) -> str:
+    return os.path.join(ANDROID, app, "src", "main", "res", "drawable-nodpi", f"logo_{kt_name(key)}.png")
+
+
+def protocol_kt(spec: dict) -> str:
     lines = [
-        "// GENERATED by characters/tools/logos.py from characters/logos/. Do not edit by hand.",
-        "// Each mark is its owner's official file, unchanged; see characters/logos/logos.json for",
-        "// where it came from and the rule that lets us show it.",
+        "// GENERATED by characters/tools/logos.py from characters/logos/logos.json. Do not edit by hand.",
         "package dev.opencoms.protocol",
         "",
         "object BrandMarks {",
     ]
     by_brand = []
     for key, m in sorted(spec["marks"].items()):
-        size, paths = read_svg(os.path.join(LOGOS, m["file"]), m.get("color"))
-        name = re.sub(r"[^a-zA-Z0-9]", "_", key)
-        lines.append(f"    /** {m['owner']}. Terms: {m['terms']} */")
-        lines.append(f"    val {name} = BrandMark(")
-        lines.append(f"        id = \"{key}\",")
-        lines.append(f"        viewBox = {size:g}f,")
-        lines.append(f"        surface = {argb(m['surface'])},")
-        lines.append("        paths = listOf(")
-        for d, fill in paths:
-            lines.append(f"            MarkPath(\"{d}\", {fill}),")
-        lines.append("        ),")
-        lines.append("    )")
-        lines.append("")
+        name = kt_name(key)
+        lines.append(f"    /** {m['owner']}: {m['terms']} */")
+        lines.append(f"    val {name} = BrandMark(\"{key}\", surface = {argb(m['surface'])}, cleared = {str(bool(m['cleared'])).lower()})")
         by_brand += [(b, name) for b in m["brands"]]
-    lines.append("    /** brand kind (AiBrand.kind) to its mark */")
-    lines.append("    val byBrand: Map<String, BrandMark> = mapOf(")
-    for b, name in sorted(by_brand):
-        lines.append(f"        \"{b}\" to {name},")
-    lines.append("    )")
-    lines.append("}")
+    lines += ["", "    /** brand kind (AiBrand.kind) to its mark */", "    val byBrand: Map<String, BrandMark> = mapOf("]
+    lines += [f"        \"{b}\" to {n}," for b, n in sorted(by_brand)]
+    lines += ["    )", "}"]
     return "\n".join(lines) + "\n"
 
 
+def app_kt(app: str, spec: dict) -> str:
+    pkg = APPS[app].replace("/", ".")
+    lines = [
+        "// GENERATED by characters/tools/logos.py from characters/logos/logos.json. Do not edit by hand.",
+        f"package {pkg}",
+        "",
+        "/** Badge-face drawable (official mark on its disc) for a BrandMark id, or null. */",
+        "internal fun logoRes(markId: String): Int? = when (markId) {",
+    ]
+    lines += [f"    \"{k}\" -> R.drawable.logo_{kt_name(k)}" for k in sorted(spec["marks"])]
+    lines += ["    else -> null", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def outputs(spec: dict) -> dict[str, str]:
+    out = {PROTOCOL_KT: protocol_kt(spec)}
+    for app, pkg in APPS.items():
+        out[os.path.join(ANDROID, app, "src", "main", "kotlin", pkg, "LogoRes.kt")] = app_kt(app, spec)
+    manifest = {k: fingerprint(m) for k, m in sorted(spec["marks"].items())}
+    out[MANIFEST] = json.dumps(manifest, indent=2) + "\n"
+    return out
+
+
+def check(spec: dict) -> int:
+    bad = []
+    for path, text in outputs(spec).items():
+        if not os.path.exists(path) or open(path).read() != text:
+            bad.append(path)
+    for key in spec["marks"]:
+        for app in APPS:
+            if not os.path.exists(png_path(app, key)):
+                bad.append(png_path(app, key))
+    for b in bad:
+        print(f"stale or missing: {os.path.relpath(b, os.path.join(ROOT, '..'))}", file=sys.stderr)
+    if bad:
+        print("run: python3 characters/tools/logos.py", file=sys.stderr)
+    return 1 if bad else 0
+
+
+def render(spec: dict) -> None:
+    jobs = []
+    for key, m in spec["marks"].items():
+        src = os.path.join(LOGOS, m["file"])
+        first = png_path("phone", key)
+        os.makedirs(os.path.dirname(first), exist_ok=True)
+        jobs.append({
+            "html": "file://" + LOGOS + "/",
+            "src": "file://" + urllib.parse.quote(src),
+            "surface": m["surface"], "fit": m.get("fit", "contain"),
+            "box": round(SIZE * float(m.get("scale", 1.0))), "size": SIZE, "out": first,
+        })
+    with tempfile.TemporaryDirectory() as tmp:
+        jf, sf = os.path.join(tmp, "jobs.json"), os.path.join(tmp, "render.js")
+        json.dump(jobs, open(jf, "w"))
+        open(sf, "w").write(RENDER_JS)
+        subprocess.run(["node", sf, jf], check=True, cwd=tmp)
+    for key in spec["marks"]:
+        data = open(png_path("phone", key), "rb").read()
+        os.makedirs(os.path.dirname(png_path("wear", key)), exist_ok=True)
+        open(png_path("wear", key), "wb").write(data)
+
+
 def main() -> int:
-    text = render()
-    out = os.path.normpath(OUT)
+    spec = load()
     if "--check" in sys.argv:
-        current = open(out).read() if os.path.exists(out) else ""
-        if current != text:
-            print(f"{out} is stale: run python3 characters/tools/logos.py", file=sys.stderr)
-            return 1
-        return 0
-    with open(out, "w") as f:
-        f.write(text)
-    print(f"wrote {out}")
+        return check(spec)
+    render(spec)
+    for path, text in outputs(spec).items():
+        open(path, "w").write(text)
+        print("wrote", os.path.relpath(path, os.path.join(ROOT, "..")))
     return 0
 
 

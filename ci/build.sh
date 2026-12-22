@@ -37,6 +37,14 @@ if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/p
     --prerelease --target "$GITHUB_SHA" \
     --title "OpenComs v${ver}-dev" \
     --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
-  echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/tag/opencoms-dev"
+  # A permanent release per build, so versioned links keep working after newer builds.
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
+    --prerelease --target "$GITHUB_SHA" --latest=false \
+    --title "OpenComs v${ver}" \
+    --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || status=1
+  # Keep the newest 20 per-build releases.
+  gh release list --limit 200 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("opencoms-v"))] | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' \
+    | while read -r old; do gh release delete "$old" --yes --cleanup-tag || true; done
+  echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/download/opencoms-v${ver}/opencoms-phone-v${ver}.apk"
 fi
 exit $status

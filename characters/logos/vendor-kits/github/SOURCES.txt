@@ -1,0 +1,3 @@
+GitHub_Logos.zip
+  url:  https://brand.github.com/GitHub_Logos.zip
+  page: https://brand.github.com

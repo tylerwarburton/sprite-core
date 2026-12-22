@@ -1,13 +1,15 @@
 # Install OpenComs (dev build) on an Android phone + Wear OS watch
 
 Downloads: https://github.com/tylerwarburton/sprite-core/releases/tag/opencoms-dev
-(`opencoms-phone.apk` and `opencoms-watch.apk`, rebuilt on every push).
+(`opencoms-phone-v0.1.N.apk` and `opencoms-watch-v0.1.N.apk`, rebuilt on every push; N is the build number,
+also shown at the top of each app). Older builds stay downloadable from their own release, `opencoms-v0.1.N`.
+Scripts can use the fixed names `opencoms-phone.apk` / `opencoms-watch.apk` in the same release.
 
 Both apps are signed with the same public dev key, so each new build installs over the last one.
 Works with any Android 8+ phone and any Wear OS 3+ watch (Galaxy Watch 4 and newer, Pixel Watch, etc.).
 
 ## 1. Phone (2 minutes)
-1. On the phone, open the release link above in Chrome and tap **opencoms-phone.apk**.
+1. On the phone, open the release link above in Chrome and tap **opencoms-phone-v0.1.N.apk**.
 2. When asked, allow Chrome to install unknown apps, then tap **Install**.
 3. Open OpenComs. It should say "Watch found, but OpenComs isn't installed on it yet".
 
@@ -23,7 +25,7 @@ Manual steps:
    ```powershell
    .\adb pair 192.168.1.42:37123 123456      # pairing IP:port and code from the watch
    .\adb connect 192.168.1.42:41234          # IP:port on the main Wireless debugging screen
-   .\adb install -r C:\Users\you\Downloads\opencoms-watch.apk
+   .\adb install -r C:\Users\you\Downloads\opencoms-watch-v0.1.N.apk
    ```
 6. Turn Wireless debugging off afterwards to save battery.
 

@@ -14,11 +14,14 @@ if (-not (Test-Path $adb)) {
   Expand-Archive "platform-tools.zip" -DestinationPath $root -Force
 }
 
-# 2. Latest APKs from the rolling dev release
+# 2. Latest APKs from the rolling dev release, saved with their version in the name
+$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/sprite-core/releases/tags/opencoms-dev"
+$watchApk = ($rel.assets | Where-Object { $_.name -like "opencoms-watch-v*.apk" } | Select-Object -First 1).name
+$phoneApk = ($rel.assets | Where-Object { $_.name -like "opencoms-phone-v*.apk" } | Select-Object -First 1).name
 $base = "https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-dev"
-Write-Host "Downloading the latest OpenComs APKs..."
-Invoke-WebRequest "$base/opencoms-watch.apk" -OutFile "opencoms-watch.apk"
-Invoke-WebRequest "$base/opencoms-phone.apk" -OutFile "opencoms-phone.apk"
+Write-Host "Downloading $watchApk and $phoneApk..."
+Invoke-WebRequest "$base/$watchApk" -OutFile $watchApk
+Invoke-WebRequest "$base/$phoneApk" -OutFile $phoneApk
 
 # 3. Watch over wireless debugging
 Write-Host ""
@@ -29,7 +32,7 @@ $pairCode = Read-Host "Pairing code shown on the watch"
 & $adb pair $pairAddr $pairCode
 $connAddr = Read-Host "Now the IP:port on the main Wireless debugging screen (different port)"
 & $adb connect $connAddr
-& $adb -s $connAddr install -r "opencoms-watch.apk"
+& $adb -s $connAddr install -r $watchApk
 Write-Host "Watch app installed."
 
 # 4. Phone (optional; you can also just open the release page on the phone and tap the APK)
@@ -41,7 +44,7 @@ if ($doPhone -eq "y") {
   & $adb pair $pAddr $pCode
   $pConn = Read-Host "Phone IP:port on the main Wireless debugging screen"
   & $adb connect $pConn
-  & $adb -s $pConn install -r "opencoms-phone.apk"
+  & $adb -s $pConn install -r $phoneApk
   Write-Host "Phone app installed."
 }
 Write-Host "Done. Open OpenComs on the watch, hold the button, talk."

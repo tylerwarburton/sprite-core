@@ -8,6 +8,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -17,32 +20,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.scale as scaleDraw
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.em
 import dev.opencoms.protocol.AiBrand
-import dev.opencoms.protocol.BrandMark
 
 /**
- * Badge for an AI. With an official mark (only where the vendor allows it,
- * see characters/logos/) the mark sits unchanged on its own disc; otherwise
+ * Badge for an AI. With an official mark (characters/logos/) the vendor's
+ * logo shows on its own disc (drawable logo_<id>); otherwise
  * our monogram: the initial on a soft brand-colour gradient. A ring in the
  * brand colour shows state. Same file in phone and wear.
  *
@@ -53,8 +54,7 @@ import dev.opencoms.protocol.BrandMark
 @Composable
 fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
     val accent = Color(brand.accent)
-    val mark = brand.mark
-    val paths = remember(mark) { mark?.paths?.map { PathParser().parsePathString(it.d).toPath() to Color(it.fill) } }
+    val logo = brand.mark?.let { logoRes(it.id) }
     val t = rememberInfiniteTransition(label = "badge")
     val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "spin")
     val ripple by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "ripple")
@@ -63,16 +63,16 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
     var px by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val talking = state == "talking"
-    Box(modifier.onSizeChanged { px = minOf(it.width, it.height) }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize().scale(if (talking) 1f + 0.035f * talk else 1f)) {
+    Box(
+        modifier.onSizeChanged { px = minOf(it.width, it.height) }.scale(if (talking) 1f + 0.035f * talk else 1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
             val s = size.minDimension
             val r = s * 0.38f
             val c = Offset(size.width / 2, size.height / 2)
             stateBehind(state, accent, c, r, s, ripple, breathe)
-            if (mark != null && paths != null) {
-                drawCircle(Color(mark.surface), radius = r, center = c)
-                drawMark(mark, paths, c, r)
-            } else {
+            if (logo == null) {
                 drawCircle(
                     Brush.linearGradient(
                         listOf(lerp(accent, Color.White, 0.18f), lerp(accent, Color.Black, 0.28f)),
@@ -86,11 +86,23 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
                     radius = r, center = c,
                 )
             }
+        }
+        if (logo != null) {
+            // the face is a full disc (logo on its surface), sized to the badge disc: 2 x 0.38
+            Image(
+                painterResource(logo), contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(0.76f).clip(CircleShape),
+            )
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val s = size.minDimension
+            val r = s * 0.38f
+            val c = Offset(size.width / 2, size.height / 2)
             // hairline rim keeps dark discs visible on a black watch face
             drawCircle(Color.White.copy(alpha = 0.14f), radius = r, center = c, style = Stroke(s * 0.012f))
             stateFront(state, accent, c, r, s, spin, talk)
         }
-        if (mark == null) {
+        if (logo == null) {
             val text = brand.badgeText
             val scale = when (text.length) { 1 -> 0.32f; 2 -> 0.25f; else -> 0.19f }
             val fontSp = with(density) { (px * scale).toSp() }
@@ -100,17 +112,6 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
                 text,
                 style = TextStyle(color = ink, fontSize = fontSp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em),
             )
-        }
-    }
-}
-
-private fun DrawScope.drawMark(mark: BrandMark, paths: List<Pair<Path, Color>>, c: Offset, r: Float) {
-    // vendor files carry their own clear space; 1.15r keeps the mark well inside the disc
-    val box = r * 1.15f
-    val k = box / mark.viewBox
-    translate(c.x - box / 2, c.y - box / 2) {
-        scaleDraw(k, k, pivot = Offset.Zero) {
-            for ((p, fill) in paths) drawPath(p, fill)
         }
     }
 }
