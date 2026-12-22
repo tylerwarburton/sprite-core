@@ -46,6 +46,7 @@
         "msg.user",
         "status",
         "msg.agent",
+        "msg.agent.part",
         "ask",
         "answer",
         "thread.new",
@@ -136,6 +137,22 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/MsgAgent"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "msg.agent.part"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/MsgAgentPart"
                 }
               }
             }
@@ -447,6 +464,32 @@
         },
         "replyTo": {
           "type": "string"
+        }
+      }
+    },
+    "MsgAgentPart": {
+      "type": "object",
+      "required": [
+        "replyTo",
+        "seq",
+        "text"
+      ],
+      "properties": {
+        "replyTo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "emotion": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
         }
       }
     },
