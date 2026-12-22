@@ -13,6 +13,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -33,9 +34,9 @@ class WatchScreenshotTest {
     private val hub get() = ApplicationProvider.getApplicationContext<WatchApp>().hub
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> force(field: String, value: T) {
-        val f = hub.javaClass.getDeclaredField(field).apply { isAccessible = true }
-        (f.get(hub) as MutableStateFlow<T>).value = value
+    private fun <T> force(field: String, value: T, owner: Any = hub) {
+        val f = owner.javaClass.getDeclaredField(field).apply { isAccessible = true }
+        (f.get(owner) as MutableStateFlow<T>).value = value
     }
 
     @Before fun freeze() {
@@ -85,6 +86,18 @@ class WatchScreenshotTest {
 
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
+
+    /** The words stay up for as long as they're being spoken. */
+    @Test fun replyStaysWhileSpoken() {
+        show()
+        claude(AgentState(last = r))
+        force("_playing", Speaker.Playing(Cast.byId("pc:claude").id, "talking", 0), hub.speaker); settle()
+        rule.mainClock.advanceTimeBy(60_000); settle()
+        sees(r.text)
+        force<Speaker.Playing?>("_playing", null, hub.speaker); settle()
+        rule.mainClock.advanceTimeBy(30_000); settle()
+        rule.onNodeWithText(r.text).assertDoesNotExist()
+    }
 
     @Test fun problem() {
         show()
