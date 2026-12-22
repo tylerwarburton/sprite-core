@@ -1,7 +1,13 @@
 package dev.opencoms.wear
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ApplicationProvider
@@ -58,9 +64,22 @@ class WatchScreenshotTest {
         show(); shot("1-ready")
         next(); shot("2-next")
         next(); shot("5-last")
+        // settings is the last page, and the only one with the version
+        rule.onNodeWithText("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}").assertIsDisplayed()
+        rule.onNodeWithText("Phone connected").assertIsDisplayed()
     }
 
     @Test fun reply() { answered(); show(); shot("3-reply") }
+
+    @Test fun quickReplies() {
+        show()
+        rule.onAllNodes(hasClickAction()).onFirst().performClick(); settle()
+        rule.onNodeWithText("Tell me a joke").assertIsDisplayed(); shot("6-quick")
+    }
+
+    /** 40 mm watch: the longest reply still leaves the talk button on screen. */
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun smallWatch() { answered(); show(); shot("7-small") ; rule.onNodeWithContentDescription("Hold to talk").assertIsDisplayed() }
 
     @Test fun listening() { show(listening = true, heard = "What's left on my calendar today?"); shot("4-listening") }
 }

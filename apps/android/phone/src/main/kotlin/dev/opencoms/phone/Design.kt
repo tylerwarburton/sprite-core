@@ -65,20 +65,20 @@ internal val Brand = Color(0xFF7DD3FC)
 
 private val CardShape = RoundedCornerShape(20.dp)
 
-/** "0.1.95-dev" shows as "v0.1.95", the same number as in the download's file name. */
-internal val versionLabel = "v" + BuildConfig.VERSION_NAME.removeSuffix("-dev")
+/** "0.1.95-dev" shows as "0.1.95", the same number as in the download's file name. Shown in Settings only. */
+internal val versionLabel = BuildConfig.VERSION_NAME.removeSuffix("-dev")
 
 // ---------------------------------------------------------------- layout
 
-/** Same bar on every screen: the name with the version tucked under it, centred, one action each side. */
+/** Same bar on every screen: a centred title, one action each side. */
 @Composable
-internal fun TopBar(left: @Composable () -> Unit = {}, right: @Composable () -> Unit = {}) {
+internal fun TopBar(title: String = "OpenComs", left: @Composable () -> Unit = {}, right: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 6.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { left() }
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("OpenComs", color = Ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em)
-            Text(versionLabel, color = Muted.copy(alpha = 0.75f), fontSize = 10.sp, lineHeight = 12.sp)
-        }
+        Text(
+            title, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em,
+            modifier = Modifier.align(Alignment.Center),
+        )
         Box(Modifier.align(Alignment.CenterEnd)) { right() }
     }
 }
@@ -88,10 +88,11 @@ internal fun TopBar(left: @Composable () -> Unit = {}, right: @Composable () -> 
 internal fun Page(
     onBack: (() -> Unit)? = null,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    title: String = "OpenComs",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        TopBar(left = { if (onBack != null) IconButton(Glyph.BACK, "Back", onBack) })
+        TopBar(title, left = { if (onBack != null) IconButton(Glyph.BACK, "Back", onBack) })
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
         if (bottom != null) {
             Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
@@ -209,7 +210,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, SETTINGS, COPY }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, MENU, COPY }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -246,15 +247,7 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
             drawPath(poly(8.6f, 18.2f, 9.4f, 22f, 14.6f, 22f, 15.4f, 18.2f), color, style = line)
             drawPath(poly(12f, 9.5f, 12f, 12f, 13.8f, 13.2f), color, style = line)
         }
-        Glyph.SETTINGS -> {
-            // two sliders
-            drawPath(poly(3f, 8f, 12f, 8f), color, style = line)
-            drawPath(poly(18f, 8f, 21f, 8f), color, style = line)
-            drawCircle(color, 3f * u, Offset(15f * u, 8f * u), style = line)
-            drawPath(poly(3f, 16f, 6f, 16f), color, style = line)
-            drawPath(poly(12f, 16f, 21f, 16f), color, style = line)
-            drawCircle(color, 3f * u, Offset(9f * u, 16f * u), style = line)
-        }
+        Glyph.MENU -> for (y in listOf(6f, 12f, 18f)) drawPath(poly(3.5f, y, 20.5f, y), color, style = line)
         Glyph.COPY -> {
             box(9f, 9f, 11f, 11f, 2.5f)
             drawPath(poly(5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f), color, style = line)

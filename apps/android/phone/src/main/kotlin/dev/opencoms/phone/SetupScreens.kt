@@ -93,7 +93,6 @@ internal fun WelcomeScreen(onStart: () -> Unit) {
         WatchHero(allLogos, 260.dp)
         Spacer(Modifier.height(36.dp))
         Text("OpenComs", color = Ink, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
-        Text(versionLabel, color = Muted.copy(alpha = 0.75f), fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("Your AI, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.weight(1f))

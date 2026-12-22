@@ -89,9 +89,10 @@ class ScreenshotTest {
     @Test fun home() {
         paired(); show()
         rule.onNodeWithText("OpenComs").assertExists()
-        rule.onNodeWithText(versionLabel).assertExists()
+        rule.onNodeWithText(versionLabel, substring = true).assertDoesNotExist()
         shot("7-home")
-        press("Connections"); shot("9-connections")
+        press("Settings"); shot("9-settings")
+        rule.onNodeWithText("Version $versionLabel").assertExists()
         tap("Watch"); force(hub, "_watch", WatchLink.CONNECTED); settle(); shot("10-watch")
         press("Back"); rule.onNodeWithText("Run setup again").assertExists()
         tap("Claude"); shot("11-connected")
@@ -107,6 +108,6 @@ class ScreenshotTest {
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
     @Test fun largeText() {
         chatting(); show(1.4f); shot("large-chat")
-        press("Connections"); shot("large-connections")
+        press("Settings"); shot("large-settings")
     }
 }

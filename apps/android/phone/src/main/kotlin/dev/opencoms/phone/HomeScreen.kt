@@ -73,7 +73,7 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, onConnections: () -> Unit, onWatch: () -> Unit) {
+internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
@@ -95,8 +95,8 @@ internal fun HomeScreen(hub: Hub, onConnections: () -> Unit, onWatch: () -> Unit
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
-            left = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch)) },
-            right = { IconButton(Glyph.SETTINGS, "Connections", onConnections) },
+            left = { IconButton(Glyph.MENU, "Settings", onSettings) },
+            right = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch)) },
         )
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
@@ -110,7 +110,7 @@ internal fun HomeScreen(hub: Hub, onConnections: () -> Unit, onWatch: () -> Unit
                 }
             }
             item {
-                PickerItem("Add AI", false, onClick = onConnections) {
+                PickerItem("Add AI", false, onClick = onSettings) {
                     Box(Modifier.size(48.dp).border(1.5.dp, Hairline, CircleShape), contentAlignment = Alignment.Center) { Icon(Glyph.PLUS, Muted, 20.dp) }
                 }
             }
@@ -131,7 +131,7 @@ internal fun HomeScreen(hub: Hub, onConnections: () -> Unit, onWatch: () -> Unit
                 Text(contact.detail.replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center)
                 if (contact.kind == "mock") {
                     Spacer(Modifier.height(20.dp))
-                    QuietButton("Connect an AI", Brand, onConnections)
+                    QuietButton("Connect an AI", Brand, onSettings)
                 }
             }
         } else {
@@ -251,25 +251,26 @@ private fun TypingDots(accent: Color, name: String) {
     }
 }
 
-// ---------------------------------------------------------------- connections
+// ---------------------------------------------------------------- settings
 
 @Composable
-internal fun ConnectionsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onWatch: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onWatch: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
-    Page(onBack) {
+    Page(onBack, title = "Settings") {
         Spacer(Modifier.height(12.dp))
-        Heading("Connections")
-        Spacer(Modifier.height(20.dp))
         CardGroup {
             ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
         }
         if (on.isNotEmpty()) VendorGroup("Connected", on, true, onSetup)
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
-        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) { QuietButton("Run setup again", onClick = onRestart) }
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            QuietButton("Run setup again", onClick = onRestart)
+            Text("Version $versionLabel", color = Muted.copy(alpha = 0.75f), fontSize = 12.sp)
+        }
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +46,10 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import kotlinx.coroutines.launch
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -218,7 +221,8 @@ fun WatchScreen(
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
     val phone by hub.phone.collectAsStateWithLifecycle()
     val contacts by hub.contacts.collectAsStateWithLifecycle()
-    val pager = rememberPagerState { contacts.size }
+    // one page per AI, then settings
+    val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val focus = remember { FocusRequester() }
@@ -251,7 +255,7 @@ fun WatchScreen(
                 }
                 if (step != 0) {
                     rotaryAccum = 0f
-                    val target = (pager.currentPage + step).coerceIn(0, (contacts.size - 1).coerceAtLeast(0))
+                    val target = (pager.currentPage + step).coerceIn(0, contacts.size)
                     if (target != pager.currentPage) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         scope.launch { pager.animateScrollToPage(target) }
@@ -263,7 +267,11 @@ fun WatchScreen(
             .focusable(),
     ) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-            val contact = contacts.getOrNull(page) ?: return@HorizontalPager
+            val contact = contacts.getOrNull(page)
+            if (contact == null) {
+                SettingsPage(phone, onCheck = { hub.refreshPhone() })
+                return@HorizontalPager
+            }
             val c = Cast.byId(contact.id)
             val st = states[c.id] ?: AgentState()
             val isCurrent = page == pager.currentPage
@@ -278,9 +286,9 @@ fun WatchScreen(
                 st.status != null && st.last == null -> st.status
                 st.thinking -> st.status ?: "Thinking…"
                 st.last != null -> st.last.summary
-                contact.isDemo && phone == PhoneLink.NONE -> "Phone not connected. Try me as a demo."
-                contact.isDemo -> "Connect your AIs in the OpenComs phone app. I'm a demo until then."
-                else -> "Hold the button and talk to ${contact.name}."
+                contact.isDemo && phone == PhoneLink.NONE -> "Phone not connected"
+                contact.isDemo -> "Add your AIs in the phone app"
+                else -> "Hold to talk"
             }
             CharacterPage(
                 c, contact, emotion, line, st,
@@ -290,9 +298,7 @@ fun WatchScreen(
                 onQuick = { onQuick(c.id, it) },
             )
         }
-        if (contacts.size > 1) {
-            PageDots(pager.currentPage, contacts.size, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-        }
+        PageDots(pager.currentPage, contacts.size + 1)
         if (listening) {
             val cur = contacts.getOrNull(pager.currentPage)
             val accent = Color(Brands.of(cur?.kind, cur?.name).accent)
@@ -302,6 +308,7 @@ fun WatchScreen(
 }
 
 private const val ROTARY_STEP = 48f
+private val Muted = Color(0xFF8B95A5)
 
 /** Full-screen while holding: your words appear live, release sends. */
 @Composable
@@ -314,11 +321,11 @@ private fun ListeningOverlay(heard: String?, level: Float, accent: Color) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 26.dp)) {
             Text(
                 heard ?: "Listening…",
-                color = Color.White, fontSize = if (heard == null) 16.sp else 15.sp, textAlign = TextAlign.Center,
+                color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
                 maxLines = 5, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(8.dp))
-            Text("Let go to send", color = accent, fontSize = 11.sp)
+            Text("Let go to send", color = accent, fontSize = 13.sp)
         }
     }
 }
@@ -338,44 +345,84 @@ private fun CharacterPage(
     var showQuick by remember { mutableStateOf(false) }
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("v${BuildConfig.VERSION_NAME}", color = Color(0xFF6B7280), fontSize = 9.sp)
-        Text(contact.name, color = Color.White, fontSize = 16.sp)
-        AiBadge(brand, emotion, Modifier.size(70.dp).clickable { showQuick = !showQuick })
-        if (showQuick) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                QUICK.forEach { q ->
-                    Text(
-                        q, color = Color.White, fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.3f)).clickable { showQuick = false; onQuick(q) }
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    )
-                }
+    // Before the first message the logo leads; after that the words do.
+    val talkingAbout = st.last != null || st.status != null || st.thinking
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val d = maxHeight
+        Column(
+            Modifier.fillMaxSize().padding(top = d * 0.05f, bottom = d * 0.075f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AiBadge(
+                brand, emotion,
+                Modifier.size(d * if (talkingAbout) 0.27f else 0.42f).clip(CircleShape).clickable(onClickLabel = "Quick replies") { showQuick = true },
+            )
+            if (!talkingAbout) Text(contact.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Box(Modifier.weight(1f).fillMaxWidth(if (talkingAbout) 0.84f else 0.7f), contentAlignment = Alignment.Center) {
+                Text(
+                    line, color = if (talkingAbout) Color.White else Muted, fontSize = if (talkingAbout) 14.sp else 13.sp, lineHeight = 18.sp,
+                    textAlign = TextAlign.Center, maxLines = if (talkingAbout) 4 else 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = st.last != null, onClickLabel = "Play again", onClick = onReplay),
+                )
             }
-        } else {
+            TalkButton(accent, d * 0.22f, onPressStart, onPressEnd)
+        }
+        if (showQuick) QuickReplies(accent, onClose = { showQuick = false }) { showQuick = false; onQuick(it) }
+    }
+}
+
+/** Tap the logo: one-tap messages over a dark screen; tap beside them to close. */
+@Composable
+private fun QuickReplies(accent: Color, onClose: () -> Unit, onPick: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable(onClickLabel = "Close", onClick = onClose),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        QUICK.forEach { q ->
             Text(
-                line, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().height(48.dp).clickable(enabled = st.last != null, onClick = onReplay),
+                q, color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(0.66f).clip(CircleShape).background(accent.copy(alpha = 0.28f)).clickable { onPick(q) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
-        Spacer(Modifier.height(4.dp))
-        TalkButton(accent, false, 0f, onPressStart, onPressEnd)
+    }
+}
+
+/** Last page: is the phone there, and which version is this. */
+@Composable
+private fun SettingsPage(phone: PhoneLink, onCheck: () -> Unit) {
+    val (label, color) = when (phone) {
+        PhoneLink.CONNECTED -> "Phone connected" to Color(0xFF68D391)
+        PhoneLink.NONE -> "Phone not connected" to Color(0xFFF6AD55)
+        PhoneLink.UNKNOWN -> "Looking for phone…" to Muted
+    }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = "Check again", onClick = onCheck)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = Color.White, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}", color = Muted, fontSize = 12.sp)
     }
 }
 
 @Composable
-private fun TalkButton(accent: Color, listening: Boolean, level: Float, onPressStart: () -> Unit, onPressEnd: () -> Unit) {
+private fun TalkButton(accent: Color, size: Dp, onPressStart: () -> Unit, onPressEnd: () -> Unit) {
     Box(
-        Modifier.size(54.dp)
-            .scale(if (listening) 1.1f + level * 0.15f else 1f)
+        Modifier.size(size)
             .clip(CircleShape)
-            .background(if (listening) Color.White else accent)
+            .background(accent)
+            .semantics { contentDescription = "Hold to talk" }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     onPressStart()
@@ -386,8 +433,8 @@ private fun TalkButton(accent: Color, listening: Boolean, level: Float, onPressS
         contentAlignment = Alignment.Center,
     ) {
         val ink = Color(0xFF0E1116)
-        Canvas(Modifier.size(26.dp)) {
-            val w = size.width
+        Canvas(Modifier.size(size * 0.48f)) {
+            val w = this.size.width
             drawRoundRect(ink, Offset(w * 0.35f, w * 0.05f), Size(w * 0.3f, w * 0.5f), CornerRadius(w * 0.15f))
             drawArc(ink, 0f, 180f, false, Offset(w * 0.22f, w * 0.25f), Size(w * 0.56f, w * 0.45f), style = Stroke(w * 0.08f, cap = StrokeCap.Round))
             drawLine(ink, Offset(w * 0.5f, w * 0.7f), Offset(w * 0.5f, w * 0.88f), w * 0.08f, StrokeCap.Round)
@@ -396,14 +443,17 @@ private fun TalkButton(accent: Color, listening: Boolean, level: Float, onPressS
     }
 }
 
+/** Dots that follow the bottom curve of the round screen. */
 @Composable
-private fun PageDots(current: Int, count: Int, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        repeat(count) { i ->
-            Box(
-                Modifier.size(if (i == current) 6.dp else 4.dp).clip(CircleShape)
-                    .background(if (i == current) Color.White else Color(0xFF555B66)),
-            )
+private fun PageDots(current: Int, count: Int) {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = size.minDimension / 2 - 6.dp.toPx()
+        val step = 5.0
+        for (i in 0 until count) {
+            // first page on the left
+            val a = Math.toRadians(90 - (i - (count - 1) / 2.0) * step)
+            val p = Offset(center.x + (r * kotlin.math.cos(a)).toFloat(), center.y + (r * kotlin.math.sin(a)).toFloat())
+            drawCircle(if (i == current) Color.White else Color(0xFF555B66), (if (i == current) 3.dp else 2.dp).toPx(), p)
         }
     }
 }

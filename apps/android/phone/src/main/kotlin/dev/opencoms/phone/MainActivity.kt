@@ -66,7 +66,7 @@ private sealed interface Screen {
     data class Setup(val vendor: String) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
-    data object Connections : Screen
+    data object Settings : Screen
 }
 
 @Composable
@@ -86,15 +86,15 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
         Screen.First -> Screen.Pick
-        is Screen.Setup -> if (onboarded) Screen.Connections else Screen.First
+        is Screen.Setup -> if (onboarded) Screen.Settings else Screen.First
         is Screen.Watch -> s.from
-        Screen.Connections -> Screen.Home
+        Screen.Settings -> Screen.Home
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
     val nextAfterSetup: () -> Screen = {
         if (onboarded) {
-            Screen.Connections
+            Screen.Settings
         } else {
             val next = Vendors.all.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
             if (next != null) Screen.First else Screen.Watch(Screen.First)
@@ -119,11 +119,11 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, onConnections = { screen = Screen.Connections }, onWatch = { screen = Screen.Watch(Screen.Home) })
-                Screen.Connections -> ConnectionsScreen(
+                Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) })
+                Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
-                    onWatch = { screen = Screen.Watch(Screen.Connections) },
+                    onWatch = { screen = Screen.Watch(Screen.Settings) },
                     onRestart = {
                         hub.setOnboarded(false)
                         screen = Screen.Welcome
