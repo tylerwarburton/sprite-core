@@ -372,7 +372,7 @@ object OpenAiSpeech : SpeechService("chatgpt", "ChatGPT", "https://platform.open
 
 // ---------------------------------------------------------------- ElevenLabs
 
-object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenlabs.io/app/settings/api-keys", "sk_") {
+object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenlabs.io/app/developers/api-keys", "sk_") {
     override val voices: List<VoiceOption> = emptyList()
     override val defaults = emptyMap<String, String>()
 
