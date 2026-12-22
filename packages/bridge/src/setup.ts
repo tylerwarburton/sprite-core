@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 import type { VendorUsage } from "./usage.js";
+import type { UpdateState } from "./update/updater.js";
 import { onPath, resolveLaunch } from "./adapters/spawn.js";
 
 /**
@@ -21,6 +22,8 @@ export type SetupVendor = (typeof SETUP_VENDORS)[number];
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
 export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; usage?: VendorUsage }
+export interface SetupUpdater { state(): UpdateState; now(): void }
+
 export interface SetupState {
   session: string;
   control: "ok" | "rescan";
@@ -28,9 +31,10 @@ export interface SetupState {
   computer?: string;
   vendors: SetupVendorInfo[];
   job?: SetupJob;
+  update?: UpdateState;
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel"; vendor?: SetupVendor; install?: boolean }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean }
 
 const DO_KEYS = ["session", "action", "vendor", "install"];
 
@@ -40,7 +44,8 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   const b = body as Record<string, unknown>;
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
-  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel") return null;
+  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update") return null;
+  if (b.action === "update") return b.vendor === undefined && b.install === undefined ? (b as unknown as SetupDo) : null;
   if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
   if (b.action !== "cancel" && b.vendor === undefined) return null;
   if (b.install !== undefined && typeof b.install !== "boolean") return null;
@@ -63,6 +68,8 @@ export interface SetupHostOptions {
   /** how much of the plan is used, when the vendor reports it */
   usage?: (vendor: SetupVendor) => Promise<VendorUsage | undefined>;
   version?: string;
+  /** left out when this copy can't update itself */
+  updater?: SetupUpdater;
   computer?: string;
   log?: (m: string) => void;
   // replaceable in tests
@@ -118,6 +125,11 @@ export class SetupHost {
     if (!r) this.log("refused a setup request this version doesn't know");
     if (!r || !this.o.allowed() || r.session !== this.session || this.used.has(id)) return this.state();
     this.used.add(id);
+    if (r.action === "update") {
+      this.log("the phone asked for an update");
+      this.o.updater?.now();
+      return this.snapshot();
+    }
     if (r.action === "cancel") {
       if (this.running) this.running.abort();
       else this.job = undefined;
@@ -151,6 +163,16 @@ export class SetupHost {
     return this.snapshot();
   }
 
+  /** a job from the phone is under way */
+  get busy() {
+    return !!this.running;
+  }
+
+  /** Tell the phone that something besides a job changed. */
+  announce() {
+    this.onChange(this.snapshot());
+  }
+
   stop() {
     this.onChange = () => {};
     this.running?.abort();
@@ -165,6 +187,7 @@ export class SetupHost {
       computer: (this.o.computer ?? hostname()).slice(0, 80),
       vendors: ok ? this.vendors : [],
       ...(ok && this.job ? { job: this.job } : {}),
+      ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
     };
   }
 

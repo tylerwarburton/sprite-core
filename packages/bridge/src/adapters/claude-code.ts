@@ -152,7 +152,7 @@ export class ClaudeCodeAdapter implements Adapter {
   vendor = "claude";
   auth = "subscription" as const;
   onMessage?: (m: { thread: string; text: string }) => void;
-  private sessions = new Map<string, string>();
+  readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
   /** started ahead of time, not yet used by a conversation */
   private spare?: LiveSession;

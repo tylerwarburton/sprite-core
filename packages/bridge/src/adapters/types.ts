@@ -37,6 +37,8 @@ export interface Adapter {
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */
   usage?(): Promise<VendorUsage | undefined>;
+  /** the tool's own session for each conversation, so conversations go on after an update */
+  sessions?: Map<string, string>;
   /** stop anything the adapter keeps running */
   close?(): void;
 }

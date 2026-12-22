@@ -14,7 +14,7 @@ export class CodexAdapter implements Adapter {
   characterId = "codex";
   vendor = "chatgpt";
   auth = "subscription" as const;
-  private threads = new Map<string, string>();
+  readonly sessions = new Map<string, string>();
   constructor(private o: CliOptions = {}) {}
 
   available() {
@@ -23,7 +23,7 @@ export class CodexAdapter implements Adapter {
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" | "working"; note?: string }) => void) {
     onStatus({ state: "thinking" });
-    const prev = this.threads.get(turn.thread);
+    const prev = this.sessions.get(turn.thread);
     const prompt = prev ? turn.text : `${turn.system}\n\n---\n\n${turn.text}`;
     const args = ["exec", "--json", "--skip-git-repo-check"];
     if (this.o.cwd) args.push("-C", this.o.cwd);
@@ -42,7 +42,7 @@ export class CodexAdapter implements Adapter {
         } catch {
           return;
         }
-        if (ev.type === "thread.started" && ev.thread_id) this.threads.set(turn.thread, ev.thread_id);
+        if (ev.type === "thread.started" && ev.thread_id) this.sessions.set(turn.thread, ev.thread_id);
         if (ev.type === "item.started" && ev.item?.type === "command_execution") onStatus({ state: "working", note: "running a command" });
         if (ev.type === "item.completed" && ev.item?.type === "agent_message" && ev.item.text) last = ev.item.text;
         if (ev.type === "turn.failed" || ev.type === "error") error = ev.error?.message ?? ev.message ?? "failed";

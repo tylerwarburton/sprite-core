@@ -27,6 +27,15 @@ export interface BridgeOptions {
   proofWaitMs?: number;
   log?: (m: string) => void;
   historyTurns?: number;
+  /** conversations from before an update */
+  memory?: BridgeMemory;
+}
+
+/** What a restart would otherwise forget. Handed to the next version in memory, never written to disk. */
+export interface BridgeMemory {
+  history: [thread: string, turns: ChatMsg[]][];
+  /** agent id -> its own session for each conversation */
+  sessions: Record<string, [thread: string, session: string][]>;
 }
 
 /**
@@ -40,6 +49,9 @@ export class Bridge {
   private log: (m: string) => void;
   private adapters: Adapter[];
   private claim?: Claim;
+  private answering = 0;
+  /** when the last message came in or its answer went out, ms */
+  lastActive = Date.now();
   private joining?: { name: string; timer: NodeJS.Timeout };
 
   constructor(private o: BridgeOptions) {
@@ -47,12 +59,23 @@ export class Bridge {
     this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
     this.adapters = o.adapters;
     this.claim = o.claim;
+    if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
   }
 
+  /** Someone is waiting for an answer, on either side. */
+  get busy() {
+    return this.answering > 0 || this.answerWaiters.size > 0 || !!this.o.setup?.busy;
+  }
+
+  memory(): BridgeMemory {
+    return { history: [...this.history], sessions: Object.fromEntries(this.adapters.filter((a) => a.sessions?.size).map((a) => [a.id, [...a.sessions!]])) };
+  }
+
   /** Messages the agent sends without being asked. */
   private listen(a: Adapter) {
+    for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
     a.onMessage = ({ thread, text }) => void this.send("msg.agent", toAgentMsg(text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }
 
@@ -175,9 +198,22 @@ export class Bridge {
         return;
       }
       case "msg.user":
-        return this.onUserMessage(env as Envelope<UserMsgBody>);
+        this.answering++;
+        try {
+          return await this.onUserMessage(env as Envelope<UserMsgBody>);
+        } finally {
+          this.answering--;
+          this.lastActive = Date.now();
+        }
+      case "ping":
+      case "pong":
+        return;
+      case "unsupported":
+        return this.log(`the phone app is too old for ${(env.body as { type?: string })?.type ?? "a message"}. Update it.`);
       default:
-        this.log(`ignored ${env.type}`);
+        // Say so, or the other side waits for an answer that never comes.
+        this.log(`"${env.type}" needs a newer version of OpenComs on this computer`);
+        await this.send("unsupported", { type: env.type.slice(0, 64), ref: env.id });
     }
   }
 

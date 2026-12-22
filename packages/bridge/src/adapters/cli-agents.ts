@@ -18,7 +18,7 @@ export class CopilotAdapter implements Adapter {
   characterId = "copilot";
   vendor = "copilot";
   auth = "subscription" as const;
-  private sessions = new Map<string, string>();
+  readonly sessions = new Map<string, string>();
   constructor(private o: CliOptions = {}) {}
 
   available() {

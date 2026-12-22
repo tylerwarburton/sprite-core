@@ -73,6 +73,21 @@ describe("what a phone may ask for", () => {
     expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
   });
 
+  it("can ask for an update, but not say which", async () => {
+    const now = vi.fn();
+    const { h, go } = host({ updater: { state: () => ({ state: "waiting", version: "0.1.3" }), now } });
+    const s = await go({ action: "update" }, "same");
+    expect(s.update).toEqual({ state: "waiting", version: "0.1.3" });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+    await go({ action: "update" }, "same");
+    await h.do("other", { session: "s_old", action: "update" });
+    await go({ action: "update", version: "9.9.9" });
+    expect(now).toHaveBeenCalledTimes(1);
+    const { h: unproven } = host({ allowed: () => false, updater: { state: () => ({ state: "current" }), now } });
+    expect((await unproven.do("x", { session: unproven.session, action: "update" })).update).toBeUndefined();
+    expect(now).toHaveBeenCalledTimes(1);
+  });
+
   it("agrees with the protocol's fixtures", () => {
     for (const f of readdirSync(protocol("fixtures/valid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("valid", f).body), f).not.toBeNull();
     for (const f of readdirSync(protocol("fixtures/invalid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("invalid", f).body), f).toBeNull();

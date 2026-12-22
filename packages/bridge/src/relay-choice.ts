@@ -8,7 +8,7 @@
  */
 
 /** The project's hosted relay (Cloudflare Workers, packages/relay/worker). OPENCOMS_RELAY overrides it. */
-// Swap here if the relay moves (e.g. to a custom domain); a bridge on the old address shows a fresh QR on its next start.
+// Swap here if the relay moves (e.g. to a custom domain). Paired bridges stay on the address they were paired on (keepRelay), so keep the old one running.
 export const HOSTED_RELAY_URL = "https://opencoms-relay.tylerw9954.workers.dev";
 
 export type RelayChoice = { mode: "local"; tunnel: boolean } | { mode: "hosted" | "custom"; url: string };
@@ -24,6 +24,16 @@ export function chooseRelay(
   if (saved) return { mode: "custom", url: clean(saved) };
   if (hosted) return { mode: "hosted", url: clean(hosted) };
   return { mode: "local", tunnel: false };
+}
+
+/**
+ * A paired computer stays on the hosted relay it was paired on. Otherwise an
+ * update that moves HOSTED_RELAY_URL would unpair every phone.
+ */
+export function keepRelay(choice: RelayChoice, pairing: { relayUrl: string; deviceName?: string } | undefined, override = process.env.OPENCOMS_RELAY): RelayChoice {
+  const at = pairing?.relayUrl;
+  if (choice.mode !== "hosted" || override || !pairing?.deviceName || !at?.startsWith("https://") || /\.trycloudflare\.com$/.test(at)) return choice;
+  return { mode: "hosted", url: at };
 }
 
 /** True when the relay answers /healthz like an OpenComs relay. */

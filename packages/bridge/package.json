@@ -31,24 +31,26 @@
     "prebuild": "pnpm --filter @opencoms/relay build",
     "prepack": "pnpm run build"
   },
-  "dependencies": {
+  "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.1",
     "@noble/hashes": "^2.5.1",
-    "qrcode-terminal": "^0.12.0",
-    "ws": "^8.23.4",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
     "@opencoms/relay": "workspace:*",
+    "@sigstore/bundle": "^5.0.1",
+    "@sigstore/protobuf-specs": "^0.5.2",
+    "@sigstore/tuf": "^5.0.1",
+    "@sigstore/verify": "^4.1.5",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "ajv": "^8.17.1",
     "esbuild": "^0.28.2",
+    "qrcode-terminal": "^0.12.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
   },
   "repository": {
     "type": "git",

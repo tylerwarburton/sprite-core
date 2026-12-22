@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
@@ -14,9 +15,12 @@ import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, lanAddresses, newCode, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
-import { chooseRelay, relayReachable } from "./relay-choice.js";
+import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
+import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.js";
+import { launch, LAUNCHED } from "./update/launcher.js";
+import { Updater } from "./update/updater.js";
 import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 
 const HELP = `OpenComs bridge: your AI agents on your watch.
@@ -49,6 +53,8 @@ Options
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
+  --no-update       Stay on this version (or set OPENCOMS_NO_UPDATE=1). Normally OpenComs updates
+                    itself between messages, and goes back if a new version doesn't work.
   --yes             link/setup: don't ask before installing or signing in
   --no-browser      don't open the pairing QR page in your browser
   --codex           link chatgpt: use the Codex CLI instead of Sign in with ChatGPT
@@ -84,6 +90,7 @@ const { values: flags, positionals } = parseArgs({
     yes: { type: "boolean", short: "y" },
     "no-browser": { type: "boolean" },
     codex: { type: "boolean" },
+    "no-update": { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -103,6 +110,12 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
 });
 
 async function main() {
+  const updates = canUpdate(import.meta.url) && !flags["no-update"] && !process.env.OPENCOMS_NO_UPDATE;
+  if (updates && !process.env[LAUNCHED]) {
+    const longRunning = !flags.help && (cmd === "start" || cmd === "setup");
+    const code = await launch({ own: { version: BRIDGE_VERSION, cli: fileURLToPath(import.meta.url) }, args: process.argv.slice(2), longRunning, log });
+    if (code !== null) process.exit(code);
+  }
   if (flags.help || cmd === "help") return console.log(HELP);
   const cfg = loadConfig();
   if (!cfg.keys) {
@@ -208,9 +221,14 @@ async function startLocalRelay(host: string) {
 }
 
 async function start(cfg: BridgeConfig) {
-  let choice = chooseRelay(flags, cfg.relayUrl);
+  const launcher = await connectLauncher();
+  const relaunched = !!launcher?.init.relaunched;
+  let choice = keepRelay(chooseRelay(flags, cfg.relayUrl), cfg.pairing);
   if (choice.mode !== "local" && !(await relayReachable(choice.url))) {
-    if (choice.mode === "hosted") {
+    if (cfg.pairing?.deviceName && cfg.pairing.relayUrl === choice.url) {
+      // Another relay would mean pairing the phone again, over what may be a minute without internet.
+      log(`Can't reach ${choice.url} right now. Your phone stays paired; still trying.`);
+    } else if (choice.mode === "hosted") {
       log(`Can't reach the OpenComs relay (${choice.url}) right now, so using same-Wi-Fi mode for this run.`);
       choice = { mode: "local", tunnel: false };
     } else {
@@ -249,6 +267,8 @@ async function start(cfg: BridgeConfig) {
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl, claim: p.claim };
     saveConfig(cfg);
     showQr(p.link);
+  } else if (relaunched && cfg.pairing.deviceName) {
+    // Just updated: the phone is paired, and nobody is here to scan anything.
   } else if (!cfg.pairing.deviceName || (secure && !cfg.pairing.verified) || cmd === "setup") {
     // setup always shows a code: the phone may have been reset or reinstalled
     if (cfg.pairing.deviceName && !cfg.pairing.verified) log("Scan this code once with the phone app, so the phone can set up AIs on this computer. Chatting works either way.");
@@ -272,7 +292,9 @@ async function start(cfg: BridgeConfig) {
   const adapters = await findAgents();
 
   const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
+  const updater = launcher && !(choice.mode === "local" && choice.tunnel) ? makeUpdater(launcher, () => bridge) : undefined;
   const setup = new SetupHost({
+    updater,
     allowed: () => secure && !!loadConfig().pairing?.verified,
     choices: () => loadConfig().accounts ?? {},
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
@@ -292,10 +314,17 @@ async function start(cfg: BridgeConfig) {
     characterPrompt: (id) => chars.get(id)?.behavior,
     log,
     setup,
+    memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });
   bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
   await bridge.start();
+  launcher?.ready();
+  if (updater) {
+    updater.onChange = () => setup.announce();
+    updater.start();
+  }
+  if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
   log(`MCP connector URL: ${pairing.mcpUrl}`);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
@@ -318,6 +347,23 @@ async function start(cfg: BridgeConfig) {
   process.on("SIGINT", () => {
     bridge.stop();
     process.exit(0);
+  });
+}
+
+/** Not with --tunnel: its address changes with every start, which would unpair the phone. */
+function makeUpdater(launcher: LauncherLink, bridge: () => Bridge) {
+  return new Updater({
+    version: BRIDGE_VERSION,
+    busy: () => bridge().busy,
+    lastActive: () => bridge().lastActive,
+    failed: launcher.init.failed,
+    log,
+    restart: async (version, retry) => {
+      const memory = bridge().memory();
+      await new Promise((r) => setTimeout(r, 1000)); // the phone hears "updating" first
+      bridge().stop();
+      launcher.restart(version, memory, retry);
+    },
   });
 }
 
