@@ -12,6 +12,7 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.MsgAgentPartBody
 import dev.opencoms.protocol.MsgUserBody
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
@@ -146,6 +147,8 @@ class Hub(private val context: Context) {
     private val _agents = MutableStateFlow<List<AgentInfo>>(emptyList())
     val agents: StateFlow<List<AgentInfo>> = _agents.asStateFlow()
 
+    private val parts = dev.opencoms.protocol.PartTracker()
+
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
@@ -194,14 +197,40 @@ class Hub(private val context: Context) {
                 val p = s.about?.let { pending[it] } ?: return
                 if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
             }
+            Types.MSG_AGENT_PART -> {
+                val part = env.bodyAs<MsgAgentPartBody>()
+                val upd = parts.onPart(part) ?: return
+                val p = pending[part.replyTo]
+                val character = p?.character ?: characterForAgent(env.agent)
+                if (part.seq == 0) Timing.mark(part.replyTo, "first part")
+                val partId = "part:${part.replyTo}"
+                _items.update { list ->
+                    val item = ChatItem(partId, character, false, upd.shown, "computer")
+                    if (list.any { it.id == partId }) list.map { if (it.id == partId) item else it } else (list + item).takeLast(200)
+                }
+                if (p == null || p.fromWatch) {
+                    scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode) }
+                } else {
+                    upd.speak.forEach { sp ->
+                        tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0)
+                    }
+                }
+            }
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
+                body.replyTo?.let { Timing.mark(it, "final") }
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }
+                _items.update { list -> list.filterNot { it.id == "part:${body.replyTo}" } }
                 addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
                 val out = env.copy(agent = character, from = Senders.PHONE)
-                if (p == null || p.fromWatch) scope.launch { sendToWatch(out, p?.sourceNode) } else tts.speak(body, Cast.byId(character))
+                val tail = parts.onFinal(body.replyTo, body.text)
+                when {
+                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
+                    tail == body.text -> tts.speak(body, Cast.byId(character))
+                    tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true)
+                }
             }
             Types.ASK -> {
                 val a = env.bodyAs<dev.opencoms.protocol.AskBody>()
@@ -286,6 +315,7 @@ class Hub(private val context: Context) {
             if (relayAgent != null && relayPair != null) {
                 pending[env.id] = Pending(agentId, sourceNode, fromWatch)
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
+                Timing.mark(env.id, "sent")
                 if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
                 pending.remove(env.id)
             }

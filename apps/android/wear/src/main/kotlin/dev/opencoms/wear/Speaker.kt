@@ -63,9 +63,10 @@ class Speaker(context: Context) {
         })
     }
 
-    fun speak(body: MsgAgentBody, character: Character) {
+    /** append = queue after what's already playing (streamed reply parts) instead of interrupting. */
+    fun speak(body: MsgAgentBody, character: Character, append: Boolean = false) {
         if (!ready) {
-            pending = body to character
+            pending = pending?.takeIf { append }?.let { (b, c) -> b.copy(text = b.text + " " + body.text, segments = b.segments + body.segments) to c } ?: (body to character)
             return
         }
         current = body to character
@@ -74,7 +75,7 @@ class Speaker(context: Context) {
         tts.setSpeechRate(1.05f)
         val segs = body.segments.ifEmpty { listOf(dev.opencoms.protocol.Segment(body.text, "talking")) }
         segs.forEachIndexed { i, s ->
-            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val mode = if (i == 0 && !append) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             tts.speak(s.text, mode, Bundle(), "${body.hashCode()}#$i")
         }
     }

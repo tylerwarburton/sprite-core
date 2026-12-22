@@ -174,17 +174,23 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                     SocketEnd.FORGOTTEN -> {
                         _error.value = "The relay forgot this phone. Pair again."
                         _state.value = RelayState.OFFLINE
-                        delay(15_000)
+                        pause(15_000)
                     }
-                    SocketEnd.NEVER_OPENED -> wsFails++
                     SocketEnd.DROPPED -> {
+                        // It was working: reconnect right away (backoff only grows while it keeps failing to open).
                         wsFails = 0
+                        backoff = 1000L
                         _state.value = RelayState.OFFLINE
-                        delay(backoff)
+                        Timing.event("socket dropped")
+                        pause(300)
+                    }
+                    SocketEnd.NEVER_OPENED -> {
+                        wsFails++
+                        pause(backoff)
                         backoff = (backoff * 2).coerceAtMost(15_000)
                     }
+                    else -> {}
                 }
-                if (r != SocketEnd.DROPPED) backoff = 1000L
                 continue
             }
             if (++polls >= 20) {
@@ -209,10 +215,32 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 Log.i(TAG, "poll failed: ${e.message}")
                 _state.value = RelayState.OFFLINE
                 _error.value = "Can't reach ${relayUrl}. Is the bridge running?"
-                delay(backoff)
+                pause(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
+    }
+
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Wait, but wake early when the app comes to the front or the network changes. */
+    private suspend fun pause(ms: Long) {
+        kotlinx.coroutines.withTimeoutOrNull(ms) { wake.receive() }
+    }
+
+    /** Reconnect now if we're waiting (app foregrounded, network back). */
+    fun nudge() {
+        wake.trySend(Unit)
+        if (token != null && poller?.isActive != true) start()
+    }
+
+    init {
+        runCatching {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) = nudge()
+            })
+        }.onFailure { Log.w(TAG, "no network callback", it) }
     }
 
     private enum class SocketEnd { NEVER_OPENED, DROPPED, FORGOTTEN }
@@ -232,6 +260,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         val socket = ok.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 opened = true
+                Timing.event("socket open")
                 _error.value = null
                 _state.value = RelayState.ONLINE
             }

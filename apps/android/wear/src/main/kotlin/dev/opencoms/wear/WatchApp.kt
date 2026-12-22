@@ -193,10 +193,23 @@ class WatchHub(private val context: Context) {
                     it.copy(status = label, mood = mood, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING))
                 }
             }
+            Types.MSG_AGENT_PART -> {
+                val part = env.bodyAs<dev.opencoms.protocol.MsgAgentPartBody>()
+                timeouts.remove(part.replyTo)?.cancel()
+                val upd = parts.onPart(part) ?: return
+                setState(agent) { it.copy(last = Emotions.reply(upd.shown), status = null, thinking = false, mood = part.emotion) }
+                if (part.seq == 0) buzz()
+                if (foreground) {
+                    if (part.seq == 0) _replies.tryEmit(agent)
+                    upd.speak.forEach { sp ->
+                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0)
+                    }
+                }
+            }
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
-                deliver(agent, body, null)
+                deliver(agent, body, null, parts.onFinal(body.replyTo, body.text))
             }
             Types.AGENTS_LIST_RESULT -> {
                 val body = env.bodyAs<AgentsListResultBody>()
@@ -212,16 +225,23 @@ class WatchHub(private val context: Context) {
         }
     }
 
-    private fun deliver(agent: String, body: MsgAgentBody, note: String?) {
+    /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */
+    private fun deliver(agent: String, body: MsgAgentBody, note: String?, tail: String? = null) {
+        val streamed = tail != null && tail != body.text
         setState(agent) { it.copy(last = body, status = note, thinking = false, mood = null) }
-        buzz()
+        if (!streamed) buzz()
         if (foreground) {
-            _replies.tryEmit(agent)
-            speaker.speak(body, Cast.byId(agent))
+            if (!streamed) _replies.tryEmit(agent)
+            when {
+                !streamed -> speaker.speak(body, Cast.byId(agent))
+                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true)
+            }
         } else {
             notify(agent, body)
         }
     }
+
+    private val parts = dev.opencoms.protocol.PartTracker()
 
     fun play(agent: String) {
         val body = _states.value[agent]?.last ?: return

@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as OpenComsApp).hub.refreshWatch()
+        (application as OpenComsApp).hub.relay.nudge()
     }
 }
 

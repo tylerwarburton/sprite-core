@@ -37,6 +37,7 @@ object Types {
     const val MSG_USER = "msg.user"
     const val STATUS = "status"
     const val MSG_AGENT = "msg.agent"
+    const val MSG_AGENT_PART = "msg.agent.part"
     const val ASK = "ask"
     const val ANSWER = "answer"
     const val THREAD_NEW = "thread.new"
@@ -142,6 +143,15 @@ data class MsgAgentBody(
     val attachments: List<Attachment>? = null,
     val summary: String,
     val replyTo: String? = null,
+)
+
+/** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
+@Serializable
+data class MsgAgentPartBody(
+    val replyTo: String,
+    val seq: Int,
+    val text: String,
+    val emotion: String? = null,
 )
 
 @Serializable
