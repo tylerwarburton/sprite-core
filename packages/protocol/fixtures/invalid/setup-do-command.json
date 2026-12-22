@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAAS6","from":"phone","type":"setup.do","body":{"session":"s_1","action":"link","vendor":"claude","command":"rm -rf /"}}

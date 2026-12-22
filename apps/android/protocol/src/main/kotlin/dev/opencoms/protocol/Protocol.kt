@@ -44,6 +44,10 @@ object Types {
     const val PING = "ping"
     const val PONG = "pong"
     const val MOOD = "mood"
+    const val PAIR_ACCEPT = "pair.accept"
+    const val SETUP_GET = "setup.get"
+    const val SETUP_DO = "setup.do"
+    const val SETUP_STATE = "setup.state"
 }
 
 object Senders {
@@ -247,3 +251,67 @@ object Emotions {
 /** `mood` envelope body: make the character react without a message (SPEC §4 set_mood). */
 @Serializable
 data class MoodBody(val emotion: String)
+
+/** Phone to bridge after claiming: proof that this key belongs to the phone that read the QR (SPEC §6). */
+@Serializable
+data class PairAcceptBody(val devicePub: String, val proof: String)
+
+object SetupActions {
+    const val LINK = "link"
+    const val UNLINK = "unlink"
+    const val CANCEL = "cancel"
+}
+
+/** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
+@Serializable
+data class SetupDoBody(val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null)
+
+/** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
+@Serializable
+data class UsageLimit(
+    val name: String,
+    /** ok, near or reached */
+    val state: String? = null,
+    val usedPercent: Double? = null,
+    val used: Double? = null,
+    /** null when unlimited or not reported */
+    val total: Double? = null,
+    /** ms since 1970 */
+    val resetsAt: Long? = null,
+)
+
+/** [at]: when the vendor reported this, ms since 1970 */
+@Serializable
+data class VendorUsage(val at: Long, val limits: List<UsageLimit> = emptyList())
+
+@Serializable
+data class SetupVendorInfo(
+    val id: String,
+    /** linked, off, not_installed or unknown */
+    val state: String,
+    val detail: String? = null,
+    /** null when the vendor's own tool doesn't report it */
+    val usage: VendorUsage? = null,
+)
+
+@Serializable
+data class SetupJob(
+    val vendor: String,
+    /** checking, confirm_install, installing, sign_in, testing, done, failed or cancelled */
+    val step: String,
+    val installs: String? = null,
+    val note: String? = null,
+    val url: String? = null,
+    val code: String? = null,
+)
+
+@Serializable
+data class SetupStateBody(
+    val session: String,
+    /** "ok", or "rescan" when this pairing can't control setup until a new code is scanned */
+    val control: String,
+    val bridgeVersion: String? = null,
+    val computer: String? = null,
+    val vendors: List<SetupVendorInfo> = emptyList(),
+    val job: SetupJob? = null,
+)

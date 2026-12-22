@@ -24,6 +24,9 @@ export const MESSAGE_TYPES = [
   "ping",
   "pong",
   "mood",
+  "setup.get",
+  "setup.do",
+  "setup.state",
 ] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
@@ -137,6 +140,101 @@ export interface MoodBody {
   emotion: string;
 }
 
+/**
+ * Phone -> bridge right after claiming a pairing. Proves that the phone behind
+ * `devicePub` read the QR code, which the relay never sees (SPEC.md §6).
+ */
+export interface PairAcceptBody {
+  devicePub: string;
+  /** HMAC-SHA256(key = the QR's `s`, "opencoms/pair1|<pair>|<bridgePub>|<devicePub>"), base64url */
+  proof: string;
+}
+
+/** AI accounts the phone can link on the computer. */
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot"] as const;
+export type SetupVendor = (typeof SETUP_VENDORS)[number];
+
+export const SETUP_ACTIONS = ["link", "unlink", "cancel"] as const;
+export type SetupAction = (typeof SETUP_ACTIONS)[number];
+
+/** Everything the phone may ask of the computer. There is deliberately no field for a command, path or argument. */
+export interface SetupDoBody {
+  /** `session` from the latest setup.state; the bridge refuses any other, so old requests can't be replayed */
+  session: string;
+  action: SetupAction;
+  /** required for link and unlink */
+  vendor?: SetupVendor;
+  /** link: the person agreed to install the vendor's official CLI */
+  install?: boolean;
+}
+
+/** linked: in use. off: installed or possible, not linked. unknown: installed, but only a test message can tell. */
+export const SETUP_VENDOR_STATES = ["linked", "off", "not_installed", "unknown"] as const;
+export type SetupVendorState = (typeof SETUP_VENDOR_STATES)[number];
+
+export const SETUP_STEPS = [
+  "checking",
+  "confirm_install",
+  "installing",
+  "sign_in",
+  "testing",
+  "done",
+  "failed",
+  "cancelled",
+] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+export interface SetupJob {
+  vendor: SetupVendor;
+  step: SetupStep;
+  /** confirm_install: the exact command that will run if the person agrees */
+  installs?: string;
+  /** failed: why, in plain words */
+  note?: string;
+  /** sign_in: when set, the person signs in on the phone at `url` with `code`; otherwise on the computer */
+  url?: string;
+  code?: string;
+}
+
+export const USAGE_STATES = ["ok", "near", "reached"] as const;
+export type UsageState = (typeof USAGE_STATES)[number];
+
+/** One allowance of a plan. Every number is the vendor's own: leave out what it doesn't report, never estimate. */
+export interface UsageLimit {
+  /** plain words, e.g. "5-hour limit" */
+  name: string;
+  state?: UsageState;
+  /** 0 to 100 */
+  usedPercent?: number;
+  used?: number;
+  /** left out when unlimited or not reported */
+  total?: number;
+  /** ms since 1970 */
+  resetsAt?: number;
+}
+
+export interface SetupVendorInfo {
+  id: SetupVendor;
+  state: SetupVendorState;
+  detail?: string;
+  /** absent when the vendor's own tool doesn't report it. `at`: when the vendor said so, ms since 1970 */
+  usage?: { at: number; limits: UsageLimit[] };
+}
+
+/** Answer to setup.get and setup.do, and sent again whenever something changes. */
+export interface SetupStateBody {
+  /** random, new each time the bridge starts */
+  session: string;
+  /** "rescan": this pairing can't control setup until the phone scans a new code */
+  control: "ok" | "rescan";
+  bridgeVersion?: string;
+  /** the computer's own name, so the person knows which one this is */
+  computer?: string;
+  vendors: SetupVendorInfo[];
+  /** the link in progress, or how the last one ended */
+  job?: SetupJob;
+}
+
 export interface ThreadNewResultBody {
   thread: string;
   /** agent the new thread belongs to */
@@ -180,11 +278,14 @@ export interface BodyByType {
   "thread.new": ThreadNewBody;
   "thread.new.result": ThreadNewResultBody;
   "pair.offer": Record<string, unknown>;
-  "pair.accept": Record<string, unknown>;
+  "pair.accept": PairAcceptBody;
   "pair.done": Record<string, unknown>;
   ping: Record<string, never>;
   pong: Record<string, never>;
   mood: MoodBody;
+  "setup.get": Record<string, never>;
+  "setup.do": SetupDoBody;
+  "setup.state": SetupStateBody;
 }
 
 export interface Envelope<T extends MessageType = MessageType> {
