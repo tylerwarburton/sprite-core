@@ -261,8 +261,9 @@ internal fun ConnectionsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -
     val watch by hub.watch.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
     Page(onBack) {
-        Heading("Connections")
         Spacer(Modifier.height(12.dp))
+        Heading("Connections")
+        Spacer(Modifier.height(20.dp))
         CardGroup {
             ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
         }
