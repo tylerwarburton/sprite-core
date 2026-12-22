@@ -28,7 +28,12 @@ class ProtocolTest {
                 Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
                 Types.PAIR_ACCEPT -> assertEquals(43, env.bodyAs<PairAcceptBody>().proof.length)
                 Types.SETUP_DO -> assertEquals("s_1", env.bodyAs<SetupDoBody>().session)
-                Types.SETUP_STATE -> assertEquals("ABCD-1234", env.bodyAs<SetupStateBody>().job?.code)
+                Types.SETUP_STATE -> {
+                    val s = env.bodyAs<SetupStateBody>()
+                    assertEquals("ABCD-1234", s.job?.code)
+                    assertEquals(81.5, s.vendors[0].usage?.limits?.first()?.usedPercent)
+                    assertEquals(null, s.vendors[1].usage)
+                }
             }
         }
     }
