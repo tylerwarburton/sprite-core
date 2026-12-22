@@ -38,6 +38,7 @@ class PhoneListener(
     private val onPartial: (String) -> Unit,
     private val onFinal: (String?) -> Unit,
     private val onLevel: (Float) -> Unit,
+    private val onMicOpen: () -> Unit,
 ) {
     private val phone = PhoneVoice.get(context)
     private val channels = Wearable.getChannelClient(context)
@@ -89,6 +90,7 @@ class PhoneListener(
         try {
             if (mic.state != AudioRecord.STATE_INITIALIZED) return
             mic.startRecording()
+            main.post { if (!over) onMicOpen() }
             val buf = ShortArray(VoiceWire.MIC_RATE / 10)
             while (recording) {
                 val n = mic.read(buf, 0, buf.size)

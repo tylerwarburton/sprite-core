@@ -3,6 +3,7 @@ package dev.opencoms.wear
 import android.content.Context
 import android.os.Bundle
 import android.os.Looper
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -52,5 +53,13 @@ class VoiceInputTest {
         voice.stop()
         shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
         assertEquals(listOf<String?>("hello there"), finals)
+    }
+
+    @Test fun `the pause length is an Int, or Google's recognizer ignores it`() {
+        voice.start(); idle()
+        val sent = recognizer().lastRecognizerIntent
+        for (key in listOf(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS)) {
+            assertEquals(5_000, sent.getIntExtra(key, 0))
+        }
     }
 }

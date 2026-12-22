@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -47,6 +50,7 @@ class VoiceInput(
     private var kept = ""
     private var partial = ""
     private var failures = 0
+    private var pressedAt = 0L
 
     fun start() {
         cancel()
@@ -55,15 +59,16 @@ class VoiceInput(
         kept = ""
         partial = ""
         failures = 0
+        pressedAt = SystemClock.elapsedRealtime()
         if (phone.flags.stt) {
             Log.i(TAG, "talking: the phone listens")
-            viaPhone = PhoneListener(context, agent(), onPartial, ::finish, onLevel).also { it.start() }
+            viaPhone = PhoneListener(context, agent(), onPartial, ::finish, onLevel, ::micOpen).also { it.start() }
             return
         }
         Log.i(TAG, "talking: the watch's own recognizer listens")
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) = micOpen()
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -88,6 +93,18 @@ class VoiceInput(
         listen()
     }
 
+    /** The microphone opens a moment after the press, so a short tick says "talk now". */
+    private fun micOpen() {
+        if (pressedAt == 0L || !held) return
+        Log.i(TAG, "microphone open ${SystemClock.elapsedRealtime() - pressedAt} ms after the press")
+        pressedAt = 0L
+        try {
+            context.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+            Log.w(TAG, "vibrate failed", e)
+        }
+    }
+
     private fun listen() {
         idle = false
         recognizer?.startListening(
@@ -95,8 +112,8 @@ class VoiceInput(
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L),
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS),
         )
     }
 
@@ -148,6 +165,9 @@ class VoiceInput(
     companion object {
         private const val TAG = "OpenComsVoice"
         private const val MAX_FAILURES = 3
+
+        /** Must be an Int: Google's recognizer ignores a Long and ends at the first short pause. */
+        private const val SILENCE_MS: Int = 5_000
 
         internal fun joined(a: String, b: String): String = listOf(a.trim(), b.trim()).filter { it.isNotEmpty() }.joinToString(" ")
     }
