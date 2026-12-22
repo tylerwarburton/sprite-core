@@ -178,7 +178,8 @@ export class Hub {
   mcpEnvelope(pair: PairRecord, type: string, body: unknown, agent: string, thread?: string): Envelope {
     const env = makeEnvelope({ pair: pair.id, from: "mcp" as From, type, agent, thread, body });
     if (pair.secure) {
-      const pub = pair.devices.find((d) => d.devicePub)?.devicePub;
+      // The phone that scanned last: a re-scan makes a new key and the old one is gone.
+      const pub = pair.devices.findLast((d) => d.devicePub)?.devicePub;
       if (!pub) throw new Error("secure pair has no device key yet; pair the phone first");
       env.body = sealBody(pub, env, body);
     }

@@ -1,12 +1,18 @@
 import { spawn } from "node:child_process";
-import { onPath, run } from "../adapters/spawn.js";
+import { onPath, resolveLaunch, run } from "../adapters/spawn.js";
 import { chatGptLinked } from "./chatgpt-auth.js";
 
 export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | "openclaw";
 
-export interface Step { display: string; cmd: string; args: string[]; shell?: boolean }
+export interface Step { display: string; cmd: string; args: string[] }
 
-export interface AccountStatus { linked: boolean; installed?: boolean; detail: string }
+export interface AccountStatus {
+  linked: boolean;
+  installed?: boolean;
+  detail: string;
+  /** the vendor's own tool says nobody is signed in (not just "couldn't tell") */
+  signedOut?: boolean;
+}
 
 export interface Account {
   id: VendorId;
@@ -24,13 +30,15 @@ export interface Account {
   bin?: string;
   install?: () => Step | undefined;
   login?: Step;
+  /** sign-in with a code the person can enter on any device, so on their phone */
+  deviceLogin?: Step & { hosts: string[] };
   status(): Promise<AccountStatus>;
 }
 
 const win = process.platform === "win32";
 const npmInstall = (pkg: string): Step => ({ display: `npm install -g ${pkg}`, cmd: "npm", args: ["install", "-g", pkg] });
 
-async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; detail: string }>): Promise<AccountStatus> {
+async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; detail: string; signedOut?: boolean }>): Promise<AccountStatus> {
   if (!(await onPath(bin))) return { linked: false, installed: false, detail: `\`${bin}\` isn't installed` };
   if (!check) return { linked: false, installed: true, detail: "installed (sign-in is checked when you link)" };
   try {
@@ -55,7 +63,7 @@ export const ACCOUNTS: Account[] = [
       cliStatus("claude", async () => {
         const r = await run("claude", ["auth", "status", "--json"], { timeoutMs: 20_000 });
         const j = JSON.parse(r.stdout || "{}") as { loggedIn?: boolean; authMethod?: string; email?: string; subscriptionType?: string };
-        if (!j.loggedIn) return { linked: false, detail: "installed, not signed in" };
+        if (!j.loggedIn) return { linked: false, signedOut: true, detail: "installed, not signed in" };
         const viaKey = /api.?key|console/i.test(j.authMethod ?? "");
         return {
           linked: true,
@@ -89,8 +97,13 @@ export const ACCOUNTS: Account[] = [
     how: "Runs xAI's own Grok Build CLI on this computer, signed in with your Grok account (xAI built it with a headless mode for scripts and bots).",
     agents: ["grok-build"],
     bin: "grok",
-    install: () => (win ? undefined : { display: "curl -fsSL https://grok.com/product/build/install.sh | bash", cmd: "curl -fsSL https://grok.com/product/build/install.sh | bash", args: [], shell: true }),
+    // Both from https://docs.grok.com/build/overview
+    install: () =>
+      win
+        ? { display: "irm https://x.ai/cli/unified/install.ps1 | iex", cmd: "powershell", args: ["-NoProfile", "-Command", "irm https://x.ai/cli/unified/install.ps1 | iex"] }
+        : { display: "curl -fsSL https://x.ai/cli/unified/install.sh | bash", cmd: "bash", args: ["-c", "set -o pipefail; curl -fsSL https://x.ai/cli/unified/install.sh | bash"] },
     login: { display: "grok login", cmd: "grok", args: ["login"] },
+    deviceLogin: { display: "grok login --device-auth", cmd: "grok", args: ["login", "--device-auth"], hosts: ["x.ai", "grok.com"] },
     status: () => cliStatus("grok"),
   },
   {
@@ -103,6 +116,7 @@ export const ACCOUNTS: Account[] = [
     bin: "copilot",
     install: () => npmInstall("@github/copilot"),
     login: { display: "copilot login", cmd: "copilot", args: ["login"] },
+    deviceLogin: { display: "copilot login --device-code", cmd: "copilot", args: ["login", "--device-code"], hosts: ["github.com"] },
     status: () => cliStatus("copilot"),
   },
   {
@@ -150,7 +164,8 @@ export const accountById = (id: string) => ACCOUNTS.find((a) => a.id === id || (
 /** Run a command attached to this terminal (for installs and browser sign-ins). */
 export function runInteractive(s: Step): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(s.cmd, s.args, { stdio: "inherit", shell: s.shell || win });
+    const l = resolveLaunch(s.cmd, s.args);
+    const child = spawn(l.file, l.args, { stdio: "inherit", windowsVerbatimArguments: l.verbatim });
     child.on("error", () => resolve(127));
     child.on("close", (code) => resolve(code ?? 1));
   });

@@ -33,7 +33,7 @@ describe.each([false, true])("protocol schema parity (e2e=%s)", (secure) => {
       turn.onText?.("<<<very-happy>>>One. Two");
       return "<<<very-happy>>>One. Two";
     };
-    const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: [new FakeAdapter("echo"), talker] });
+    const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: [new FakeAdapter("echo"), talker] });
     await bridge.start();
     const device = await DeviceClient.claim(p.link, "phone");
     while (!crypto.ready) await new Promise((r) => setTimeout(r, 10));

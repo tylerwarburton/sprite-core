@@ -5,6 +5,7 @@ import { CodexAdapter } from "./codex.js";
 import { FakeAdapter } from "./fake.js";
 import { ChatGptAdapter } from "./chatgpt.js";
 import { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
+import { ACCOUNTS } from "../accounts/index.js";
 
 export * from "./types.js";
 export * from "./openai-compat.js";
@@ -48,4 +49,21 @@ export function allAdapters(cfg: AgentConfig = {}, workDir?: string): Adapter[] 
 
 export async function detectAdapters(list: Adapter[]): Promise<{ adapter: Adapter; ok: boolean }[]> {
   return Promise.all(list.map(async (adapter) => ({ adapter, ok: await adapter.available().catch(() => false) })));
+}
+
+/**
+ * The agents to offer right now: found on this computer, not unlinked by the
+ * person, and not known to be signed out (a CLI that's only installed can't answer).
+ */
+export async function linkedAdapters(list: Adapter[], choices: Record<string, "on" | "off"> = {}): Promise<Adapter[]> {
+  const found = (await detectAdapters(list)).filter((f) => f.ok).map((f) => f.adapter);
+  const keep = await Promise.all(
+    found.map(async (a) => {
+      const account = ACCOUNTS.find((x) => x.planLink && x.agents.includes(a.id));
+      if (!account) return true;
+      if (choices[account.id] === "off") return false;
+      return !(await account.status().catch(() => undefined))?.signedOut;
+    }),
+  );
+  return found.filter((_, i) => keep[i]);
 }

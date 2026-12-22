@@ -2,6 +2,8 @@ import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, typ
 import type { Adapter, ChatMsg } from "./adapters/types.js";
 import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
+import { proofMatches, type Claim } from "./pair-proof.js";
+import type { SetupHost } from "./setup.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -13,7 +15,16 @@ export interface BridgeOptions {
   defaultAgent?: string;
   /** per-character instructions appended to the watch style prompt */
   characterPrompt?: (characterId: string) => string | undefined;
-  onDeviceJoined?: (info: { deviceName: string; devicePub: string | null }) => void;
+  /** A phone paired. `verified` is true once it proved it read our QR. */
+  onDeviceJoined?: (info: { deviceName: string; devicePub: string | null; verified: boolean }) => void;
+  /** our own public key, part of the pairing proof */
+  bridgePub?: string;
+  /** the code being shown now; a phone must prove it read this one */
+  claim?: Claim;
+  /** lets a verified phone link and unlink AIs on this computer */
+  setup?: SetupHost;
+  /** how long a phone has to prove itself before we say so in the log */
+  proofWaitMs?: number;
   log?: (m: string) => void;
   historyTurns?: number;
 }
@@ -27,21 +38,51 @@ export class Bridge {
   private history = new Map<string, ChatMsg[]>();
   private answerWaiters = new Map<string, (a: AnswerBody) => void>();
   private log: (m: string) => void;
+  private adapters: Adapter[];
+  private claim?: Claim;
+  private joining?: { name: string; timer: NodeJS.Timeout };
 
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
     this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
-    for (const a of o.adapters)
-      a.onMessage = ({ thread, text }) => void this.send("msg.agent", toAgentMsg(text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
+    this.adapters = o.adapters;
+    this.claim = o.claim;
+    for (const a of o.adapters) this.listen(a);
+    if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
+  }
+
+  /** Messages the agent sends without being asked. */
+  private listen(a: Adapter) {
+    a.onMessage = ({ thread, text }) => void this.send("msg.agent", toAgentMsg(text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
+  }
+
+  /** A new pairing code is on screen; the previous one no longer counts. */
+  setClaim(claim: Claim | undefined) {
+    this.claim = claim;
+  }
+
+  /** Swap agents while running. An agent that stays must be the same object, since it holds its conversations. */
+  async setAdapters(next: Adapter[]) {
+    const old = this.adapters;
+    this.adapters = next;
+    for (const a of old) if (!next.includes(a)) a.close?.();
+    for (const a of next) {
+      if (old.includes(a)) continue;
+      this.listen(a);
+      a.warm?.(this.system(a));
+    }
+    if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
   }
 
   start() {
-    for (const a of this.o.adapters) a.warm?.(this.system(a));
+    for (const a of this.adapters) a.warm?.(this.system(a));
     return this.link.connect();
   }
   stop() {
     this.link.close();
-    for (const a of this.o.adapters) a.close?.();
+    clearTimeout(this.joining?.timer);
+    this.o.setup?.stop();
+    for (const a of this.adapters) a.close?.();
   }
 
   private system(a: Adapter) {
@@ -50,7 +91,7 @@ export class Bridge {
   }
 
   agents(): AgentInfo[] {
-    return this.o.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}) }));
+    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {
@@ -85,11 +126,18 @@ export class Bridge {
   async handle(raw: Envelope) {
     if (raw.type === "pair.done" && raw.from === "relay") {
       const b = raw.body as { deviceName: string; devicePub: string | null };
-      if (b.devicePub) this.o.crypto.setPeer(b.devicePub);
-      this.log(`device paired: ${b.deviceName}`);
-      this.o.onDeviceJoined?.(b);
+      if (!this.o.crypto.secure) {
+        this.o.onDeviceJoined?.({ ...b, verified: false });
+        return;
+      }
+      // Only the relay's word so far: wait for the phone's own proof (pair.accept).
+      clearTimeout(this.joining?.timer);
+      const timer = setTimeout(() => this.log(`${b.deviceName} scanned the code but didn't finish pairing. Update the OpenComs phone app, then scan a new code (type "qr").`), this.o.proofWaitMs ?? 20_000);
+      timer.unref();
+      this.joining = { name: b.deviceName, timer };
       return;
     }
+    if (raw.type === "pair.accept") return this.onPairAccept(raw);
     let env: Envelope;
     try {
       env = this.o.crypto.open(raw);
@@ -97,7 +145,16 @@ export class Bridge {
       this.log(`dropped ${raw.type}: ${(e as Error).message}`);
       return;
     }
+    if (env.from !== "phone" && env.from !== "watch") return this.log(`dropped ${env.type} from ${env.from}`);
     switch (env.type) {
+      case "setup.get":
+      case "setup.do": {
+        // The watch never runs setup, and neither does a phone we can't be sure of.
+        if (!this.o.setup || env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const state = env.type === "setup.do" ? await this.o.setup.do(env.id, env.body) : await this.o.setup.state();
+        await this.send("setup.state", state);
+        return;
+      }
       case "agents.list":
         await this.send("agents.list.result", { agents: this.agents() });
         return;
@@ -119,13 +176,29 @@ export class Bridge {
     }
   }
 
+  private onPairAccept(raw: Envelope) {
+    const b = raw.body as { devicePub?: string; proof?: string } | null;
+    const c = this.claim;
+    const parts = { secret: c?.secret ?? "", pair: this.o.pair, bridgePub: this.o.bridgePub ?? "", devicePub: String(b?.devicePub ?? "") };
+    if (!this.o.crypto.secure || raw.from !== "phone" || !c || !this.o.bridgePub || c.expiresAt < Date.now() || !proofMatches(parts, b?.proof)) {
+      this.log("ignored a phone that couldn't show it scanned the current code. Type \"qr\" for a new one.");
+      return;
+    }
+    this.claim = undefined;
+    clearTimeout(this.joining?.timer);
+    this.o.crypto.setPeer(parts.devicePub);
+    this.o.onDeviceJoined?.({ deviceName: this.joining?.name ?? "phone", devicePub: parts.devicePub, verified: true });
+    this.joining = undefined;
+  }
+
   private async onUserMessage(env: Envelope<UserMsgBody>) {
     const arrived = Date.now();
-    const agentId = env.agent ?? this.o.defaultAgent ?? this.o.adapters[0]?.id;
+    const preferred = this.adapters.find((a) => a.id === this.o.defaultAgent) ?? this.adapters.find((a) => a.kind !== "mock") ?? this.adapters[0];
+    const agentId = env.agent ?? preferred?.id;
     const thread = env.thread ?? `t_${agentId}`;
     const status = (s: StatusBody) => this.send("status", { ...s, ref: env.id }, { agent: agentId, thread }).catch(() => {});
     await status({ state: "received" }); // SPEC: within 1 s
-    const adapter = this.o.adapters.find((a) => a.id === agentId);
+    const adapter = this.adapters.find((a) => a.id === agentId);
     const text = env.body?.text?.trim();
     try {
       if (!adapter) throw new Error(`agent "${agentId}" isn't set up on this bridge`);

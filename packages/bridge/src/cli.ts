@@ -1,30 +1,35 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
-import { allAdapters, detectAdapters } from "./adapters/index.js";
-import { Bridge } from "./bridge.js";
+import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
+import { Bridge, type BridgeOptions } from "./bridge.js";
+import { SetupHost } from "./setup.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
-import { configDir, loadConfig, saveConfig, workDir, type BridgeConfig } from "./config.js";
+import { configDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { createPair, lanAddress, lanAddresses, newCode } from "./pairing.js";
+import { createPair, lanAddress, lanAddresses, newCode, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, relayReachable } from "./relay-choice.js";
-import { linkAccount, showAccounts } from "./accounts/link-flow.js";
+import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
 import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 
 const HELP = `OpenComs bridge: your AI agents on your watch.
 
 Usage
-  npx opencoms setup claude chatgpt   Link your AI subscriptions, then pair your phone (one command)
+  npx opencoms                  Run this, scan the code, and set up the rest in the phone app.
+                                Keep it running while you use the AIs on this computer.
+
+Without the phone
   npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
   npx opencoms accounts         Which subscriptions are linked on this computer
-  npx opencoms unlink chatgpt   Remove the ChatGPT sign-in (also disconnect it in ChatGPT settings)
-  npx opencoms [start]          Pair (QR) and run, through the OpenComs relay (any network). --local for same-Wi-Fi.
+  npx opencoms unlink <account> Stop using that subscription
+  npx opencoms setup            Show a new pairing code, then run
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms say "text"       Send a message to your wrist
   npx opencoms ask "question" [--options "Yes,No"]
@@ -40,7 +45,7 @@ Options
                     Also makes the MCP connector URL work in the Claude and ChatGPT apps.
   --port <n>        LAN relay port (default 8787)
   --host <ip>       Address to advertise in the QR (default: your LAN IP)
-  --e2e / --no-e2e  End-to-end encryption (default: on for hosted relays, off for --local)
+  --e2e / --no-e2e  End-to-end encryption (default: on)
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
@@ -84,6 +89,7 @@ const { values: flags, positionals } = parseArgs({
 });
 
 const cmd = positionals[0] ?? "start";
+const BRIDGE_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 const log = (m: string) => console.log(`${new Date().toLocaleTimeString()}  ${m}`);
 
 function showQr(link: string) {
@@ -114,23 +120,28 @@ async function main() {
       const ids = positionals.slice(1).flatMap((x) => x.split(",")).filter(Boolean);
       if (!ids.length && cmd === "link") return showAccounts();
       let linked = 0;
-      for (const id of ids) if (await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: cfg.agents ?? {}, workDir: workDir() })) linked++;
+      for (const id of ids) {
+        if (!(await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: cfg.agents ?? {}, workDir: workDir() }))) continue;
+        linked++;
+        updateConfig((c) => (c.accounts = { ...c.accounts, [accountById(id)!.id]: "on" }));
+      }
       if (ids.length && linked < ids.length) console.log(`\n${linked} of ${ids.length} linked. Fix the ones above and run the same command again.`);
       if (cmd === "setup") {
         console.log("\nNow pair your phone:");
-        return start(cfg);
+        return start(loadConfig());
       }
       if (!linked) process.exitCode = 1;
       return;
     }
     case "unlink": {
       const a = accountById(positionals[1] ?? "");
+      if (a?.planLink) updateConfig((c) => (c.accounts = { ...c.accounts, [a.id]: "off" }));
       if (a?.id === "chatgpt") {
         unlinkChatGpt();
         return console.log("ChatGPT sign-in removed from this computer. To fully revoke it: ChatGPT > Settings > Security and login > Login connections > OpenComs > Disconnect.");
       }
-      if (a?.login) return console.log(`${a.name} uses its own CLI sign-in. Sign out with: ${a.bin} logout`);
-      return console.log("Usage: npx opencoms unlink chatgpt");
+      if (a?.login) return console.log(`OpenComs won't use ${a.name} any more. You're still signed in to ${a.name}'s own app on this computer.`);
+      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot>");
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
@@ -207,7 +218,7 @@ async function start(cfg: BridgeConfig) {
     }
   }
   const local = choice.mode === "local";
-  const secure = flags.e2e ? true : flags["no-e2e"] ? false : !local;
+  const secure = flags.e2e || !flags["no-e2e"];
   let relayUrl = choice.mode === "local" ? "" : choice.url;
   if (choice.mode === "hosted") log(`Using the OpenComs relay at ${relayUrl} (end-to-end encrypted; works on any network).`);
 
@@ -235,42 +246,52 @@ async function start(cfg: BridgeConfig) {
   // A pairing is tied to one relay; make a new one if the relay or encryption choice changed.
   if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
     const p = await createPair(relayUrl, { secure, bridgePub: cfg.keys!.pub });
-    cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl };
+    cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl, claim: p.claim };
     saveConfig(cfg);
     showQr(p.link);
-  } else if (!cfg.pairing.deviceName || cmd === "setup") {
+  } else if (!cfg.pairing.deviceName || (secure && !cfg.pairing.verified) || cmd === "setup") {
     // setup always shows a code: the phone may have been reset or reinstalled
-    showQr(await newCode(cfg.pairing, cfg.keys!.pub));
+    if (cfg.pairing.deviceName && !cfg.pairing.verified) log("Scan this code once with the phone app, so the phone can set up AIs on this computer. Chatting works either way.");
+    const code = await newCode(cfg.pairing, cfg.keys!.pub);
+    cfg.pairing.claim = code.claim;
+    saveConfig(cfg);
+    showQr(code.link);
   }
   const pairing = cfg.pairing;
-  if (!secure) log("End-to-end encryption is OFF for this LAN pairing (use --e2e once the phone app supports it).");
+  if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
-  const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
-  const adapters = found.filter((f) => f.ok).map((f) => f.adapter);
+  const every = allAdapters(cfg.agents, workDir());
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
-  assignCharacters(adapters, chars);
-  log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
-  if (adapters.length === 1) log("Only the Echo test agent is on. Link a subscription: `npx opencoms link claude` (or chatgpt, grok, copilot).");
+  const findAgents = async () => {
+    const adapters = await linkedAdapters(every, loadConfig().accounts);
+    assignCharacters(adapters, chars);
+    log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
+    if (adapters.length === 1) log("No AI is linked on this computer yet. Link one in the phone app.");
+    return adapters;
+  };
+  const adapters = await findAgents();
 
   const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
-  const bridge = new Bridge({
+  const setup = new SetupHost({
+    allowed: () => secure && !!loadConfig().pairing?.verified,
+    choices: () => loadConfig().accounts ?? {},
+    choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
+    refresh: async () => bridge.setAdapters(await findAgents()),
+    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, cfg.agents ?? {}, workDir(), signal),
+    version: BRIDGE_VERSION,
+    log,
+  });
+  const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
     token: pairing.bridgeToken,
     crypto,
     adapters,
-    defaultAgent: flags.agent ?? cfg.defaultAgent ?? adapters.find((a) => a.id !== "echo")?.id,
+    defaultAgent: flags.agent ?? cfg.defaultAgent,
     characterPrompt: (id) => chars.get(id)?.behavior,
     log,
-    onDeviceJoined: ({ deviceName, devicePub }) => {
-      const c = loadConfig();
-      if (c.pairing) {
-        c.pairing.deviceName = deviceName;
-        if (devicePub) c.pairing.devicePub = devicePub;
-        saveConfig(c);
-      }
-      log(`✓ Paired with ${deviceName}. Say something on your watch.`);
-    },
+    setup,
+    ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });
   bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
   await bridge.start();
@@ -281,7 +302,12 @@ async function start(cfg: BridgeConfig) {
   rl.on("line", async (line) => {
     const l = line.trim();
     try {
-      if (l === "qr") showQr(await newCode(pairing, cfg.keys!.pub));
+      if (l === "qr") {
+        const code: PairCode = await newCode(pairing, cfg.keys!.pub);
+        bridge.setClaim(code.claim);
+        updateConfig((c) => c.pairing && (c.pairing.claim = code.claim));
+        showQr(code.link);
+      }
       else if (l.startsWith("say ")) await bridge.say(l.slice(4));
     } catch (e) {
       log((e as Error).message);
@@ -293,11 +319,29 @@ async function start(cfg: BridgeConfig) {
   });
 }
 
+/** What the bridge needs to let a phone finish pairing, and to remember it. */
+function pairingHooks(cfg: BridgeConfig, p: PairState, onPaired: (name: string) => void): Pick<BridgeOptions, "bridgePub" | "claim" | "onDeviceJoined"> {
+  return {
+    bridgePub: cfg.keys!.pub,
+    claim: p.claim,
+    onDeviceJoined: ({ deviceName, devicePub, verified }) => {
+      updateConfig((c) => {
+        if (!c.pairing) return;
+        c.pairing.deviceName = deviceName;
+        c.pairing.verified = verified;
+        if (devicePub) c.pairing.devicePub = devicePub;
+        delete c.pairing.claim;
+      });
+      onPaired(deviceName);
+    },
+  };
+}
+
 async function sayOrAsk(cfg: BridgeConfig, kind: "say" | "ask", text: string) {
   const p = cfg.pairing;
   if (!p) throw new Error("Not paired yet. Run `npx opencoms` first.");
   if (!text) throw new Error(`Usage: npx opencoms ${kind} "text"`);
-  const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [] });
+  const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [], ...pairingHooks(cfg, p, () => {}) });
   await bridge.start();
   if (kind === "say") {
     await bridge.say(text, flags.agent ?? "echo");

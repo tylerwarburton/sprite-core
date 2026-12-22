@@ -19,7 +19,7 @@ async function setup(o: { secure: boolean; adapters?: FakeAdapter[]; startBridge
   const p = await createPair(relay.url, { secure: o.secure, bridgePub: keys.pub });
   const crypto = new BodyCrypto(o.secure, p.pair, keys.priv);
   const agent = new FakeAdapter("fake");
-  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: o.adapters ?? [agent] });
+  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: o.adapters ?? [agent] });
   cleanups.push(() => bridge.stop());
   if (o.startBridge !== false) await bridge.start();
   const device = await DeviceClient.claim(p.link, "fake phone");
@@ -194,6 +194,6 @@ describe("bridge behaviour", () => {
   it("pairing link round-trips", async () => {
     const keys = generateKeyPair();
     const p = await createPair(relay.url, { secure: true, bridgePub: keys.pub });
-    expect(parsePairingUrl(p.link)).toEqual({ relayUrl: relay.url, pair: p.pair, code: p.code, bridgePub: keys.pub, secure: true });
+    expect(parsePairingUrl(p.link)).toEqual({ relayUrl: relay.url, pair: p.pair, code: p.code, bridgePub: keys.pub, secure: true, secret: p.claim!.secret });
   });
 });

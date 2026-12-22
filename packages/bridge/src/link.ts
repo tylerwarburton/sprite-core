@@ -1,10 +1,15 @@
 import WebSocket from "ws";
 import { decryptBody, deriveKey, encryptBody, isEncBody, openSealed, type Envelope } from "@opencoms/relay";
 
-/** Encrypts/decrypts envelope bodies for one side of a pairing (suite x1). */
+/**
+ * Encrypts/decrypts envelope bodies for one side of a pairing (suite x1).
+ * Anyone who knows a public key can make a sealed (x1s) body for it, so only a
+ * device takes those, and only from the relay's MCP endpoint. The bridge takes
+ * nothing but bodies made with the paired phone's shared key.
+ */
 export class BodyCrypto {
   private key: Uint8Array | null = null;
-  constructor(public secure: boolean, private pairId: string, private myPriv?: string, peerPub?: string) {
+  constructor(public secure: boolean, private pairId: string, private myPriv?: string, peerPub?: string, private side: "bridge" | "device" = "bridge") {
     if (secure && myPriv && peerPub) this.setPeer(peerPub);
   }
   setPeer(peerPub: string) {
@@ -26,10 +31,11 @@ export class BodyCrypto {
       return { ...env, body: decryptBody<B>(this.key, env) };
     }
     if (b && b.$enc === "x1s") {
+      if (this.side === "bridge" || env.from !== "mcp") throw new Error(`refusing a sealed ${env.type} from ${env.from}`);
       if (!this.myPriv) throw new Error("sealed envelope but no private key");
       return { ...env, body: openSealed<B>(this.myPriv, env) };
     }
-    if (this.secure && !isEncBody(env.body) && !env.type.startsWith("pair.") && env.from !== "mcp") {
+    if (this.secure && !isEncBody(env.body) && !env.type.startsWith("pair.") && (this.side === "bridge" || env.from !== "mcp")) {
       throw new Error(`refusing plaintext ${env.type} on an encrypted pairing`);
     }
     return env as Envelope<B>;

@@ -1,0 +1,314 @@
+import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { delimiter, join } from "node:path";
+import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
+import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
+import { onPath, resolveLaunch } from "./adapters/spawn.js";
+
+/**
+ * Setup run from the phone (SPEC.md §3, `setup.*`).
+ *
+ * A request is one of three actions plus one of four vendors. Every command
+ * that can run is in accounts/index.ts; nothing from a message ever reaches a
+ * command line.
+ */
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot"] as const;
+export type SetupVendor = (typeof SETUP_VENDORS)[number];
+
+export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
+export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string }
+export interface SetupState {
+  session: string;
+  control: "ok" | "rescan";
+  bridgeVersion?: string;
+  computer?: string;
+  vendors: SetupVendorInfo[];
+  job?: SetupJob;
+}
+
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel"; vendor?: SetupVendor; install?: boolean }
+
+const DO_KEYS = ["session", "action", "vendor", "install"];
+
+/** Strict on purpose: an unknown action, vendor or field means the request is dropped. */
+export function parseSetupDo(body: unknown): SetupDo | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
+  if (typeof b.session !== "string") return null;
+  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel") return null;
+  if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
+  if (b.action !== "cancel" && b.vendor === undefined) return null;
+  if (b.install !== undefined && typeof b.install !== "boolean") return null;
+  return b as unknown as SetupDo;
+}
+
+/** Runs one fixed step, handing over its output as it comes. */
+export type RunStep = (s: Step, o: { signal: AbortSignal; onOutput: (text: string) => void; timeoutMs: number }) => Promise<{ code: number; output: string }>;
+
+export interface SetupHostOptions {
+  /** may this phone run setup? (its pairing proof checked out) */
+  allowed: () => boolean;
+  /** what the person chose before: "on" = linked and tested, "off" = don't use */
+  choices: () => Record<string, "on" | "off">;
+  choose: (vendor: SetupVendor, v: "on" | "off") => void;
+  /** find agents again and swap them in */
+  refresh: () => Promise<void>;
+  /** send one short message through the vendor's agent; an error message, or null when it answered */
+  test: (vendor: SetupVendor, signal: AbortSignal) => Promise<string | null>;
+  version?: string;
+  computer?: string;
+  log?: (m: string) => void;
+  // replaceable in tests
+  accounts?: Account[];
+  runStep?: RunStep;
+  installed?: (bin: string) => Promise<boolean>;
+  chatGptSignIn?: (signal: AbortSignal) => Promise<unknown>;
+  chatGptUnlink?: () => void;
+}
+
+const MINUTES = 60_000;
+class Stop extends Error {
+  constructor(public step: SetupStep, public extra: Partial<SetupJob> = {}) {
+    super(step);
+  }
+}
+const failed = (note: string) => new Stop("failed", { note: note.slice(0, 200) });
+
+export class SetupHost {
+  /** New every start, and every request must repeat it, so an old request can't be replayed. */
+  readonly session = "s_" + randomBytes(12).toString("base64url");
+  onChange: (s: SetupState) => void = () => {};
+  private used = new Set<string>();
+  private job?: SetupJob;
+  private running?: AbortController;
+  private vendors: SetupVendorInfo[] = [];
+  private accounts: Account[];
+  private log: (m: string) => void;
+
+  constructor(private o: SetupHostOptions) {
+    this.accounts = o.accounts ?? ACCOUNTS;
+    this.log = o.log ?? (() => {});
+  }
+
+  /** Current state; asks each vendor's CLI unless a link is in progress. */
+  async state(): Promise<SetupState> {
+    if (!this.o.allowed()) return this.snapshot();
+    if (!this.running || !this.vendors.length) await this.look();
+    return this.snapshot();
+  }
+
+  /** Handle one setup.do. `id` is the envelope id, which is authenticated and used once. */
+  async do(id: string, body: unknown): Promise<SetupState> {
+    const r = parseSetupDo(body);
+    if (!r) this.log("refused a setup request this version doesn't know");
+    if (!r || !this.o.allowed() || r.session !== this.session || this.used.has(id)) return this.state();
+    this.used.add(id);
+    if (r.action === "cancel") {
+      if (this.running) this.running.abort();
+      else this.job = undefined;
+      return this.snapshot();
+    }
+    if (this.running) return this.snapshot(); // one at a time; the phone sees which
+    const vendor = r.vendor!;
+    if (r.action === "unlink") {
+      await this.unlink(vendor);
+      return this.state();
+    }
+    const ctl = new AbortController();
+    this.running = ctl;
+    this.step({ vendor, step: "checking" });
+    void this.link(vendor, r.install === true, ctl.signal)
+      .then(
+        () => ({ vendor, step: "done" }) as SetupJob,
+        (e) => {
+          if (ctl.signal.aborted) return { vendor, step: "cancelled" } as SetupJob;
+          const s = e instanceof Stop ? e : failed((e as Error).message);
+          return { vendor, step: s.step, ...s.extra } as SetupJob;
+        },
+      )
+      .then(async (end) => {
+        this.running = undefined;
+        this.job = end;
+        await this.look().catch(() => {});
+        this.step(end);
+      });
+    return this.snapshot();
+  }
+
+  stop() {
+    this.onChange = () => {};
+    this.running?.abort();
+  }
+
+  private snapshot(): SetupState {
+    const ok = this.o.allowed();
+    return {
+      session: this.session,
+      control: ok ? "ok" : "rescan",
+      ...(this.o.version ? { bridgeVersion: this.o.version } : {}),
+      computer: (this.o.computer ?? hostname()).slice(0, 80),
+      vendors: ok ? this.vendors : [],
+      ...(ok && this.job ? { job: this.job } : {}),
+    };
+  }
+
+  private step(job: SetupJob) {
+    this.job = job;
+    this.log(`setup from phone: ${this.account(job.vendor).name}, ${job.step.replace("_", " ")}${job.note ? ` (${job.note})` : ""}`);
+    this.onChange(this.snapshot());
+  }
+
+  private account(id: SetupVendor) {
+    return this.accounts.find((a) => a.id === id)!;
+  }
+
+  private async look() {
+    const choices = this.o.choices();
+    this.vendors = await Promise.all(SETUP_VENDORS.map(async (id) => ({ id, ...vendorState(await this.account(id).status(), choices[id]) })));
+  }
+
+  private async unlink(vendor: SetupVendor) {
+    // Only what OpenComs signed in itself is deleted. The vendor CLIs belong to the person, who may use them elsewhere.
+    if (vendor === "chatgpt") (this.o.chatGptUnlink ?? unlinkChatGpt)();
+    this.o.choose(vendor, "off");
+    if (this.job?.vendor === vendor) this.job = undefined;
+    this.log(`${this.account(vendor).name} unlinked from the phone`);
+    await this.o.refresh();
+  }
+
+  private async link(vendor: SetupVendor, install: boolean, signal: AbortSignal) {
+    const a = this.account(vendor);
+    if (a.bin && !(await this.has(a.bin))) {
+      const step = a.install?.();
+      if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
+      if (!install) throw new Stop("confirm_install", { installs: step.display });
+      this.step({ vendor, step: "installing" });
+      const r = await this.run(step, signal, 10 * MINUTES);
+      addInstallDirs();
+      if (r.code !== 0 || !(await this.has(a.bin))) throw failed(`The install didn't finish. On the computer, run: ${step.display}`);
+    }
+
+    const s = await a.status();
+    if (!s.linked) {
+      // Some CLIs can't say whether someone is signed in: a test message can.
+      const maybe = s.installed && !s.signedOut;
+      const already = maybe && (await this.o.test(vendor, signal)) === null;
+      if (!already) await this.signIn(a, vendor, signal);
+      else return this.finish(vendor);
+    }
+    signal.throwIfAborted();
+    this.step({ vendor, step: "testing" });
+    const problem = await this.o.test(vendor, signal);
+    signal.throwIfAborted();
+    if (problem) throw failed(problem);
+    await this.finish(vendor);
+  }
+
+  private async finish(vendor: SetupVendor) {
+    this.o.choose(vendor, "on");
+    await this.o.refresh();
+  }
+
+  private async signIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
+    this.step({ vendor, step: "sign_in" });
+    if (vendor === "chatgpt") {
+      await (this.o.chatGptSignIn ?? ((sig) => signInWithChatGpt({ log: this.log, signal: sig })))(signal);
+      return;
+    }
+    const step = a.deviceLogin ?? a.login!;
+    let shown = false;
+    const r = await this.run(step, signal, 15 * MINUTES, (all) => {
+      if (shown || !a.deviceLogin) return;
+      const d = findDeviceCode(all, a.deviceLogin.hosts);
+      if (!d) return;
+      shown = true;
+      this.step({ vendor, step: "sign_in", ...d });
+    });
+    if (r.code !== 0) throw failed(`${a.name}'s sign-in didn't finish.`);
+  }
+
+  private async run(s: Step, signal: AbortSignal, timeoutMs: number, onOutput: (all: string) => void = () => {}) {
+    const r = await (this.o.runStep ?? runStep)(s, { signal, onOutput, timeoutMs });
+    signal.throwIfAborted();
+    return r;
+  }
+
+  private has(bin: string) {
+    return (this.o.installed ?? onPath)(bin);
+  }
+}
+
+function vendorState(s: AccountStatus, choice?: "on" | "off"): Omit<SetupVendorInfo, "id"> {
+  if (s.installed === false) return { state: "not_installed" };
+  if (choice === "off") return { state: "off" };
+  if (s.linked) return { state: "linked", detail: s.detail.slice(0, 200) };
+  if (s.signedOut || s.installed === undefined) return { state: "off" };
+  // Signed in as far as we know: it answered a test message when it was linked.
+  return { state: choice === "on" ? "linked" : "unknown" };
+}
+
+/** The sign-in page and one-time code in a CLI's output. Only pages on the vendor's own hosts count. */
+export function findDeviceCode(output: string, hosts: string[]): { url: string; code: string } | null {
+  const text = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+  const urls = [...text.matchAll(/https:\/\/[^\s"'<>)\]]+/g)].map((m) => m[0].replace(/[.,;:]+$/, ""));
+  const url = urls.find((u) => {
+    try {
+      const h = new URL(u).hostname;
+      return hosts.some((x) => h === x || h.endsWith("." + x));
+    } catch {
+      return false;
+    }
+  });
+  if (!url) return null;
+  let code: string | null = null;
+  for (const k of ["user_code", "code"]) code ??= new URL(url).searchParams.get(k);
+  code ??= text.replaceAll(url, " ").match(/\b[A-Z0-9]{3,5}-[A-Z0-9]{3,5}\b/)?.[0] ?? null;
+  return code && code.length <= 32 ? { url, code } : null;
+}
+
+/** Installers add these to PATH only for new terminals; this program is already running. */
+function addInstallDirs() {
+  const has = (process.env.PATH ?? "").split(delimiter);
+  for (const d of [join(homedir(), ".grok", "bin"), join(homedir(), ".local", "bin")])
+    if (!has.includes(d) && existsSync(d)) process.env.PATH = `${process.env.PATH}${delimiter}${d}`;
+}
+
+/** Run a fixed command with no input, showing its output in the terminal too. */
+export const runStep: RunStep = (s, o) =>
+  new Promise((resolve, reject) => {
+    const win = process.platform === "win32";
+    const l = resolveLaunch(s.cmd, s.args);
+    // Its own process group (or taskkill /T on Windows), so cancelling also stops what it started.
+    const child = spawn(l.file, l.args, { stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true, detached: !win });
+    let output = "";
+    const kill = () => {
+      if (!child.pid) return;
+      if (win) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+      else
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          // already gone
+        }
+    };
+    const timer = setTimeout(kill, o.timeoutMs);
+    o.signal.addEventListener("abort", kill);
+    if (o.signal.aborted) kill();
+    for (const stream of [child.stdout, child.stderr])
+      stream.setEncoding("utf8").on("data", (d: string) => {
+        process.stdout.write(d);
+        output = (output + d).slice(-20_000);
+        o.onOutput(output);
+      });
+    const done = () => {
+      clearTimeout(timer);
+      o.signal.removeEventListener("abort", kill);
+    };
+    child.on("error", (e) => (done(), reject(e)));
+    // Not "close": a browser the command opened may hold its output open for as long as it runs.
+    child.on("exit", (code) => (done(), setTimeout(() => resolve({ code: code ?? 1, output }), 200)));
+  });
