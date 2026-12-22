@@ -741,6 +741,7 @@ private fun ColumnScope.HomeScreen(hub: Hub, onConnections: () -> Unit) {
 private fun ConnectionsScreen(hub: Hub, onSetup: (String) -> Unit, onWatch: () -> Unit, onBack: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -750,7 +751,7 @@ private fun ConnectionsScreen(hub: Hub, onSetup: (String) -> Unit, onWatch: () -
         Text("Your AIs", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
         Vendors.all.forEach { v ->
             val soon = v.style == ApiStyle.SOON
-            val done = if (v.style == ApiStyle.COMPUTER) relayState != RelayState.UNPAIRED else conns.any { it.vendor == v.id }
+            val done = remember(conns, relayState, agents) { hub.isConnected(v.id) }
             VendorRow(
                 v, selected = done, enabled = !soon,
                 trailing = when {

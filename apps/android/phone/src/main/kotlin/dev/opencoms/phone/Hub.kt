@@ -93,9 +93,16 @@ class Hub(private val context: Context) {
         scope.launch { sendToWatch(agentsForWatch(), null) }
     }
 
-    fun isConnected(vendorId: String): Boolean =
-        if (Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER) relay.state.value != RelayState.UNPAIRED
-        else _connections.value.any { it.vendor == vendorId } || subscriptionAgent(vendorId) != null
+    fun isConnected(vendorId: String): Boolean {
+        val paired = relay.state.value != RelayState.UNPAIRED
+        return when {
+            vendorId == Vendors.computer.id -> paired
+            // OpenClaw etc. count only when the computer actually reports that agent.
+            Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER ->
+                paired && _agents.value.any { it.vendor == vendorId || it.kind == vendorId }
+            else -> _connections.value.any { it.vendor == vendorId } || subscriptionAgent(vendorId) != null
+        }
+    }
 
     /** The bridge agent using this vendor's subscription, if the computer has linked it. */
     fun subscriptionAgent(vendorId: String): AgentInfo? {

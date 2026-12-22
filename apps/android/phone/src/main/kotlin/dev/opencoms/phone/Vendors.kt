@@ -106,9 +106,10 @@ object Vendors {
         noPlanNote = "Microsoft doesn't let other apps use Microsoft Copilot. GitHub Copilot works.",
     )
 
-    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, hermes, computer, msCopilot)
+    /** Only AIs that can really be set up today (no "not available" rows; Hermes waits for a bridge adapter). */
+    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, computer)
 
-    fun byId(id: String?): Vendor? = all.firstOrNull { it.id == id }
+    fun byId(id: String?): Vendor? = (all + listOf(hermes, msCopilot)).firstOrNull { it.id == id }
 }
 
 @Serializable
