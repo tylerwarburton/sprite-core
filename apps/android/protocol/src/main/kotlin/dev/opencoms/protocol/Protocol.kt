@@ -48,6 +48,8 @@ object Types {
     const val SETUP_GET = "setup.get"
     const val SETUP_DO = "setup.do"
     const val SETUP_STATE = "setup.state"
+    const val ABOUT = "about"
+    const val UNSUPPORTED = "unsupported"
 }
 
 object Senders {
@@ -260,6 +262,7 @@ object SetupActions {
     const val LINK = "link"
     const val UNLINK = "unlink"
     const val CANCEL = "cancel"
+    const val UPDATE = "update"
 }
 
 /** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
@@ -306,6 +309,23 @@ data class SetupJob(
 )
 
 @Serializable
+data class SetupUpdate(
+    /** current, waiting, updating or failed */
+    val state: String,
+    /** the newer version, when there is one */
+    val version: String? = null,
+    val note: String? = null,
+)
+
+/** Which build a device runs. The phone sends its own to the watch, and the watch answers with its own. */
+@Serializable
+data class AboutBody(val version: String, val build: Int? = null)
+
+/** "I'm too old for that message." Never sent in answer to another one of these. */
+@Serializable
+data class UnsupportedBody(val type: String, val ref: String? = null)
+
+@Serializable
 data class SetupStateBody(
     val session: String,
     /** "ok", or "rescan" when this pairing can't control setup until a new code is scanned */
@@ -314,4 +334,6 @@ data class SetupStateBody(
     val computer: String? = null,
     val vendors: List<SetupVendorInfo> = emptyList(),
     val job: SetupJob? = null,
+    /** null when the computer can't update itself */
+    val update: SetupUpdate? = null,
 )

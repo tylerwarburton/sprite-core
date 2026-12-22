@@ -27,6 +27,8 @@ export const MESSAGE_TYPES = [
   "setup.get",
   "setup.do",
   "setup.state",
+  "about",
+  "unsupported",
 ] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
@@ -154,7 +156,7 @@ export interface PairAcceptBody {
 export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot"] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
-export const SETUP_ACTIONS = ["link", "unlink", "cancel"] as const;
+export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update"] as const;
 export type SetupAction = (typeof SETUP_ACTIONS)[number];
 
 /** Everything the phone may ask of the computer. There is deliberately no field for a command, path or argument. */
@@ -221,6 +223,22 @@ export interface SetupVendorInfo {
   usage?: { at: number; limits: UsageLimit[] };
 }
 
+/**
+ * current: newest version. waiting: a newer one is ready and goes in when nothing is
+ * being answered. updating: restarting on it now. failed: it didn't work, so the
+ * version that did is running again.
+ */
+export const UPDATE_STATES = ["current", "waiting", "updating", "failed"] as const;
+export type UpdateState = (typeof UPDATE_STATES)[number];
+
+export interface SetupUpdate {
+  state: UpdateState;
+  /** the newer version, when there is one */
+  version?: string;
+  /** failed: why, in plain words */
+  note?: string;
+}
+
 /** Answer to setup.get and setup.do, and sent again whenever something changes. */
 export interface SetupStateBody {
   /** random, new each time the bridge starts */
@@ -233,6 +251,26 @@ export interface SetupStateBody {
   vendors: SetupVendorInfo[];
   /** the link in progress, or how the last one ended */
   job?: SetupJob;
+  /** absent when this bridge can't update itself, so the phone offers no update */
+  update?: SetupUpdate;
+}
+
+/**
+ * Which build this is. The phone sends its own to the watch, and the watch answers
+ * with its own, so the phone can say when the two don't match.
+ */
+export interface AboutBody {
+  version: string;
+  /** build number, higher is newer */
+  build?: number;
+}
+
+/** "I'm too old for that message." Never sent in answer to another `unsupported`. */
+export interface UnsupportedBody {
+  /** the message type it doesn't know */
+  type: string;
+  /** id of that message */
+  ref?: string;
 }
 
 export interface ThreadNewResultBody {
@@ -286,6 +324,8 @@ export interface BodyByType {
   "setup.get": Record<string, never>;
   "setup.do": SetupDoBody;
   "setup.state": SetupStateBody;
+  about: AboutBody;
+  unsupported: UnsupportedBody;
 }
 
 export interface Envelope<T extends MessageType = MessageType> {

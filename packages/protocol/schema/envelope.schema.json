@@ -59,7 +59,9 @@
         "mood",
         "setup.get",
         "setup.do",
-        "setup.state"
+        "setup.state",
+        "about",
+        "unsupported"
       ]
     },
     "agent": {
@@ -300,6 +302,38 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/SetupState"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "about"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/About"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "unsupported"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Unsupported"
                 }
               }
             }
@@ -726,7 +760,8 @@
           "enum": [
             "link",
             "unlink",
-            "cancel"
+            "cancel",
+            "update"
           ]
         },
         "vendor": {
@@ -741,21 +776,40 @@
           "type": "boolean"
         }
       },
-      "if": {
-        "properties": {
-          "action": {
-            "enum": [
-              "link",
-              "unlink"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "link",
+                  "unlink"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "vendor"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "update"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "vendor": false,
+              "install": false
+            }
+          }
         }
-      },
-      "then": {
-        "required": [
-          "vendor"
-        ]
-      }
+      ]
     },
     "SetupState": {
       "type": "object",
@@ -814,22 +868,51 @@
               },
               "usage": {
                 "type": "object",
-                "required": ["at", "limits"],
+                "required": [
+                  "at",
+                  "limits"
+                ],
                 "properties": {
-                  "at": { "type": "integer" },
+                  "at": {
+                    "type": "integer"
+                  },
                   "limits": {
                     "type": "array",
                     "maxItems": 12,
                     "items": {
                       "type": "object",
-                      "required": ["name"],
+                      "required": [
+                        "name"
+                      ],
                       "properties": {
-                        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-                        "state": { "enum": ["ok", "near", "reached"] },
-                        "usedPercent": { "type": "number", "minimum": 0, "maximum": 100 },
-                        "used": { "type": "number", "minimum": 0 },
-                        "total": { "type": "number", "minimum": 0 },
-                        "resetsAt": { "type": "integer" }
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "state": {
+                          "enum": [
+                            "ok",
+                            "near",
+                            "reached"
+                          ]
+                        },
+                        "usedPercent": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "used": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "total": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "resetsAt": {
+                          "type": "integer"
+                        }
                       }
                     }
                   }
@@ -882,6 +965,64 @@
               "maxLength": 32
             }
           }
+        },
+        "update": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "current",
+                "waiting",
+                "updating",
+                "failed"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    "About": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "build": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Unsupported": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 64
         }
       }
     }
