@@ -144,7 +144,9 @@ class Hub(private val context: Context) {
     val tts = Speaker(context)
 
     /** Agents the paired bridge reported (agents.list.result). */
-    private val _agents = MutableStateFlow<List<AgentInfo>>(emptyList())
+    private val _agents = MutableStateFlow(
+        prefs.getString(KEY_AGENTS, null)?.let { runCatching { Protocol.json.decodeFromString(AgentsListResultBody.serializer(), it).agents }.getOrNull() }.orEmpty(),
+    )
     val agents: StateFlow<List<AgentInfo>> = _agents.asStateFlow()
 
     private val parts = dev.opencoms.protocol.PartTracker()
@@ -156,7 +158,11 @@ class Hub(private val context: Context) {
 
     init {
         relay.start()
-        if (relay.state.value != RelayState.UNPAIRED) scope.launch { requestAgents() }
+        // Ask the computer for its agents every time the link (re)connects, so a restarted
+        // app or bridge never leaves the watch on the Demo fallback.
+        scope.launch {
+            relay.state.collect { if (it == RelayState.ONLINE) requestAgents() }
+        }
     }
 
     suspend fun pairWith(link: String): Result<Unit> {
@@ -167,6 +173,7 @@ class Hub(private val context: Context) {
     fun unpair() {
         relay.unpair()
         _agents.value = emptyList()
+        prefs.edit().remove(KEY_AGENTS).apply()
     }
 
     private suspend fun requestAgents() {
@@ -188,7 +195,9 @@ class Hub(private val context: Context) {
     private fun onRelayEnvelope(env: Envelope) {
         when (env.type) {
             Types.AGENTS_LIST_RESULT -> {
-                _agents.value = env.bodyAs<AgentsListResultBody>().agents
+                val list = env.bodyAs<AgentsListResultBody>()
+                _agents.value = list.agents
+                prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { sendToWatch(agentsForWatch(), null) }
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
@@ -314,6 +323,8 @@ class Hub(private val context: Context) {
             val relayPair = relay.pair
             if (relayAgent != null && relayPair != null) {
                 pending[env.id] = Pending(agentId, sourceNode, fromWatch)
+                // Tell the watch right away that the phone has it, so it doesn't give up waiting.
+                if (fromWatch) sendToWatch(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
                 if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
@@ -367,6 +378,7 @@ class Hub(private val context: Context) {
         const val PC = "pc:"
         const val DEMO = "demo"
         private const val KEY_CONNECTIONS = "connections"
+        private const val KEY_AGENTS = "relay_agents"
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"
     }

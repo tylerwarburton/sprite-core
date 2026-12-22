@@ -163,7 +163,15 @@ class WatchHub(private val context: Context) {
         }
     }
 
+    /** Demo answers itself on the watch; a real AI never gets a made-up reply, only an honest error. */
     private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
+        if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo != true) {
+            val why = if (note.startsWith("Phone didn't answer")) "Phone didn't answer. Open OpenComs on your phone and try again."
+            else "Can't reach your phone. Is Bluetooth on?"
+            setState(agentId) { it.copy(status = why, thinking = false, mood = "sad", last = null) }
+            buzz()
+            return
+        }
         delay(400)
         val body = Emotions.reply(MockAgent.reply(Cast.byId(agentId), text), replyTo = replyTo)
         deliver(agentId, body, note)
@@ -307,7 +315,7 @@ class WatchHub(private val context: Context) {
         const val TAG = "OpenComsWatch"
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
-        const val ACK_TIMEOUT_MS = 6_000L
+        const val ACK_TIMEOUT_MS = 10_000L
     }
 }
 
