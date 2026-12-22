@@ -1,0 +1,7 @@
+# Same bytes on every OS. Without this, Git for Windows converts text to CRLF
+# on checkout, which changes the vendor logo files and fails the logo checks.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Vendor brand files stay exactly as downloaded.
+characters/logos/vendor-kits/** -text

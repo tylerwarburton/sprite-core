@@ -31,6 +31,17 @@ test("every agent has a mark or a reason it has none", () => {
   }
 });
 
+// Windows installs Python as `python` or `py`, not `python3`.
+function python() {
+  for (const cmd of ["python3", "python", "py"]) {
+    try {
+      execFileSync(cmd, ["--version"], { stdio: "ignore" });
+      return cmd;
+    } catch {}
+  }
+  throw new Error("Python 3 not found (tried python3, python, py)");
+}
+
 test("generated PNGs and Kotlin match logos/", () => {
-  execFileSync("python3", [join(ROOT, "tools/logos.py"), "--check"], { stdio: "inherit" });
+  execFileSync(python(), [join(ROOT, "tools/logos.py"), "--check"], { stdio: "inherit" });
 });
