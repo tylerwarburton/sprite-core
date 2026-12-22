@@ -1,6 +1,6 @@
 import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, type StatusBody, type UserMsgBody } from "@opencoms/relay";
 import type { Adapter, ChatMsg } from "./adapters/types.js";
-import { toAgentMsg, WATCH_STYLE_PROMPT } from "./emotion.js";
+import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
 
 export interface BridgeOptions {
@@ -31,13 +31,22 @@ export class Bridge {
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
     this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
+    for (const a of o.adapters)
+      a.onMessage = ({ thread, text }) => void this.send("msg.agent", toAgentMsg(text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }
 
   start() {
+    for (const a of this.o.adapters) a.warm?.(this.system(a));
     return this.link.connect();
   }
   stop() {
     this.link.close();
+    for (const a of this.o.adapters) a.close?.();
+  }
+
+  private system(a: Adapter) {
+    const extra = this.o.characterPrompt?.(a.characterId);
+    return extra ? `${WATCH_STYLE_PROMPT}\n\n${extra}` : WATCH_STYLE_PROMPT;
   }
 
   agents(): AgentInfo[] {
@@ -111,6 +120,7 @@ export class Bridge {
   }
 
   private async onUserMessage(env: Envelope<UserMsgBody>) {
+    const arrived = Date.now();
     const agentId = env.agent ?? this.o.defaultAgent ?? this.o.adapters[0]?.id;
     const thread = env.thread ?? `t_${agentId}`;
     const status = (s: StatusBody) => this.send("status", { ...s, ref: env.id }, { agent: agentId, thread }).catch(() => {});
@@ -121,15 +131,42 @@ export class Bridge {
       if (!adapter) throw new Error(`agent "${agentId}" isn't set up on this bridge`);
       if (!text) throw new Error("voice-only messages need on-watch transcription; no text received");
       const hist = this.history.get(thread) ?? [];
-      const extra = this.o.characterPrompt?.(adapter.characterId);
-      const started = Date.now();
-      const reply = await adapter.send({ text, thread, history: hist.slice(), system: extra ? `${WATCH_STYLE_PROMPT}\n\n${extra}` : WATCH_STYLE_PROMPT }, (s) => void status(s));
+      const stream = new SentenceStream();
+      let seq = 0;
+      let firstText = 0;
+      // One after the other, so parts arrive in order and never after the final reply.
+      let sending: Promise<unknown> = Promise.resolve();
+      const sendParts = (parts: ReplyPart[]) => {
+        for (const p of parts) {
+          const body = { replyTo: env.id, seq: seq++, ...p };
+          sending = sending.then(() => this.send("msg.agent.part", body, { agent: agentId, thread })).catch(() => {});
+        }
+      };
+      const onText = (delta: string) => {
+        firstText ||= Date.now();
+        sendParts(stream.push(delta));
+      };
+      const reply = await adapter.send({ text, thread, history: hist.slice(), system: this.system(adapter), onText }, (s) => {
+        // The agent went off to use a tool: what it said so far is complete.
+        if (s.state === "working") sendParts(stream.flush());
+        void status(s);
+      });
+      const finished = Date.now();
+      // The last sentence only travels in the final message, which follows at once.
+      await sending;
       const msg = toAgentMsg(reply, env.id);
       hist.push({ role: "user", content: text }, { role: "assistant", content: msg.text });
       this.history.set(thread, hist.slice(-(this.o.historyTurns ?? 20) * 2));
       await this.send("msg.agent", msg, { agent: agentId, thread });
       await status({ state: "done" });
-      this.log(`${adapter.name} replied in ${((Date.now() - started) / 1000).toFixed(1)}s: ${msg.summary}`);
+      const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+      const steps = [
+        `phone to computer ${secs(arrived - env.ts)} (by the phone's clock)`,
+        ...(firstText ? [`first words ${secs(firstText - arrived)}`] : []),
+        `finished ${secs(finished - arrived)}`,
+        `sent ${secs(Date.now() - arrived)}`,
+      ];
+      this.log(`${adapter.name} replied in ${secs(finished - arrived)}: ${msg.summary}\n    timing: ${steps.join(", ")}${seq ? `, ${seq} early part${seq > 1 ? "s" : ""}` : ""}`);
     } catch (e) {
       const note = (e as Error).message;
       this.log(`${agentId} error: ${note}`);

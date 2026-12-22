@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
@@ -135,4 +135,10 @@ export function run(cmd: string, args: string[], o: { cwd?: string; timeoutMs?: 
       resolve({ code: code ?? -1, stdout, stderr });
     });
   });
+}
+
+/** Start a CLI that stays open and is talked to over stdin/stdout. No shell, same rules as run(). */
+export function start(cmd: string, args: string[], o: { cwd?: string } = {}): ChildProcessWithoutNullStreams {
+  const l = resolveLaunch(cmd, args);
+  return spawn(l.file, l.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
 }

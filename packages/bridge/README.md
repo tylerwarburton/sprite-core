@@ -63,7 +63,7 @@ Other ways to connect:
 
 | agent | id | auth | needs |
 |---|---|---|---|
-| Claude Code | `claude-code` | your plan | `claude` on PATH and signed in. Headless `claude -p`, one session per thread. |
+| Claude Code | `claude-code` | your plan | `claude` on PATH and signed in. Headless `claude -p`, one session per thread, kept running between messages (up to 3; all but the latest close after 30 quiet minutes) and started before the first message. Replies are sent sentence by sentence. |
 | ChatGPT | `chatgpt` | your plan | `npx opencoms link chatgpt`. Responses API, `store:false`, history sent each turn. `CHATGPT_MODEL` to pin a model. |
 | Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. `codex exec --json`, read-only sandbox. |
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |

@@ -28,12 +28,19 @@ describe.each([false, true])("protocol schema parity (e2e=%s)", (secure) => {
     const keys = generateKeyPair();
     const p = await createPair(relay.url, { secure, bridgePub: keys.pub });
     const crypto = new BodyCrypto(secure, p.pair, keys.priv);
-    const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: [new FakeAdapter("echo")] });
+    const talker = new FakeAdapter("talker");
+    talker.send = async (turn) => {
+      turn.onText?.("<<<very-happy>>>One. Two");
+      return "<<<very-happy>>>One. Two";
+    };
+    const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: [new FakeAdapter("echo"), talker] });
     await bridge.start();
     const device = await DeviceClient.claim(p.link, "phone");
     while (!crypto.ready) await new Promise((r) => setTimeout(r, 10));
     await device.agents();
     await device.chat("hello", "echo", { thread: "t1" });
+    await device.chat("hello", "talker");
+    expect(seen.map(({ env }) => env.type)).toContain("msg.agent.part");
     await device.send("thread.new", { agent: "echo" });
     await device.next((e) => e.type === "thread.new.result");
     await bridge.say("<<<very-happy>>>Done.");

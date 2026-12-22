@@ -55,22 +55,6 @@ describe("OpenAI-compatible adapters", () => {
 });
 
 describe("CLI adapters (fake runner)", () => {
-  it("Claude Code: parses JSON, resumes the session on the next turn", async () => {
-    const calls: string[][] = [];
-    const runner = (async (_cmd: string, args: string[]) => {
-      calls.push(args);
-      return { code: 0, stdout: JSON.stringify({ type: "result", result: "Done.", session_id: "s-1", is_error: false }), stderr: "" };
-    }) as any;
-    const a = new ClaudeCodeAdapter({ runner });
-    expect(await a.send(turn(), () => {})).toBe("Done.");
-    await a.send(turn({ text: "again" }), () => {});
-    expect(calls[0]).toEqual(["-p", "hi", "--output-format", "json", "--append-system-prompt", "SYS"]);
-    expect(calls[1]!.slice(-2)).toEqual(["--resume", "s-1"]);
-  });
-  it("Claude Code: reports failures", async () => {
-    const runner = (async () => ({ code: 1, stdout: JSON.stringify({ result: "Not logged in", is_error: true }), stderr: "" })) as any;
-    await expect(new ClaudeCodeAdapter({ runner }).send(turn(), () => {})).rejects.toThrow(/Not logged in/);
-  });
   it("Codex: reads the JSONL stream, reports work, resumes the thread", async () => {
     const calls: string[][] = [];
     const states: string[] = [];
