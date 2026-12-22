@@ -811,6 +811,29 @@
               "detail": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "usage": {
+                "type": "object",
+                "required": ["at", "limits"],
+                "properties": {
+                  "at": { "type": "integer" },
+                  "limits": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "object",
+                      "required": ["name"],
+                      "properties": {
+                        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+                        "state": { "enum": ["ok", "near", "reached"] },
+                        "usedPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+                        "used": { "type": "number", "minimum": 0 },
+                        "total": { "type": "number", "minimum": 0 },
+                        "resetsAt": { "type": "integer" }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

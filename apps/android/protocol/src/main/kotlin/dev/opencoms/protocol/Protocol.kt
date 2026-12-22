@@ -266,12 +266,32 @@ object SetupActions {
 @Serializable
 data class SetupDoBody(val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null)
 
+/** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
+@Serializable
+data class UsageLimit(
+    val name: String,
+    /** ok, near or reached */
+    val state: String? = null,
+    val usedPercent: Double? = null,
+    val used: Double? = null,
+    /** null when unlimited or not reported */
+    val total: Double? = null,
+    /** ms since 1970 */
+    val resetsAt: Long? = null,
+)
+
+/** [at]: when the vendor reported this, ms since 1970 */
+@Serializable
+data class VendorUsage(val at: Long, val limits: List<UsageLimit> = emptyList())
+
 @Serializable
 data class SetupVendorInfo(
     val id: String,
     /** linked, off, not_installed or unknown */
     val state: String,
     val detail: String? = null,
+    /** null when the vendor's own tool doesn't report it */
+    val usage: VendorUsage? = null,
 )
 
 @Serializable

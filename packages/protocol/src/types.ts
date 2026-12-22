@@ -196,6 +196,31 @@ export interface SetupJob {
   code?: string;
 }
 
+export const USAGE_STATES = ["ok", "near", "reached"] as const;
+export type UsageState = (typeof USAGE_STATES)[number];
+
+/** One allowance of a plan. Every number is the vendor's own: leave out what it doesn't report, never estimate. */
+export interface UsageLimit {
+  /** plain words, e.g. "5-hour limit" */
+  name: string;
+  state?: UsageState;
+  /** 0 to 100 */
+  usedPercent?: number;
+  used?: number;
+  /** left out when unlimited or not reported */
+  total?: number;
+  /** ms since 1970 */
+  resetsAt?: number;
+}
+
+export interface SetupVendorInfo {
+  id: SetupVendor;
+  state: SetupVendorState;
+  detail?: string;
+  /** absent when the vendor's own tool doesn't report it. `at`: when the vendor said so, ms since 1970 */
+  usage?: { at: number; limits: UsageLimit[] };
+}
+
 /** Answer to setup.get and setup.do, and sent again whenever something changes. */
 export interface SetupStateBody {
   /** random, new each time the bridge starts */
@@ -205,7 +230,7 @@ export interface SetupStateBody {
   bridgeVersion?: string;
   /** the computer's own name, so the person knows which one this is */
   computer?: string;
-  vendors: { id: SetupVendor; state: SetupVendorState; detail?: string }[];
+  vendors: SetupVendorInfo[];
   /** the link in progress, or how the last one ended */
   job?: SetupJob;
 }
