@@ -88,11 +88,15 @@ To get the latest changes later: `git pull` inside `repos\sprite-core`.
 
 ## 5. Let Claude reach the laptop
 
-In the Claude project, ask Claude to connect to the laptop. When the
-approval card appears, approve the folder
-`C:\Users\<you>\Desktop\AI\OpenComs`. That lets project threads read your
-files and run builds, adb and the bridge on the laptop through Remote
-Control, the same way they did on the PC.
+1. Install the Claude desktop app from https://claude.ai/download and sign in
+   with the same account as the PC. Leave it running.
+2. In the app: **Settings > Claude Code > Remote Control > Add folder**, and
+   pick `C:\Users\<you>\Desktop\AI\OpenComs`.
+3. In the Claude project, ask Claude to use the laptop and approve the card
+   that appears.
+
+From then on, project threads can run builds, adb and the bridge on the
+laptop the same way they do on the PC.
 
 ## 6. Get the latest APKs
 
@@ -159,12 +163,8 @@ The bridge uses the project's hosted relay by default. Both sides dial out
 to it, so there is nothing to open in Windows Firewall and no Cloudflare
 account needed.
 
-Without a clone, `npx opencoms` does the same. Until npm version 0.1.1 is
-published, add the relay yourself:
-
-```powershell
-npx opencoms --relay https://opencoms-relay.tylerw9954.workers.dev
-```
+Without a clone, `npx opencoms` does the same thing (npm version 0.1.1 or
+newer).
 
 ## 9. Relay deploys (only when you change the relay)
 
@@ -179,6 +179,24 @@ pnpm worker:deploy
 ```
 
 Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
+
+## Working from both the PC and the laptop
+
+- **Code:** both computers have their own clone. Before you start on one,
+  `git pull`. Before you switch away, commit and `git push` (or let Claude
+  open a PR). Never edit the same branch on both without pulling first.
+- **adb:** each computer pairs with the phone and watch once (step 7). After
+  that, `adb connect <ip:port>` is enough. The watch can only use one
+  computer's adb at a time, so disconnect on one (`adb disconnect`) before
+  connecting from the other. The watch's IP:port can change after a reboot.
+- **Watch over USB:** Wear OS watch chargers carry power only, no data, so
+  the watch always installs over Wi-Fi. The phone can use a USB cable
+  instead (turn on **USB debugging**, plug in, accept the prompt, then
+  `adb install -r opencoms-phone.apk`).
+- **Bridge:** the phone app is paired with one computer at a time. Scanning
+  the QR from the laptop's bridge replaces the PC's pairing, and scanning the
+  PC's QR again switches it back. Each computer keeps its own settings in
+  `%USERPROFILE%\.opencoms\`.
 
 ## Checklist
 
