@@ -1,20 +1,22 @@
 package dev.opencoms.wear
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -32,9 +34,9 @@ class WatchScreenshotTest {
     private val hub get() = ApplicationProvider.getApplicationContext<WatchApp>().hub
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> force(field: String, value: T) {
-        val f = hub.javaClass.getDeclaredField(field).apply { isAccessible = true }
-        (f.get(hub) as MutableStateFlow<T>).value = value
+    private fun <T> force(field: String, value: T, owner: Any = hub) {
+        val f = owner.javaClass.getDeclaredField(field).apply { isAccessible = true }
+        (f.get(owner) as MutableStateFlow<T>).value = value
     }
 
     @Before fun freeze() {
@@ -43,43 +45,80 @@ class WatchScreenshotTest {
         force("_phone", PhoneLink.CONNECTED)
     }
 
-    private fun answered() = force("_states", mapOf(
-        "pc:claude" to AgentState(last = Emotions.reply("<<<happy>>> Two things left today: a dentist visit at 3, and dinner with Sam at 7.")),
-    ))
+    private val r = Emotions.reply("<<<happy>>> Two things left today: a dentist visit at 3, and dinner with Sam at 7.")
+    private var listening by mutableStateOf(false)
+    private var heard by mutableStateOf<String?>(null)
+    private val events = mutableListOf<String>()
 
-    private fun show(listening: Boolean = false, heard: String? = null) {
+    private fun claude(st: AgentState) { force("_states", mapOf("pc:claude" to st)); settle() }
+
+    private fun show() {
         rule.setContent {
             MaterialTheme {
-                WatchScreen(hub, null, listening, heard, 0.5f, onPageAgent = {}, onPressStart = {}, onPressEnd = {}, onQuick = { _, _ -> })
+                WatchScreen(
+                    hub, null, listening, heard, 0.5f, onPageAgent = {},
+                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" },
+                )
             }
         }
         settle()
     }
 
-    private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
+    private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(300); rule.waitForIdle() } }
     private fun next() { rule.onRoot().performTouchInput { swipeLeft(durationMillis = 100) }; settle() }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/watch-$name.png")
+    private fun sees(text: String) = rule.onNodeWithText(text).assertIsDisplayed()
 
-    @Test fun pages() {
-        show(); shot("1-ready")
-        next(); shot("2-next")
-        next(); shot("5-last")
-        // settings is the last page, and the only one with the version
-        rule.onNodeWithText("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}").assertIsDisplayed()
-        rule.onNodeWithText("Phone connected").assertIsDisplayed()
+    /** Logo, then your words, then the answer, then the logo again. */
+    private fun conversation(prefix: String) {
+        show(); sees("Press and hold to talk"); shot("${prefix}1-logo")
+        listening = true; settle(); sees("Let go to send")
+        heard = "What's left on my calendar today?"; settle(); sees(heard!!); shot("${prefix}2-you")
+        listening = false; heard = null
+        claude(AgentState(status = "Thinking…", thinking = true))
+        sees("What's left on my calendar today?"); sees("Thinking…"); shot("${prefix}3-thinking")
+        claude(AgentState(last = r)); sees(r.text); shot("${prefix}4-reply")
+        rule.mainClock.advanceTimeBy(30_000); settle()
+        rule.onNodeWithText(r.text).assertDoesNotExist()
     }
 
-    @Test fun reply() { answered(); show(); shot("3-reply") }
+    @Test fun talk() = conversation("")
 
-    @Test fun quickReplies() {
-        show()
-        rule.onAllNodes(hasClickAction()).onFirst().performClick(); settle()
-        rule.onNodeWithText("Tell me a joke").assertIsDisplayed(); shot("6-quick")
-    }
-
-    /** 40 mm watch: the longest reply still leaves the talk button on screen. */
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
-    @Test fun smallWatch() { answered(); show(); shot("7-small") ; rule.onNodeWithContentDescription("Hold to talk").assertIsDisplayed() }
+    @Test fun talkOnSmallWatch() = conversation("small-")
 
-    @Test fun listening() { show(listening = true, heard = "What's left on my calendar today?"); shot("4-listening") }
+    /** The words stay up for as long as they're being spoken. */
+    @Test fun replyStaysWhileSpoken() {
+        show()
+        claude(AgentState(last = r))
+        force("_playing", Speaker.Playing(Cast.byId("pc:claude").id, "talking", 0), hub.speaker); settle()
+        rule.mainClock.advanceTimeBy(60_000); settle()
+        sees(r.text)
+        force<Speaker.Playing?>("_playing", null, hub.speaker); settle()
+        rule.mainClock.advanceTimeBy(30_000); settle()
+        rule.onNodeWithText(r.text).assertDoesNotExist()
+    }
+
+    @Test fun problem() {
+        show()
+        claude(AgentState(status = "Can't reach your phone. Is Bluetooth on?", mood = "sad"))
+        sees("Can't reach your phone. Is Bluetooth on?"); shot("5-problem")
+    }
+
+    @Test fun settingsIsLast() {
+        show(); next(); shot("6-next-ai"); next(); shot("7-settings")
+        // the only page with the version
+        sees("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}"); sees("Phone connected")
+    }
+
+    @Test fun holdTalksAndSwipeDoesNot() {
+        show(); next()
+        assertEquals(emptyList<String>(), events)
+        rule.onRoot().performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals(listOf("start pc:chatgpt"), events)
+        rule.onRoot().performTouchInput { moveBy(Offset(-60f, 0f)); up() }
+        settle()
+        assertEquals(listOf("start pc:chatgpt", "end pc:chatgpt"), events)
+    }
 }

@@ -13,15 +13,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,28 +43,17 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import kotlinx.coroutines.launch
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
-import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
-import dev.opencoms.protocol.Character
 
 class WatchActivity : ComponentActivity() {
     private val hub get() = (application as WatchApp).hub
@@ -114,7 +100,6 @@ class WatchActivity : ComponentActivity() {
                     onPageAgent = { currentAgent = it },
                     onPressStart = ::startTalking,
                     onPressEnd = ::stopTalking,
-                    onQuick = { agent, text -> hub.sendText(agent, text) },
                 )
             }
         }
@@ -180,7 +165,7 @@ class WatchActivity : ComponentActivity() {
         if (held < 350) {
             voice.cancel()
             listening.value = false
-            hub.hint(agent, "Hold the button while you talk")
+            hub.hint(agent, "Keep holding while you talk")
             return
         }
         voice.stop()
@@ -193,7 +178,7 @@ class WatchActivity : ComponentActivity() {
         try {
             systemVoice.launch(i)
         } catch (e: Exception) {
-            hub.hint(currentAgent, "No voice input on this watch. Tap the face for quick replies.")
+            hub.hint(currentAgent, "No voice input on this watch. Type in the phone app instead.")
         }
     }
 
@@ -202,8 +187,6 @@ class WatchActivity : ComponentActivity() {
         const val EXTRA_PLAY = "play"
     }
 }
-
-private val QUICK = listOf("Hi!", "Tell me a joke", "What time is it?", "Who are you?")
 
 @Composable
 fun WatchScreen(
@@ -215,7 +198,6 @@ fun WatchScreen(
     onPageAgent: (String) -> Unit,
     onPressStart: (String) -> Unit,
     onPressEnd: (String) -> Unit,
-    onQuick: (String, String) -> Unit,
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
@@ -272,121 +254,34 @@ fun WatchScreen(
                 SettingsPage(phone, onCheck = { hub.refreshPhone() })
                 return@HorizontalPager
             }
-            val c = Cast.byId(contact.id)
-            val st = states[c.id] ?: AgentState()
-            val isCurrent = page == pager.currentPage
+            val st = states[contact.id] ?: AgentState()
+            val current = page == pager.currentPage
+            // The speaker reports its character's id, which AIs without their own character share.
+            val speaking = playing?.takeIf { it.agent == contact.id || (current && it.agent == Cast.byId(contact.id).id) }
             val emotion: String = when {
-                playing?.agent == c.id -> playing?.emotion ?: "talking"
-                isCurrent && listening -> "listening"
-                st.mood != null -> st.mood
+                speaking != null -> speaking.emotion ?: "talking"
+                current && listening -> "listening"
                 st.thinking -> "thinking"
+                st.mood != null -> st.mood
                 else -> "idle"
             }
-            val line: String = when {
-                st.status != null && st.last == null -> st.status
-                st.thinking -> st.status ?: "Thinking…"
-                st.last != null -> st.last.summary
-                contact.isDemo && phone == PhoneLink.NONE -> "Phone not connected"
-                contact.isDemo -> "Add your AIs in the phone app"
-                else -> "Hold to talk"
-            }
-            CharacterPage(
-                c, contact, emotion, line, st,
-                onPressStart = { onPressStart(c.id) },
-                onPressEnd = { onPressEnd(c.id) },
-                onReplay = { hub.play(c.id) },
-                onQuick = { onQuick(c.id, it) },
+            TalkPage(
+                contact, st, emotion, speaking,
+                listening = current && listening, heard = heard, level = level,
+                onPressStart = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onPressStart(contact.id)
+                },
+                onPressEnd = { onPressEnd(contact.id) },
+                // tap = hear the last answer again, or stop it
+                onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
             )
         }
         PageDots(pager.currentPage, contacts.size + 1)
-        if (listening) {
-            val cur = contacts.getOrNull(pager.currentPage)
-            val accent = Color(Brands.of(cur?.kind, cur?.name).accent)
-            ListeningOverlay(heard, level, accent)
-        }
     }
 }
 
 private const val ROTARY_STEP = 48f
-private val Muted = Color(0xFF8B95A5)
-
-/** Full-screen while holding: your words appear live, release sends. */
-@Composable
-private fun ListeningOverlay(heard: String?, level: Float, accent: Color) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f)), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2
-            drawCircle(accent.copy(alpha = 0.35f + 0.5f * level), radius = r - 4f, style = Stroke(6f + 10f * level))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 26.dp)) {
-            Text(
-                heard ?: "Listening…",
-                color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
-                maxLines = 5, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("Let go to send", color = accent, fontSize = 13.sp)
-        }
-    }
-}
-
-@Composable
-private fun CharacterPage(
-    c: Character,
-    contact: Contact,
-    emotion: String,
-    line: String,
-    st: AgentState,
-    onPressStart: () -> Unit,
-    onPressEnd: () -> Unit,
-    onReplay: () -> Unit,
-    onQuick: (String) -> Unit,
-) {
-    var showQuick by remember { mutableStateOf(false) }
-    val brand = Brands.of(contact.kind, contact.name)
-    val accent = Color(brand.accent)
-    // Before the first message the logo leads; after that the words do.
-    val talkingAbout = st.last != null || st.status != null || st.thinking
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = maxHeight
-        Column(
-            Modifier.fillMaxSize().padding(top = d * 0.05f, bottom = d * 0.075f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AiBadge(
-                brand, emotion,
-                Modifier.size(d * if (talkingAbout) 0.27f else 0.42f).clip(CircleShape).clickable(onClickLabel = "Quick replies") { showQuick = true },
-            )
-            if (!talkingAbout) Text(contact.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Box(Modifier.weight(1f).fillMaxWidth(if (talkingAbout) 0.84f else 0.7f), contentAlignment = Alignment.Center) {
-                Text(
-                    line, color = if (talkingAbout) Color.White else Muted, fontSize = if (talkingAbout) 14.sp else 13.sp, lineHeight = 18.sp,
-                    textAlign = TextAlign.Center, maxLines = if (talkingAbout) 4 else 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = st.last != null, onClickLabel = "Play again", onClick = onReplay),
-                )
-            }
-            TalkButton(accent, d * 0.22f, onPressStart, onPressEnd)
-        }
-        if (showQuick) QuickReplies(accent, onClose = { showQuick = false }) { showQuick = false; onQuick(it) }
-    }
-}
-
-/** Tap the logo: one-tap messages over a dark screen; tap beside them to close. */
-@Composable
-private fun QuickReplies(accent: Color, onClose: () -> Unit, onPick: (String) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable(onClickLabel = "Close", onClick = onClose),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-    ) {
-        QUICK.forEach { q ->
-            Text(
-                q, color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(0.66f).clip(CircleShape).background(accent.copy(alpha = 0.28f)).clickable { onPick(q) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
 
 /** Last page: is the phone there, and which version is this. */
 @Composable
@@ -413,33 +308,6 @@ private fun SettingsPage(phone: PhoneLink, onCheck: () -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         Text("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}", color = Muted, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun TalkButton(accent: Color, size: Dp, onPressStart: () -> Unit, onPressEnd: () -> Unit) {
-    Box(
-        Modifier.size(size)
-            .clip(CircleShape)
-            .background(accent)
-            .semantics { contentDescription = "Hold to talk" }
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    onPressStart()
-                    tryAwaitRelease()
-                    onPressEnd()
-                })
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val ink = Color(0xFF0E1116)
-        Canvas(Modifier.size(size * 0.48f)) {
-            val w = this.size.width
-            drawRoundRect(ink, Offset(w * 0.35f, w * 0.05f), Size(w * 0.3f, w * 0.5f), CornerRadius(w * 0.15f))
-            drawArc(ink, 0f, 180f, false, Offset(w * 0.22f, w * 0.25f), Size(w * 0.56f, w * 0.45f), style = Stroke(w * 0.08f, cap = StrokeCap.Round))
-            drawLine(ink, Offset(w * 0.5f, w * 0.7f), Offset(w * 0.5f, w * 0.88f), w * 0.08f, StrokeCap.Round)
-            drawLine(ink, Offset(w * 0.35f, w * 0.9f), Offset(w * 0.65f, w * 0.9f), w * 0.08f, StrokeCap.Round)
-        }
     }
 }
 
