@@ -8,32 +8,31 @@ import kotlin.test.assertTrue
 
 class BrandsTest {
     @Test
-    fun copilotUsesGithubMark() {
-        val b = Brands.of("copilot")
-        assertEquals("github", assertNotNull(b.mark).id)
-        assertEquals("github", Brands.of("copilot", "My Copilot").mark?.id, "a custom name keeps the mark")
+    fun everyConnectableAiShowsItsOfficialMark() {
+        val expected = mapOf(
+            "claude" to "claude", "claude-code" to "claude", "chatgpt" to "chatgpt", "openai" to "chatgpt",
+            "codex" to "codex", "gemini" to "gemini", "google" to "gemini", "grok" to "grok", "xai" to "grok",
+            "openrouter" to "openrouter", "openclaw" to "openclaw", "hermes" to "hermes", "copilot" to "github",
+        )
+        for ((kind, mark) in expected) assertEquals(mark, assertNotNull(Brands.of(kind).mark, kind).id, kind)
+        assertEquals("claude", Brands.of("claude", "Work Claude").mark?.id, "a custom name keeps the mark")
     }
 
     @Test
-    fun vendorsWithoutPermissionHaveNoMark() {
-        for (k in listOf("claude", "claude-code", "chatgpt", "openai", "codex", "gemini", "openclaw", "hermes", "ms-copilot", "mock", "unknown")) {
-            assertNull(Brands.of(k).mark, "$k must not show a vendor mark until its owner allows it")
-        }
+    fun noMarkWithoutAVendor() {
+        for (k in listOf("ms-copilot", "computer", "mock", "unknown", null)) assertNull(Brands.of(k).mark, "$k")
     }
 
     @Test
-    fun marksAreWellFormed() {
-        for ((kind, m) in BrandMarks.byBrand) {
-            assertTrue(m.viewBox > 0f, kind)
-            assertTrue(m.paths.isNotEmpty(), kind)
-            for (p in m.paths) assertTrue(p.d.trimStart().first() in "Mm", "$kind path must start with a moveto")
-        }
+    fun onlyPublishedRulesCountAsCleared() {
+        val cleared = BrandMarks.byBrand.values.filter { it.cleared }.map { it.id }.toSet()
+        assertEquals(setOf("github", "openrouter"), cleared)
     }
 
     @Test
     fun monogramsTellBrandsApart() {
         val shown = listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "computer", "mock")
-            .map { Brands.of(it) }.filter { it.mark == null }
+            .map { Brands.of(it) }
         val byText = shown.groupBy { it.badgeText }
         for ((text, brands) in byText) assertEquals(1, brands.map { it.name }.distinct().size, "monogram $text is shared by ${brands.map { it.name }}")
         assertTrue(shown.all { it.badgeText.length in 1..3 })

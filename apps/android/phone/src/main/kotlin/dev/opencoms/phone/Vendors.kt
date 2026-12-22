@@ -24,8 +24,7 @@ enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOO
 
 /**
  * An AI provider the user can connect. Names say which service a connection
- * talks to; the badge shows the vendor's official mark only where the vendor
- * allows it (characters/logos/), otherwise our own monogram.
+ * talks to; the badge shows the vendor's official logo (characters/logos/).
  */
 data class Vendor(
     val id: String,
