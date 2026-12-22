@@ -1,0 +1,13 @@
+hermes-wing.svg
+  url:  https://web-assets.nousresearch.com/marketing/85481123a8635745ce7f0f02c7e3254fbeccfc29/assets/hermes-landing/teams/hermes-wing.svg
+  page: https://hermesagent.com
+hermes-agent-badge.svg
+  url:  https://web-assets.nousresearch.com/marketing/85481123a8635745ce7f0f02c7e3254fbeccfc29/assets/hermes-landing/hermes-agent-badge.svg
+  page: https://hermesagent.com
+icon-master.svg
+  url:  https://raw.githubusercontent.com/NousResearch/hermes-agent/9d3cb1c5457a64e1937f6db1ff4f3cdf6dd0c092/assets/icon-master.svg
+  page: https://github.com/NousResearch/hermes-agent/tree/main/assets
+icon-master-dark.svg
+  url:  https://raw.githubusercontent.com/NousResearch/hermes-agent/9d3cb1c5457a64e1937f6db1ff4f3cdf6dd0c092/assets/icon-master-dark.svg
+  page: https://github.com/NousResearch/hermes-agent/tree/main/assets
+(hermes-agent-badge.svg is not included in this repo: 1.95 MB)

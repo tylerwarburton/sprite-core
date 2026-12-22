@@ -1,0 +1,12 @@
+openclaw-mascot.svg
+  url:  https://openclaw.ai/brand/openclaw-mascot.svg
+  page: https://openclaw.ai
+openclaw-horizontal-dark-text.svg
+  url:  https://openclaw.ai/brand/openclaw-horizontal-dark-text.svg
+  page: https://openclaw.ai
+openclaw-horizontal-light-text.svg
+  url:  https://openclaw.ai/brand/openclaw-horizontal-light-text.svg
+  page: https://openclaw.ai
+favicon.svg
+  url:  https://openclaw.ai/favicon.svg
+  page: https://openclaw.ai
