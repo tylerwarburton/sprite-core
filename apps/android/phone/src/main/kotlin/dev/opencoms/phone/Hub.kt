@@ -221,7 +221,7 @@ class Hub(private val context: Context) {
                     scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode) }
                 } else {
                     upd.speak.forEach { sp ->
-                        tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0)
+                        tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0, agent = character)
                     }
                 }
             }
@@ -237,8 +237,8 @@ class Hub(private val context: Context) {
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
                     p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
-                    tail == body.text -> tts.speak(body, Cast.byId(character))
-                    tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true)
+                    tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
+                    tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
             }
             Types.ASK -> {
@@ -344,7 +344,7 @@ class Hub(private val context: Context) {
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
             addItem(ChatItem(out.id, agentId, false, body.text, "phone", reply = body))
             _busy.update { it - agentId }
-            if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId))
+            if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId), agent = agentId)
         }
     }
 

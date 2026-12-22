@@ -9,21 +9,29 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 
 /**
- * Hold-to-talk speech recognition on the watch. Uses the on-device recognizer
- * when the watch has one; WatchActivity falls back to the system voice input
- * screen when it doesn't.
+ * Hold-to-talk speech recognition. When the phone has a speech service linked,
+ * the watch only records and the phone listens ([PhoneListener]). Otherwise the
+ * on-device recognizer is used; WatchActivity falls back to the system voice
+ * input screen when the watch has none.
  */
 class VoiceInput(
     private val context: Context,
     private val onPartial: (String) -> Unit,
     private val onFinal: (String?) -> Unit,
     private val onLevel: (Float) -> Unit,
+    /** the contact being talked to, so the phone can use that AI's own speech service */
+    private val agent: () -> String = { "" },
 ) {
-    val available: Boolean = try {
+    private val phone = PhoneVoice.get(context)
+    private var viaPhone: PhoneListener? = null
+
+    private val onWatch: Boolean = try {
         SpeechRecognizer.isRecognitionAvailable(context)
     } catch (e: Exception) {
         false
     }
+
+    val available: Boolean get() = phone.flags.stt || onWatch
 
     private var recognizer: SpeechRecognizer? = null
     private var lastPartial: String? = null
@@ -33,6 +41,10 @@ class VoiceInput(
         cancel()
         finished = false
         lastPartial = null
+        if (phone.flags.stt) {
+            viaPhone = PhoneListener(context, agent(), onPartial, ::finish, onLevel).also { it.start() }
+            return
+        }
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -66,10 +78,13 @@ class VoiceInput(
 
     /** Released the button: stop and deliver what we heard. */
     fun stop() {
+        viaPhone?.stop()
         recognizer?.stopListening()
     }
 
     fun cancel() {
+        viaPhone?.cancel()
+        viaPhone = null
         recognizer?.destroy()
         recognizer = null
     }
@@ -78,6 +93,7 @@ class VoiceInput(
         if (finished) return
         finished = true
         onFinal(text)
+        viaPhone = null
         recognizer?.destroy()
         recognizer = null
     }

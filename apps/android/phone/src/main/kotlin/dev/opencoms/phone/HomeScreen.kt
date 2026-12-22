@@ -143,7 +143,7 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
                 contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
             ) {
                 items(thread, key = { it.id }) { item ->
-                    Bubble(item, accent) { item.reply?.let { hub.tts.speak(it, character) } }
+                    Bubble(item, accent) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                 }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
             }
@@ -254,7 +254,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onWatch: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -264,6 +264,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         Spacer(Modifier.height(12.dp))
         CardGroup {
             ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
+        }
+        Spacer(Modifier.height(12.dp))
+        CardGroup {
+            ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) VendorGroup("Connected", on, true, onSetup)
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)

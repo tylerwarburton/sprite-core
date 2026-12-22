@@ -210,7 +210,7 @@ class WatchHub(private val context: Context) {
                 if (foreground) {
                     if (part.seq == 0) _replies.tryEmit(agent)
                     upd.speak.forEach { sp ->
-                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0)
+                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0, agent = agent)
                     }
                 }
             }
@@ -241,8 +241,8 @@ class WatchHub(private val context: Context) {
         if (foreground) {
             if (!streamed) _replies.tryEmit(agent)
             when {
-                !streamed -> speaker.speak(body, Cast.byId(agent))
-                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true)
+                !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
+                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true, agent = agent)
             }
         } else {
             notify(agent, body)
@@ -253,7 +253,7 @@ class WatchHub(private val context: Context) {
 
     fun play(agent: String) {
         val body = _states.value[agent]?.last ?: return
-        speaker.speak(body, Cast.byId(agent))
+        speaker.speak(body, Cast.byId(agent), agent = agent)
     }
 
     private fun buzz() {

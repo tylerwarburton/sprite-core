@@ -1,0 +1,89 @@
+package dev.opencoms.phone
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.AgentInfo
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h960dp-xhdpi")
+class VoiceScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private val app get() = ApplicationProvider.getApplicationContext<OpenComsApp>()
+    private val hub get() = app.hub
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> force(owner: Any, field: String, value: T) {
+        val f = owner.javaClass.getDeclaredField(field).apply { isAccessible = true }
+        (f.get(owner) as MutableStateFlow<T>).value = value
+    }
+
+    private fun voices(s: VoiceSettings) = force(VoiceCenter.get(app), "_settings", s)
+
+    @Before fun setUp() {
+        rule.mainClock.autoAdvance = false
+        force(hub.relay, "_state", RelayState.ONLINE)
+        force(hub, "_onboarded", true)
+        force(hub, "_agents", listOf(
+            AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
+        ))
+        voices(VoiceSettings())
+    }
+
+    @After fun reset() = voices(VoiceSettings())
+
+    private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
+    private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performScrollTo().performClick(); settle() }
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
+
+    private fun open() {
+        rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }
+        settle()
+        rule.onNodeWithContentDescription("Settings", substring = true).performClick(); settle()
+        tap("Voice")
+    }
+
+    @Test fun nothingLinked() {
+        open(); shot("20-voice-empty")
+        rule.onAllNodesWithText("Phone's built-in voice").onFirst().assertExists()
+        tap("ElevenLabs"); shot("21-voice-link-elevenlabs")
+        rule.onNodeWithText("Link ElevenLabs").assertExists()
+    }
+
+    @Test fun ownVoiceAndBorrowedVoice() {
+        voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
+        open(); shot("22-voice-linked")
+        rule.onNodeWithText("Marin · ChatGPT").assertExists()
+        rule.onNodeWithText("Cedar · ChatGPT").assertExists()
+        tap("Claude"); shot("23-voice-pick")
+        rule.onNodeWithText("Claude's voice").assertExists()
+    }
+
+    @Test fun elevenLabsForEveryone() {
+        voices(VoiceSettings(
+            keys = mapOf("chatgpt" to "sk-test", "elevenlabs" to "sk_test"), elevenOn = true,
+            elevenVoices = listOf(ElevenVoice("a", "Darian", "Laid-back"), ElevenVoice("b", "Talia", "Warm")),
+        ))
+        open(); shot("24-voice-elevenlabs-on")
+        rule.onNodeWithText("Darian · ElevenLabs").assertExists()
+        rule.onNodeWithText("Talia · ElevenLabs").assertExists()
+    }
+}
