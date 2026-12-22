@@ -42,6 +42,8 @@ export interface LinkOptions {
   token: string;
   onEnvelope: (env: Envelope) => Promise<void> | void;
   onState?: (s: "open" | "closed") => void;
+  /** how often to check that the connection is still alive */
+  pingMs?: number;
   log?: (m: string) => void;
 }
 
@@ -55,6 +57,7 @@ export class RelayLink {
   private closed = false;
   private backoff = 500;
   private seen = new Set<string>();
+  private handling = new Set<string>();
   constructor(private o: LinkOptions) {}
 
   setOnState(fn: (s: "open" | "closed") => void) {
@@ -71,6 +74,16 @@ export class RelayLink {
       const ws = new WebSocket(url);
       this.ws = ws;
       let opened = false;
+      // A connection can die without a close (sleep, Wi-Fi change). Without this
+      // check the bridge would sit on it and miss messages.
+      let alive = true;
+      const ping = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (!alive) return ws.terminate();
+        alive = false;
+        ws.ping();
+      }, this.o.pingMs ?? 30_000);
+      ws.on("pong", () => (alive = true));
       ws.on("open", () => {
         opened = true;
         this.backoff = 500;
@@ -79,6 +92,7 @@ export class RelayLink {
       });
       ws.on("message", (data) => void this.onFrame(String(data)));
       ws.on("close", (code) => {
+        clearInterval(ping);
         this.o.onState?.("closed");
         if (code === 4001) this.closed = true; // unlinked
         if (this.closed) return resolve();
@@ -103,11 +117,15 @@ export class RelayLink {
     }
     const env = m as Envelope;
     if (this.seen.has(env.id)) return this.ack([env.id]);
+    // After a reconnect the relay sends unacked envelopes again; don't run one twice.
+    if (this.handling.has(env.id)) return;
+    this.handling.add(env.id);
     try {
       await this.o.onEnvelope(env);
     } catch (e) {
       this.o.log?.(`handler error for ${env.type}: ${(e as Error).message}`);
     }
+    this.handling.delete(env.id);
     this.seen.add(env.id);
     if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-1000));
     this.ack([env.id]);

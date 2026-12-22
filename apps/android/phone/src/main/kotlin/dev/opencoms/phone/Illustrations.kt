@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.min
 
 /** Small looping drawings that show each setup step instead of explaining it. */
-enum class Scene { TERMINAL, SIGN_IN, SCAN, KEY, PASTE, WATCH, DONE }
+enum class Scene { TERMINAL, SIGN_IN, SCAN, KEY, PASTE, DONE }
 
 private val Line = Color(0xFF3A4250)
 private val Screen = Color(0xFF0B0E13)
@@ -38,7 +38,6 @@ fun Illustration(scene: Scene, accent: Color, modifier: Modifier = Modifier) {
             Scene.SCAN -> scan(p, accent)
             Scene.KEY -> key(p, accent)
             Scene.PASTE -> paste(p, blink, accent)
-            Scene.WATCH -> watch(p, accent)
             Scene.DONE -> done(p, accent)
         }
     }
@@ -180,19 +179,6 @@ private fun DrawScope.paste(p: Float, blink: Float, accent: Color) {
         checkMark(c, u * 0.065f * k, Color.White)
     }
     drawRoundRect(accent, Offset(x + w * 0.3f, y + h + u * 0.14f), Size(w * 0.4f, u * 0.14f), CornerRadius(u * 0.07f))
-}
-
-private fun DrawScope.watch(p: Float, accent: Color) {
-    val u = unit()
-    val c = Offset(size.width / 2, size.height / 2)
-    val r = u * 0.36f
-    drawRoundRect(Line, Offset(c.x - r * 0.55f, c.y - r * 1.55f), Size(r * 1.1f, r * 3.1f), CornerRadius(r * 0.3f))
-    drawCircle(Line, r * 1.08f, c)
-    drawCircle(Screen, r, c)
-    // pulsing talk ring
-    val k = p
-    drawCircle(accent.copy(alpha = (1f - k) * 0.8f), r * (0.45f + 0.5f * k), c, style = Stroke(u * 0.02f))
-    drawCircle(accent, r * 0.32f, c)
 }
 
 private fun DrawScope.done(p: Float, accent: Color) {

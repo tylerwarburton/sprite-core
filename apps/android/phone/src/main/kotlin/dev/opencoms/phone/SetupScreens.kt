@@ -1,0 +1,531 @@
+package dev.opencoms.phone
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Brands
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// ---------------------------------------------------------------- onboarding
+
+private val allLogos = listOf("claude", "chatgpt", "gemini", "grok")
+
+/** A watch with the AIs' logos taking turns on its face. */
+@Composable
+private fun WatchHero(kinds: List<String>, size: Dp) {
+    var i by remember(kinds) { mutableIntStateOf(0) }
+    LaunchedEffect(kinds) {
+        while (kinds.size > 1) {
+            delay(2200)
+            i = (i + 1) % kinds.size
+        }
+    }
+    Box(Modifier.size(size * 0.9f, size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = this.size.height * 0.33f
+            val c = Offset(this.size.width / 2, this.size.height / 2)
+            // strap, side button, case, face
+            drawRoundRect(Card, Offset(c.x - r * 0.62f, 0f), Size(r * 1.24f, this.size.height), CornerRadius(r * 0.3f))
+            drawRoundRect(Color(0xFF4A5464), Offset(c.x + r * 0.98f, c.y - r * 0.2f), Size(r * 0.17f, r * 0.4f), CornerRadius(r * 0.06f))
+            drawCircle(Color(0xFF39424F), r * 1.07f, c)
+            drawCircle(Color(0xFF07090C), r * 0.97f, c)
+        }
+        Crossfade(kinds.getOrNull(i) ?: "claude", animationSpec = tween(500), label = "logo") { AiBadge(Brands.of(it), "listening", Modifier.size(size * 0.54f)) }
+    }
+}
+
+@Composable
+internal fun WelcomeScreen(onStart: () -> Unit) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
+        WatchHero(allLogos, 260.dp)
+        Spacer(Modifier.height(36.dp))
+        Text("OpenComs", color = Ink, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Text("Your AI, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.weight(1f))
+        BigButton("Get started", onClick = onStart)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+internal fun PickScreen(hub: Hub, onBack: () -> Unit, onNext: () -> Unit) {
+    var sel by remember { mutableStateOf(hub.picked.value) }
+    Page(onBack, bottom = {
+        BigButton("Continue", enabled = sel.isNotEmpty()) {
+            hub.setPicked(sel)
+            onNext()
+        }
+    }) {
+        Progress(0, 3)
+        Heading("Which AIs do you use?")
+        Spacer(Modifier.height(20.dp))
+        CardGroup {
+            Vendors.all.forEachIndexed { i, v ->
+                val on = v.id in sel
+                if (i > 0) RowDivider()
+                VendorItem(v, onClick = { sel = if (on) sel - v.id else sel + v.id }, highlight = if (on) Brand else null) { Tick(on) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VendorItem(v: Vendor, onClick: () -> Unit, highlight: Color? = null, trailing: @Composable () -> Unit) {
+    ListRow(v.name, onClick = onClick, highlight = highlight, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { trailing() }
+}
+
+@Composable
+internal fun FirstScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onSkip: () -> Unit) {
+    val picked by hub.picked.collectAsStateWithLifecycle()
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val list = Vendors.all.filter { it.id in picked && it.style != ApiStyle.SOON }
+    val done = remember(conns, agents, relayState, picked) { list.filter { hub.isConnected(it.id) }.map { it.id }.toSet() }
+    Page(onBack, bottom = {
+        if (done.isNotEmpty()) BigButton("Next: your watch", onClick = onSkip) else QuietButton("Skip to my watch", onClick = onSkip)
+    }) {
+        Progress(1, 3)
+        Heading(if (done.isNotEmpty()) "Set up the next one" else "Which one first?")
+        Spacer(Modifier.height(20.dp))
+        CardGroup {
+            list.forEachIndexed { i, v ->
+                if (i > 0) RowDivider()
+                VendorItem(v, onClick = { onSetup(v.id) }) {
+                    if (v.id in done) Icon(Glyph.CHECK, Good, 18.dp) else Icon(Glyph.NEXT, Muted, 18.dp)
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- setting up one AI
+
+@Composable
+internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
+    if (v.style == ApiStyle.COMPUTER) return ComputerSetup(hub, v, onBack, onDone)
+    if (v.style == ApiStyle.SOON) return NotAvailable(v, onBack)
+    // Subscription first (recommended), API key as the fallback.
+    var mode by rememberSaveable(v.id) { mutableStateOf(if (v.plans != null) "choose" else "key") }
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val sub = remember(agents, relayState) { hub.subscriptionAgent(v.id) }
+    val keyConn = conns.firstOrNull { it.vendor == v.id }
+    when {
+        sub != null -> Connected(v, "Your ${v.name} plan", "Unlink my computer", onBack, onDone) { hub.unpair() }
+        keyConn != null && mode != "sub" -> Connected(v, "API key", "Disconnect", onBack, onDone) { hub.disconnect(v.id) }
+        mode == "choose" -> Page(onBack, bottom = { QuietButton("Skip for now", onClick = onDone) }) {
+            VendorHeader(v, 112.dp)
+            Heading("Connect ${v.name}")
+            Spacer(Modifier.height(28.dp))
+            OptionCard("Use my ${v.name} plan", v.plans, recommended = true) { mode = "sub" }
+            if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
+                Spacer(Modifier.height(12.dp))
+                OptionCard("Use an API key", "Billed separately") { mode = "key" }
+            }
+        }
+        mode == "sub" -> SubscriptionSetup(hub, v, onBack = { mode = "choose" })
+        else -> KeySetup(hub, v, onBack = if (v.plans != null) ({ mode = "choose" }) else onBack)
+    }
+}
+
+@Composable
+private fun VendorHeader(v: Vendor, size: Dp) {
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        AiBadge(Brands.of(v.id, v.name), "idle", Modifier.size(size))
+    }
+}
+
+private fun accentOf(v: Vendor) = Color(Brands.of(v.id, v.name).accent)
+
+@Composable
+private fun Picture(scene: Scene, v: Vendor) {
+    Illustration(scene, accentOf(v), Modifier.fillMaxWidth().height(232.dp).clip(RoundedCornerShape(24.dp)).background(Card).padding(28.dp))
+}
+
+/** One step: whose setup this is, how far along, a looping drawing, a short title, the controls. */
+@Composable
+private fun Step(
+    v: Vendor, scene: Scene, index: Int, total: Int, title: String, hint: String? = null, onBack: () -> Unit,
+    bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit = {},
+) {
+    BackHandler(onBack = onBack)
+    Page(onBack, bottom) {
+        VendorHeader(v, 64.dp)
+        Progress(index, total, accentOf(v))
+        Spacer(Modifier.height(8.dp))
+        Picture(scene, v)
+        Spacer(Modifier.height(24.dp))
+        Heading(title, hint)
+        Spacer(Modifier.height(20.dp))
+        content()
+    }
+}
+
+@Composable
+private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, onDisconnect: () -> Unit) {
+    Page(onBack, bottom = {
+        BigButton("Done", onClick = onDone)
+        Spacer(Modifier.height(4.dp))
+        QuietButton(unlink, Bad, onDisconnect)
+    }) {
+        VendorHeader(v, 64.dp)
+        Spacer(Modifier.height(16.dp))
+        Picture(Scene.DONE, v)
+        Spacer(Modifier.height(24.dp))
+        Heading("${v.name} connected", how)
+    }
+}
+
+@Composable
+private fun NotAvailable(v: Vendor, onBack: () -> Unit) {
+    Page(onBack, bottom = { BigButton("OK", onClick = onBack) }) {
+        VendorHeader(v, 112.dp)
+        Heading(v.name, v.noPlanNote ?: "Can't be connected yet")
+    }
+}
+
+@Composable
+private fun OptionCard(title: String, detail: String?, recommended: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Card)
+            .border(1.dp, if (recommended) Brand.copy(alpha = 0.6f) else Color.Transparent, shape).clickable(onClick = onClick).padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (recommended) {
+                Pill("Recommended", Brand)
+                Spacer(Modifier.height(4.dp))
+            }
+            Text(title, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            if (detail != null) Text(detail, color = Muted, fontSize = 14.sp)
+        }
+        Icon(Glyph.NEXT, Muted, 18.dp)
+    }
+}
+
+/** Links just this one vendor's plan. */
+private fun setupCommand(v: Vendor) = "npx opencoms setup ${v.id}"
+
+private const val BRIDGE_COMMAND = "npx opencoms"
+
+@Composable
+private fun SubscriptionSetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
+    LaunchedEffect(state) {
+        // Keep asking the computer what it has linked until this vendor shows up.
+        while (state != RelayState.UNPAIRED) {
+            hub.refreshAgents()
+            delay(4000)
+        }
+    }
+    when {
+        step == 0 -> Step(v, Scene.TERMINAL, 0, 3, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
+            CommandBox(setupCommand(v))
+        }
+        step == 1 -> Step(v, Scene.SIGN_IN, 1, 3, "Sign in to ${v.name}", onBack = { step = 0 }, bottom = { BigButton("I'm signed in") { step = 2 } })
+        state == RelayState.UNPAIRED -> ScanStep(hub, v, 2, 3) { step = 1 }
+        else -> Step(
+            v, Scene.TERMINAL, 2, 3, "Waiting for ${v.name}…",
+            if (state == RelayState.ONLINE) "Finish signing in on your computer" else "Connecting to your computer", onBack = { step = 1 },
+            bottom = { QuietButton("Show the command again") { step = 0 } },
+        ) { Spinner(v) }
+    }
+}
+
+@Composable
+private fun ColumnScope.Spinner(v: Vendor) {
+    CircularProgressIndicator(color = accentOf(v), trackColor = Hairline, modifier = Modifier.align(Alignment.CenterHorizontally).size(36.dp))
+}
+
+@Composable
+private fun CommandBox(command: String) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF07090C)).border(1.dp, Hairline, RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = "Copy") {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("command", command))
+                copied = true
+            }.padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(command, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Icon(if (copied) Glyph.CHECK else Glyph.COPY, if (copied) Good else Brand, 18.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(if (copied) "Copied" else "Copy", color = if (copied) Good else Brand, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Scan the pairing QR (or paste the opencoms://pair link printed under it). */
+@Composable
+private fun ScanStep(hub: Hub, v: Vendor, index: Int, total: Int, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var showPaste by remember { mutableStateOf(false) }
+    val pairNow: (String) -> Unit = { l ->
+        working = true
+        result = null
+        scope.launch {
+            result = hub.pairWith(l).exceptionOrNull()?.let { it.message ?: "Pairing failed" }
+            working = false
+        }
+    }
+    Step(v, Scene.SCAN, index, total, "Scan the code", onBack = onBack, bottom = {
+        if (showPaste) {
+            BigButton(if (working) "Connecting…" else "Connect", enabled = link.startsWith("opencoms://") && !working) { pairNow(link) }
+            QuietButton("Scan instead") { showPaste = false }
+        } else {
+            BigButton(if (working) "Connecting…" else "Scan QR code", enabled = !working) {
+                scanQr(context, onResult = { code ->
+                    if (code.startsWith("opencoms://")) {
+                        link = code
+                        pairNow(code)
+                    } else {
+                        result = "That isn't an OpenComs code."
+                    }
+                }, onError = { result = it })
+            }
+            QuietButton("Paste the link instead") { showPaste = true }
+        }
+    }) {
+        result?.let {
+            Text(it, color = Bad, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+        }
+        if (showPaste) {
+            OutlinedTextField(
+                value = link, onValueChange = { link = it.trim() }, placeholder = { Text("opencoms://pair?…", color = Muted) },
+                singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+                trailingIcon = { TextButton(onClick = { readClipboard(context)?.let { link = it.trim() } }) { Text("Paste") } },
+            )
+        } else {
+            Text("Lost the code? Type qr in the terminal, or run", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            Text("npx opencoms start --new", color = Ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
+    var key by remember(v.id) { mutableStateOf("") }
+    var model by remember(v.id) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    if (step == 0) {
+        Step(
+            v, Scene.KEY, 0, 2, "Get a ${v.name} API key", if (v.plans != null) "Billed separately from your plan" else v.noPlanNote, onBack = onBack,
+            bottom = {
+                BigButton("Open ${v.name}") {
+                    openUrl(context, v.keyUrl)
+                    step = 1
+                }
+                QuietButton("I have a key") { step = 1 }
+            },
+        )
+        return
+    }
+    Step(v, Scene.PASTE, 1, 2, "Paste it here", onBack = { step = 0 }, bottom = {
+        BigButton(if (busy) "Checking…" else "Connect", enabled = key.length > 8 && !busy) {
+            busy = true
+            error = null
+            scope.launch {
+                val res = DirectBackend.verify(v, key)
+                res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked })) }
+                res.onFailure { error = it.message ?: "Couldn't connect" }
+                busy = false
+            }
+        }
+        QuietButton(if (showAdvanced) "Pick the model for me" else "Choose a model") {
+            showAdvanced = !showAdvanced
+            if (!showAdvanced) model = ""
+        }
+    }) {
+        OutlinedTextField(
+            value = key, onValueChange = { key = it.trim(); error = null }, placeholder = { Text("${v.name} key", color = Muted) },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { TextButton(onClick = { readClipboard(context)?.let { key = it.trim(); error = null } }) { Text("Paste") } },
+        )
+        if (showAdvanced) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = model, onValueChange = { model = it.trim() }, placeholder = { Text("Model name", color = Muted) },
+                singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        val prefix = v.keyPrefix
+        if (prefix != null && key.isNotEmpty() && !key.startsWith(prefix)) {
+            Text("${v.name} keys usually start with $prefix", color = Warn, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        error?.let { Text(it, color = Bad, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+@Composable
+private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    val relayError by hub.relay.error.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
+    when {
+        state == RelayState.ONLINE ->
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
+        state != RelayState.UNPAIRED -> Step(
+            v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",
+            onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
+        ) { Spinner(v) }
+        step == 0 -> Step(v, Scene.TERMINAL, 0, 2, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
+            CommandBox(BRIDGE_COMMAND)
+        }
+        else -> ScanStep(hub, v, 1, 2) { step = 0 }
+    }
+}
+
+// ---------------------------------------------------------------- watch
+
+@Composable
+internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFinish: () -> Unit) {
+    val watch by hub.watch.collectAsStateWithLifecycle()
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var sent by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            hub.refreshWatch()
+            delay(3000)
+        }
+    }
+    val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
+    Page(onBack, bottom = {
+        val finish = if (onboarding) "Finish" else "Done"
+        when (watch) {
+            WatchLink.CONNECTED -> {
+                BigButton(finish, onClick = onFinish)
+                QuietButton(if (sent) "Sent! Check your watch" else "Send a test hello", if (sent) Good else Muted) {
+                    hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
+                    sent = true
+                }
+            }
+            WatchLink.WATCH_NO_APP -> {
+                BigButton("How to install it") { openUrl(context, INSTALL_DOC) }
+                QuietButton("Later", onClick = onFinish)
+            }
+            WatchLink.NONE, WatchLink.UNKNOWN -> {
+                BigButton("Open my watch's app") { openWatchCompanion(context) }
+                QuietButton("Later", onClick = onFinish)
+            }
+        }
+    }) {
+        if (onboarding) Progress(2, 3)
+        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) { WatchHero(kinds, 240.dp) }
+        when (watch) {
+            WatchLink.CONNECTED -> Heading("Watch connected", "Turn the dial to pick an AI.\nHold to talk, let go to send.")
+            WatchLink.WATCH_NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
+            WatchLink.NONE -> Heading("Connect your watch", "Pair it with this phone first.")
+            WatchLink.UNKNOWN -> Heading("Connect your watch", "Looking for it…")
+        }
+    }
+}
+
+private const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
+
+private fun openUrl(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+/** Google's code scanner: no camera permission, works on any phone with Play services. */
+private fun scanQr(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
+    val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+        .build()
+    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
+        .addOnSuccessListener { b -> b.rawValue?.let(onResult) ?: onError("Couldn't read that QR code.") }
+        .addOnFailureListener { e -> onError("Scanner unavailable: ${e.message}") }
+}
+
+private fun readClipboard(context: Context): String? {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+private fun openWatchCompanion(context: Context) {
+    val pm = context.packageManager
+    val launch = listOf("com.samsung.android.app.watchmanager", "com.google.android.apps.wear.companion", "com.google.android.wearable.app")
+        .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+        ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=wear%20os%20companion"))
+    runCatching { context.startActivity(launch) }
+}
+
