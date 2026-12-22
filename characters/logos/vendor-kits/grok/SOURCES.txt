@@ -1,0 +1,3 @@
+spacex-logos-svg.zip
+  url:  https://spacexsi.com/images/brand/spacex-logos-svg.zip
+  page: https://spacexsi.com/legal/brand-guidelines
