@@ -260,8 +260,14 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val parts = rememberParts(hub)
     Page(onBack, title = "Settings") {
         Spacer(Modifier.height(12.dp))
+        // First when there is something to do, otherwise out of the way at the end.
+        if (parts.notable) {
+            UpdatesRow(parts, onUpdates)
+            Spacer(Modifier.height(12.dp))
+        }
         CardGroup {
             ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
         }
@@ -277,15 +283,21 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             }
         }
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
-        Spacer(Modifier.height(20.dp))
-        val parts = rememberParts(hub)
-        CardGroup {
-            ListRow("Updates", parts.summary, onUpdates, leading = { Icon(Glyph.CHECK, Ink, 22.dp) }) {
-                if (parts.notable) Box(Modifier.size(10.dp).clip(CircleShape).background(Brand)) else RowStatus(false)
-            }
+        if (!parts.notable) {
+            Spacer(Modifier.height(20.dp))
+            UpdatesRow(parts, onUpdates)
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             QuietButton("Run setup again", onClick = onRestart)
+        }
+    }
+}
+
+@Composable
+private fun UpdatesRow(parts: Parts, onClick: () -> Unit) {
+    CardGroup {
+        ListRow("Updates", parts.summary, onClick, leading = { Icon(Glyph.CHECK, Ink, 22.dp) }) {
+            if (parts.notable) Box(Modifier.size(10.dp).clip(CircleShape).background(Brand)) else RowStatus(false)
         }
     }
 }
