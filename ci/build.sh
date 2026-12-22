@@ -16,6 +16,14 @@ pushd apps/android >/dev/null
 gstatus=${PIPESTATUS[0]}
 popd >/dev/null
 echo "::endgroup::"
+# Branch builds: put the phone screenshots in the log, so a UI change can be looked at before it merges.
+if [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ]; then
+  echo "::group::Phone screenshots (base64 PNG)"
+  for f in apps/android/phone/build/shots/*.png; do
+    [ -f "$f" ] && { echo "SHOT-BEGIN $(basename "$f")"; base64 -w 2000 "$f"; echo "SHOT-END"; }
+  done
+  echo "::endgroup::"
+fi
 if [ "$gstatus" -ne 0 ]; then
   msg=$(grep -E "^e: |error:|What went wrong|FAILED|Could not|Exception|warning:.*unresolved" -A2 apps/android/build.log | head -100 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
   echo "::error title=Android build failed::${msg}"
