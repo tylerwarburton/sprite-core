@@ -55,4 +55,14 @@ if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/p
     | while read -r old; do gh release delete "$old" --yes --cleanup-tag || true; done
   echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/download/opencoms-v${ver}/opencoms-phone-v${ver}.apk"
 fi
+
+# A branch can publish a test build: put [test-apk] in the commit message. It gets the
+# usual versioned names but never touches the "latest" opencoms-dev release.
+if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ] \
+  && git log -1 --format=%B | grep -qF '[test-apk]'; then
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
+    --prerelease --target "$GITHUB_SHA" --latest=false \
+    --title "OpenComs v${ver} (test build)" \
+    --notes "Test build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}, not merged yet." || status=1
+fi
 exit $status

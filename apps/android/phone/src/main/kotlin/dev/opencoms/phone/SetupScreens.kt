@@ -494,7 +494,7 @@ private fun scanQr(context: Context, onResult: (String) -> Unit, onError: (Strin
         .addOnFailureListener { e -> onError("Scanner unavailable: ${e.message}") }
 }
 
-private fun readClipboard(context: Context): String? {
+internal fun readClipboard(context: Context): String? {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 }
