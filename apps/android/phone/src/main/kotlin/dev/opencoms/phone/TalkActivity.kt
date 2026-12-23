@@ -100,6 +100,7 @@ class TalkActivity : ComponentActivity() {
 
     private fun open(intent: Intent) {
         stopListening()
+        val before = contactId.value
         contactId.value = intent.getStringExtra(EXTRA_CONTACT).orEmpty()
         if (contactId.value == Hub.DEMO) {
             // No AI connected yet: that starts in the main app.
@@ -107,7 +108,10 @@ class TalkActivity : ComponentActivity() {
             finish()
             return
         }
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) Widgets.looking(contactId.value)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            hub.onHidden(before)
+            hub.onShown(contactId.value)
+        }
         problem.value = null
         // The widget's card showed this reply, so the screen goes on with it.
         hidden.value = if (intent.getBooleanExtra(EXTRA_SHOW_REPLY, false)) null else hub.items.value.lastOrNull { it.agent == contactId.value }?.id
@@ -116,12 +120,13 @@ class TalkActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        Widgets.looking(contactId.value)
+        // Finishing when no AI is connected: then there is no chat to show.
+        if (!isFinishing) hub.onShown(contactId.value)
     }
 
     override fun onPause() {
         super.onPause()
-        Widgets.looking(null)
+        hub.onHidden(contactId.value)
     }
 
     override fun onStop() {

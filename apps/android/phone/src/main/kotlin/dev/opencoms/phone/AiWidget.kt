@@ -1,6 +1,5 @@
 package dev.opencoms.phone
 
-import android.app.Activity
 import android.app.ActivityOptions
 import android.app.Application
 import android.app.PendingIntent
@@ -16,7 +15,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
@@ -24,19 +22,16 @@ import android.widget.RemoteViews
 import androidx.core.widget.RemoteViewsCompat
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.protocol.Brands
-import dev.opencoms.protocol.Senders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** One AI in the widget. [reply] = its latest complete answer, unless you wrote something after it. */
-internal data class WidgetCard(val contact: Hub.Contact, val state: State, val reply: String? = null, val unread: Int = 0) {
+/** One AI in the widget. [reply] = its latest complete answer, unless you wrote something after it. [news] = the latest one you haven't seen. */
+internal data class WidgetCard(val contact: Hub.Contact, val state: State, val reply: String? = null, val unread: Int = 0, val news: String? = null) {
     enum class State { IDLE, THINKING, TALKING, NEW, SETUP }
 }
 
@@ -49,32 +44,28 @@ internal data class WidgetDeck(val cards: List<WidgetCard>) {
     val top: String get() = inbox.joinToString { "${it.contact.id}:${it.unread}" } + "|" + cards.first().contact.id
 
     companion object {
-        /** [seenAt] = when you last looked at this contact's messages. */
-        fun of(contacts: List<Hub.Contact>, items: List<ChatItem>, busy: Set<String>, playing: String?, seenAt: (String) -> Long): WidgetDeck {
+        /** [items] and [unread] are the saved ones, from [Inbox.chats] and [Inbox.unread]. */
+        fun of(contacts: List<Hub.Contact>, items: List<ChatItem>, busy: Set<String>, playing: String?, unread: Set<String>): WidgetDeck {
             val threads = items.groupBy { it.agent }
             val cards = contacts.map { c ->
                 val thread = threads[c.id].orEmpty()
                 // While an answer is still being written it only counts as thinking (or talking).
-                val last = thread.lastOrNull()?.takeIf { !it.fromUser && !it.id.startsWith("part:") }
-                val seen = seenAt(c.id)
-                // An answer to something said on the watch was heard there.
-                var forWatch = false
-                val unread = thread.count { item ->
-                    if (item.fromUser) forWatch = item.origin == Senders.WATCH
-                    !item.fromUser && !forWatch && !item.id.startsWith("part:") && item.ts > seen
-                }
+                val last = thread.lastOrNull()?.takeIf { !it.fromUser && !it.isPart }
+                val new = thread.filter { it.id in unread }
                 val state = when {
                     c.id == Hub.DEMO -> WidgetCard.State.SETUP
                     playing == c.id -> WidgetCard.State.TALKING
                     c.id in busy -> WidgetCard.State.THINKING
-                    unread > 0 -> WidgetCard.State.NEW
+                    new.isNotEmpty() -> WidgetCard.State.NEW
                     else -> WidgetCard.State.IDLE
                 }
-                WidgetCard(c, state, last?.text?.replace(Regex("\\s+"), " ")?.trim()?.take(400)?.ifEmpty { null }, unread)
+                WidgetCard(c, state, last?.let(::short), new.size, new.lastOrNull()?.let(::short))
             }
             // Stable: AIs you haven't talked to keep their usual order, after the others.
             return WidgetDeck(cards.sortedByDescending { threads[it.contact.id]?.last()?.ts ?: 0 })
         }
+
+        private fun short(item: ChatItem) = item.text.replace(Regex("\\s+"), " ").trim().take(400).ifEmpty { null }
     }
 }
 
@@ -96,24 +87,9 @@ internal object Widgets {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val drawn = HashMap<Int, WidgetDeck>()
 
-    /** What you have looked at. The main app shows everybody, the talk screen only one AI. */
-    private data class Seen(val app: Boolean = false, val contact: String? = null, val allAt: Long = System.currentTimeMillis(), val at: Map<String, Long> = emptyMap()) {
-        fun of(id: String): Long = if (app || contact == id) Long.MAX_VALUE else maxOf(allAt, at[id] ?: 0)
-    }
-    private val seen = MutableStateFlow(Seen())
-
     fun start(app: Application, hub: Hub) {
-        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(activity: Activity) { if (activity is MainActivity) seen.update { it.copy(app = true) } }
-            override fun onActivityPaused(activity: Activity) { if (activity is MainActivity) seen.update { it.copy(app = false, allAt = System.currentTimeMillis()) } }
-            override fun onActivityCreated(activity: Activity, state: Bundle?) {}
-            override fun onActivityStarted(activity: Activity) {}
-            override fun onActivityStopped(activity: Activity) {}
-            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
-        })
         scope.launch {
-            merge(hub.items, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, seen).conflate().collect {
+            merge(hub.inbox.chats, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, hub.inbox.unread).conflate().collect {
                 // Drawing goes through Android's widget service. If that fails, a widget is stale; the app must not stop for it.
                 try {
                     draw(app)
@@ -126,18 +102,12 @@ internal object Widgets {
         }
     }
 
-    /** The talk screen shows this AI now; null = it went away. */
-    fun looking(contact: String?) = seen.update {
-        val left = it.contact
-        it.copy(contact = contact, at = if (left != null) it.at + (left to System.currentTimeMillis()) else it.at)
-    }
-
     /** Draws the widgets that changed. [force]: these ones anyway, because Android asked for them. */
     @Synchronized
     fun draw(context: Context, force: Set<Int> = emptySet()) {
         val manager = AppWidgetManager.getInstance(context) ?: return
         val hub = OpenComsApp.instance.hub
-        val deck by lazy { WidgetDeck.of(hub.contacts(), hub.items.value, hub.busy.value, hub.tts.playing.value?.agent, seen.value::of) }
+        val deck by lazy { WidgetDeck.of(hub.contacts(), hub.inbox.chats.value, hub.busy.value, hub.tts.playing.value?.agent, hub.inbox.unread.value) }
         for ((type, cover) in listOf(AiWidget::class.java to false, AiCoverWidget::class.java to true)) {
             for (id in manager.getAppWidgetIds(ComponentName(context, type))) {
                 val before = drawn[id]
@@ -215,7 +185,7 @@ internal object Widgets {
                 val brand = Brands.of(card.contact.kind, card.contact.name)
                 logo(logo, brand)
                 text(name, if (card.unread > 1) "${brand.name} (${card.unread})" else brand.name, if (cover) 17f else 13f)
-                text(text, card.reply.orEmpty(), if (cover) 15f else 12f)
+                text(text, (card.news ?: card.reply).orEmpty(), if (cover) 15f else 12f)
                 setOnClickFillInIntent(row, talkTo(card))
             }
             // Between the rows a tap opens the newest.

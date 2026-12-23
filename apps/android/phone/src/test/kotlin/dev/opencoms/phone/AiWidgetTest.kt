@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,8 +37,8 @@ class AiWidgetTest {
     private val all = listOf(claw, claude)
 
     private fun said(who: Hub.Contact, byUser: Boolean, ts: Long, origin: String = "phone", id: String = "$ts") = ChatItem(id, who.id, byUser, "text $ts", origin, ts)
-    private fun deck(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, seenAt: Long = 10) =
-        WidgetDeck.of(all, items, busy, playing) { seenAt }
+    private fun deck(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, unread: Set<String> = emptySet()) =
+        WidgetDeck.of(all, items, busy, playing, unread)
     private fun WidgetDeck.claw() = cards.first { it.contact == claw }
 
     @Test fun `shows what each AI is doing`() {
@@ -59,17 +62,34 @@ class AiWidgetTest {
         assertEquals(0, half.unread)
     }
 
-    @Test fun `the inbox holds what you haven't seen, except answers for the watch`() {
+    @Test fun `the inbox holds what you haven't seen`() {
         val items = listOf(said(claw, false, 20), said(claw, false, 21), said(claude, false, 22))
-        assertEquals(listOf(claude to 1, claw to 2), deck(items).inbox.map { it.contact to it.unread })
-        assertEquals(emptyList<WidgetCard>(), deck(items, seenAt = 30).inbox)
-        assertEquals(emptyList<WidgetCard>(), deck(listOf(said(claw, true, 5, "watch"), said(claw, false, 20))).inbox)
-        assertEquals("only what came after the watch's answer", 1, deck(listOf(said(claw, true, 5, "watch"), said(claw, false, 20), said(claw, true, 21), said(claw, false, 22))).claw().unread)
+        assertEquals(listOf(claude to 1, claw to 2), deck(items, unread = setOf("20", "21", "22")).inbox.map { it.contact to it.unread })
+        assertEquals("a read message stays on its card", listOf(claw to 1), deck(items, unread = setOf("21")).inbox.map { it.contact to it.unread })
+        assertEquals("text 22", deck(items).cards.first().reply)
+        assertEquals(emptyList<WidgetCard>(), deck(items).inbox)
+        val askedMore = deck(listOf(said(claw, false, 20), said(claw, true, 21, "watch")), unread = setOf("20")).claw()
+        assertEquals("still shown in the inbox, not as the answer to the new question", "text 20" to null, askedMore.news to askedMore.reply)
+    }
+
+    @Test fun `the widget shows the saved inbox, also after a restart`() {
+        val file = File.createTempFile("inbox", ".json").apply { delete() }
+        val job = SupervisorJob()
+        fun open() = Inbox(file, CoroutineScope(job + Dispatchers.Unconfined))
+        fun Inbox.shown() = deck(chats.value, unread = this.unread.value)
+        open().add(said(claw, false, 20), unread = true)
+        val restarted = open()
+        assertEquals(listOf(claw to 1), restarted.shown().inbox.map { it.contact to it.unread })
+        assertEquals("text 20", restarted.shown().claw().reply)
+        restarted.markRead(claw.id)
+        assertEquals(emptyList<WidgetCard>(), restarted.shown().inbox)
+        assertEquals("text 20", restarted.shown().claw().reply)
+        job.cancel()
     }
 
     @Test fun `without an AI it leads to setup`() {
         val demo = Hub.Contact(Hub.DEMO, "Demo", "mock", "")
-        assertEquals(WidgetCard.State.SETUP, WidgetDeck.of(listOf(demo), emptyList(), emptySet(), null) { 0 }.cards.single().state)
+        assertEquals(WidgetCard.State.SETUP, WidgetDeck.of(listOf(demo), emptyList(), emptySet(), null, emptySet()).cards.single().state)
     }
 
     private fun shot(views: RemoteViews, w: Int, h: Int, name: String): View {
