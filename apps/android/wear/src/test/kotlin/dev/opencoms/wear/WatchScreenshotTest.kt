@@ -234,7 +234,6 @@ class WatchScreenshotTest {
     @Test fun slowDragIsNotTalking() {
         show()
         touch { down(Offset(width * 0.15f, height * 0.7f)); moveBy(Offset(0f, -viewConfiguration.touchSlop / 2)) }
-        touch { println("HOLDDBG test slop=${viewConfiguration.touchSlop} size=$width x $height clock=${rule.mainClock.currentTime}") }
         rule.mainClock.advanceTimeBy(100)
         assertEquals("before the hold", emptyList<String>(), events)
         rule.mainClock.advanceTimeBy(150)

@@ -240,6 +240,9 @@ private const val HOLD_MS = 180L
 /** How much longer a finger that is already moving gets to become a drag. */
 private const val SLOW_DRAG_MS = 250L
 
+/** A finger that went this far isn't resting. Less than any touch slop, which differs by where you ask. */
+private val MOVING = 2.dp
+
 /**
  * Hold = talk until released, quick tap = [onTap]. Moving before the hold starts
  * is a swipe or a drag along a side, so it's left alone; once talking, movement is ignored.
@@ -264,22 +267,19 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
                         return
                     }
                     at = c.position
-                    println("HOLDDBG move $at")
                     // Main runs from the inside out, so a pager or a scroll shows only now.
                     if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return
                 }
             }
             var over = withTimeoutOrNull(HOLD_MS) { over() } != null
-            println("HOLDDBG down=${down.position} at=$at slop=${viewConfiguration.touchSlop} over=$over t=${android.os.SystemClock.uptimeMillis()} ev=${currentEvent.changes.map { it.uptimeMillis to it.position }}")
             // Drags along the sides often start slowly: don't take one for a hold.
-            if (!over && (at - down.position).getDistance() > viewConfiguration.touchSlop / 4) {
+            if (!over && (at - down.position).getDistance() > MOVING.toPx()) {
                 over = withTimeoutOrNull(SLOW_DRAG_MS) { over() } != null
             }
             if (over) {
                 if (up) tap()
                 return@awaitEachGesture
             }
-            println("HOLDDBG start at=$at")
             start()
             try {
                 do {
