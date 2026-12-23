@@ -130,6 +130,9 @@ class Hub(private val context: Context) {
         }
     }
 
+    /** Reached through the paired computer, so it works only while the computer does. */
+    fun runsOnComputer(vendorId: String) = Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER || subscriptionAgent(vendorId) != null
+
     /** The bridge agent using this vendor's subscription, if the computer has linked it. */
     fun subscriptionAgent(vendorId: String): AgentInfo? {
         if (relay.state.value == RelayState.UNPAIRED) return null
@@ -144,7 +147,8 @@ class Hub(private val context: Context) {
 
     /** One entry per thing you can talk to: direct connections, then computer agents. */
     /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
-    data class Contact(val id: String, val name: String, val kind: String, val detail: String)
+    /** helper = works behind another agent of the same vendor, which is the one to talk to on the watch. */
+    data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false)
 
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
@@ -164,7 +168,7 @@ class Hub(private val context: Context) {
             }
             // One OpenClaw can run several agents, so those go by their own names.
             val name = if (a.kind == Vendors.openclaw.id) a.name else Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name
-            out += Contact(PC + a.id, name, brandKey, detail)
+            out += Contact(PC + a.id, name, brandKey, detail, WatchAgents.isHelper(a, relayAgents))
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
@@ -246,11 +250,11 @@ class Hub(private val context: Context) {
         relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
 
     private fun onRelayEnvelope(env: Envelope) {
+        if (env.from == Senders.BRIDGE) computer.onHeard()
         when (env.type) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
-                computer.onHeard()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { sendToWatch(agentsForWatch(), null) }
             }

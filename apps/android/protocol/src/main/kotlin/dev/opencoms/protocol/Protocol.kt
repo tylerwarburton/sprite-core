@@ -186,6 +186,8 @@ data class AgentInfo(
     val vendor: String? = null,
     /** "subscription" (the person's own plan), "api-key" or "local" */
     val auth: String? = null,
+    /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
+    val primary: Boolean? = null,
 )
 
 @Serializable

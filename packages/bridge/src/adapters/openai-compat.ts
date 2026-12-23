@@ -100,50 +100,92 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
  *   gateway.http.endpoints.chatCompletions.enabled = true
  * The `user` field gives each OpenComs thread a stable OpenClaw session.
  *
- * One gateway can run several agents. The one in `agent` keeps the id
- * "openclaw"; the others show up beside it as "openclaw:<agent>".
+ * One gateway can run several agents. The main one has the id "openclaw"; the
+ * others show up beside it as "openclaw:<agent>". Which one is main, and what
+ * they're called, comes from the gateway itself, so a rename there shows up
+ * here. `agent` picks another main one; `names` fills in for agents the
+ * gateway gives no name for.
  */
 export function openClaw(o: { url?: string; token?: string; agent?: string; names?: Record<string, string>; fetchImpl?: typeof fetch } = {}): Adapter {
   const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
-  const main = o.agent ?? process.env.OPENCLAW_AGENT ?? "default";
-  const base = `${(o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "")}/v1`;
+  const chosen = o.agent ?? process.env.OPENCLAW_AGENT;
+  const base = (o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "");
   const f = o.fetchImpl ?? fetch;
-  const make = (agent: string, id: string, name: string) =>
+  // OpenClaw's own "default" alias stops working once it has several agents.
+  let main = chosen && chosen !== "default" ? chosen : undefined;
+  const make = (agent: () => string, id: string, name: string) =>
     new OpenAICompatAdapter({
       id,
       kind: "openclaw",
       name,
       vendor: "openclaw",
       auth: "local",
-      baseUrl: base,
+      baseUrl: `${base}/v1`,
       apiKey: token,
-      model: `openclaw/${agent}`,
+      model: "openclaw/default",
       stateful: true,
-      extra: (turn) => ({ user: `opencoms:${turn.thread}` }),
+      extra: (turn) => ({ model: `openclaw/${agent()}`, user: `opencoms:${turn.thread}` }),
       fetchImpl: o.fetchImpl,
       timeoutMs: 600_000,
     });
-  const a: Adapter = make(main, "openclaw", o.names?.[main] ?? "OpenClaw");
+  const a: Adapter = make(() => main ?? "default", "openclaw", (main && o.names?.[main]) || "OpenClaw");
+  a.primary = true;
   // Kept between checks: an agent that stays must be the same object.
   const known = new Map<string, Adapter>();
+  const names = new Map<string, string>();
   let others: string[] = [];
+
+  /** JSON from the gateway, or undefined if it won't say. */
+  const ask = async (path: string, body?: unknown): Promise<unknown> => {
+    const r = await f(`${base}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(1500),
+    }).catch(() => undefined);
+    return r?.ok ? await r.json().catch(() => undefined) : undefined;
+  };
+
   // Available when the gateway answers /v1/models (token may be optional with auth mode "none").
   a.available = async () => {
-    try {
-      const r = await f(`${base}/models`, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(1500) });
-      if (r.ok) others = agentIds(await r.json().catch(() => undefined)).filter((id) => id !== (main === "default" ? "main" : main));
-      return r.ok;
-    } catch {
-      return false;
+    const [models, page] = await Promise.all([ask("/v1/models"), ask("/control-ui-config.json")]);
+    if (models === undefined) return false;
+    const ids = agentIds(models);
+    // The settings OpenClaw's own web page starts with: its main agent and what that's called.
+    const { assistantAgentId: mainId, assistantName } = (page ?? {}) as { assistantAgentId?: unknown; assistantName?: unknown };
+    if (!chosen || chosen === "default") {
+      if (typeof mainId === "string" && ids.includes(mainId)) main = mainId;
+      else if (ids.length === 1) main = ids[0];
     }
+    // The agents the main one can hand work to, with their names.
+    if (main && ids.length > 1) {
+      const list = (await ask("/tools/invoke", { tool: "agents_list", agentId: main, args: {} })) as { result?: { details?: { agents?: unknown } } } | undefined;
+      const agents = list?.result?.details?.agents;
+      if (Array.isArray(agents)) for (const x of agents as { id?: unknown; name?: unknown }[]) learn(x?.id, x?.name);
+    }
+    // "Assistant" is what OpenClaw says when the agent has no name.
+    if (assistantName !== "Assistant") learn(mainId, assistantName);
+    others = ids.filter((id) => id !== (main ?? "main"));
+    a.name = (main && nameOf(main)) || "OpenClaw";
+    for (const [id, x] of known) x.name = nameOf(id) ?? capitalized(id);
+    return true;
   };
+  const learn = (id: unknown, name: unknown) => {
+    if (typeof id !== "string" || typeof name !== "string" || !name.trim()) return;
+    // An agent without a name of its own is listed under its id.
+    if (name.trim() === id) names.delete(id);
+    else names.set(id, name.trim().slice(0, 40));
+  };
+  const nameOf = (id: string) => names.get(id) ?? o.names?.[id];
   a.siblings = () =>
     others.map((id) => {
-      if (!known.has(id)) known.set(id, make(id, `openclaw:${id}`, o.names?.[id] ?? id.charAt(0).toUpperCase() + id.slice(1)));
+      if (!known.has(id)) known.set(id, make(() => id, `openclaw:${id}`, nameOf(id) ?? capitalized(id)));
       return known.get(id)!;
     });
   return a;
 }
+
+const capitalized = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
 /** Agents in the gateway's model list, without its aliases for the default one. */
 function agentIds(list: unknown): string[] {

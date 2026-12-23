@@ -86,20 +86,31 @@ class ComputerLink(
         ask { send(Types.SETUP_DO, Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), body).jsonObject) }
     }
 
-    /** Send, then work out from the silence what's wrong on the other side. */
+    /**
+     * Send, then work out from the silence what's wrong on the other side. Ask a second
+     * time halfway: the first can get lost while the phone wakes up or changes network.
+     */
     private fun ask(block: suspend () -> Boolean) {
         heard = false
         timer?.cancel()
         scope.launch { block() }
         timer = scope.launch {
-            delay(waitMs)
-            _reach.value = if (heard) ComputerReach.OLD else ComputerReach.SILENT
+            delay(waitMs / 2)
+            send(Types.SETUP_GET, JsonObject(emptyMap()))
+            delay(waitMs / 2)
+            _reach.value = when {
+                !heard -> ComputerReach.SILENT
+                // It has answered this before, so it's only slow.
+                _state.value != null -> ComputerReach.READY
+                else -> ComputerReach.OLD
+            }
         }
     }
 
     /** The computer said something else, so it's running. */
     fun onHeard() {
         heard = true
+        if (_reach.value == ComputerReach.SILENT) _reach.value = if (_state.value != null) ComputerReach.READY else ComputerReach.WAITING
     }
 
     fun onState(s: SetupStateBody) {

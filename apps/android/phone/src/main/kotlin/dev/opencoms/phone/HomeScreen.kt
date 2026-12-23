@@ -293,7 +293,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
+    val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val (health, problem) = computerHealth(relayState, reach)
+    KeepAsking(hub, relayState)
     val parts = rememberParts(hub)
     Page(onBack, title = "Settings") {
         Spacer(Modifier.height(12.dp))
@@ -310,7 +313,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
-            VendorGroup("Connected", on, true, onSetup)
+            VendorGroup("Your AIs", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
             Spacer(Modifier.height(12.dp))
             CardGroup {
                 ListRow("Connection details", "Where each AI runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
@@ -347,12 +350,13 @@ private fun RowStatus(ok: Boolean) {
 }
 
 @Composable
-private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit) {
+private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit, problem: (Vendor) -> String? = { null }) {
     SectionLabel(label)
     CardGroup {
         list.forEachIndexed { i, v ->
             if (i > 0) RowDivider()
-            ListRow(v.name, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected) }
+            val trouble = problem(v)
+            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected && trouble == null) }
         }
     }
 }

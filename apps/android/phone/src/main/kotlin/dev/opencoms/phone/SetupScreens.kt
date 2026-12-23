@@ -415,10 +415,12 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
 private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
     val state by hub.relay.state.collectAsStateWithLifecycle()
     val relayError by hub.relay.error.collectAsStateWithLifecycle()
+    val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
+    KeepAsking(hub, state)
     when {
-        state == RelayState.ONLINE ->
+        state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
             Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
             v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",

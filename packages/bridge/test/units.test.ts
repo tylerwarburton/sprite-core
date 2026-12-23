@@ -48,24 +48,55 @@ describe("OpenAI-compatible adapters", () => {
     expect(body).toMatchObject({ model: "openclaw/default", user: "opencoms:t1" });
     expect(body.messages).toHaveLength(2);
   });
-  it("OpenClaw offers every agent on the gateway, and keeps the same ones between checks", async () => {
-    const models = { data: ["openclaw", "openclaw/default", "openclaw/main", "openclaw/ginger", "openclaw/1337"].map((id) => ({ id })) };
-    const calls: { url?: string; init?: RequestInit }[] = [];
-    const list = [openClaw({ token: "t", agent: "main", names: { main: "Boss" }, fetchImpl: fakeFetch({ ...models, choices: [{ message: { content: "ok" } }] }, calls) })];
+  /** An OpenClaw gateway with these agents (id -> name). */
+  function gateway(agents: Record<string, string>, calls: { url: string; init?: RequestInit }[] = [], o: { page?: boolean; main?: string } = {}) {
+    const main = o.main ?? Object.keys(agents)[0]!;
+    return (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      const path = new URL(url).pathname;
+      if (path === "/control-ui-config.json" && o.page === false) return new Response("<html>", { status: 200 });
+      const body =
+        path === "/v1/models" ? { data: ["openclaw", "openclaw/default", ...Object.keys(agents).map((id) => `openclaw/${id}`)].map((id) => ({ id })) }
+        : path === "/control-ui-config.json" ? { assistantAgentId: main, assistantName: agents[main] }
+        : path === "/tools/invoke" ? { ok: true, result: { details: { agents: Object.entries(agents).filter(([id]) => id !== main).map(([id, name]) => ({ id, name })) } } }
+        : { choices: [{ message: { content: "ok" } }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+  }
+  const modelOf = (calls: { init?: RequestInit }[]) => JSON.parse(String(calls.at(-1)!.init!.body)).model;
+
+  it("OpenClaw says which agents it has, what they're called and which is the main one", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const list = [openClaw({ token: "t", names: { main: "Old name", "1337": "Leet" }, fetchImpl: gateway({ main: "Claw", ginger: "ginger", "1337": "1337", art: "Arnie" }, calls, { main: "main" }) })];
     const first = await linkedAdapters(list);
-    expect(first.map((a) => [a.id, a.name, a.vendor])).toEqual([
-      ["openclaw", "Boss", "openclaw"],
-      ["openclaw:ginger", "Ginger", "openclaw"],
-      ["openclaw:1337", "1337", "openclaw"],
+    expect(first.map((a) => [a.id, a.name, a.vendor, !!a.primary])).toEqual([
+      ["openclaw", "Claw", "openclaw", true],
+      ["openclaw:1337", "Leet", "openclaw", false],
+      ["openclaw:ginger", "Ginger", "openclaw", false],
+      ["openclaw:art", "Arnie", "openclaw", false],
     ]);
-    await first[1]!.send(turn(), () => {});
-    expect(JSON.parse(String(calls.at(-1)!.init!.body)).model).toBe("openclaw/ginger");
+    await first[0]!.send(turn(), () => {});
+    expect(modelOf(calls)).toBe("openclaw/main");
+    await first[2]!.send(turn(), () => {});
+    expect(modelOf(calls)).toBe("openclaw/ginger");
     const again = await linkedAdapters(list);
     expect(again.every((a, i) => a === first[i])).toBe(true);
   });
-  it("OpenClaw without a chosen agent doesn't list the default one twice", async () => {
-    const a = openClaw({ token: "t", fetchImpl: fakeFetch({ data: [{ id: "openclaw/default" }, { id: "openclaw/main" }] }, []) });
-    expect((await linkedAdapters([a])).map((x) => x.id)).toEqual(["openclaw"]);
+  it("OpenClaw's main agent can be another one, by its choice or by ours", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const [theirs] = await linkedAdapters([openClaw({ token: "t", fetchImpl: gateway({ boss: "Boss", main: "main" }, calls) })]);
+    await theirs!.send(turn(), () => {});
+    expect([theirs!.name, modelOf(calls)]).toEqual(["Boss", "openclaw/boss"]);
+    const ours = await linkedAdapters([openClaw({ token: "t", agent: "ginger", fetchImpl: gateway({ main: "Claw", ginger: "Ginny" }, calls) })]);
+    expect(ours.map((a) => [a.id, a.name])).toEqual([["openclaw", "Ginny"], ["openclaw:main", "Claw"]]);
+    await ours[0]!.send(turn(), () => {});
+    expect(modelOf(calls)).toBe("openclaw/ginger");
+  });
+  it("an OpenClaw that doesn't share names still works, with ours or its ids", async () => {
+    const list = await linkedAdapters([openClaw({ token: "t", agent: "main", names: { main: "Claw" }, fetchImpl: gateway({ main: "x", ginger: "ginger" }, [], { page: false }) })]);
+    expect(list.map((a) => a.name)).toEqual(["Claw", "Ginger"]);
+    const plain = await linkedAdapters([openClaw({ token: "t", fetchImpl: gateway({ main: "Assistant" }) })]);
+    expect(plain.map((a) => [a.id, a.name])).toEqual([["openclaw", "OpenClaw"]]);
   });
   it("availability depends on a key", async () => {
     expect(await openRouter({ apiKey: "" }).available()).toBe(false);

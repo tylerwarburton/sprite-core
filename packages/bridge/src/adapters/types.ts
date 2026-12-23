@@ -28,6 +28,8 @@ export interface Adapter {
   vendor?: string;
   /** how it's paid for: the person's own subscription plan, an API key, or something local (OpenClaw, echo) */
   auth?: AgentAuth;
+  /** the main one of several agents behind the same vendor (see siblings) */
+  primary?: boolean;
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;
