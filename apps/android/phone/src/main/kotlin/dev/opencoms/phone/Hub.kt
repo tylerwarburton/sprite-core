@@ -478,7 +478,9 @@ class Hub(private val context: Context) {
                 sendToWatch(status(agentId, StatusStates.THINKING, env.id), sourceNode)
             }
             val raw = try {
-                backendFor(agentId).reply(Cast.byId(agentId), history, text)
+                // Only the demo makes answers up.
+                if (agentId.startsWith(PC)) "<<<sad>>> Can't reach your computer. Is it on?"
+                else backendFor(agentId).reply(Cast.byId(agentId), history, text)
             } catch (e: Exception) {
                 Log.w(TAG, "backend failed", e)
                 "<<<sad>>> I couldn't reach my brain just now (${e.javaClass.simpleName}). <<<thinking>>> Check the phone's connection."

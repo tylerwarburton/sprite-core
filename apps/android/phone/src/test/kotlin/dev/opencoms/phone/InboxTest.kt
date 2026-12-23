@@ -114,4 +114,12 @@ class InboxTest {
         withTimeout(20_000) { hub.inbox.items.first { list -> list.all { it.read } } }
         assertEquals(0, shown.size())
     }
+
+    @Test fun `a picture stays in the chat, and a real AI out of reach never gets a made-up answer`() = runBlocking {
+        val hub = ApplicationProvider.getApplicationContext<OpenComsApp>().hub
+        hub.sendFromPhone("pc:claude", "", listOf(Attachment("image", id = "01JFAAAAAAAAAAAAAAAAAAAAG0", name = "a.jpg", size = 3)))
+        val chat = withTimeout(20_000) { hub.items.first { list -> list.any { it.agent == "pc:claude" && !it.fromUser } } }.filter { it.agent == "pc:claude" }
+        assertEquals("a.jpg", chat.first().attachments.single().name)
+        assertEquals("Can't reach your computer. Is it on?", chat.last().text)
+    }
 }
