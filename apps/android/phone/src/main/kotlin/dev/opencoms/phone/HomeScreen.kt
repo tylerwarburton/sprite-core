@@ -61,23 +61,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 
-private fun watchColor(w: WatchLink) = when (w) {
-    WatchLink.CONNECTED -> Good
-    WatchLink.WATCH_NO_APP -> Warn
-    WatchLink.NONE, WatchLink.UNKNOWN -> Muted
-}
-
-private fun watchLabel(w: WatchLink) = when (w) {
-    WatchLink.CONNECTED -> "Connected"
-    WatchLink.WATCH_NO_APP -> "App not installed"
-    WatchLink.NONE, WatchLink.UNKNOWN -> "Not connected"
+private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
+    WatchLink.NEARBY, WatchLink.ONLINE -> Good
+    WatchLink.NO_APP -> Warn
+    WatchLink.SILENT, WatchLink.CHECKING, null -> Muted
 }
 
 @Composable
 internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
-    val watch by hub.watch.collectAsStateWithLifecycle()
+    val watches by hub.watches.all.collectAsStateWithLifecycle()
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
@@ -97,7 +91,7 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
     Column(Modifier.fillMaxSize()) {
         TopBar(
             left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
-            right = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch)) },
+            right = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watches)}", onWatch, dot = watchColor(watches)) },
         )
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
@@ -292,7 +286,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
-    val watch by hub.watch.collectAsStateWithLifecycle()
+    val watches by hub.watches.all.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
     val (health, problem) = computerHealth(relayState, reach)
@@ -306,7 +300,13 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             Spacer(Modifier.height(12.dp))
         }
         CardGroup {
-            ListRow("Watch", watchLabel(watch), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(watch == WatchLink.CONNECTED) }
+            val all = watches.orEmpty()
+            if (all.size < 2) {
+                ListRow("Watch", watchLabel(watches), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(all.any { it.link.connected }) }
+            } else all.forEachIndexed { i, w ->
+                if (i > 0) RowDivider()
+                ListRow(w.name, watchLabel(w.link), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(w.link.connected) }
+            }
         }
         Spacer(Modifier.height(12.dp))
         CardGroup {
@@ -345,7 +345,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun RowStatus(ok: Boolean) {
+internal fun RowStatus(ok: Boolean) {
     if (ok) Icon(Glyph.CHECK, Good, 18.dp) else Icon(Glyph.NEXT, Muted, 18.dp)
 }
 

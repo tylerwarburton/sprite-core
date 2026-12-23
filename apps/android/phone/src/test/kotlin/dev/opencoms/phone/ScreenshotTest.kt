@@ -46,10 +46,14 @@ class ScreenshotTest {
 
     @Before fun freeze() { rule.mainClock.autoAdvance = false }
 
+    private fun watches(vararg all: Watch) = force(hub.watches, "_all", all.toList())
+    private fun watch(link: WatchLink = WatchLink.NEARBY, version: String = versionLabel, build: Int = BuildConfig.BUILD, name: String = "Galaxy Watch7") =
+        Watch(name, name, link, WatchVersion.Is(AboutBody(version, build)))
+
     private fun paired() {
         force(hub.relay, "_state", RelayState.ONLINE)
         force(hub, "_onboarded", true)
-        force(hub, "_watch", WatchLink.CONNECTED)
+        watches(watch())
         force(hub, "_agents", listOf(
             AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"),
             AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
@@ -178,9 +182,28 @@ class ScreenshotTest {
         press("Back"); rule.onNodeWithText("Connection details").assertExists()
     }
 
+    /** Two watches each show their own connection and version. */
+    @Test fun twoWatches() {
+        paired()
+        watches(watch(name = "Galaxy Watch8 Classic"), watch(WatchLink.ONLINE, "0.0.9", 0))
+        show(); press("Settings"); shot("26-settings-two-watches")
+        rule.onNodeWithText("Connected nearby").assertExists()
+        rule.onNodeWithText("Connected over the internet").assertExists()
+        tap("Updates"); shot("27-updates-two-watches")
+        rule.onNodeWithText("Version 0.0.9").assertExists()
+        press("Back"); tap("Galaxy Watch7"); shot("28-two-watches")
+        rule.onNodeWithText("Watch connected").assertExists()
+        watches(watch(WatchLink.ONLINE)); settle(); shot("29-watch-online")
+        rule.onNodeWithText("It isn't near this phone.", substring = true).assertExists()
+        watches(watch(WatchLink.SILENT)); settle(); shot("30-watch-silent")
+        rule.onNodeWithText("Watch connected").assertDoesNotExist()
+        watches(); settle()
+        rule.onNodeWithText("Connect your watch").assertExists()
+    }
+
     @Test fun updates() {
         paired(); show()
-        force(hub, "_watchVersion", WatchVersion.Is(AboutBody("0.0.9", 0)))
+        watches(watch(version = "0.0.9", build = 0))
         val file = AppFile("https://x", "", 1)
         force(hub.updates, "_release", AppRelease("9.9.9", 1_000_000, file, file))
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.2", "DESKTOP-1", update = SetupUpdate("waiting", "0.1.3")))
@@ -195,7 +218,7 @@ class ScreenshotTest {
         // everything newest: nothing to press
         force(hub.updates, "_install", Install.Idle)
         force(hub.updates, "_release", null)
-        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.BUILD)))
+        watches(watch())
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.3", "DESKTOP-1", update = SetupUpdate("current")))
         settle(); shot("24-up-to-date")
         rule.onNodeWithText("Update phone").assertDoesNotExist()
@@ -211,7 +234,7 @@ class ScreenshotTest {
         shot("7-home")
         press("Settings"); shot("9-settings")
         rule.onNodeWithText("Version $versionLabel").assertExists()
-        tap("Watch"); force(hub, "_watch", WatchLink.CONNECTED); settle(); shot("10-watch")
+        tap("Watch"); shot("10-watch")
         press("Back"); rule.onNodeWithText("Run setup again").assertExists()
         tap("Claude"); shot("11-connected")
     }

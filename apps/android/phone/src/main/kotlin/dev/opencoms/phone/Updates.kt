@@ -51,6 +51,8 @@ data class PartStatus(val state: PartState, val detail: String, val note: String
 /** What the watch said about itself. */
 sealed interface WatchVersion {
     data object Asking : WatchVersion
+    /** out of reach after all, or from before this question */
+    data object NoAnswer : WatchVersion
     /** connected, but doesn't know the question */
     data object TooOld : WatchVersion
     data class Is(val about: AboutBody) : WatchVersion
@@ -60,16 +62,18 @@ internal fun phoneStatus(version: String, build: Int, release: AppRelease?): Par
     if (release != null && release.build > build) PartStatus(PartState.UPDATE, "Version $version", "${release.version} is ready")
     else PartStatus(PartState.GOOD, "Version $version")
 
-/** null when there is no watch to speak of. The watch should run what the phone runs. */
-internal fun watchStatus(link: WatchLink, watch: WatchVersion, phoneVersion: String, phoneBuild: Int): PartStatus? = when (link) {
-    WatchLink.NONE, WatchLink.UNKNOWN -> null
-    WatchLink.WATCH_NO_APP -> PartStatus(PartState.UNKNOWN, "App not installed")
-    WatchLink.CONNECTED -> when (watch) {
+/** The watch should run what the phone runs. */
+internal fun watchStatus(watch: Watch, phoneVersion: String, phoneBuild: Int): PartStatus {
+    if (watch.link == WatchLink.NO_APP) return PartStatus(PartState.UNKNOWN, "App not installed")
+    val old = PartStatus(PartState.UPDATE, "Old version", "Update it to match this phone")
+    return when (val v = watch.version) {
         WatchVersion.Asking -> PartStatus(PartState.UNKNOWN, "Checking…")
-        WatchVersion.TooOld -> PartStatus(PartState.UPDATE, "Old version", "Update it to match this phone")
+        WatchVersion.TooOld -> old
+        // Right next to the phone it would have answered. Far away, silence says nothing about its version.
+        WatchVersion.NoAnswer -> if (watch.link == WatchLink.NEARBY) old else PartStatus(PartState.UNKNOWN, "Not answering")
         is WatchVersion.Is -> {
-            val build = watch.about.build ?: 0
-            val detail = "Version ${watch.about.version}"
+            val build = v.about.build ?: 0
+            val detail = "Version ${v.about.version}"
             when {
                 build < phoneBuild -> PartStatus(PartState.UPDATE, detail, "This phone has $phoneVersion")
                 build > phoneBuild -> PartStatus(PartState.PROBLEM, detail, "Newer than this phone. Update the phone.")
