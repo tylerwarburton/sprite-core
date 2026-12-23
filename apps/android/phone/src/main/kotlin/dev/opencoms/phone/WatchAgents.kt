@@ -9,8 +9,12 @@ import dev.opencoms.protocol.AgentInfo
  */
 internal object WatchAgents {
     /** True if the same vendor has another agent marked as its main one. */
-    fun isHelper(agent: AgentInfo, all: List<AgentInfo>): Boolean =
-        agent.vendor != null && agent.primary != true && all.any { it.vendor == agent.vendor && it.primary == true }
+    fun isHelper(agent: AgentInfo, all: List<AgentInfo>): Boolean {
+        val group = all.filter { agent.vendor != null && it.vendor == agent.vendor }
+        if (group.any { it.primary == true }) return agent.primary != true
+        // Bridges from before `primary` don't mark one, but they name the others "<main id>:<agent>".
+        return group.any { agent.id.startsWith("${it.id}:") }
+    }
 
     /** [only]: limit the watch to this one contact. If it isn't there now, the watch keeps the normal list. */
     fun pick(all: List<Hub.Contact>, only: String? = null): List<Hub.Contact> {

@@ -25,6 +25,12 @@ class WatchAgentsTest {
     }
 
     @Test
+    fun `an older computer that marks no main agent still gives the watch only that one`() {
+        val old = contacts(agent("claude-code", "claude"), agent("claw", "openclaw"), agent("claw:ginger", "openclaw"), agent("claw:1337", "openclaw"))
+        assertEquals(listOf("claude-code", "claw"), WatchAgents.pick(old).map { it.id })
+    }
+
+    @Test
     fun `agents stay when the computer marks none as the main one`() {
         assertEquals(2, WatchAgents.pick(contacts(agent("a", "claude"), agent("b", "claude"))).size)
     }
