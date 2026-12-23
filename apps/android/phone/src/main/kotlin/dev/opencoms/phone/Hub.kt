@@ -199,6 +199,9 @@ class Hub(private val context: Context) {
 
     private val parts = dev.opencoms.protocol.PartTracker()
 
+    /** Replies that come as a notification instead of a sudden voice. Up here because messages can arrive before the rest is set up. */
+    private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
@@ -319,8 +322,7 @@ class Hub(private val context: Context) {
                 body.replyTo?.let { silent -= it }
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
-                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode, announce = true) }
-                    quiet -> {}
+                    answerGoesToWatch(p?.fromWatch, quiet) -> scope.launch { sendToWatch(out, p?.sourceNode, announce = true) }
                     tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
@@ -337,9 +339,6 @@ class Hub(private val context: Context) {
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
         }
     }
-
-    /** replies that come as a notification instead of a sudden voice */
-    private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** The answer took so long that the person has moved on. */
     private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
@@ -479,6 +478,13 @@ class Hub(private val context: Context) {
 
     companion object {
         const val TAG = "OpenComsHub"
+
+        /**
+         * [askedOnWatch] is null when nobody is known to have asked. A [quiet] answer, one the person walked
+         * away from, reaches the watch whichever device asked: the phone's notification stays on the phone.
+         */
+        internal fun answerGoesToWatch(askedOnWatch: Boolean?, quiet: Boolean) = askedOnWatch != false || quiet
+
         const val WATCH_CAPABILITY = "opencoms_watch"
         const val PC = "pc:"
         const val DEMO = "demo"
