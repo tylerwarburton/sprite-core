@@ -49,8 +49,8 @@ export class CopilotAdapter implements Adapter {
 }
 
 /**
- * xAI Grok Build CLI (`grok -p`), signed in with the person's own SuperGrok or
- * X Premium+ plan (`grok login`). Headless runs don't keep a session, so recent
+ * xAI Grok Build CLI (`grok -p`), signed in with the person's own Grok or
+ * Cursor plan (`grok login`). Headless runs don't keep a session, so recent
  * turns go into the prompt.
  */
 export class GrokBuildAdapter implements Adapter {

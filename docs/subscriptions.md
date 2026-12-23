@@ -22,7 +22,7 @@ We only use a subscription the way its vendor allows:
 |---|---|---|---|---|
 | **Claude** (Anthropic) | Pro, Max, Team | **Yes, through Claude Code** | The bridge runs Anthropic's unmodified `claude` CLI, which the person signs in to with `claude auth login`. `claude -p` usage draws from the plan's limits. | Yes |
 | **ChatGPT** (OpenAI) | Plus, Pro | **Yes, directly** | "Sign in with ChatGPT" with plan usage. OpenAI opened it to open-source and locally run apps without an application; OpenComs is both. Loopback PKCE sign-in, then the Responses API with the person's token. Alternative: Codex CLI (`codex login`). | Yes today (see "Phone-only ChatGPT" below) |
-| **Grok** (xAI) | SuperGrok, X Premium+ | **Yes, through Grok Build** | The bridge runs xAI's `grok` CLI (`grok login`, headless `grok -p`). xAI ships headless mode and ACP for building your own bots and orchestration on it. Direct OAuth for third-party apps exists only for OpenCode so far. | Yes |
+| **Grok** (xAI) | X Subscription, SuperGrok, X Premium+, Cursor (now "legacy Grok Build" plans) | **Yes, through Grok Build** | The bridge runs xAI's `grok` CLI (`grok login`, headless `grok -p`), which takes a Grok or a Cursor account. See "Grok and Cursor" below. xAI ships headless mode and ACP for building your own bots and orchestration on it. Direct OAuth for third-party apps exists only for OpenCode so far. | Yes |
 | **GitHub Copilot** | Free, Pro, Pro+ | **Yes, through Copilot CLI** | The bridge runs GitHub's `copilot` CLI (`copilot login`, `copilot -p`). GitHub's Copilot SDK documents apps using the signed-in user's subscription. | Yes |
 | **Gemini** (Google) | AI Pro, Ultra | **No** | Google's Gemini CLI terms name third-party use of its sign-in as a violation that can get the account suspended, and Google has banned accounts for it. Use a free Google AI Studio API key instead. | No (phone calls the API) |
 | **Microsoft Copilot** | M365, Copilot Pro | **No** | No public API or sign-in for other apps. GitHub Copilot is the supported Copilot. | |
@@ -57,7 +57,8 @@ message. Where the sign-in finishes:
 
 | | |
 |---|---|
-| GitHub Copilot, Grok | On the phone: the vendor's page plus a one-time code |
+| GitHub Copilot | On the phone: GitHub's page plus a one-time code |
+| Grok | On the phone: a link to its sign-in page on cursor.com, with no code (grok 1 showed a code on x.ai) |
 | Claude, ChatGPT | In the computer's browser; the vendor's sign-in has to finish there |
 
 Unlinking makes OpenComs stop using the account. It deletes the ChatGPT sign-in,
@@ -72,6 +73,22 @@ it up → connect your watch) offers, per vendor:
    note that keys bill separately from the plan.
 3. For Gemini and Microsoft Copilot, a plain sentence saying why a plan can't
    be linked, then the key option (Gemini) or "not available" (Microsoft).
+
+## Grok and Cursor
+
+Checked December 23, 2026.
+
+- Cursor was renamed Grok Build on November 30, 2026, and the two terminal tools
+  became one: `grok` 2. xAI's installer for it is the one the bridge runs.
+- `grok login --device-auth` now prints a link on cursor.com and waits. There is
+  no code. We have this from users of other projects (sources below), not from a
+  run of our own.
+- xAI's docs say Grok Build is part of The X Subscription, with limited use on
+  Free, and that old Cursor and SuperGrok plans go on unless changed. They don't
+  spell out what a SuperGrok or X Premium+ plan gives in the terminal without
+  combining accounts. Combining is permanent, so never tell anyone to do it just
+  to use OpenComs.
+- Grok Bot is a separate app. OpenComs doesn't use it.
 
 ## Usage, only where the vendor reports it
 
@@ -114,6 +131,9 @@ during the research preview, so it stays a later option.
 - Anthropic, Channels reference: https://code.claude.com/docs/en/channels-reference
 - OpenAI, Sign in with ChatGPT for open-source apps: https://developers.openai.com/siwc/token-sharing-open-source (sign-in, models-and-inference, profiles-and-sessions, preview-limitations subpages)
 - OpenAI Help, Using your ChatGPT plan in other apps and sites: https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites
+- xAI, Cursor is now Grok Build: https://forum.cursor.com/t/cursor-is-now-grok-build/179623
+- xAI, Grok Build plans: https://docs.grok.com/build/agents-window/help/account-and-billing/pricing ; combining accounts: https://docs.grok.com/x-subscription/unify-accounts
+- The new sign-in link, seen by others: https://github.com/manaflow-ai/cmux/pull/84002 , https://github.com/paperclipai/paperclip/issues/23638
 - xAI, Grok Build CLI: https://x.ai/news/grok-build-cli ; Grok in OpenCode: https://x.ai/news/grok-opencode
 - GitHub, Copilot SDK authentication: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate
 - Gemini CLI terms: https://www.geminicli.com/docs/resources/tos-privacy

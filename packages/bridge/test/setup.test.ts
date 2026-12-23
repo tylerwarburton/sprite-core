@@ -205,6 +205,31 @@ describe("sign-in codes", () => {
     expect(findDeviceCode("https://github.com/login/device", ["github.com"])).toBeNull();
   });
 
+  it("takes Grok's link without a code, once it is all there", () => {
+    const hosts = ["x.ai", "grok.com"];
+    const link = "https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DAbC-123%26surface%3Dgrok-build&force_authkit=1";
+    const out = `Open this URL in a browser to sign in:\n\n  ${link}`;
+    expect(findDeviceCode(out, hosts, ["cursor.com"])).toBeNull();
+    expect(findDeviceCode(`${out}\n\nWaiting for the sign-in to finish...`, hosts, ["cursor.com"])).toEqual({ url: link });
+    expect(findDeviceCode(`${out}\n`, hosts)).toBeNull();
+    expect(findDeviceCode("https://cursor.com.evil.io/api \n", hosts, ["cursor.com"])).toBeNull();
+    // grok 1 still shows a code
+    expect(findDeviceCode("https://accounts.x.ai/device?user_code=WXYZ-9876\n", hosts, ["cursor.com"])).toEqual({ url: "https://accounts.x.ai/device?user_code=WXYZ-9876", code: "WXYZ-9876" });
+  });
+
+  it("sends Grok's sign-in link to the phone", async () => {
+    const seen: SetupState[] = [];
+    const run: RunStep = async (_s, o) => {
+      o.onOutput("Open this URL in a browser to sign in:\n\n  https://cursor.com/api/auth/login?x=1\n\nWaiting");
+      return { code: 1, output: "" };
+    };
+    const { h, go } = host({ runStep: run, installed: async () => true });
+    h.onChange = (s) => void seen.push(s);
+    await go({ action: "link", vendor: "grok" });
+    await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("failed"));
+    expect(seen.find((s) => s.job!.url)!.job).toEqual({ vendor: "grok", step: "sign_in", url: "https://cursor.com/api/auth/login?x=1" });
+  });
+
   it.skipIf(process.platform === "win32")("cancelling also stops what the command started", async () => {
     const secs = String(600 + Math.random()); // finds our own sleep in the process list
     const running = () => execFileSync("ps", ["-eo", "stat,args"], { encoding: "utf8" }).split("\n").some((l) => l.endsWith(`sleep ${secs}`) && !l.startsWith("Z"));
