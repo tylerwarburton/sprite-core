@@ -172,7 +172,7 @@ internal fun RowDivider() {
 @Composable
 internal fun ListRow(
     title: String, detail: String? = null, onClick: () -> Unit, highlight: Color? = null,
-    leading: @Composable () -> Unit, trailing: @Composable RowScope.() -> Unit,
+    leading: @Composable () -> Unit, below: (@Composable () -> Unit)? = null, trailing: @Composable RowScope.() -> Unit,
 ) {
     val bg by animateColorAsState(highlight?.copy(alpha = 0.12f) ?: Color.Transparent, label = "row")
     Row(
@@ -184,6 +184,7 @@ internal fun ListRow(
         Column(Modifier.weight(1f)) {
             Text(title, color = Ink, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            below?.invoke()
         }
         Spacer(Modifier.width(8.dp))
         trailing()

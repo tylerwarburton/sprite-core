@@ -28,6 +28,11 @@ class ProtocolTest {
                 Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
                 Types.PAIR_ACCEPT -> assertEquals(43, env.bodyAs<PairAcceptBody>().proof.length)
                 Types.SETUP_DO -> assertEquals("s_1", env.bodyAs<SetupDoBody>().session)
+                Types.VOICE_GET -> assertEquals(VoiceGetBody(1, 3, true), env.bodyAs())
+                Types.VOICE_STATE -> {
+                    val s = env.bodyAs<VoiceStateBody>()
+                    assertEquals(if (s.available) 3 else 0, s.speak.size)
+                }
                 Types.ABOUT -> assertEquals(AboutBody("0.1.120", 120), env.bodyAs())
                 Types.UNSUPPORTED -> assertEquals("setup.get", env.bodyAs<UnsupportedBody>().type)
                 Types.SETUP_STATE -> {

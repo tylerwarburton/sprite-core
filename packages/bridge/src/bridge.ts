@@ -4,6 +4,7 @@ import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { SetupHost } from "./setup.js";
+import type { VoiceHost } from "./voice.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -23,6 +24,8 @@ export interface BridgeOptions {
   claim?: Claim;
   /** lets a verified phone link and unlink AIs on this computer */
   setup?: SetupHost;
+  /** gets the phone passes for a speech service whose key lives elsewhere */
+  voice?: VoiceHost;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
@@ -204,6 +207,14 @@ export class Bridge {
         if (!this.o.setup || env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
         const state = env.type === "setup.do" ? await this.o.setup.do(env.id, env.body) : await this.o.setup.state();
         await this.send("setup.state", state);
+        return;
+      }
+      case "voice.get": {
+        // The passes travel in the answer, so never over a pairing that isn't encrypted.
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const state = (await this.o.voice?.get(env.id, env.body)) ?? { ref: env.id, available: false };
+        if (state.note) this.log(`voice: ${state.note}`);
+        await this.send("voice.state", state);
         return;
       }
       case "agents.list":

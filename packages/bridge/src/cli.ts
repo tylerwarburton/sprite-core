@@ -9,6 +9,7 @@ import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Enve
 import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { SetupHost } from "./setup.js";
+import { VoiceHost } from "./voice.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
@@ -319,6 +320,7 @@ async function start(cfg: BridgeConfig) {
     version: BRIDGE_VERSION,
     log,
   });
+  const voice = new VoiceHost({ allowed: () => secure && !!loadConfig().pairing?.verified, openclaw: cfg.agents?.openclaw });
   const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
@@ -329,6 +331,7 @@ async function start(cfg: BridgeConfig) {
     characterPrompt: (id) => chars.get(id)?.behavior,
     log,
     setup,
+    voice,
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });

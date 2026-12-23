@@ -70,7 +70,7 @@ private sealed interface Screen {
     data object Home : Screen
     data object Settings : Screen
     data object Details : Screen
-    data object Voice : Screen
+    data class Voice(val from: Screen) : Screen
     data object Updates : Screen
 }
 
@@ -95,7 +95,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
         is Screen.Watch -> s.from
         Screen.Settings -> Screen.Home
         Screen.Details -> Screen.Settings
-        Screen.Voice -> Screen.Settings
+        is Screen.Voice -> s.from
         Screen.Updates -> Screen.Settings
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
@@ -127,16 +127,16 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
-                Screen.Voice -> VoiceSettingsScreen(hub, back)
+                is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 Screen.Updates -> UpdateScreen(hub, back)
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
                     onDetails = { screen = Screen.Details },
                     onWatch = { screen = Screen.Watch(Screen.Settings) },
-                    onVoice = { screen = Screen.Voice },
+                    onVoice = { screen = Screen.Voice(Screen.Settings) },
                     onUpdates = { screen = Screen.Updates },
                     onRestart = {
                         hub.setOnboarded(false)
