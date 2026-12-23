@@ -214,6 +214,9 @@ class Hub(private val context: Context) {
 
     private val parts = dev.opencoms.protocol.PartTracker()
 
+    /** Replies that come as a notification instead of a sudden voice. Up here because messages can arrive before the rest is set up. */
+    private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
@@ -334,8 +337,8 @@ class Hub(private val context: Context) {
                 body.replyTo?.let { silent -= it }
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
-                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
-                    quiet -> {}
+                    // An answer the person walked away from reaches the watch too, whichever device asked.
+                    p == null || p.fromWatch || quiet -> scope.launch { sendToWatch(out, p?.sourceNode) }
                     tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
@@ -352,9 +355,6 @@ class Hub(private val context: Context) {
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
         }
     }
-
-    /** replies that come as a notification instead of a sudden voice */
-    private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** The answer took so long that the person has moved on. */
     private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
