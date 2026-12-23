@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import type { Adapter, AgentTurn } from "./types.js";
 
 export interface OpenAICompatOptions {
@@ -48,7 +50,9 @@ export class OpenAICompatAdapter implements Adapter {
       { role: "user", content: turn.text },
     ];
     const signal = turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 120_000);
-    const res = await (this.o.fetchImpl ?? fetch)(`${this.o.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    // fetch gives up after 5 minutes without an answer, whatever the time limit says.
+    const post = this.o.fetchImpl ?? ((this.o.timeoutMs ?? 0) > 300_000 ? patientFetch : fetch);
+    const res = await post(`${this.o.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       signal,
       headers: {
@@ -57,6 +61,8 @@ export class OpenAICompatAdapter implements Adapter {
         ...this.o.headers,
       },
       body: JSON.stringify({ model: this.o.model, messages, ...(this.o.extra?.(turn) ?? {}) }),
+    }).catch((e: Error) => {
+      throw e.name === "TimeoutError" ? new Error(`${this.name} took too long, so I stopped waiting`) : e;
     });
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
@@ -69,6 +75,29 @@ export class OpenAICompatAdapter implements Adapter {
     return text;
   }
 }
+
+/** Like fetch for a POST with a text body, but waits as long as `signal` allows. */
+export const patientFetch = ((input: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}) =>
+  new Promise<Response>((resolve, reject) => {
+    const url = new URL(input);
+    const req = (url.protocol === "https:" ? https : http).request(url, { method: init.method ?? "GET", headers: { ...init.headers, "content-length": Buffer.byteLength(init.body ?? "") } }, (res) => {
+      const parts: Buffer[] = [];
+      res.on("data", (d: Buffer) => parts.push(d));
+      res.on("error", reject);
+      res.on("end", () => resolve(new Response(Buffer.concat(parts), { status: res.statusCode ?? 502 })));
+    });
+    const stop = () => {
+      reject(init.signal!.reason);
+      req.destroy();
+    };
+    if (init.signal?.aborted) return stop();
+    init.signal?.addEventListener("abort", stop, { once: true });
+    req.on("close", () => init.signal?.removeEventListener("abort", stop));
+    req.on("error", reject);
+    // Routers forget a connection that stays quiet for minutes.
+    req.on("socket", (s) => s.setKeepAlive(true, 30_000));
+    req.end(init.body);
+  })) as unknown as typeof fetch;
 
 export function openRouter(o: { apiKey?: string; model?: string; fetchImpl?: typeof fetch } = {}) {
   return new OpenAICompatAdapter({
@@ -126,7 +155,8 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       stateful: true,
       extra: (turn) => ({ model: `openclaw/${agent()}`, user: `opencoms:${turn.thread}` }),
       fetchImpl: o.fetchImpl,
-      timeoutMs: 600_000,
+      // A task answers only when it's done. The usual web server in front of OpenClaw waits an hour at most.
+      timeoutMs: 59 * 60_000,
     });
   const a: Adapter = make(() => main ?? "default", "openclaw", (main && o.names?.[main]) || "OpenClaw");
   a.primary = true;
