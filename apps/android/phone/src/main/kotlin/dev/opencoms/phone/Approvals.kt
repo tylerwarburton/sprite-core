@@ -110,13 +110,13 @@ internal fun recipients(a: Approval): String? {
 internal fun outcome(a: Approval): String = when (a.state) {
     "allowed" -> "Allowed"
     "denied" -> "Denied"
-    "expired" -> "Ran out of time, so it wasn't done"
+    "expired" -> "Timed out"
     "cancelled" -> "Cancelled"
     else -> ""
 }
 
-/** "4 min left", then seconds in the last minute. */
+/** "4 min", then seconds in the last minute. */
 internal fun timeLeft(a: Approval, now: Long): String {
     val s = ((a.expiresAt - now) / 1000).coerceAtLeast(0)
-    return if (s >= 60) "${(s + 59) / 60} min left" else "$s s left"
+    return if (s >= 60) "${(s + 59) / 60} min" else "$s s"
 }

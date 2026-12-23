@@ -66,7 +66,7 @@ internal fun ApprovalPage(a: Approval, note: String?, onAnswer: (Boolean) -> Uni
             Text("To: " + a.to.joinToString(", ") + if (more > 0) " and $more more" else "", color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(8.dp))
-        if (a.text != null) {
+        if (a.text?.contains(a.summary) == false) {
             Text(a.summary, color = Muted, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
         }

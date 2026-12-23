@@ -76,7 +76,7 @@ internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onA
         Spacer(Modifier.height(8.dp))
         Text(a.text ?: a.summary, color = Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
-        if (whole) Answers(a, sending, ready = true, onAnswer) else PlainButton("Read it all", Ink, Hairline, Modifier.fillMaxWidth(), onClick = onRead)
+        if (whole) Answers(a, sending, ready = true, onAnswer) else PlainButton("Read all", Ink, Hairline, Modifier.fillMaxWidth(), onClick = onRead)
     }
 }
 
@@ -117,7 +117,7 @@ internal fun ApprovalPage(a: Approval, sending: String?, onBack: () -> Unit, onA
             Text(a.title, color = Ink, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
             recipients(a)?.let { To(it) }
             Spacer(Modifier.height(16.dp))
-            if (a.text != null) {
+            if (a.text?.contains(a.summary) == false) {
                 Text(a.summary, color = Muted, fontSize = 15.sp, lineHeight = 21.sp)
                 Spacer(Modifier.height(12.dp))
             }
@@ -129,8 +129,8 @@ internal fun ApprovalPage(a: Approval, sending: String?, onBack: () -> Unit, onA
             Text(
                 when {
                     !a.isOpen -> outcome(a)
-                    !a.canAllow -> "Part of this is missing here, so you can only deny it."
-                    !read -> "Scroll to the end to allow it."
+                    !a.canAllow -> "Can't show all of it"
+                    !read -> "Scroll to the end"
                     else -> timeLeft(a, now())
                 },
                 color = Muted, fontSize = 14.sp,
@@ -178,12 +178,12 @@ internal fun ApprovalSwitch(hub: Hub) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Approve from this phone", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                // What it covers stays in view: it's more than one agent's messages.
                 Text(
                     when (s.access) {
-                        "on" -> "Requests show up here and on your watch."
-                        "waiting" -> "OpenClaw has to accept your computer first. On the OpenClaw machine, run:"
-                        "connecting" -> "Connecting to OpenClaw…"
-                        else -> "Allow or deny what your agents want to send. This covers every approval on your OpenClaw."
+                        "waiting" -> "Run this where OpenClaw runs"
+                        "connecting" -> "Connecting…"
+                        else -> "Every OpenClaw approval"
                     },
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
                 )

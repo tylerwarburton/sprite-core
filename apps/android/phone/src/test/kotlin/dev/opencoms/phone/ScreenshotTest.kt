@@ -3,7 +3,6 @@ package dev.opencoms.phone
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -162,10 +161,11 @@ class ScreenshotTest {
         // A long one can't be allowed until its end has been on screen.
         asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." }, to = 12)); shot("32-approval-long-card")
         rule.onNodeWithText("Allow").assertDoesNotExist()
-        tap("Read it all"); shot("33-approval-page")
+        tap("Read all"); shot("33-approval-page")
         rule.onNodeWithText("Allow").assertIsNotEnabled()
-        rule.onNodeWithText("Line 40", substring = true).performScrollTo()
-        rule.onRoot().performTouchInput { swipeUp() }; settle(); shot("34-approval-page-end")
+        // performScrollTo never returns while the test holds the clock.
+        repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
+        shot("34-approval-page-end")
         rule.onNodeWithText("Allow").assertIsEnabled()
         asks(request("x").copy(state = "expired")); shot("35-approval-expired")
         rule.onNodeWithText("Allow").assertDoesNotExist()

@@ -71,6 +71,6 @@ class ApprovalsTest {
     }
 
     @Test fun saysHowMuchTimeIsLeft() {
-        assertEquals(listOf("1 min left", "59 s left", "0 s left"), listOf(0L, 1_000L, 90_000L).map { timeLeft(ask(), it) })
+        assertEquals(listOf("1 min", "59 s", "0 s"), listOf(0L, 1_000L, 90_000L).map { timeLeft(ask(), it) })
     }
 }

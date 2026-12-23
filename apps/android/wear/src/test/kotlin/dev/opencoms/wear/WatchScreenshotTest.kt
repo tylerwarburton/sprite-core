@@ -9,9 +9,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -98,8 +98,9 @@ class WatchScreenshotTest {
         show()
         force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
         sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
-        rule.onNodeWithText("Allow").performScrollTo(); settle(); sees("Deny"); sees("Allow"); shot("approval2-end")
-        rule.onNodeWithText("Later").performScrollTo().performClick(); settle()
+        repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
+        sees("Deny"); sees("Allow"); shot("approval2-end")
+        rule.onNodeWithText("Later").performClick(); settle()
         rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Press and hold to talk")
         force("_approvals", ApprovalsStateBody("none", "unavailable"))
     }
