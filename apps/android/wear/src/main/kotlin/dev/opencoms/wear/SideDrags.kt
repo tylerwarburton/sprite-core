@@ -68,6 +68,8 @@ internal enum class Side { LEFT, RIGHT }
 /** How much of the screen's width belongs to each side. The middle stays free for scrolling. */
 private const val SIDE = 0.35f
 
+private val LEFT_SLOP = 8.dp
+
 /**
  * Dragging up or down along a side of the screen. [onDrag] gets the way moved up
  * since the last call, as a part of the screen's height.
@@ -96,6 +98,8 @@ internal fun Modifier.sideDrags(
             }
             // Initial = before the page sees it, Main = after the page had its chance.
             val pass = if (side == Side.LEFT) PointerEventPass.Initial else PointerEventPass.Main
+            // Nothing competes on the left, so a small move is enough there.
+            val slop = if (side == Side.LEFT) minOf(LEFT_SLOP.toPx(), viewConfiguration.touchSlop) else viewConfiguration.touchSlop
             var y = down.position.y
             var dragging = false
             try {
@@ -109,8 +113,9 @@ internal fun Modifier.sideDrags(
                         // a button takes only the touch itself, a scroll takes the movement
                         if (isTalking() || c.isConsumed && c.position != down.position) break
                         val moved = c.position - down.position
-                        if (abs(moved.x) > viewConfiguration.touchSlop && abs(moved.x) >= abs(moved.y)) break
-                        if (abs(moved.y) <= viewConfiguration.touchSlop) continue
+                        val sideways = abs(moved.x) >= abs(moved.y)
+                        if (sideways && abs(moved.x) > slop) break
+                        if (sideways || abs(moved.y) <= slop) continue
                         dragging = true
                         y = c.position.y
                         start(side)
