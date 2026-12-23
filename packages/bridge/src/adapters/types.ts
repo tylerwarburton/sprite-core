@@ -43,6 +43,8 @@ export interface Adapter {
   sessions?: Map<string, string>;
   /** other agents behind the same connection (OpenClaw can run several), found by the last available() */
   siblings?(): Adapter[];
+  /** the adapter for an agent, by the id its own host gives it */
+  member?(id: string): Adapter | undefined;
   /** stop anything the adapter keeps running */
   close?(): void;
 }

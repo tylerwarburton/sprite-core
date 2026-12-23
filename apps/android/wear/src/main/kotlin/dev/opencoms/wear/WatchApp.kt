@@ -20,6 +20,10 @@ import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalActions
+import dev.opencoms.protocol.ApprovalsDoBody
+import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
@@ -118,6 +122,41 @@ class WatchHub(private val context: Context) {
     }
 
     val speaker = Speaker(context)
+
+    /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */
+    private val _approvals = MutableStateFlow(ApprovalsStateBody("none", "unavailable"))
+    val approvals: StateFlow<ApprovalsStateBody> = _approvals.asStateFlow()
+
+    /** How sending an answer is going, by request. */
+    private val _answers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val answers: StateFlow<Map<String, String>> = _answers.asStateFlow()
+
+    fun answer(a: Approval, allow: Boolean) {
+        if (_answers.value[a.id] == SENDING) return
+        _answers.update { it + (a.id to SENDING) }
+        val body = ApprovalsDoBody(_approvals.value.session, if (allow) ApprovalActions.ALLOW else ApprovalActions.DENY, a.id, a.seen)
+        scope.launch {
+            val node = phoneNode()
+            val sent = node != null && send(Envelope.make(Types.APPROVALS_DO, body, from = Senders.WATCH), node)
+            // It leaves the list once the computer has the answer.
+            if (sent) delay(ACK_TIMEOUT_MS)
+            _answers.update { m -> if (a.id in m) m + (a.id to if (sent) "No answer yet. Try again." else "Can't reach your phone.") else m }
+        }
+    }
+
+    private fun onApprovals(s: ApprovalsStateBody) {
+        val before = _approvals.value.open.map { it.id }.toSet()
+        _approvals.value = s
+        val open = s.open.map { it.id }.toSet()
+        _answers.update { m -> m.filterKeys { it in open } }
+        val nm = NotificationManagerCompat.from(context)
+        (before - open).forEach { nm.cancel(it.hashCode()) }
+        s.open.filter { it.id !in before }.forEach {
+            buzz()
+            // The lock screen says only that someone asks, not what or for whom.
+            if (!foreground) post(it.id.hashCode(), "${it.agentName} needs your OK", "Open to read it", "Open to read it", null, Intent(context, WatchActivity::class.java))
+        }
+    }
 
     init {
         // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
@@ -230,6 +269,7 @@ class WatchHub(private val context: Context) {
                 _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.characterId == id }?.kind ?: st.kind) } }
                 _phone.value = PhoneLink.CONNECTED
             }
+            Types.APPROVALS_STATE -> onApprovals(env.bodyAs())
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
@@ -276,6 +316,12 @@ class WatchHub(private val context: Context) {
     }
 
     private fun notify(agent: String, body: MsgAgentBody) {
+        val contact = _contacts.value.firstOrNull { it.id == agent }
+        val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
+        post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.text, contact?.kind, open)
+    }
+
+    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Agent replies", NotificationManager.IMPORTANCE_HIGH))
@@ -283,25 +329,20 @@ class WatchHub(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val c = Cast.byId(agent)
-        val displayName = _contacts.value.firstOrNull { it.id == agent }?.name ?: "OpenComs"
-        val open = Intent(context, WatchActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(WatchActivity.EXTRA_AGENT, agent)
-            .putExtra(WatchActivity.EXTRA_PLAY, true)
-        val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(displayName)
-            .setContentText(body.summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))
-            .setColor(Brands.of(_contacts.value.firstOrNull { it.id == agent }?.kind).accent.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(full))
+            .setColor(Brands.of(kind).accent.toInt())
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        NotificationManagerCompat.from(context).notify(agent.hashCode(), n)
+        NotificationManagerCompat.from(context).notify(id, n)
     }
 
     private suspend fun phoneNode(): String? = try {

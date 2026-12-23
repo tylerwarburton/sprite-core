@@ -1,0 +1,341 @@
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import WebSocket from "ws";
+
+/**
+ * Allow or deny what an OpenClaw agent wants to do, from the phone (SPEC.md §3, `approvals.*`).
+ *
+ * The bridge joins OpenClaw as its own device with one permission,
+ * `operator.approvals`. It's off until the person turns it on from the phone,
+ * and OpenClaw must accept the device too. OpenClaw keeps the clock and the
+ * result: no answer in time means no, and if someone answered elsewhere first,
+ * that answer stands.
+ */
+export interface Approval {
+  id: string;
+  /** hash of exactly what is shown; an answer must repeat it */
+  seen: string;
+  /** agent id as in agents.list, and what to call it */
+  agent?: string;
+  agentName: string;
+  title: string;
+  summary: string;
+  /** who it goes to, when OpenClaw says so */
+  to?: string[];
+  /** how many it goes to in all; `to` lists five at most */
+  toCount?: number;
+  /** everything that will be sent or done */
+  text?: string;
+  expiresAt: number;
+  /** false: part of it is missing here, or OpenClaw doesn't offer it, so it can only be denied */
+  canAllow: boolean;
+  state: "open" | "allowed" | "denied" | "expired" | "cancelled";
+}
+
+export interface ApprovalsState {
+  session: string;
+  /** waiting = OpenClaw hasn't accepted this computer yet */
+  access: "off" | "connecting" | "waiting" | "on";
+  /** what OpenClaw calls the request to join, while waiting */
+  request?: string;
+  items: Approval[];
+}
+
+export interface ApprovalsDo { session: string; action: "on" | "off" | "allow" | "deny"; id?: string; seen?: string }
+
+const DO_KEYS = ["session", "action", "id", "seen"];
+
+/** Strict on purpose, like setup.do: anything unexpected means the request is dropped. */
+export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  if (Object.keys(b).some((k) => !DO_KEYS.includes(k)) || typeof b.session !== "string") return null;
+  if (b.action === "on" || b.action === "off") return b.id === undefined && b.seen === undefined ? (b as unknown as ApprovalsDo) : null;
+  if (b.action !== "allow" && b.action !== "deny") return null;
+  return typeof b.id === "string" && typeof b.seen === "string" ? (b as unknown as ApprovalsDo) : null;
+}
+
+export interface OpenClawApprovalsOptions {
+  /** the gateway's address, http(s) or ws(s) */
+  url: string;
+  token?: string;
+  /** this computer's key for OpenClaw; there is one only while the person has this turned on */
+  key: () => string | undefined;
+  saveKey: (key: string | undefined) => void;
+  /** may this phone decide? (its pairing proof checked out) */
+  allowed: () => boolean;
+  /** the agent as the phone knows it, by OpenClaw's id */
+  agent?: (id: string) => { id: string; name: string } | undefined;
+  version?: string;
+  log?: (m: string) => void;
+  retryMs?: number;
+}
+
+/** What OpenClaw's approval.get gives, as far as it's used here. */
+interface Snapshot {
+  id: string;
+  status: "pending" | "allowed" | "denied" | "expired" | "cancelled";
+  expiresAtMs: number;
+  presentation: {
+    kind: string;
+    title: string;
+    description: string;
+    detail?: string;
+    hasReviewEvidence?: boolean;
+    agentId?: string | null;
+    scope?: { kind: string; target?: string; recipients?: string[]; recipientCount?: number; amount?: string; currency?: string };
+    allowedDecisions: string[];
+  };
+}
+interface Frame { type: string; id?: string; event?: string; ok?: boolean; payload?: any; error?: { message?: string; details?: { code?: string; requestId?: string } } }
+
+/** Long enough for any email; the relay takes at most 256 KB for a whole message. */
+const MAX_TEXT = 20_000;
+const MAX_ITEMS = 8;
+const KEEP_CLOSED_MS = 10 * 60_000;
+const CALL_MS = 10_000;
+
+export class OpenClawApprovals {
+  /** New every start, and every request must repeat it, so an old request can't be replayed. */
+  readonly session = "a_" + randomBytes(12).toString("base64url");
+  onChange: (s: ApprovalsState) => void = () => {};
+  private access: ApprovalsState["access"] = "off";
+  private request?: string;
+  private items = new Map<string, Approval & { closedAt?: number }>();
+  private ws?: WebSocket;
+  private calls = new Map<string, { ok: (v: any) => void; no: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private n = 0;
+  private retry?: NodeJS.Timeout;
+  private expiry?: NodeJS.Timeout;
+  private log: (m: string) => void;
+
+  constructor(private o: OpenClawApprovalsOptions) {
+    this.log = o.log ?? (() => {});
+  }
+
+  state(): ApprovalsState {
+    const items = [...this.items.values()]
+      .filter((i) => !i.closedAt || Date.now() - i.closedAt < KEEP_CLOSED_MS)
+      .sort((a, b) => Number(!!a.closedAt) - Number(!!b.closedAt) || a.expiresAt - b.expiresAt)
+      .slice(0, MAX_ITEMS)
+      .map(({ closedAt: _, ...i }) => i);
+    // A phone that hasn't proved itself learns nothing about what the agents are doing.
+    return { session: this.session, access: this.access, ...(this.request ? { request: this.request } : {}), items: this.o.allowed() ? items : [] };
+  }
+
+  /** Someone could still answer. */
+  get busy() {
+    return [...this.items.values()].some((i) => i.state === "open");
+  }
+
+  start() {
+    if (this.o.key()) this.connect();
+  }
+
+  stop() {
+    clearTimeout(this.retry);
+    clearTimeout(this.expiry);
+    const ws = this.ws;
+    this.ws = undefined;
+    ws?.close();
+    this.dropCalls("stopped");
+    this.request = undefined;
+    this.access = "off";
+  }
+
+  async do(body: unknown): Promise<ApprovalsState> {
+    const d = parseApprovalsDo(body);
+    if (!d || d.session !== this.session || !this.o.allowed()) {
+      this.log("ignored an approvals request that wasn't valid");
+      return this.state();
+    }
+    if (d.action === "on") {
+      if (!this.o.key()) this.o.saveKey(generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url"));
+      if (!this.ws) this.connect();
+    } else if (d.action === "off") {
+      this.stop();
+      this.items.clear();
+      // Without the key nobody can use this device again, whatever OpenClaw remembers of it.
+      this.o.saveKey(undefined);
+    } else {
+      await this.decide(d.id!, d.seen!, d.action);
+    }
+    return this.state();
+  }
+
+  private async decide(id: string, seen: string, action: "allow" | "deny") {
+    const item = this.items.get(id);
+    if (!item || item.state !== "open" || item.seen !== seen) return this.log("ignored an answer to a request that isn't open");
+    if (item.expiresAt <= Date.now()) return this.refresh(id);
+    if (action === "allow" && !item.canAllow) return this.log("ignored an Allow for a request that can only be denied here");
+    try {
+      const r = await this.call("approval.resolve", { id, kind: "plugin", decision: action === "allow" ? "allow-once" : "deny" });
+      this.take(r.approval);
+      this.log(`${item.agentName}: ${item.title}: ${this.items.get(id)?.state}`);
+    } catch (e) {
+      this.log(`couldn't answer OpenClaw: ${(e as Error).message}`);
+      await this.refresh(id);
+    }
+  }
+
+  // ---- OpenClaw's gateway connection ----
+
+  private connect() {
+    clearTimeout(this.retry);
+    if (this.access !== "waiting") this.access = "connecting";
+    const ws = new WebSocket(this.o.url.replace(/^http/, "ws").replace(/\/$/, ""), { handshakeTimeout: CALL_MS });
+    this.ws = ws;
+    ws.on("message", (d) => {
+      if (this.ws !== ws) return;
+      try {
+        this.receive(JSON.parse(String(d)) as Frame);
+      } catch (e) {
+        this.log(`OpenClaw sent something unreadable: ${(e as Error).message}`);
+      }
+    });
+    ws.on("error", (e) => this.ws === ws && this.log(`OpenClaw approvals: ${e.message}`));
+    ws.on("close", () => {
+      if (this.ws !== ws) return;
+      this.ws = undefined;
+      this.dropCalls("connection closed");
+      if (this.access === "on") this.set("connecting");
+      this.retry = setTimeout(() => this.connect(), this.o.retryMs ?? 10_000);
+    });
+  }
+
+  private receive(m: Frame) {
+    if (m.type === "res" && m.id) {
+      const c = this.calls.get(m.id);
+      if (!c) return;
+      this.calls.delete(m.id);
+      clearTimeout(c.timer);
+      if (m.ok) c.ok(m.payload);
+      else c.no(Object.assign(new Error(m.error?.message ?? "refused"), { details: m.error?.details }));
+    } else if (m.event === "connect.challenge") {
+      void this.hello(m.payload);
+    } else if (m.event === "plugin.approval.requested" || m.event === "plugin.approval.resolved") {
+      if (typeof m.payload?.id === "string") void this.refresh(m.payload.id);
+    }
+  }
+
+  private async hello({ nonce, ts }: { nonce: string; ts: number }) {
+    const key = this.o.key();
+    if (!key) return this.stop();
+    const priv = createPrivateKey({ key: Buffer.from(key, "base64url"), format: "der", type: "pkcs8" });
+    const publicKey = priv.export({ format: "jwk" }).x!;
+    const id = createHash("sha256").update(Buffer.from(publicKey, "base64url")).digest("hex");
+    // One of the client names OpenClaw knows; the person sees displayName.
+    const client = { id: "gateway-client", displayName: "OpenComs", version: this.o.version ?? "0", platform: process.platform, mode: "ui" };
+    const scopes = ["operator.approvals"];
+    const payload = ["v3", id, client.id, client.mode, "operator", scopes.join(","), ts, this.o.token ?? "", nonce, client.platform, ""].join("|");
+    try {
+      await this.call("connect", {
+        minProtocol: 4,
+        maxProtocol: 4,
+        client,
+        role: "operator",
+        scopes,
+        caps: ["approvals"],
+        ...(this.o.token ? { auth: { token: this.o.token } } : {}),
+        device: { id, publicKey, signature: sign(null, Buffer.from(payload), priv).toString("base64url"), signedAt: ts, nonce },
+      });
+      const list = (await this.call("plugin.approval.list", {})) as { id: string }[];
+      const open = [...this.items.values()].filter((i) => i.state === "open").map((i) => i.id);
+      await Promise.all([...new Set([...list.map((x) => x.id), ...open])].map((x) => this.refresh(x)));
+      this.request = undefined;
+      this.set("on");
+      this.log("OpenClaw approvals: on");
+    } catch (e) {
+      const d = (e as { details?: { code?: string; requestId?: string } }).details;
+      if (d?.code === "PAIRING_REQUIRED") {
+        if (this.request !== d.requestId) this.log(`OpenClaw hasn't accepted this computer yet. On the OpenClaw machine: openclaw devices approve ${d.requestId ?? ""}`);
+        this.request = d.requestId;
+        this.set("waiting");
+      } else this.log(`OpenClaw approvals: ${(e as Error).message}`);
+      this.ws?.close();
+    }
+  }
+
+  private call(method: string, params: unknown): Promise<any> {
+    return new Promise((ok, no) => {
+      if (this.ws?.readyState !== WebSocket.OPEN) return no(new Error("not connected"));
+      const id = String(++this.n);
+      const timer = setTimeout(() => {
+        this.calls.delete(id);
+        no(new Error("no answer from OpenClaw"));
+      }, CALL_MS);
+      this.calls.set(id, { ok, no, timer });
+      this.ws.send(JSON.stringify({ type: "req", id, method, params }));
+    });
+  }
+
+  private dropCalls(why: string) {
+    for (const c of this.calls.values()) {
+      clearTimeout(c.timer);
+      c.no(new Error(why));
+    }
+    this.calls.clear();
+  }
+
+  private set(access: ApprovalsState["access"]) {
+    this.access = access;
+    this.changed();
+  }
+
+  private changed() {
+    clearTimeout(this.expiry);
+    const next = Math.min(...[...this.items.values()].filter((i) => i.state === "open").map((i) => i.expiresAt));
+    // Shortly after, so that OpenClaw has recorded it.
+    if (Number.isFinite(next)) this.expiry = setTimeout(() => void this.expire(), Math.max(0, next - Date.now()) + 500);
+    this.onChange(this.state());
+  }
+
+  private async expire() {
+    const late = [...this.items.values()].filter((i) => i.state === "open" && i.expiresAt <= Date.now());
+    await Promise.all(late.map((i) => this.refresh(i.id)));
+    for (const i of late) if (this.items.get(i.id)?.state === "open") Object.assign(this.items.get(i.id)!, { state: "expired", closedAt: Date.now() });
+    this.changed();
+  }
+
+  /** Ask OpenClaw how this request stands. */
+  private async refresh(id: string) {
+    try {
+      const r = await this.call("approval.get", { id, includeReviewEvidence: true });
+      this.take(r.approval, r.reviewEvidence);
+    } catch (e) {
+      this.log(`couldn't read a request from OpenClaw: ${(e as Error).message}`);
+    }
+  }
+
+  private take(s: Snapshot, evidence?: string) {
+    const old = this.items.get(s.id);
+    if (s.status !== "pending") {
+      // Closed before this phone could see it: nothing to show.
+      if (!old || old.closedAt) return;
+      Object.assign(old, { state: s.status, closedAt: Date.now() });
+      return this.changed();
+    }
+    const p = s.presentation;
+    if (p.kind !== "plugin" || old?.closedAt) return;
+    const full = evidence ?? p.detail;
+    const who = p.agentId ? this.o.agent?.(p.agentId) : undefined;
+    const shown = {
+      title: p.title,
+      summary: p.description,
+      ...(p.scope ? recipients(p.scope) : {}),
+      ...(full ? { text: full.slice(0, MAX_TEXT) } : {}),
+      agentName: who?.name ?? p.agentId ?? "OpenClaw",
+      expiresAt: s.expiresAtMs,
+    };
+    const whole = (full?.length ?? 0) <= MAX_TEXT && !(p.hasReviewEvidence && evidence === undefined);
+    const seen = createHash("sha256").update(JSON.stringify([s.id, shown])).digest("base64url").slice(0, 22);
+    this.items.set(s.id, { id: s.id, seen, ...(who ? { agent: who.id } : {}), ...shown, canAllow: whole && p.allowedDecisions.includes("allow-once"), state: "open" });
+    // Forget the oldest answers.
+    for (const [id, i] of this.items) if (i.closedAt && Date.now() - i.closedAt > KEEP_CLOSED_MS) this.items.delete(id);
+    this.changed();
+  }
+}
+
+function recipients(s: NonNullable<Snapshot["presentation"]["scope"]>): { to?: string[]; toCount?: number } {
+  if (s.recipients?.length) return { to: s.recipients, toCount: s.recipientCount ?? s.recipients.length };
+  return s.target ? { to: [s.target], ...(s.recipientCount ? { toCount: s.recipientCount } : {}) } : {};
+}

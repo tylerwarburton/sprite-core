@@ -1,6 +1,11 @@
 package dev.opencoms.phone
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +20,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
@@ -133,6 +140,46 @@ class ScreenshotTest {
         press("Settings"); tap("ChatGPT"); shot("18-linked")
         tap("Unlink ChatGPT")
         rule.onNodeWithText("Use my ChatGPT plan").assertExists()
+    }
+
+    private fun claws() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
+            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw:ronnie", true, "openclaw", "local"),
+        ))
+    }
+    private fun request(text: String, to: Int = 1) = Approval(
+        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, true, "open",
+    )
+    private fun asks(a: Approval?, access: String = "on") { hub.approvals.onState(ApprovalsStateBody("a_1", access, if (access == "waiting") "7f3a-req" else null, listOfNotNull(a))); settle() }
+
+    @Test fun approveFromPhone() {
+        claws(); show(); asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("30-approval-banner")
+        tap("Ronnie"); shot("31-approval-card")
+        rule.onNodeWithText("To: sam@example.com").assertExists()
+        rule.onNodeWithText("Allow").assertIsEnabled()
+        // A long one can't be allowed until its end has been on screen.
+        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." }, to = 12)); shot("32-approval-long-card")
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        tap("Read it all"); shot("33-approval-page")
+        rule.onNodeWithText("Allow").assertIsNotEnabled()
+        rule.onNodeWithText("Line 40", substring = true).performScrollTo()
+        rule.onRoot().performTouchInput { swipeUp() }; settle(); shot("34-approval-page-end")
+        rule.onNodeWithText("Allow").assertIsEnabled()
+        asks(request("x").copy(state = "expired")); shot("35-approval-expired")
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        hub.approvals.clear()
+    }
+
+    @Test fun approvalSwitch() {
+        claws(); show(); computer(); press("Settings"); tap("OpenClaw")
+        rule.onNodeWithText("Approve from this phone").assertDoesNotExist()
+        asks(null, "off"); shot("36-approval-switch-off")
+        rule.onNodeWithText("Approve from this phone").assertExists()
+        asks(null, "waiting"); shot("37-approval-switch-waiting")
+        rule.onNodeWithText("openclaw devices approve 7f3a-req").assertExists()
+        hub.approvals.clear()
     }
 
     /** Settings, an AI's own page and the details must say the same about the computer. */

@@ -1,0 +1,122 @@
+package dev.opencoms.phone
+
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalActions
+import dev.opencoms.protocol.ApprovalsDoBody
+import dev.opencoms.protocol.ApprovalsStateBody
+import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.Types
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * What agents want to do that needs the person's OK (SPEC §3, `approvals.*`).
+ * The computer holds the requests and the clock; this shows them and passes answers on.
+ */
+class Approvals(
+    private val scope: CoroutineScope,
+    private val waitMs: Long = 12_000,
+    private val send: suspend (type: String, body: JsonObject) -> Boolean,
+) {
+    /** null until the computer has said */
+    private val _state = MutableStateFlow<ApprovalsStateBody?>(null)
+    val state: StateFlow<ApprovalsStateBody?> = _state.asStateFlow()
+
+    /** Answers on their way, request id to action. A request stays here until the computer says how it ended. */
+    private val _sending = MutableStateFlow<Map<String, String>>(emptyMap())
+    val sending: StateFlow<Map<String, String>> = _sending.asStateFlow()
+
+    fun refresh() {
+        scope.launch { send(Types.APPROVALS_GET, JsonObject(emptyMap())) }
+    }
+
+    fun turn(on: Boolean) {
+        val s = _state.value ?: return refresh()
+        submit(ApprovalsDoBody(s.session, if (on) ApprovalActions.ON else ApprovalActions.OFF))
+        _state.value = s.copy(access = if (on) "connecting" else "off", request = null, items = if (on) s.items else emptyList())
+    }
+
+    fun answer(item: Approval, allow: Boolean) = answer(item.id, item.seen, if (allow) ApprovalActions.ALLOW else ApprovalActions.DENY)
+
+    /** From the watch: its session may be old, so only what was shown there counts. */
+    fun fromWatch(body: ApprovalsDoBody) {
+        if (body.action != ApprovalActions.ALLOW && body.action != ApprovalActions.DENY) return
+        answer(body.id ?: return, body.seen ?: return, body.action)
+    }
+
+    private fun answer(id: String, seen: String, action: String) {
+        val s = _state.value ?: return refresh()
+        val item = s.open.firstOrNull { it.id == id && it.seen == seen } ?: return
+        if (action == ApprovalActions.ALLOW && !item.canAllow) return
+        // One answer at a time: a second tap never turns a Deny into an Allow.
+        if (id in _sending.value) return
+        _sending.update { it + (id to action) }
+        submit(ApprovalsDoBody(s.session, action, id, seen))
+        scope.launch {
+            delay(waitMs)
+            if (id !in _sending.value) return@launch
+            // Nothing came back: offer the buttons again and look at how it stands.
+            _sending.update { it - id }
+            refresh()
+        }
+    }
+
+    private fun submit(body: ApprovalsDoBody) {
+        scope.launch { send(Types.APPROVALS_DO, Protocol.json.encodeToJsonElement(ApprovalsDoBody.serializer(), body).jsonObject) }
+    }
+
+    fun onState(s: ApprovalsStateBody) {
+        _state.value = s
+        val open = s.open.map { it.id }.toSet()
+        _sending.update { m -> m.filterKeys { it in open } }
+    }
+
+    fun clear() {
+        _state.value = null
+        _sending.value = emptyMap()
+    }
+
+    companion object {
+        /** The watch gets open requests only, and no more than fits in one message to it (100 KB). */
+        fun forWatch(s: ApprovalsStateBody): ApprovalsStateBody {
+            var left = 80_000
+            return s.copy(items = s.open.takeWhile {
+                left -= Protocol.json.encodeToString(Approval.serializer(), it).toByteArray().size
+                left >= 0
+            })
+        }
+    }
+}
+
+/** Short enough to read whole on a card, so it can be allowed right there. */
+internal fun fitsOnCard(a: Approval): Boolean {
+    val text = a.text ?: a.summary
+    return text.length <= 180 && text.lines().size <= 4 && a.to.sumOf { it.length } <= 80 && (a.toCount ?: a.to.size) <= a.to.size
+}
+
+internal fun recipients(a: Approval): String? {
+    if (a.to.isEmpty()) return null
+    val more = (a.toCount ?: 0) - a.to.size
+    return a.to.joinToString(", ") + if (more > 0) " and $more more" else ""
+}
+
+internal fun outcome(a: Approval): String = when (a.state) {
+    "allowed" -> "Allowed"
+    "denied" -> "Denied"
+    "expired" -> "Ran out of time, so it wasn't done"
+    "cancelled" -> "Cancelled"
+    else -> ""
+}
+
+/** "4 min left", then seconds in the last minute. */
+internal fun timeLeft(a: Approval, now: Long): String {
+    val s = ((a.expiresAt - now) / 1000).coerceAtLeast(0)
+    return if (s >= 60) "${(s + 59) / 60} min left" else "$s s left"
+}

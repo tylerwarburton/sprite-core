@@ -8,11 +8,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +90,19 @@ class WatchScreenshotTest {
 
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
+
+    /** Who it goes to and the whole text come before the buttons. */
+    @Test fun approve() {
+        val a = Approval("1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,
+            "Hi Sam, are we still on for Saturday at 9? I'll bring the coffee if you bring the map.", System.currentTimeMillis() + 290_000, true, "open")
+        show()
+        force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
+        sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
+        rule.onNodeWithText("Allow").performScrollTo(); settle(); sees("Deny"); sees("Allow"); shot("approval2-end")
+        rule.onNodeWithText("Later").performScrollTo().performClick(); settle()
+        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Press and hold to talk")
+        force("_approvals", ApprovalsStateBody("none", "unavailable"))
+    }
 
     /** The words stay up for as long as they're being spoken. */
     @Test fun replyStaysWhileSpoken() {

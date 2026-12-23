@@ -3,6 +3,7 @@ import type { Adapter, ChatMsg } from "./adapters/types.js";
 import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
+import type { OpenClawApprovals } from "./openclaw-approvals.js";
 import type { SetupHost } from "./setup.js";
 import type { VoiceHost } from "./voice.js";
 
@@ -26,6 +27,8 @@ export interface BridgeOptions {
   setup?: SetupHost;
   /** gets the phone passes for a speech service whose key lives elsewhere */
   voice?: VoiceHost;
+  /** lets a verified phone allow or deny what an agent wants to do */
+  approvals?: OpenClawApprovals;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
@@ -69,11 +72,12 @@ export class Bridge {
     if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
+    if (o.approvals) o.approvals.onChange = (state) => void (o.crypto.secure && o.crypto.ready ? this.send("approvals.state", state) : Promise.resolve()).catch(() => {});
   }
 
   /** Someone is waiting for an answer, on either side. */
   get busy() {
-    return this.answering > 0 || this.answerWaiters.size > 0 || !!this.o.setup?.busy;
+    return this.answering > 0 || this.answerWaiters.size > 0 || !!this.o.setup?.busy || !!this.o.approvals?.busy;
   }
 
   memory(): BridgeMemory {
@@ -127,12 +131,14 @@ export class Bridge {
 
   start() {
     for (const a of this.adapters) a.warm?.(this.system(a));
+    this.o.approvals?.start();
     return this.link.connect();
   }
   stop() {
     this.link.close();
     clearTimeout(this.joining?.timer);
     this.o.setup?.stop();
+    this.o.approvals?.stop();
     for (const a of this.adapters) a.close?.();
   }
 
@@ -215,6 +221,13 @@ export class Bridge {
         const state = (await this.o.voice?.get(env.id, env.body)) ?? { ref: env.id, available: false };
         if (state.note) this.log(`voice: ${state.note}`);
         await this.send("voice.state", state);
+        return;
+      }
+      case "approvals.get":
+      case "approvals.do": {
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const host = this.o.approvals;
+        await this.send("approvals.state", !host ? { session: "none", access: "unavailable", items: [] } : env.type === "approvals.do" ? await host.do(env.body) : host.state());
         return;
       }
       case "agents.list":
