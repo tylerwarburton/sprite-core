@@ -236,7 +236,8 @@ class WatchScreenshotTest {
         touch { down(Offset(width * 0.15f, height * 0.7f)); moveBy(Offset(0f, -viewConfiguration.touchSlop / 2)) }
         rule.mainClock.advanceTimeBy(250)
         touch { repeat(10) { moveBy(Offset(0f, -height * 0.04f)) }; up() }; settle()
-        assertTrue(loud > 5); assertEquals(emptyList<String>(), events)
+        assertEquals(emptyList<String>(), events)
+        assertTrue("louder than 5: $loud", loud > 5)
         val before = loud
         touch { down(Offset(width * 0.15f, height * 0.7f)) }
         rule.mainClock.advanceTimeBy(400)
@@ -248,7 +249,7 @@ class WatchScreenshotTest {
     @Test fun longReplyScrolls() {
         show()
         claude(AgentState(last = MsgAgentBody((1..12).joinToString("\n") { "- Point number $it" }, listOf(Segment("Points.")), emptyList(), "Points")))
-        repeat(4) { drag(0.85f, 0.8f, -0.6f); touch { up() }; settle() }
+        repeat(6) { drag(0.85f, 0.7f, -0.5f); touch { up() }; settle() }
         page("Claude"); sees("Point number 12"); assertEquals(5, loud)
         drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()
         assertTrue(loud > 5); page("Claude")
