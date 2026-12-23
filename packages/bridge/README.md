@@ -68,6 +68,18 @@ Other ways to connect:
 - `npx opencoms --tunnel`: the built-in relay over a Cloudflare quick tunnel
   (install `cloudflared`; the URL changes every run).
 
+## Updates
+
+While it runs, OpenComs looks on npm for a newer version about every 6 hours and
+switches to it in a pause of 10 minutes, or when you tap **Update computer now**
+in the phone app. It installs only packages that npm's signed provenance shows
+were built by this repository's release workflow, keeps them in
+`~/.opencoms/versions`, and goes back to the last working version if a new one
+can't connect. Your pairing and links stay.
+
+Turn it off with `npx opencoms --no-update` or `OPENCOMS_NO_UPDATE=1`. Versions
+before 0.1.2 can't do this: run `npx opencoms@latest` once.
+
 ## Agents (found automatically, in this order)
 
 | agent | id | auth | needs |

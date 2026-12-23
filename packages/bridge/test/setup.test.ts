@@ -8,7 +8,7 @@ import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pai
 import { deriveKey } from "@opencoms/relay";
 import { ACCOUNTS, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { linkedAdapters } from "../src/adapters/index.js";
-import { findDeviceCode, parseSetupDo, runStep, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
+import { findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
 const protocol = (p: string) => fileURLToPath(new URL(`../../protocol/${p}`, import.meta.url));
 const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(JSON.parse(readFileSync(protocol("schema/envelope.schema.json"), "utf8")));
@@ -342,5 +342,17 @@ describe("pairing proof", () => {
     const pair = relay.store.pairs.get(p.pair)!;
     relay.hub.deliver(pair, "device", relay.hub.mcpEnvelope(pair, "mood", { emotion: "happy" }, "mcp"));
     expect((await second.next((e) => e.type === "mood")).body).toEqual({ emotion: "happy" });
+  });
+});
+
+describe("finding a tool that was installed a moment ago", () => {
+  it("reads the folders a new Windows terminal would get", () => {
+    const out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\.grok\\bin;C:\\Program Files\\nodejs\\;%NOPE%\\x\r\n\r\n";
+    expect(pathFromRegistry(out, { UserProfile: "C:\\Users\\me" })).toEqual(["C:\\Users\\me\\.grok\\bin", "C:\\Program Files\\nodejs\\", "%NOPE%\\x"]);
+    expect(pathFromRegistry("ERROR: The system was unable to find the specified registry key", {})).toEqual([]);
+  });
+  it("adds only what is missing, after what was there", () => {
+    expect(withDirs("C:\\A;C:\\B", ["c:\\b\\", "C:\\C", "C:\\C"], ";", true)).toBe("C:\\A;C:\\B;C:\\C");
+    expect(withDirs("/a:/b", ["/B"], ":", false)).toBe("/a:/b:/B");
   });
 });
