@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -15,7 +16,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
@@ -221,6 +225,78 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    private var next = 0
+    private fun attachment(kind: String, name: String, mime: String, w: Int? = null, h: Int? = null, write: (java.io.File) -> Unit): Attachment {
+        val id = "01JFAAAAAAAAAAAAAAAAAAAAG" + next++
+        val f = hub.files.shelf.place(id, name).also(write)
+        hub.files.shelf.offered(id)
+        for (side in listOf(TILE_PX, FULL_PX)) if (kind == "image") assertTrue(name, Pictures.load(f, side) != null)
+        return Attachment(kind, id = id, name = name, mime = mime, size = f.length(), width = w, height = h)
+    }
+
+    /** Hills at sunset. */
+    private fun scenery(name: String, w: Int, h: Int, sky: Int) = attachment("image", name, "image/jpeg", w, h) { f ->
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(sky)
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(w * 0.7f, h * 0.45f, h * 0.12f, p)
+        p.color = 0xFF3F5E5A.toInt(); c.drawCircle(w * 0.2f, h * 1.25f, h * 0.7f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(w * 0.85f, h * 1.4f, h * 0.75f, p)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    }
+
+    private fun takingFiles() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription", takes = listOf("image", "file")),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
+        ))
+    }
+
+    private fun answer(md: String, vararg files: Attachment, id: String) = ChatItem(
+        id, "pc:claude", false, md, "computer", attachments = files.toList(),
+        reply = MsgAgentBody(md, listOf(Segment("Here you go.")), summary = "Here you go."),
+    )
+
+    @Test fun picturesAndFiles() {
+        takingFiles()
+        val plan = "# Watering plan\n\n- **Fern**: twice a week\n- **Cactus**: once a month\n\n> Less in winter."
+        val doc = attachment("file", "watering-plan.md", "text/markdown") { it.writeText(plan) }
+        val far = Attachment("file", id = "01JFAAAAAAAAAAAAAAAAAAAAGZ", name = "a-year-of-photos.zip", mime = "application/zip", size = 21L * 1024 * 1024)
+        force(hub.inbox, "_chats", listOf(
+            ChatItem("a", "pc:claude", true, "Where is this?", "phone", attachments = listOf(scenery("hills.jpg", 1200, 800, 0xFFE58F65.toInt()))),
+            answer("Here are two like it.", scenery("one.jpg", 800, 800, 0xFF7FA6C9.toInt()), scenery("two.jpg", 800, 800, 0xFFB79AC8.toInt()), doc, far, id = "b"),
+        ))
+        show(); shot("40-pictures")
+        press("Add picture or file"); shot("41-add")
+        rule.onNodeWithText("Camera").assertExists()
+        press("Add picture or file")
+        force(hub.files, "_drafts", mapOf("pc:claude" to listOf(Draft("d1", listOf(scenery("three.jpg", 800, 600, 0xFFD9A0A0.toInt()))), Draft("d2", listOf(doc)), Draft("d3"))))
+        settle(); shot("42-picked")
+        press("Remove three.jpg")
+        assertTrue(hub.files.drafts.value.getValue("pc:claude").map { it.key } == listOf("d2", "d3"))
+        press("hills.jpg"); shot("43-picture-open")
+        press("Close")
+        rule.onNodeWithText("Where is this?").assertExists()
+        tap("watering-plan.md"); shot("44-document-open")
+        rule.onNodeWithText("Watering plan").assertExists()
+        press("Close")
+        // an AI that takes only text has no button for files
+        tap("ChatGPT")
+        rule.onNodeWithContentDescription("Add picture or file").assertDoesNotExist()
+    }
+
+    @Test fun formattedAnswer() {
+        takingFiles()
+        force(hub.inbox, "_chats", listOf(
+            answer("## Two good ones\nBoth are **under $300** and [well reviewed](https://example.com).\n\n| Model | Price | Battery |\n|---|---|---|\n| Pixel Buds | $229 | 11 h |\n| Galaxy Buds | $249 | 7 h |\n\n1. Try them on\n2. Keep the *receipt*\n\n```\nnpx opencoms\n```", id = "b"),
+        ))
+        show(); shot("45-formatted")
+        rule.onNodeWithText("Two good ones").assertExists()
+        rule.onAllNodesWithText("**", substring = true).assertCountEquals(0)
     }
 
     @Test fun inbox() {

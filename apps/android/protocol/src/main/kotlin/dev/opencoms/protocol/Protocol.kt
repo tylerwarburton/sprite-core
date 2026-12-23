@@ -16,6 +16,8 @@ import java.security.SecureRandom
 object Protocol {
     const val VERSION = 0
     const val MAX_ENVELOPE_BYTES = 256 * 1024
+    /** What both apps can show in a reply (msg.user `shows`). */
+    val SHOWS = listOf("markdown", "image", "video", "audio", "file")
     const val MAX_SUMMARY_CHARS = 120
 
     /** Wear OS Data Layer message path between phone and watch. */
@@ -179,7 +181,10 @@ data class MsgAgentBody(
     val attachments: List<Attachment>? = null,
     val summary: String,
     val replyTo: String? = null,
-)
+) {
+    /** What is said out loud. [text] can hold more: formatting, tables, code. */
+    val spoken: String get() = segments.joinToString(" ") { it.text }
+}
 
 /** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
 @Serializable

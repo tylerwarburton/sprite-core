@@ -211,7 +211,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -257,6 +257,37 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
         Glyph.INBOX -> {
             drawPath(poly(3.5f, 13f, 6.5f, 5f, 17.5f, 5f, 20.5f, 13f, 20.5f, 19f, 3.5f, 19f, close = true), color, style = line)
             drawPath(poly(3.5f, 13f, 8.5f, 13f, 10f, 15.5f, 14f, 15.5f, 15.5f, 13f, 20.5f, 13f), color, style = line)
+        }
+        Glyph.CLOSE -> {
+            drawPath(poly(5.5f, 5.5f, 18.5f, 18.5f), color, style = line)
+            drawPath(poly(18.5f, 5.5f, 5.5f, 18.5f), color, style = line)
+        }
+        Glyph.CAMERA -> {
+            drawPath(poly(3f, 7.5f, 7.5f, 7.5f, 9f, 4.5f, 15f, 4.5f, 16.5f, 7.5f, 21f, 7.5f, 21f, 19.5f, 3f, 19.5f, close = true), color, style = line)
+            drawCircle(color, 3.5f * u, Offset(12f * u, 13f * u), style = line)
+        }
+        Glyph.PICTURE -> {
+            box(3f, 4.5f, 18f, 15f, 2.5f)
+            drawPath(poly(4f, 17.5f, 9f, 11.5f, 13f, 16f, 15.5f, 13.5f, 20f, 17.5f), color, style = line)
+            drawCircle(color, 1.4f * u, Offset(15.5f * u, 9f * u))
+        }
+        Glyph.FILE -> {
+            drawPath(poly(5.5f, 3f, 14f, 3f, 18.5f, 7.5f, 18.5f, 21f, 5.5f, 21f, close = true), color, style = line)
+            drawPath(poly(9f, 12f, 15f, 12f), color, style = line)
+            drawPath(poly(9f, 16f, 13f, 16f), color, style = line)
+        }
+        Glyph.LINK -> {
+            drawPath(poly(7f, 17f, 17f, 7f), color, style = line)
+            drawPath(poly(9f, 7f, 17f, 7f, 17f, 15f), color, style = line)
+        }
+        Glyph.SHARE -> {
+            drawPath(poly(12f, 14.5f, 12f, 3f), color, style = line)
+            drawPath(poly(7.5f, 7.5f, 12f, 3f, 16.5f, 7.5f), color, style = line)
+            drawPath(poly(5f, 12f, 5f, 20.5f, 19f, 20.5f, 19f, 12f), color, style = line)
+        }
+        Glyph.AGAIN -> {
+            drawArc(color, -60f, 300f, false, Offset(4.5f * u, 4.5f * u), Size(15f * u, 15f * u), style = line)
+            drawPath(poly(11.5f, 2.5f, 15.8f, 5.6f, 11.8f, 9f), color, style = line)
         }
         Glyph.COPY -> {
             box(9f, 9f, 11f, 11f, 2.5f)

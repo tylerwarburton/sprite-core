@@ -1,9 +1,12 @@
 package dev.opencoms.phone
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -64,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.FileShelf
 
 private fun watchColor(w: WatchLink) = when (w) {
     WatchLink.CONNECTED -> Good
@@ -80,7 +85,7 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -171,14 +176,14 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
             ) {
                 items(thread, key = { it.id }) { item ->
-                    Bubble(item, accent) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                    Bubble(item, accent, hub.files, onView) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                 }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
-        Composer(contact.name, accent) {
-            hub.sendFromPhone(contact.id, it)
+        Composer(contact, accent, hub.files) { text, files ->
+            hub.sendFromPhone(contact.id, text, files)
             if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -233,63 +238,119 @@ private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Co
 }
 
 @Composable
-private fun Composer(name: String, accent: Color, onSend: (String) -> Unit) {
+private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, onSend: (String, List<Attachment>) -> Unit) {
+    val name = contact.name
     var draft by rememberSaveable { mutableStateOf("") }
-    val ready = draft.isNotBlank()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val picked = files.drafts.collectAsStateWithLifecycle().value[contact.id].orEmpty()
+    val takesFiles = contact.takes.isNotEmpty()
+    val ready = (draft.isNotBlank() || picked.isNotEmpty()) && picked.all { it.files != null }
     val send = {
-        if (draft.isNotBlank()) {
-            onSend(draft.trim())
+        if (ready) {
+            onSend(draft.trim(), files.take(contact.id))
             draft = ""
+            adding = false
         }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).clip(RoundedCornerShape(28.dp)).background(Card)
-            .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        BasicTextField(
-            value = draft, onValueChange = { draft = it }, maxLines = 5,
-            textStyle = TextStyle(color = Ink, fontSize = 16.sp, lineHeight = 22.sp), cursorBrush = SolidColor(Brand),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
-            modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = "Message $name" },
-            decorationBox = { field ->
-                Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text("Message $name", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    field()
-                }
-            },
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (ready) accent else Hairline).clickable(enabled = ready, onClickLabel = "Send", onClick = send)
-                .semantics { contentDescription = "Send" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Glyph.SEND, if (ready) Bg else Muted, 20.dp) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).clip(RoundedCornerShape(28.dp)).background(Card)) {
+        if (picked.isNotEmpty()) {
+            LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(picked, key = { it.key }) { d -> DraftTile(files, d) { files.remove(contact.id, d.key) } }
+            }
+        }
+        AnimatedVisibility(adding && takesFiles) {
+            AddRow(files, "file" in contact.takes) { uris ->
+                adding = false
+                files.add(contact.id, uris, contact.takes)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = if (takesFiles) 6.dp else 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            if (takesFiles) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Add") { adding = !adding }.semantics { contentDescription = "Add picture or file" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (adding) Glyph.CLOSE else Glyph.PLUS, if (adding) Muted else Ink, if (adding) 16.dp else 22.dp) }
+                Spacer(Modifier.width(4.dp))
+            }
+            BasicTextField(
+                value = draft, onValueChange = { draft = it }, maxLines = 5,
+                textStyle = TextStyle(color = Ink, fontSize = 16.sp, lineHeight = 22.sp), cursorBrush = SolidColor(Brand),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = "Message $name" },
+                decorationBox = { field ->
+                    Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                        if (draft.isEmpty()) Text("Message $name", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (ready) accent else Hairline).clickable(enabled = ready, onClickLabel = "Send", onClick = send)
+                    .semantics { contentDescription = "Send" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Glyph.SEND, if (ready) Bg else Muted, 20.dp) }
+        }
+    }
+}
+
+/** Where a picture or file can come from. None of these needs a permission: Android's own screens do the picking. */
+@Composable
+private fun AddRow(files: ChatFiles, takesAny: Boolean, onPicked: (List<Uri>) -> Unit) {
+    // kept as text, because Android may close the app while the camera is open
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> target?.let { if (ok) onPicked(listOf(Uri.parse(it))) } }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(FileShelf.MAX_FILES)) { if (it.isNotEmpty()) onPicked(it) }
+    val any = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) onPicked(it) }
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        @Composable
+        fun choice(glyph: Glyph, label: String, onClick: () -> Unit) {
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Hairline).clickable { runCatching(onClick) }.padding(vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(glyph, Ink, 24.dp)
+                Spacer(Modifier.height(6.dp))
+                Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        choice(Glyph.CAMERA, "Camera") {
+            val uri = files.cameraTarget()
+            target = uri.toString()
+            camera.launch(uri)
+        }
+        choice(Glyph.PICTURE, "Photos") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+        if (takesAny) choice(Glyph.FILE, "Files") { any.launch(arrayOf("*/*")) }
     }
 }
 
 @Composable
-private fun Bubble(item: ChatItem, accent: Color, onPlay: () -> Unit) {
+private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onPlay: () -> Unit) {
     val mine = item.fromUser
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier.widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(20.dp, 20.dp, if (mine) 6.dp else 20.dp, if (mine) 20.dp else 6.dp))
-                .background(if (mine) Color(0xFF2A3342) else Card)
-                .then(if (item.reply != null) Modifier.clickable(onClickLabel = "Play aloud", onClick = onPlay) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-        ) {
-            Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp)
-            if (item.reply != null) {
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyph.PLAY, accent, 12.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    val speaks = item.reply != null && item.reply.spoken.isNotBlank()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
+        if (item.text.isNotBlank()) {
+            Column(
+                Modifier.widthIn(max = if (mine) 300.dp else 340.dp)
+                    .clip(RoundedCornerShape(20.dp, 20.dp, if (mine) 6.dp else 20.dp, if (mine) 20.dp else 6.dp))
+                    .background(if (mine) Color(0xFF2A3342) else Card)
+                    .then(if (speaks) Modifier.clickable(onClickLabel = "Play aloud", onClick = onPlay) else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            ) {
+                if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
+                if (speaks) {
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Glyph.PLAY, accent, 12.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }
+        if (!mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
         if (item.origin == "watch") {
-            Row(Modifier.padding(top = 4.dp, end = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.WATCH, Muted, 12.dp)
                 Spacer(Modifier.width(4.dp))
                 Text("From watch", color = Muted, fontSize = 12.sp)

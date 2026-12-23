@@ -43,6 +43,17 @@
 
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
 
+        <!-- Lends one file at a time to the app that opens it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/files" />
+        </provider>
+
         <service
             android:name=".PhoneListenerService"
             android:exported="true">

@@ -12,6 +12,8 @@ import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
+import dev.opencoms.protocol.FileGetBody
+import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgAgentPartBody
@@ -178,7 +180,8 @@ class Hub(private val context: Context) {
     /** One entry per thing you can talk to: direct connections, then computer agents. */
     /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
     /** helper = works behind another agent of the same vendor, which is the one to talk to on the watch. */
-    data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false)
+    /** takes = what can be sent besides text: "image", "file"... */
+    data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false, val takes: List<String> = emptyList())
 
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
@@ -198,7 +201,7 @@ class Hub(private val context: Context) {
             }
             // One OpenClaw can run several agents, so those go by their own names.
             val name = if (a.kind == Vendors.openclaw.id) a.name else Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name
-            out += Contact(PC + a.id, name, brandKey, detail, WatchAgents.isHelper(a, relayAgents))
+            out += Contact(PC + a.id, name, brandKey, detail, WatchAgents.isHelper(a, relayAgents), a.takes.orEmpty())
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
@@ -231,7 +234,12 @@ class Hub(private val context: Context) {
 
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
+    /** Pictures and files that go with messages. */
+    val files = ChatFiles(context, scope) { sendToComputer(Types.FILE_GET, Protocol.json.encodeToJsonElement(FileGetBody.serializer(), it).jsonObject) }
+
     init {
+        inbox.onDropped = { old -> files.shelf.delete(old.flatMap { it.attachments }.mapNotNull { it.id }) }
+        scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         relay.start()
         // Ask the computer for its agents every time the link (re)connects, so a restarted
         // app or bridge never leaves the watch on the Demo fallback.
@@ -300,6 +308,11 @@ class Hub(private val context: Context) {
                 val p = s.about?.let { pending[it] } ?: return
                 if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
             }
+            Types.FILE_GET -> scope.launch(Dispatchers.IO) {
+                val part = files.shelf.part(env.bodyAs())
+                sendToComputer(Types.FILE_PART, Protocol.json.encodeToJsonElement(FilePartBody.serializer(), part).jsonObject)
+            }
+            Types.FILE_PART -> files.shelf.onPart(env.bodyAs())
             Types.MSG_AGENT_PART -> {
                 val part = env.bodyAs<MsgAgentPartBody>()
                 val upd = parts.onPart(part) ?: return
@@ -327,16 +340,20 @@ class Hub(private val context: Context) {
                 if (p != null) _busy.update { it - character }
                 inbox.dropPart(ChatItem.PART + body.replyTo)
                 val kind = Inbox.kindOf(body.replyTo)
-                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = kind, attachments = body.attachments.orEmpty()), onWatch = p?.fromWatch == true)) return
+                val sent = body.attachments.orEmpty().map { it.copy(thumb = null) }
+                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body.copy(attachments = null), kind = kind, attachments = sent), onWatch = p?.fromWatch == true)) return
+                files.expect(sent)
                 val out = env.copy(agent = character, from = Senders.PHONE)
                 val speaking = parts.hasSpoken(body.replyTo) && body.replyTo !in silent
                 val quiet = !speaking && nobodyWaits(body.replyTo, character)
                 body.replyTo?.let { silent -= it }
-                val tail = parts.onFinal(body.replyTo, body.text)
+                val tail = parts.onFinal(body.replyTo, body.spoken)
                 when {
-                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
-                    quiet -> {}
-                    tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
+                    p == null || p.fromWatch -> scope.launch {
+                        if (sendToWatch(out, p?.sourceNode)) sent.filter { it.kind == "image" }.forEach { pictureToWatch(it, p?.sourceNode) }
+                    }
+                    quiet || body.spoken.isBlank() -> {}
+                    tail == body.spoken -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
             }
@@ -388,9 +405,18 @@ class Hub(private val context: Context) {
         }
     }
 
+    /** The watch gets a small copy, since its screen and its link are small. */
+    private suspend fun pictureToWatch(a: Attachment, node: String?) {
+        val id = a.id ?: return
+        val small = files.shelf.get(a)?.let { ChatFiles.forWatch(it) }
+        val part = if (small == null) FilePartBody(id, 0, error = "gone") else FilePartBody(id, 0, 1, java.util.Base64.getEncoder().encodeToString(small))
+        sendToWatch(Envelope.make(Types.FILE_PART, part, from = Senders.PHONE), node)
+    }
+
     /** Typed on the phone. */
-    fun sendFromPhone(agentId: String, text: String) {
-        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = text), from = Senders.PHONE, agent = agentId)
+    fun sendFromPhone(agentId: String, text: String, attachments: List<Attachment> = emptyList()) {
+        val body = MsgUserBody(text = text, attachments = attachments.ifEmpty { null }, shows = Protocol.SHOWS)
+        val env = Envelope.make(Types.MSG_USER, body, from = Senders.PHONE, agent = agentId)
         handle(env, sourceNode = null)
     }
 
@@ -429,10 +455,11 @@ class Hub(private val context: Context) {
 
     private fun onUserMessage(env: Envelope, sourceNode: String?) {
         val agentId = env.agent ?: DEMO
-        val text = env.bodyAs<MsgUserBody>().text.orEmpty()
+        val said = env.bodyAs<MsgUserBody>()
+        val text = said.text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
         val history = items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
-        inbox.add(ChatItem(env.id, agentId, true, text, env.from))
+        inbox.add(ChatItem(env.id, agentId, true, text, env.from, attachments = said.attachments.orEmpty()))
         _busy.update { it + agentId }
         scope.launch {
             val relayAgent = relayAgentFor(agentId)
