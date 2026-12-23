@@ -204,6 +204,7 @@ fun WatchScreen(
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
     val phone by hub.phone.collectAsStateWithLifecycle()
     val contacts by hub.contacts.collectAsStateWithLifecycle()
+    val pictures by hub.pictures.collectAsStateWithLifecycle()
     // one page per AI, then settings
     val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
@@ -269,6 +270,7 @@ fun WatchScreen(
             TalkPage(
                 contact, st, emotion, speaking,
                 listening = current && listening, heard = heard, level = level,
+                pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
                 onPressStart = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onPressStart(contact.id)

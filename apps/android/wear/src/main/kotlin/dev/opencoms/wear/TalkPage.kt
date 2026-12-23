@@ -1,6 +1,7 @@
 package dev.opencoms.wear
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +40,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -47,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +79,7 @@ internal fun TalkPage(
     listening: Boolean,
     heard: String?,
     level: Float,
+    pictures: List<ImageBitmap>,
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
     onTap: () -> Unit,
@@ -97,19 +102,27 @@ internal fun TalkPage(
 
     // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
     val answer: Any? = if (st.thinking) null else st.last ?: st.status
-    val text = if (st.thinking) "" else st.last?.text ?: st.status.orEmpty()
-    var seen by remember { mutableStateOf(answer) }
+    val text = if (st.thinking) "" else st.last?.let { it.text.ifBlank { it.summary } } ?: st.status.orEmpty()
+    // A tap brings the answer back, also one that has nothing to say out loud.
+    var taps by remember { mutableIntStateOf(0) }
+    val tap = {
+        if (playing == null) taps++
+        onTap()
+    }
+    // A picture comes a moment after its message.
+    val now = Triple(answer, pictures.size, taps)
+    var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now) }
     var showing by remember { mutableStateOf(false) }
-    LaunchedEffect(answer, playing != null) {
+    LaunchedEffect(now, playing != null) {
         if (answer == null) {
             showing = false
             seen = null
             return@LaunchedEffect
         }
-        if (playing != null || answer != seen) showing = true
-        seen = answer
+        if (playing != null || now != seen) showing = true
+        seen = now
         if (playing == null && showing) {
-            delay(readingTimeMs(text))
+            delay(readingTimeMs(text) + pictures.size * 5_000L)
             showing = false
         }
     }
@@ -121,10 +134,12 @@ internal fun TalkPage(
         else -> Stage.LOGO
     }
 
+    val picture = stage == Stage.REPLY && pictures.isNotEmpty()
+
     BoxWithConstraints(
-        Modifier.fillMaxSize().holdToTalk(onPressStart, onPressEnd, onTap).semantics(mergeDescendants = false) {
+        Modifier.fillMaxSize().holdToTalk(onPressStart, onPressEnd, tap).semantics(mergeDescendants = false) {
             contentDescription = "${contact.name}. Press and hold to talk"
-            onClick("Play the last answer") { onTap(); true }
+            onClick("Play the last answer") { tap(); true }
             // screen readers can't hold: one long press starts, the next one sends
             onLongClick(if (listening) "Send" else "Talk") { if (listening) onPressEnd() else onPressStart(); true }
         },
@@ -142,11 +157,13 @@ internal fun TalkPage(
                 when (s) {
                     // the badge draws its disc at 76% of its box, so this disc is about 62% of the screen; it may overhang the box
                     Stage.LOGO -> Box(Modifier.padding(top = d * 0.05f)) { AiBadge(brand, emotion, Modifier.requiredSize(d * 0.82f)) }
-                    Stage.YOU -> Words(said, if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
+                    Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
-                        Words(text, Color.White, d, follow = at?.coerceIn(0f, 1f))
+                        val body = st.last
+                        if (body == null || body.text.isBlank() && body.others.isEmpty()) Words(AnnotatedString(text), Color.White, d, follow = null)
+                        else Reply(body, accent, d, follow = at?.coerceIn(0f, 1f))
                     }
                 }
             }
@@ -164,10 +181,13 @@ internal fun TalkPage(
                 }
             }
         }
+        AnimatedVisibility(picture, enter = fadeIn(tween(300)), exit = fadeOut(tween(260))) {
+            st.last?.let { PictureReply(pictures, it, accent, d) }
+        }
     }
 }
 
-private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(30_000L)
+private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(90_000L)
 
 /** Sized from the screen, because the round edge leaves this line no room to grow. */
 @Composable
@@ -177,7 +197,7 @@ private fun Footer(text: String, color: Color, d: Dp) {
 
 /** Big when short, smaller when long, scrolls when it doesn't fit. [follow] = how far through to keep in view. */
 @Composable
-private fun Words(text: String, color: Color, d: Dp, follow: Float?) {
+internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?) {
     val scroll = rememberScrollState()
     LaunchedEffect(text, follow, scroll.maxValue) {
         if (follow != null && scroll.maxValue in 1 until Int.MAX_VALUE) scroll.animateScrollTo((scroll.maxValue * follow).toInt())

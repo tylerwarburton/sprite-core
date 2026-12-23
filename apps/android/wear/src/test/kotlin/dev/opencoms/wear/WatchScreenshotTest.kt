@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -14,7 +17,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.FilePartBody
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.Types
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -98,6 +108,38 @@ class WatchScreenshotTest {
         rule.mainClock.advanceTimeBy(30_000); settle()
         rule.onNodeWithText(r.text).assertDoesNotExist()
     }
+
+    @Test fun formattedReply() {
+        show()
+        val md = "## Two good ones\n- **Pixel Buds** last longer\n- Galaxy Buds fit better\n\n| Model | Price |\n|---|---|\n| Pixel Buds | $229 |\n| Galaxy Buds | $249 |"
+        val body = MsgAgentBody(md, listOf(Segment("Two good ones.")), listOf(Attachment("file", id = ID, name = "compare.md", size = 900)), "Two good ones.")
+        claude(AgentState(last = body)); sees("Two good ones"); shot("8-formatted")
+        rule.onNodeWithText("compare.md").performScrollTo(); settle(); shot("9-table-and-file")
+        rule.onNodeWithText("Open on phone").assertExists()
+    }
+
+    /** The message comes first and its picture right after. */
+    @Test fun pictureReply() {
+        show()
+        val b = Bitmap.createBitmap(450, 360, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFFE58F65.toInt())
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(300f, 160f, 44f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(120f, 470f, 260f, p)
+        val jpg = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val body = MsgAgentBody("", emptyList(), listOf(Attachment("image", id = ID, name = "a.jpg", size = 5000)), "Sent a picture")
+        claude(AgentState(last = body)); sees("Sent a picture")
+        hub.onEnvelope(Envelope.make(Types.FILE_PART, FilePartBody(ID, 0, 1, java.util.Base64.getEncoder().encodeToString(jpg)), from = Senders.PHONE))
+        settle(); rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed(); shot("10-picture")
+        rule.mainClock.advanceTimeBy(60_000); settle()
+        rule.onNodeWithContentDescription("Picture 1").assertDoesNotExist()
+        // a tap brings it back, though there is nothing to play
+        rule.onRoot().performTouchInput { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+    }
+
+    private val ID = "01JFAAAAAAAAAAAAAAAAAAAAG0"
 
     @Test fun problem() {
         show()
