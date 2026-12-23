@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -92,7 +93,6 @@ internal object Widgets {
     /** Samsung's number for the cover screen; the main screen is 0. */
     private const val COVER_DISPLAY = 1
     private const val INBOX_ROWS = 3
-    private const val MUTED = 0xFF8B95A5.toInt()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val drawn = HashMap<Int, WidgetDeck>()
@@ -115,7 +115,12 @@ internal object Widgets {
         })
         scope.launch {
             merge(hub.items, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, seen).conflate().collect {
-                draw(app)
+                // Drawing goes through Android's widget service. If that fails, a widget is stale; the app must not stop for it.
+                try {
+                    draw(app)
+                } catch (e: Exception) {
+                    Log.w("OpenComsWidget", "couldn't draw the widgets", e)
+                }
                 // A reply grows many times a second; the widget only needs to keep up roughly.
                 delay(250)
             }
@@ -165,6 +170,7 @@ internal object Widgets {
         val accent = brand.accent.toInt()
         // An answer steps aside for the big logo while the next one is on its way.
         val reply = card.reply?.takeIf { card.state != WidgetCard.State.THINKING }
+        // The logo and its ring say it all. The words are for screen readers, except when there is something to set up.
         val line = when (card.state) {
             WidgetCard.State.IDLE -> if (reply == null) context.getString(R.string.widget_idle) else ""
             WidgetCard.State.THINKING -> context.getString(R.string.widget_thinking)
@@ -175,8 +181,10 @@ internal object Widgets {
         return RemoteViews(context.packageName, if (reply == null) R.layout.widget_card_logo else R.layout.widget_card_reply).apply {
             logo(R.id.widget_logo, brand)
             text(R.id.widget_name, brand.name, if (cover) 20f else 14f)
-            text(R.id.widget_line, line, if (cover) 15f else 12f)
-            setTextColor(R.id.widget_line, if (card.state == WidgetCard.State.NEW) accent else MUTED)
+            if (reply == null) {
+                text(R.id.widget_line, line, if (cover) 15f else 12f)
+                setViewVisibility(R.id.widget_line, if (card.state == WidgetCard.State.SETUP) View.VISIBLE else View.GONE)
+            }
             val solid = card.state == WidgetCard.State.TALKING || card.state == WidgetCard.State.NEW
             setViewVisibility(R.id.widget_moving, if (card.state == WidgetCard.State.THINKING) View.VISIBLE else View.INVISIBLE)
             setViewVisibility(R.id.widget_ring, if (solid) View.VISIBLE else View.INVISIBLE)
@@ -184,7 +192,7 @@ internal object Widgets {
             if (Build.VERSION.SDK_INT >= 31) setColorStateList(R.id.widget_moving, "setIndeterminateTintList", ColorStateList.valueOf(accent))
             if (reply != null) {
                 text(R.id.widget_text, reply, if (cover) 19f else 13f)
-                setInt(R.id.widget_text, "setMaxLines", if (cover) 6 else 4)
+                setInt(R.id.widget_text, "setMaxLines", if (cover) 6 else 5)
             }
             setContentDescription(R.id.widget_card, listOfNotNull(brand.name, line.ifEmpty { null }, reply).joinToString(". "))
             setOnClickFillInIntent(R.id.widget_card, talkTo(card))

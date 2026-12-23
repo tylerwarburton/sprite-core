@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.appwidget.AppWidgetHostView
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -71,7 +72,8 @@ class AiWidgetTest {
     }
 
     private fun shot(views: RemoteViews, w: Int, h: Int, name: String): View {
-        val parent = FrameLayout(app)
+        // Android only fills the stack of cards inside a widget host.
+        val parent = AppWidgetHostView(app)
         val view = views.apply(app, parent)
         val px = app.resources.displayMetrics.density
         val (pw, ph) = (w * px).toInt() to (h * px).toInt()

@@ -72,6 +72,8 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
+            // The CI log is all there is to look at when a test fails.
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             it.systemProperty("roborazzi.test.record", "true")
             // Robolectric downloads Android itself, outside Gradle. Same copy as in settings.gradle.kts.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
