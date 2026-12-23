@@ -76,7 +76,7 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 
 | type | direction | body |
 |---|---|---|
-| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online}]` |
+| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?}]`. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
 | `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, replyTo?}`. Watch transcribes on device by default; audio optional. |
 | `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?}` |
 | `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind:"image"|"link"|"card", ...}], summary}` . `summary` ≤ 120 chars for the notification and watch. |

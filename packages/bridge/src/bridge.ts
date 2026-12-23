@@ -56,6 +56,7 @@ export class Bridge {
   lastActive = Date.now();
   private phoneSeen = 0;
   private joining?: { name: string; timer: NodeJS.Timeout };
+  private groupsChecked = 0;
 
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
@@ -89,6 +90,11 @@ export class Bridge {
 
   /** Swap agents while running. An agent that stays must be the same object, since it holds its conversations. */
   async setAdapters(next: Adapter[]) {
+    this.swap(next);
+    if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
+  }
+
+  private swap(next: Adapter[]) {
     const old = this.adapters;
     this.adapters = next;
     for (const a of old) if (!next.includes(a)) a.close?.();
@@ -97,7 +103,18 @@ export class Bridge {
       this.listen(a);
       a.warm?.(this.system(a));
     }
-    if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
+  }
+
+  /** Agents that come in groups (OpenClaw) can be added, removed or renamed there at any time. */
+  private async recheckGroups() {
+    if (Date.now() - this.groupsChecked < 30_000) return;
+    this.groupsChecked = Date.now();
+    const before = JSON.stringify(this.agents());
+    for (const a of this.adapters.filter((x) => x.siblings)) {
+      if (!(await a.available().catch(() => false)) || !this.adapters.includes(a)) continue;
+      this.swap(this.adapters.filter((x) => !x.id.startsWith(`${a.id}:`)).flatMap((x) => (x === a ? [a, ...a.siblings!()] : [x])));
+    }
+    if (JSON.stringify(this.agents()) !== before) await this.send("agents.list.result", { agents: this.agents() });
   }
 
   /** How much of this AI's plan is used, if its tool reports it. */
@@ -122,7 +139,7 @@ export class Bridge {
   }
 
   agents(): AgentInfo[] {
-    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}) }));
+    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {
@@ -191,6 +208,8 @@ export class Bridge {
       }
       case "agents.list":
         await this.send("agents.list.result", { agents: this.agents() });
+        // Answer with what we know first; a second list follows only if something changed.
+        void this.recheckGroups().catch((e) => this.log(`couldn't check for new agents: ${(e as Error).message}`));
         return;
       case "thread.new": {
         const agent = (env.body as { agent?: string })?.agent ?? env.agent;

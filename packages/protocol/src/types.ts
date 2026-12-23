@@ -66,6 +66,8 @@ export interface AgentInfo {
   vendor?: string;
   /** how it's paid for: the person's own subscription plan, an API key, or local */
   auth?: "subscription" | "api-key" | "local";
+  /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
+  primary?: boolean;
 }
 
 export interface MsgUserBody {
