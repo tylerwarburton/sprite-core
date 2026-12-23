@@ -33,9 +33,9 @@ export interface AgentConfig {
  * All adapters in priority order: the person's own subscriptions first
  * (Claude, ChatGPT, Codex, Grok, Copilot), then local agents, then API keys.
  */
-export function allAdapters(cfg: AgentConfig = {}, workDir?: string): Adapter[] {
+export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: string): Adapter[] {
   const list: Adapter[] = [
-    new ClaudeCodeAdapter({ cwd: cfg.claudeCode?.cwd ?? workDir }),
+    new ClaudeCodeAdapter({ cwd: cfg.claudeCode?.cwd ?? workDir, filesDir }),
     new ChatGptAdapter({ model: cfg.chatgpt?.model }),
     new CodexAdapter({ cwd: cfg.codex?.cwd ?? workDir }),
     new GrokBuildAdapter({ cwd: cfg.grokBuild?.cwd ?? workDir, model: cfg.grokBuild?.model }),

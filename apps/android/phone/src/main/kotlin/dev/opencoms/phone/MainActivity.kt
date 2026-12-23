@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Attachment
 
 class MainActivity : ComponentActivity() {
     private val pairLink = mutableStateOf<String?>(null)
@@ -127,6 +128,9 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
         }
     }
 
+    /** a picture, video or text opened from a chat */
+    var viewing by remember { mutableStateOf<Attachment?>(null) }
+
     AnimatedContent(
         screen, label = "screen",
         transitionSpec = {
@@ -145,7 +149,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it })
                 Screen.Inbox -> InboxScreen(hub, back) {
                     picked = it
                     screen = Screen.Home
@@ -168,4 +172,5 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
             }
         }
     }
+    viewing?.let { a -> Viewer(hub.files, a) { viewing = null } }
 }

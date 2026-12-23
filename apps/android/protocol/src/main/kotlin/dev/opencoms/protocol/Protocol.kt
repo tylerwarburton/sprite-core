@@ -16,6 +16,8 @@ import java.security.SecureRandom
 object Protocol {
     const val VERSION = 0
     const val MAX_ENVELOPE_BYTES = 256 * 1024
+    /** What both apps can show in a reply (msg.user `shows`). */
+    val SHOWS = listOf("markdown", "image", "video", "audio", "file")
     const val MAX_SUMMARY_CHARS = 120
 
     /** Wear OS Data Layer message path between phone and watch. */
@@ -53,6 +55,8 @@ object Types {
     const val APPROVALS_GET = "approvals.get"
     const val APPROVALS_DO = "approvals.do"
     const val APPROVALS_STATE = "approvals.state"
+    const val FILE_GET = "file.get"
+    const val FILE_PART = "file.part"
     const val ABOUT = "about"
     const val UNSUPPORTED = "unsupported"
 }
@@ -126,7 +130,14 @@ data class Envelope(
 data class AudioRef(val mime: String, val b64: String? = null, val ref: String? = null)
 
 @Serializable
-data class MsgUserBody(val text: String? = null, val audio: AudioRef? = null, val replyTo: String? = null)
+data class MsgUserBody(
+    val text: String? = null,
+    val audio: AudioRef? = null,
+    val replyTo: String? = null,
+    val attachments: List<Attachment>? = null,
+    /** what this device can show in a reply: "markdown" and attachment kinds; null = plain text only */
+    val shows: List<String>? = null,
+)
 
 @Serializable
 data class StatusBody(val state: String, val note: String? = null, val ref: String? = null, val replyTo: String? = null) {
@@ -137,15 +148,34 @@ data class StatusBody(val state: String, val note: String? = null, val ref: Stri
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)
 
+/** Something sent along with a message. A file's contents come separately, by [id] (file.get). */
 @Serializable
 data class Attachment(
+    /** image, video, audio, file, link or card; show any other as a file */
     val kind: String,
     val url: String? = null,
     val title: String? = null,
     val text: String? = null,
     val mime: String? = null,
     val ref: String? = null,
+    val id: String? = null,
+    val name: String? = null,
+    /** bytes */
+    val size: Long? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    /** tiny JPEG as base64, shown until the file is there */
+    val thumb: String? = null,
 )
+
+/** Asks whoever offered a file for one piece of it. */
+@Serializable
+data class FileGetBody(val id: String, val part: Int)
+
+/** One piece of a file ([b64] and [parts]), or [error] when it can't be had any more. */
+@Serializable
+data class FilePartBody(val id: String, val part: Int, val parts: Int? = null, val b64: String? = null, val error: String? = null)
 
 @Serializable
 data class MsgAgentBody(
@@ -154,7 +184,10 @@ data class MsgAgentBody(
     val attachments: List<Attachment>? = null,
     val summary: String,
     val replyTo: String? = null,
-)
+) {
+    /** What is said out loud. [text] can hold more: formatting, tables, code. */
+    val spoken: String get() = segments.joinToString(" ") { it.text }
+}
 
 /** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
 @Serializable
@@ -191,6 +224,8 @@ data class AgentInfo(
     val auth: String? = null,
     /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
     val primary: Boolean? = null,
+    /** kinds of attachment it understands; null = text only */
+    val takes: List<String>? = null,
 )
 
 @Serializable

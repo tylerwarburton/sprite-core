@@ -53,6 +53,13 @@ export function updateConfig(change: (c: BridgeConfig) => void): BridgeConfig {
   return c;
 }
 
+/** Pictures and files that go with messages (files.ts). Only this user can look inside. */
+export function filesDir() {
+  const d = join(configDir(), "files");
+  mkdirSync(d, { recursive: true, mode: 0o700 });
+  return d;
+}
+
 export function workDir() {
   const d = join(configDir(), "workspace");
   mkdirSync(d, { recursive: true });

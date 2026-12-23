@@ -7,10 +7,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -29,6 +32,7 @@ import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MockAgent
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgUserBody
@@ -104,6 +108,10 @@ class WatchHub(private val context: Context) {
     /** Emits an agent id whenever a fresh reply should be shown and played. */
     private val _replies = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val replies: SharedFlow<String> = _replies.asSharedFlow()
+
+    /** Small copies of pictures in recent answers, by attachment id. The phone sends them after the message. */
+    private val _pictures = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val pictures: StateFlow<Map<String, ImageBitmap>> = _pictures.asStateFlow()
 
     @Volatile var foreground = false
 
@@ -182,7 +190,7 @@ class WatchHub(private val context: Context) {
             setState(agentId) { it.copy(status = "Didn't catch that. Hold and talk.", thinking = false) }
             return
         }
-        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean), from = Senders.WATCH, agent = agentId)
+        val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
         setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true) }
         scope.launch {
             val node = phoneNode()
@@ -258,7 +266,7 @@ class WatchHub(private val context: Context) {
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
-                deliver(agent, body, null, parts.onFinal(body.replyTo, body.text))
+                deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
             }
             Types.AGENTS_LIST_RESULT -> {
                 val body = env.bodyAs<AgentsListResultBody>()
@@ -270,6 +278,12 @@ class WatchHub(private val context: Context) {
                 _phone.value = PhoneLink.CONNECTED
             }
             Types.APPROVALS_STATE -> onApprovals(env.bodyAs())
+            Types.FILE_PART -> {
+                val part = env.bodyAs<FilePartBody>()
+                val bytes = part.b64?.let { java.util.Base64.getDecoder().decode(it) } ?: return
+                val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return
+                _pictures.update { m -> (m + (part.id to picture)).let { all -> if (all.size > PICTURES) all - all.keys.first() else all } }
+            }
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
@@ -285,12 +299,13 @@ class WatchHub(private val context: Context) {
 
     /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */
     private fun deliver(agent: String, body: MsgAgentBody, note: String?, tail: String? = null) {
-        val streamed = tail != null && tail != body.text
+        val streamed = tail != null && tail != body.spoken
         setState(agent) { it.copy(last = body, status = note, thinking = false, mood = null) }
         if (!streamed) buzz()
         if (foreground) {
             if (!streamed) _replies.tryEmit(agent)
             when {
+                body.spoken.isBlank() -> {}
                 !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
                 tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true, agent = agent)
             }
@@ -302,7 +317,7 @@ class WatchHub(private val context: Context) {
     private val parts = dev.opencoms.protocol.PartTracker()
 
     fun play(agent: String) {
-        val body = _states.value[agent]?.last ?: return
+        val body = _states.value[agent]?.last?.takeIf { it.spoken.isNotBlank() } ?: return
         speaker.speak(body, Cast.byId(agent), agent = agent)
     }
 
@@ -318,7 +333,7 @@ class WatchHub(private val context: Context) {
     private fun notify(agent: String, body: MsgAgentBody) {
         val contact = _contacts.value.firstOrNull { it.id == agent }
         val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
-        post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.text, contact?.kind, open)
+        post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open)
     }
 
     private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent) {
@@ -367,6 +382,8 @@ class WatchHub(private val context: Context) {
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
         const val ACK_TIMEOUT_MS = 10_000L
+        /** each takes under 1 MB once unpacked */
+        private const val PICTURES = 12
     }
 }
 

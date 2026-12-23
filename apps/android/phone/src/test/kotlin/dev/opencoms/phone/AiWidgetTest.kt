@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.Segment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,6 +89,13 @@ class AiWidgetTest {
         job.cancel()
     }
 
+    @Test fun `a card says the words, not the markdown, also for a picture alone`() {
+        val table = said(claw, false, 20).copy(text = "Two flights:\n\n| **Time** |\n|---|\n| 9:40 |", reply = MsgAgentBody("", listOf(Segment("Two flights:")), summary = "Two flights:"))
+        assertEquals("Two flights:", deck(listOf(table)).claw().reply)
+        val picture = said(claw, false, 20).copy(text = "", reply = MsgAgentBody("", listOf(Segment("Sent a picture")), summary = "Sent a picture"))
+        assertEquals("Sent a picture", deck(listOf(picture), unread = setOf("20")).claw().news)
+    }
+
     @Test fun `without an AI it leads to setup`() {
         val demo = Hub.Contact(Hub.DEMO, "Demo", "mock", "")
         assertEquals(WidgetCard.State.SETUP, WidgetDeck.of(listOf(demo), emptyList(), emptySet(), null, emptySet()).cards.single().state)
@@ -156,5 +165,10 @@ class AiWidgetTest {
 
     @Test fun `talk screen answers`() {
         talk("talking", "You have two things left today: a dentist visit at 3, and dinner with Sam at 7.", name = "talk-cover-reply")
+    }
+
+    @Test fun `talk screen shows a list as a list`() {
+        talk("idle", "Two things left today:\n\n- **Dentist** at 3\n- Dinner with Sam at 7", name = "talk-cover-list")
+        rule.onNodeWithText("Dentist at 3").assertExists()
     }
 }

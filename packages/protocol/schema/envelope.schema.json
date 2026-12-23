@@ -65,6 +65,8 @@
         "approvals.get",
         "approvals.do",
         "approvals.state",
+        "file.get",
+        "file.part",
         "about",
         "unsupported"
       ]
@@ -347,6 +349,38 @@
             "if": {
               "properties": {
                 "type": {
+                  "const": "file.get"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/FileGet"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "file.part"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/FilePart"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
                   "const": "about"
                 }
               }
@@ -500,6 +534,20 @@
         },
         "replyTo": {
           "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "minItems": 1
+        },
+        "shows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "anyOf": [
@@ -511,6 +559,11 @@
         {
           "required": [
             "audio"
+          ]
+        },
+        {
+          "required": [
+            "attachments"
           ]
         }
       ]
@@ -568,9 +621,45 @@
         "kind": {
           "enum": [
             "image",
+            "video",
+            "audio",
+            "file",
             "link",
             "card"
           ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 26214400
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "thumb": {
+          "type": "string",
+          "maxLength": 16384
         },
         "url": {
           "type": "string"
@@ -581,12 +670,43 @@
         "text": {
           "type": "string"
         },
-        "mime": {
-          "type": "string"
-        },
         "ref": {
           "type": "string"
         }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file"
+            ]
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": [
+              "id",
+              "name",
+              "mime",
+              "size"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          },
+          {
+            "required": [
+              "ref"
+            ]
+          }
+        ]
       }
     },
     "MsgAgent": {
@@ -608,6 +728,7 @@
         },
         "attachments": {
           "type": "array",
+          "maxItems": 10,
           "items": {
             "$ref": "#/$defs/Attachment"
           }
@@ -764,6 +885,12 @@
               },
               "primary": {
                 "type": "boolean"
+              },
+              "takes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1149,6 +1276,67 @@
           "maxLength": 200
         }
       }
+    },
+    "FileGet": {
+      "type": "object",
+      "required": [
+        "id",
+        "part"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 199
+        }
+      }
+    },
+    "FilePart": {
+      "type": "object",
+      "required": [
+        "id",
+        "part"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 199
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "b64": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "parts",
+            "b64"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
     },
     "About": {
       "type": "object",

@@ -1,6 +1,8 @@
 import http from "node:http";
 import https from "node:https";
 import type { Adapter, AgentTurn } from "./types.js";
+import type { ChatFile } from "../files.js";
+import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 
 export interface OpenAICompatOptions {
   id: string;
@@ -15,6 +17,8 @@ export interface OpenAICompatOptions {
   headers?: Record<string, string>;
   /** extra JSON fields per request (e.g. OpenClaw's `user` for session continuity) */
   extra?: (turn: AgentTurn) => Record<string, unknown>;
+  /** kinds of attachment the endpoint accepts */
+  takes?: string[];
   /** send only the latest user message (agent keeps its own memory) */
   stateful?: boolean;
   fetchImpl?: typeof fetch;
@@ -29,7 +33,9 @@ export class OpenAICompatAdapter implements Adapter {
   characterId: string;
   vendor?: string;
   auth?: "subscription" | "api-key" | "local";
+  takes?: string[];
   constructor(private o: OpenAICompatOptions) {
+    this.takes = o.takes;
     this.id = o.id;
     this.kind = o.kind;
     this.name = o.name;
@@ -44,10 +50,21 @@ export class OpenAICompatAdapter implements Adapter {
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
     onStatus({ state: "thinking" });
+    const turns = [...(this.o.stateful ? [] : turn.history), { role: "user" as const, content: turn.text, files: turn.files }];
+    const seen = pictures(turns);
+    const files = !!this.o.takes?.includes("video"); // only OpenRouter takes more than pictures
+    const asIs = (f: ChatFile) => files && (f.mime === "application/pdf" || f.kind === "video") && readable(f);
     const messages = [
       { role: "system", content: turn.system },
-      ...(this.o.stateful ? [] : turn.history),
-      { role: "user", content: turn.text },
+      ...turns.map((m) => {
+        const parts = (m.files ?? []).flatMap((f): object[] => {
+          if (seen.has(f)) return [{ type: "image_url", image_url: { url: dataUrl(f) } }];
+          if (!asIs(f)) return [];
+          return [f.kind === "video" ? { type: "video_url", video_url: { url: dataUrl(f) } } : { type: "file", file: { filename: f.name, file_data: dataUrl(f) } }];
+        });
+        const text = textWithFiles(m, (f) => seen.has(f) || asIs(f));
+        return { role: m.role, content: parts.length ? [{ type: "text", text }, ...parts] : text };
+      }),
     ];
     const signal = turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 120_000);
     // fetch gives up after 5 minutes without an answer, whatever the time limit says.
@@ -104,6 +121,7 @@ export function openRouter(o: { apiKey?: string; model?: string; fetchImpl?: typ
     id: "openrouter",
     kind: "openrouter",
     name: "OpenRouter",
+    takes: ["image", "video", "file"],
     baseUrl: "https://openrouter.ai/api/v1",
     apiKey: o.apiKey ?? process.env.OPENROUTER_API_KEY,
     model: o.model ?? process.env.OPENROUTER_MODEL ?? "openrouter/auto",
@@ -117,6 +135,7 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
     id: "grok",
     kind: "grok",
     name: "Grok (API key)",
+    takes: ["image", "file"],
     baseUrl: process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
     apiKey: o.apiKey ?? process.env.XAI_API_KEY,
     model: o.model ?? process.env.XAI_MODEL ?? "grok-4.7",
@@ -160,6 +179,7 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       apiKey: token,
       model: "openclaw/default",
       stateful: true,
+      takes: ["image", "file"],
       extra: (turn) => ({ model: `openclaw/${agent()}`, user: `opencoms:${turn.thread}` }),
       fetchImpl: o.fetchImpl,
       // A task answers only when it's done. The usual web server in front of OpenClaw waits an hour at most.

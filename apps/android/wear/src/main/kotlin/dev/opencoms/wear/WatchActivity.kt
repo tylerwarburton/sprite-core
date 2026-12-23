@@ -209,6 +209,7 @@ fun WatchScreen(
     var later by remember { mutableStateOf(emptySet<String>()) }
     // An open request comes before everything else, except while you're talking.
     val ask = approvals.open.firstOrNull { it.id !in later && !listening }
+    val pictures by hub.pictures.collectAsStateWithLifecycle()
     // one page per AI, then settings
     val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
@@ -274,6 +275,7 @@ fun WatchScreen(
             TalkPage(
                 contact, st, emotion, speaking,
                 listening = current && listening, heard = heard, level = level,
+                pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
                 onPressStart = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onPressStart(contact.id)

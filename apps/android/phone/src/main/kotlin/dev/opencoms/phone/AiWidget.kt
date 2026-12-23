@@ -65,7 +65,8 @@ internal data class WidgetDeck(val cards: List<WidgetCard>) {
             return WidgetDeck(cards.sortedByDescending { threads[it.contact.id]?.last()?.ts ?: 0 })
         }
 
-        private fun short(item: ChatItem) = item.text.replace(Regex("\\s+"), " ").trim().take(400).ifEmpty { null }
+        /** The words that are said: the text itself can hold markdown, or be empty next to a picture. */
+        private fun short(item: ChatItem) = (item.reply?.let { it.spoken.ifBlank { it.summary } } ?: item.text).replace(Regex("\\s+"), " ").trim().take(400).ifEmpty { null }
     }
 }
 

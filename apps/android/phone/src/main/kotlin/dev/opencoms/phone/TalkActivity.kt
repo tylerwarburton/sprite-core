@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.Markdown
+import dev.opencoms.protocol.MdBlock
 import dev.opencoms.protocol.VoiceWire
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +156,8 @@ class TalkActivity : ComponentActivity() {
             },
             words = when {
                 listening.value -> heard.value
-                else -> reply?.text.orEmpty()
+                // Next to a picture there may be no text: then what was said about it.
+                else -> reply?.let { it.text.ifBlank { it.reply?.spoken.orEmpty() } }.orEmpty()
             },
             problem = problem.value,
             onStart = { start(contact.id) },
@@ -268,10 +272,14 @@ internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, probl
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                         AiBadge(brand, mood, Modifier.size(64.dp))
                         val scroll = rememberScrollState()
+                        val blocks = remember(words) { Markdown.parse(words) }
+                        // A sentence or two is big and centered. Lists and tables look like they do in the chat.
+                        val plain = if (listening) words else (blocks.singleOrNull() as? MdBlock.Paragraph)?.spans?.joinToString("") { it.text }
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val size = if (words.length <= 60) 24 else 19
-                            Text(
-                                words, color = Ink, fontSize = size.sp, lineHeight = (size * 1.35f).sp, textAlign = TextAlign.Center,
+                            if (plain == null) RichText(words, accent, Modifier.fillMaxWidth().verticalScroll(scroll))
+                            else Text(
+                                plain, color = Ink, fontSize = size.sp, lineHeight = (size * 1.35f).sp, textAlign = TextAlign.Center,
                                 modifier = Modifier.verticalScroll(scroll),
                             )
                         }

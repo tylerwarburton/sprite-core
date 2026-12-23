@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app may lend to another one: files from chats, and where the camera puts a picture. -->
+<paths>
+    <files-path name="files" path="files/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

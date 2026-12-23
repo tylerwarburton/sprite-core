@@ -10,3 +10,5 @@ export * from "./config.js";
 export { loadCharacters, assignCharacters, type CharacterLite } from "./characters.js";
 export { VoiceHost } from "./voice.js";
 export * from "./openclaw-approvals.js";
+export { FileBox, type ChatFile } from "./files.js";
+export { toRichMsg } from "./rich.js";
