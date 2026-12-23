@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.opencoms.protocol.Brands
@@ -100,10 +101,27 @@ class TalkActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         stopListening()
         contactId.value = intent.getStringExtra(EXTRA_CONTACT).orEmpty()
+        if (contactId.value == Hub.DEMO) {
+            // No AI connected yet: that starts in the main app.
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return
+        }
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) Widgets.looking(contactId.value)
         problem.value = null
-        // An old reply stays away; one that is new or being spoken is why the widget was tapped.
+        // The widget's card showed this reply, so the screen goes on with it.
         hidden.value = if (intent.getBooleanExtra(EXTRA_SHOW_REPLY, false)) null else hub.items.value.lastOrNull { it.agent == contactId.value }?.id
         hub.relay.nudge()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Widgets.looking(contactId.value)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Widgets.looking(null)
     }
 
     override fun onStop() {

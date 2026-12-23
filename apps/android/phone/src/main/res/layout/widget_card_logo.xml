@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home screen. Same ids as widget_ai_cover. -->
+<!-- One AI without a reply to show. Text sizes are set in Widgets.kt. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@android:id/background"
+    android:id="@+id/widget_card"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
+    android:background="@drawable/widget_card"
     android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:paddingStart="8dp"
-    android:paddingTop="8dp"
-    android:paddingEnd="8dp"
-    android:paddingBottom="10dp">
+    android:padding="10dp">
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -46,48 +43,23 @@
             android:src="@drawable/logo_claude" />
     </FrameLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
+    <TextView
+        android:id="@+id/widget_name"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:id="@+id/widget_prev"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:contentDescription="@string/widget_prev"
-            android:padding="9dp"
-            android:src="@drawable/widget_prev" />
-
-        <TextView
-            android:id="@+id/widget_name"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="Claude"
-            android:textColor="#FFF3F5F8"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <ImageView
-            android:id="@+id/widget_next"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:contentDescription="@string/widget_next"
-            android:padding="9dp"
-            android:src="@drawable/widget_next" />
-    </LinearLayout>
+        android:maxLines="1"
+        android:textStyle="bold"
+        android:ellipsize="end"
+        android:text="Claude"
+        android:textColor="#FFF3F5F8"
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/widget_line"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
         android:maxLines="1"
+        android:ellipsize="end"
         android:text="@string/widget_idle"
         android:textColor="#FF8B95A5"
         android:textSize="12sp" />

@@ -2,11 +2,11 @@
 <!-- Samsung's Flex Window takes a "keyguard" widget of exactly this size. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
-    android:initialLayout="@layout/widget_ai_cover"
+    android:initialLayout="@layout/widget_deck_cover"
     android:minWidth="352dp"
     android:minHeight="339dp"
     android:previewImage="@drawable/widget_preview"
-    android:previewLayout="@layout/widget_ai_cover"
+    android:previewLayout="@layout/widget_card_logo"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
     android:widgetCategory="keyguard" />

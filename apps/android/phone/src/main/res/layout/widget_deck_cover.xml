@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Galaxy Z Flip cover screen: the bottom stays clear of the cameras. Same ids as widget_deck. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:paddingStart="6dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="60dp">
+
+    <!-- Cards you swipe through, up and down: sideways belongs to the home and cover screens. -->
+    <StackView
+        android:id="@+id/widget_cards"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:loopViews="true" />
+</FrameLayout>

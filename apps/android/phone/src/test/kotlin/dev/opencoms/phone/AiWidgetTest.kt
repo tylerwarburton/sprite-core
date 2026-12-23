@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.RemoteViews
+import android.widget.StackView
 import android.widget.TextView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -29,39 +31,48 @@ class AiWidgetTest {
     private val claude = Hub.Contact("pc:claude", "Claude", "claude", "")
     private val all = listOf(claw, claude)
 
-    private fun said(who: Hub.Contact, byUser: Boolean, ts: Long, origin: String = "phone") = ChatItem("$ts", who.id, byUser, "hi", origin, ts)
-    private fun state(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, seenAt: Long = 10) =
-        WidgetFace.of(all, claw.id, items, busy, playing, seenAt).state
+    private fun said(who: Hub.Contact, byUser: Boolean, ts: Long, origin: String = "phone", id: String = "$ts") = ChatItem(id, who.id, byUser, "text $ts", origin, ts)
+    private fun deck(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, seenAt: Long = 10) =
+        WidgetDeck.of(all, items, busy, playing) { seenAt }
+    private fun WidgetDeck.claw() = cards.first { it.contact == claw }
 
-    @Test fun `shows what the AI is doing`() {
-        assertEquals(WidgetFace.State.IDLE, state())
-        assertEquals(WidgetFace.State.THINKING, state(busy = setOf(claw.id)))
-        assertEquals(WidgetFace.State.IDLE, state(busy = setOf(claude.id)))
-        assertEquals("talking wins: a reply starts before it's complete", WidgetFace.State.TALKING, state(busy = setOf(claw.id), playing = claw.id))
+    @Test fun `shows what each AI is doing`() {
+        assertEquals(WidgetCard.State.IDLE, deck().claw().state)
+        assertEquals(WidgetCard.State.THINKING, deck(busy = setOf(claw.id)).claw().state)
+        assertEquals(WidgetCard.State.IDLE, deck(busy = setOf(claude.id)).claw().state)
+        assertEquals("talking wins: a reply starts before it's complete", WidgetCard.State.TALKING, deck(busy = setOf(claw.id), playing = claw.id).claw().state)
     }
 
-    @Test fun `a reply is new until the app was on screen, unless the watch asked`() {
-        val answered = listOf(said(claw, true, 5), said(claw, false, 20))
-        assertEquals(WidgetFace.State.NEW, state(answered))
-        assertEquals(WidgetFace.State.IDLE, state(answered, seenAt = 30))
-        assertEquals(WidgetFace.State.IDLE, state(listOf(said(claw, true, 5, "watch"), said(claw, false, 20))))
+    @Test fun `the latest AI comes first, with its reply`() {
+        assertEquals(all, deck().cards.map { it.contact })
+        val d = deck(listOf(said(claw, false, 3), said(claude, true, 4), said(claude, false, 5)))
+        assertEquals(listOf(claude, claw), d.cards.map { it.contact })
+        assertEquals("text 5", d.cards.first().reply)
     }
 
-    @Test fun `falls back to the first AI and to setup`() {
-        assertEquals(claw, WidgetFace.of(all, "pc:gone", emptyList(), emptySet(), null, 0).contact)
+    @Test fun `no old reply under a new question, and none that is half written`() {
+        assertEquals(null, deck(listOf(said(claw, false, 3), said(claw, true, 4))).claw().reply)
+        val half = deck(listOf(said(claw, true, 4), said(claw, false, 20, id = "part:x"))).claw()
+        assertEquals(null, half.reply)
+        assertEquals(0, half.unread)
+    }
+
+    @Test fun `the inbox holds what you haven't seen, except answers for the watch`() {
+        val items = listOf(said(claw, false, 20), said(claw, false, 21), said(claude, false, 22))
+        assertEquals(listOf(claude to 1, claw to 2), deck(items).inbox.map { it.contact to it.unread })
+        assertEquals(emptyList<WidgetCard>(), deck(items, seenAt = 30).inbox)
+        assertEquals(emptyList<WidgetCard>(), deck(listOf(said(claw, true, 5, "watch"), said(claw, false, 20))).inbox)
+        assertEquals("only what came after the watch's answer", 1, deck(listOf(said(claw, true, 5, "watch"), said(claw, false, 20), said(claw, true, 21), said(claw, false, 22))).claw().unread)
+    }
+
+    @Test fun `without an AI it leads to setup`() {
         val demo = Hub.Contact(Hub.DEMO, "Demo", "mock", "")
-        assertEquals(WidgetFace.State.SETUP, WidgetFace.of(listOf(demo), null, emptyList(), emptySet(), null, 0).state)
+        assertEquals(WidgetCard.State.SETUP, WidgetDeck.of(listOf(demo), emptyList(), emptySet(), null) { 0 }.cards.single().state)
     }
 
-    @Test fun `the arrows go around`() {
-        assertEquals(claude.id, WidgetFace.step(all, claw.id, 1))
-        assertEquals(claude.id, WidgetFace.step(all, claw.id, -1))
-        assertEquals(claw.id, WidgetFace.step(all, claude.id, 1))
-    }
-
-    private fun shot(face: WidgetFace, cover: Boolean, w: Int, h: Int, name: String): View {
+    private fun shot(views: RemoteViews, w: Int, h: Int, name: String): View {
         val parent = FrameLayout(app)
-        val view = Widgets.views(app, 7, face, cover).apply(app, parent)
+        val view = views.apply(app, parent)
         val px = app.resources.displayMetrics.density
         val (pw, ph) = (w * px).toInt() to (h * px).toInt()
         parent.addView(view, FrameLayout.LayoutParams(pw, ph))
@@ -74,16 +85,29 @@ class AiWidgetTest {
         return view
     }
 
-    @Test fun `draws on the cover and the home screen`() {
-        val v = shot(WidgetFace(claw, WidgetFace.State.THINKING, true), true, 352, 339, "widget-cover-thinking")
-        assertEquals("Claw", v.findViewById<TextView>(R.id.widget_name).text.toString())
-        assertEquals(View.VISIBLE, v.findViewById<View>(R.id.widget_moving).visibility)
-        shot(WidgetFace(claude, WidgetFace.State.NEW, true), true, 352, 339, "widget-cover-new")
-        shot(WidgetFace(claw, WidgetFace.State.IDLE, true), false, 160, 170, "widget-home-idle")
-        shot(WidgetFace(claude, WidgetFace.State.TALKING, true), false, 160, 170, "widget-home-talking")
-        val other = Hub.Contact("pc:x", "My helper", "custom", "")
-        shot(WidgetFace(other, WidgetFace.State.THINKING, false), false, 160, 170, "widget-home-other")
+    /** The cards as they lie in the widget: about 300x230 on the cover, 140x150 on the home screen. */
+    @Test fun `draws every card for the cover and the home screen`() {
+        val replied = WidgetCard(claude, WidgetCard.State.NEW, "You have two things left today: a dentist visit at 3, and dinner with Sam at 7. Want a reminder?", 1)
+        val done = WidgetCard(claw, WidgetCard.State.NEW, "The flights are booked. Your confirmation is in your email.", 2)
+        val thinking = WidgetCard(claw, WidgetCard.State.THINKING, "Old answer")
+        val other = WidgetCard(Hub.Contact("pc:x", "My helper", "custom", ""), WidgetCard.State.IDLE)
+        for ((where, cover, w, h) in listOf(Place("cover", true, 300, 230), Place("home", false, 140, 150))) {
+            val v = shot(Widgets.cardViews(app, replied, cover), w, h, "widget-$where-reply")
+            assertEquals("Claude", v.findViewById<TextView>(R.id.widget_name).text.toString())
+            val t = shot(Widgets.cardViews(app, thinking, cover), w, h, "widget-$where-thinking")
+            assertEquals(View.VISIBLE, t.findViewById<View>(R.id.widget_moving).visibility)
+            shot(Widgets.cardViews(app, other, cover), w, h, "widget-$where-other")
+            val i = shot(Widgets.inboxViews(app, listOf(done, replied), cover), w, h, "widget-$where-inbox")
+            assertEquals("3 new messages", i.findViewById<TextView>(R.id.widget_name).text.toString())
+            assertEquals(View.INVISIBLE, i.findViewById<View>(R.id.widget_row3).visibility)
+        }
+        val deck = WidgetDeck(listOf(done, replied, other))
+        val stack = shot(Widgets.deckViews(app, 7, deck, true), 352, 339, "widget-cover-deck").findViewById<StackView>(R.id.widget_cards)
+        assertEquals("the inbox and three AIs", 4, stack.adapter.count)
+        shot(Widgets.deckViews(app, 8, deck, false), 160, 170, "widget-home-deck")
     }
+
+    private data class Place(val name: String, val cover: Boolean, val w: Int, val h: Int)
 
     private fun talk(mood: String, words: String = "", problem: String? = null, name: String) {
         rule.mainClock.autoAdvance = false
