@@ -15,6 +15,7 @@ class OpenComsApp : Application() {
         instance = this
         hub = Hub(this)
         VoiceCenter.get(this).tellWatch()
+        Widgets.start(this, hub)
     }
 
     companion object {
