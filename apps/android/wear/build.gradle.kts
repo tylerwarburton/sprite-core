@@ -69,7 +69,11 @@ android {
     }
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.systemProperty("roborazzi.test.record", "true") }
+        all {
+            it.systemProperty("roborazzi.test.record", "true")
+            // Robolectric downloads Android itself, outside Gradle. Same copy as in settings.gradle.kts.
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
     }
 }
 

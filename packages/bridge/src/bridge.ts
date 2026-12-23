@@ -27,6 +27,8 @@ export interface BridgeOptions {
   proofWaitMs?: number;
   log?: (m: string) => void;
   historyTurns?: number;
+  /** only waits for answers to its own questions, beside the bridge that runs the agents */
+  answersOnly?: boolean;
   /** conversations from before an update */
   memory?: BridgeMemory;
 }
@@ -52,6 +54,7 @@ export class Bridge {
   private answering = 0;
   /** when the last message came in or its answer went out, ms */
   lastActive = Date.now();
+  private phoneSeen = 0;
   private joining?: { name: string; timer: NodeJS.Timeout };
 
   constructor(private o: BridgeOptions) {
@@ -151,7 +154,9 @@ export class Bridge {
     return p;
   }
 
-  async handle(raw: Envelope) {
+  /** False means the envelope isn't for this one. */
+  async handle(raw: Envelope): Promise<void | boolean> {
+    if (this.o.answersOnly && raw.type !== "answer") return false;
     if (raw.type === "pair.done" && raw.from === "relay") {
       const b = raw.body as { deviceName: string; devicePub: string | null };
       if (!this.o.crypto.secure) {
@@ -171,9 +176,10 @@ export class Bridge {
       env = this.o.crypto.open(raw);
     } catch (e) {
       this.log(`dropped ${raw.type}: ${(e as Error).message}`);
-      return;
+      return this.o.answersOnly ? false : undefined;
     }
     if (env.from !== "phone" && env.from !== "watch") return this.log(`dropped ${env.type} from ${env.from}`);
+    this.sawPhone();
     switch (env.type) {
       case "setup.get":
       case "setup.do": {
@@ -193,6 +199,7 @@ export class Bridge {
       }
       case "answer": {
         const a = env.body as AnswerBody;
+        if (this.o.answersOnly && !this.answerWaiters.has(a.questionId)) return false;
         this.answerWaiters.get(a.questionId)?.(a);
         this.answerWaiters.delete(a.questionId);
         return;
@@ -215,6 +222,12 @@ export class Bridge {
         this.log(`"${env.type}" needs a newer version of OpenComs on this computer`);
         await this.send("unsupported", { type: env.type.slice(0, 64), ref: env.id });
     }
+  }
+
+  /** One line when the phone shows up, so a quiet log means the phone really is quiet. */
+  private sawPhone() {
+    if (Date.now() - this.phoneSeen > 10 * 60_000) this.log("The phone app is connected to this computer.");
+    this.phoneSeen = Date.now();
   }
 
   private onPairAccept(raw: Envelope) {
