@@ -98,7 +98,7 @@ class Approvals(
 /** Short enough to read whole on a card, so it can be allowed right there. */
 internal fun fitsOnCard(a: Approval): Boolean {
     val text = a.text ?: a.summary
-    return text.length <= 180 && text.lines().size <= 4 && a.to.sumOf { it.length } <= 80 && (a.toCount ?: a.to.size) <= a.to.size
+    return text.length <= 180 && a.summary.length <= 180 && text.lines().size <= 4 && a.to.sumOf { it.length } <= 80 && (a.toCount ?: a.to.size) <= a.to.size
 }
 
 internal fun recipients(a: Approval): String? {

@@ -157,6 +157,7 @@ class ScreenshotTest {
         claws(); show(); asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("30-approval-banner")
         tap("Ronnie"); shot("31-approval-card")
         rule.onNodeWithText("To: sam@example.com").assertExists()
+        rule.onNodeWithText("Email about Saturday's drive").assertExists()
         rule.onNodeWithText("Allow").assertIsEnabled()
         // A long one can't be allowed until its end has been on screen.
         asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." }, to = 12)); shot("32-approval-long-card")

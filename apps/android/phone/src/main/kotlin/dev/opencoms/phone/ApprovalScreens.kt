@@ -73,6 +73,7 @@ internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onA
         Spacer(Modifier.height(8.dp))
         Text(a.title, color = Ink, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
         recipients(a)?.let { To(it, maxLines = if (whole) Int.MAX_VALUE else 2) }
+        if (a.text?.contains(a.summary) == false) Text(a.summary, color = Muted, fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(8.dp))
         Text(a.text ?: a.summary, color = Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))

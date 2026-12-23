@@ -67,6 +67,7 @@ class ApprovalsTest {
         assertFalse(fitsOnCard(ask(text = "x".repeat(181))))
         assertFalse(fitsOnCard(ask(text = "a\nb\nc\nd\ne")))
         assertFalse(fitsOnCard(ask().copy(toCount = 30)))
+        assertFalse(fitsOnCard(ask().copy(summary = "x".repeat(181))))
         assertEquals("sam@example.com and 29 more", recipients(ask().copy(toCount = 30)))
     }
 
