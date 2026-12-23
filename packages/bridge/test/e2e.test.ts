@@ -37,6 +37,22 @@ async function until(f: () => boolean, ms = 3000) {
 }
 
 describe.each([false, true])("fake device <-> relay <-> bridge <-> fake agent (e2e=%s)", (secure) => {
+  it("sends a new list when a group's agents were renamed, added or removed", async () => {
+    const main = Object.assign(new FakeAdapter("claw"), { name: "Claw", primary: true });
+    const [ginger, art] = [new FakeAdapter("claw:ginger"), new FakeAdapter("claw:art")];
+    let others = [ginger];
+    const group = Object.assign(main, { siblings: () => others });
+    const { device } = await setup({ secure, adapters: [group, ginger, new FakeAdapter("fake")] });
+    group.available = async () => {
+      group.name = "Boss";
+      others = [art];
+      return true;
+    };
+    expect((await device.agents()).map((a) => [a.id, a.name, a.primary])[0]).toEqual(["claw", "Claw", true]);
+    const update = await device.next<{ agents: { id: string; name: string }[] }>((e) => e.type === "agents.list.result" && (e.body as { agents: { name: string }[] }).agents[0]!.name === "Boss");
+    expect(update.body.agents.map((a) => a.id)).toEqual(["claw", "claw:art", "fake"]);
+  });
+
   it("lists agents, acks within 1 s, and returns a parsed reply", async () => {
     const { device, agent } = await setup({ secure });
     expect((await device.agents()).map((a) => a.id)).toEqual(["fake"]);
