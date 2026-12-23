@@ -44,6 +44,7 @@ unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in both app
 | OpenClaw | openclaw.ai mascot | No licence published |
 | Hermes | Hermes Agent app icon (NousResearch repo) | No licence published |
 | GitHub Copilot | GitHub Invertocat, white | Yes, for "integrates with GitHub" |
+| ElevenLabs (voices, not an AI) | ElevenLabs symbol, black on white | Not stated: the page has usage rules but no permission for other apps |
 
 Tyler (project owner) approved showing all of them on Dec 22 2026. `cleared: false` marks need the vendor's OK before a
 Play Store listing or marketing use. To change one, edit `logos.json`, run `python3 tools/logos.py` (needs node and

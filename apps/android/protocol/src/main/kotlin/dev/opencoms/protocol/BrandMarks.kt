@@ -8,6 +8,8 @@ object BrandMarks {
     val claude = BrandMark("claude", surface = 0xFFF5F4ED, cleared = false)
     /** OpenAI: https://openai.com/brand/ */
     val codex = BrandMark("codex", surface = 0xFFFFFFFF, cleared = false)
+    /** ElevenLabs: https://elevenlabs.io/brand */
+    val elevenlabs = BrandMark("elevenlabs", surface = 0xFFFFFFFF, cleared = false)
     /** Google: https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/ */
     val gemini = BrandMark("gemini", surface = 0xFF1E1F20, cleared = false)
     /** GitHub: https://brand.github.com/foundations/logo */
@@ -28,6 +30,7 @@ object BrandMarks {
         "claude-code" to claude,
         "codex" to codex,
         "copilot" to github,
+        "elevenlabs" to elevenlabs,
         "gemini" to gemini,
         "google" to gemini,
         "grok" to grok,

@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -109,8 +110,8 @@ class VoiceScreenTest {
         home()
         rule.onNodeWithText("ElevenLabs is ready. Turn it on.").assertExists()
         rule.onNodeWithText("Fix").performClick(); settle()
-        rule.onNodeWithText("Ready. The key stays on your server.").performScrollTo(); shot("27-voice-elevenlabs-from-server")
-        tap("ElevenLabs")
+        rule.onNodeWithText("Ready, with the key on your server").performScrollTo(); shot("27-voice-elevenlabs-from-server")
+        rule.onNode(isToggleable()).performScrollTo().performClick(); settle()
         rule.onNodeWithText("On for every AI").assertExists()
         assertEquals(ElevenSpeech, center.serviceFor("claude"))
         assertEquals(emptyMap<String, String>(), center.settings.value.keys)
@@ -213,8 +214,37 @@ class VoiceScreenTest {
     @Test fun nothingLinked() {
         open(); shot("20-voice-empty")
         rule.onAllNodesWithText("Phone's built-in voice").onFirst().assertExists()
-        tap("ElevenLabs"); shot("21-voice-link-elevenlabs")
-        rule.onNodeWithText("Link ElevenLabs").assertExists()
+        tap("ElevenLabs"); shot("21-elevenlabs-make-key")
+        rule.onNodeWithText("Make a key").assertExists()
+        rule.onNodeWithText("I have a key").performClick(); settle(); shot("34-elevenlabs-paste-key")
+        // Nothing was copied yet.
+        rule.onNodeWithText("Paste key").performClick(); settle()
+        rule.onNodeWithText("Copy the key in ElevenLabs first.").assertExists()
+    }
+
+    @Test fun yourOwnKeyIsTestedAndCanReplaceTheServersKey() {
+        val center = VoiceCenter.get(app)
+        val voices = listOf(ElevenVoice("a", "Darian"))
+        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = voices))
+        open(); tap("ElevenLabs")
+        rule.onNodeWithText("Make a key").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick(); settle()
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenFromComputer = true, elevenVoices = voices))
+        settle(); tap("ElevenLabs")
+        rule.waitUntil(5_000) { center.checks.value["elevenlabs"]?.works == true }
+        settle(); shot("35-elevenlabs-works")
+        rule.onNodeWithText("ElevenLabs works").assertExists()
+        rule.onNodeWithText("Hear it").assertExists()
+    }
+
+    @Test fun aKeyWithoutListeningSaysWhatToTurnOn() {
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        val center = VoiceCenter.get(app)
+        center.tryService = { _, _ -> VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("error 401")) }
+        open(); tap("ElevenLabs")
+        rule.waitUntil(5_000) { center.checks.value["elevenlabs"]?.failed == true }
+        settle(); shot("36-elevenlabs-no-listening")
+        rule.onNodeWithText("Check in ElevenLabs that this key allows Speech to Text.").assertExists()
     }
 
     @Test fun ownVoiceAndBorrowedVoice() {

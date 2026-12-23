@@ -12,7 +12,7 @@ class BrandsTest {
         val expected = mapOf(
             "claude" to "claude", "claude-code" to "claude", "chatgpt" to "chatgpt", "openai" to "chatgpt",
             "codex" to "codex", "gemini" to "gemini", "google" to "gemini", "grok" to "grok", "xai" to "grok",
-            "openrouter" to "openrouter", "openclaw" to "openclaw", "hermes" to "hermes", "copilot" to "github",
+            "openrouter" to "openrouter", "openclaw" to "openclaw", "hermes" to "hermes", "copilot" to "github", "elevenlabs" to "elevenlabs",
         )
         for ((kind, mark) in expected) assertEquals(mark, assertNotNull(Brands.of(kind).mark, kind).id, kind)
         assertEquals("claude", Brands.of("claude", "Work Claude").mark?.id, "a custom name keeps the mark")
@@ -31,7 +31,7 @@ class BrandsTest {
 
     @Test
     fun monogramsTellBrandsApart() {
-        val shown = listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "computer", "mock")
+        val shown = listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "elevenlabs", "computer", "mock")
             .map { Brands.of(it) }
         val byText = shown.groupBy { it.badgeText }
         for ((text, brands) in byText) assertEquals(1, brands.map { it.name }.distinct().size, "monogram $text is shared by ${brands.map { it.name }}")
