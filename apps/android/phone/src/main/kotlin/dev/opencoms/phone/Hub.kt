@@ -21,6 +21,7 @@ import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
+import dev.opencoms.protocol.VoiceGetBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 data class ChatItem(
     val id: String,
@@ -68,6 +70,8 @@ class Hub(private val context: Context) {
     private var watchAsk: Job? = null
 
     val updates = Updates(context, scope)
+
+    private val voice get() = VoiceCenter.get(context)
 
     /** Tell the watch our version; it answers with its own. One that doesn't answer is from before this question. */
     fun askWatchVersion() {
@@ -126,6 +130,9 @@ class Hub(private val context: Context) {
         }
     }
 
+    /** Reached through the paired computer, so it works only while the computer does. */
+    fun runsOnComputer(vendorId: String) = Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER || subscriptionAgent(vendorId) != null
+
     /** The bridge agent using this vendor's subscription, if the computer has linked it. */
     fun subscriptionAgent(vendorId: String): AgentInfo? {
         if (relay.state.value == RelayState.UNPAIRED) return null
@@ -140,7 +147,8 @@ class Hub(private val context: Context) {
 
     /** One entry per thing you can talk to: direct connections, then computer agents. */
     /** id = vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise. */
-    data class Contact(val id: String, val name: String, val kind: String, val detail: String)
+    /** helper = works behind another agent of the same vendor, which is the one to talk to on the watch. */
+    data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false)
 
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
@@ -160,7 +168,7 @@ class Hub(private val context: Context) {
             }
             // One OpenClaw can run several agents, so those go by their own names.
             val name = if (a.kind == Vendors.openclaw.id) a.name else Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name
-            out += Contact(PC + a.id, name, brandKey, detail)
+            out += Contact(PC + a.id, name, brandKey, detail, WatchAgents.isHelper(a, relayAgents))
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
@@ -187,6 +195,10 @@ class Hub(private val context: Context) {
         return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
     }
 
+    /** False when it never left the phone. */
+    suspend fun askForVoice(body: VoiceGetBody): Boolean =
+        relay.state.value != RelayState.UNPAIRED && sendToComputer(Types.VOICE_GET, Protocol.json.encodeToJsonElement(VoiceGetBody.serializer(), body).jsonObject)
+
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
     init {
@@ -198,6 +210,7 @@ class Hub(private val context: Context) {
                 if (it == RelayState.ONLINE) {
                     computer.refresh()
                     requestAgents()
+                    voice.onComputer()
                 }
             }
         }
@@ -215,6 +228,7 @@ class Hub(private val context: Context) {
     fun unpair() {
         relay.unpair()
         computer.clear()
+        voice.forgetComputer()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
     }
@@ -236,17 +250,21 @@ class Hub(private val context: Context) {
         relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
 
     private fun onRelayEnvelope(env: Envelope) {
+        if (env.from == Senders.BRIDGE) computer.onHeard()
         when (env.type) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
-                computer.onHeard()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { sendToWatch(agentsForWatch(), null) }
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
-            Types.UNSUPPORTED -> computer.onHeard()
+            Types.VOICE_STATE -> voice.onVoiceState(env.bodyAs())
+            Types.UNSUPPORTED -> {
+                computer.onHeard()
+                if (env.bodyAs<UnsupportedBody>().type == Types.VOICE_GET) voice.forgetComputer()
+            }
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return
@@ -274,6 +292,7 @@ class Hub(private val context: Context) {
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
                 body.replyTo?.let { Timing.mark(it, "final") }
+                voice.computerIsBack()
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }

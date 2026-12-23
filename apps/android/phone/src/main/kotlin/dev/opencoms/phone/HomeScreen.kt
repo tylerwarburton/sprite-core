@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -73,7 +74,7 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
+internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
@@ -148,7 +149,40 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
             }
         }
+        if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
         Composer(contact.name, accent) { hub.sendFromPhone(contact.id, it) }
+    }
+}
+
+/** Says so when replies come in Android's own voice, on the phone or the watch. A tap opens the Voice screen. */
+@Composable
+private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix: () -> Unit) {
+    val center = VoiceCenter.get(LocalContext.current)
+    val settings by center.settings.collectAsStateWithLifecycle()
+    val problem by center.problem.collectAsStateWithLifecycle()
+    // conns: a key an AI is connected with also gives it a voice
+    val down by center.passes.down.collectAsStateWithLifecycle()
+    val linked = remember(contactId, settings, conns, down) { center.serviceFor(center.aiFor(contactId)) != null }
+    if (linked && problem == null) return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Card)
+            .clickable(onClickLabel = "Fix the voice", onClick = onFix).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                when {
+                    linked -> problem.orEmpty()
+                    settings.elevenFromComputer && !settings.elevenOn -> "ElevenLabs is ready. Turn it on."
+                    settings.elevenFromComputer && down != null -> "ElevenLabs: $down"
+                    else -> "No AI voice is linked yet."
+                },
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("Fix", color = Brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -259,7 +293,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
+    val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val (health, problem) = computerHealth(relayState, reach)
+    KeepAsking(hub, relayState)
     val parts = rememberParts(hub)
     Page(onBack, title = "Settings") {
         Spacer(Modifier.height(12.dp))
@@ -276,7 +313,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
-            VendorGroup("Connected", on, true, onSetup)
+            VendorGroup("Your AIs", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
             Spacer(Modifier.height(12.dp))
             CardGroup {
                 ListRow("Connection details", "Where each AI runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
@@ -313,12 +350,13 @@ private fun RowStatus(ok: Boolean) {
 }
 
 @Composable
-private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit) {
+private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit, problem: (Vendor) -> String? = { null }) {
     SectionLabel(label)
     CardGroup {
         list.forEachIndexed { i, v ->
             if (i > 0) RowDivider()
-            ListRow(v.name, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected) }
+            val trouble = problem(v)
+            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected && trouble == null) }
         }
     }
 }

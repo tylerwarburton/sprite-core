@@ -47,19 +47,25 @@ internal fun ConnectionDetailsScreen(hub: Hub, onBack: () -> Unit) {
             checks = checks + (k.vendor to result)
         }
     }
-    LaunchedEffect(relay) {
-        while (relay == RelayState.ONLINE) {
-            hub.computer.refresh()
-            hub.refreshAgents()
-            delay(30_000)
-        }
-    }
+    KeepAsking(hub, relay)
     Page(onBack, title = "Connection details") {
         for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup)) {
             Spacer(Modifier.height(12.dp))
             DetailCard(d)
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Keeps what a screen says about the computer up to date while it's open. */
+@Composable
+internal fun KeepAsking(hub: Hub, relay: RelayState) {
+    LaunchedEffect(relay) {
+        while (relay == RelayState.ONLINE) {
+            hub.computer.refresh()
+            hub.refreshAgents()
+            delay(30_000)
+        }
     }
 }
 

@@ -48,6 +48,8 @@ object Types {
     const val SETUP_GET = "setup.get"
     const val SETUP_DO = "setup.do"
     const val SETUP_STATE = "setup.state"
+    const val VOICE_GET = "voice.get"
+    const val VOICE_STATE = "voice.state"
     const val ABOUT = "about"
     const val UNSUPPORTED = "unsupported"
 }
@@ -184,6 +186,8 @@ data class AgentInfo(
     val vendor: String? = null,
     /** "subscription" (the person's own plan), "api-key" or "local" */
     val auth: String? = null,
+    /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
+    val primary: Boolean? = null,
 )
 
 @Serializable
@@ -314,6 +318,28 @@ data class SetupUpdate(
     val state: String,
     /** the newer version, when there is one */
     val version: String? = null,
+    val note: String? = null,
+)
+
+/** Phone to bridge: passes for the speech service whose key lives on a computer or server. */
+@Serializable
+data class VoiceGetBody(val listen: Int? = null, val speak: Int? = null, val voices: Boolean? = null)
+
+@Serializable
+data class VoiceInfo(val id: String, val name: String)
+
+/** Answer to `voice.get`. Each pass opens one connection. The key itself never travels. */
+@Serializable
+data class VoiceStateBody(
+    val ref: String,
+    /** false: no speech service is set up behind this bridge */
+    val available: Boolean,
+    val listen: List<String> = emptyList(),
+    val speak: List<String> = emptyList(),
+    /** seconds these passes stay good, counted from arrival, since clocks differ */
+    val expiresIn: Int? = null,
+    val voices: List<VoiceInfo>? = null,
+    /** available, but it didn't work this time: why, in plain words */
     val note: String? = null,
 )
 

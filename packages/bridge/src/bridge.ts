@@ -4,6 +4,7 @@ import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { SetupHost } from "./setup.js";
+import type { VoiceHost } from "./voice.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -23,6 +24,8 @@ export interface BridgeOptions {
   claim?: Claim;
   /** lets a verified phone link and unlink AIs on this computer */
   setup?: SetupHost;
+  /** gets the phone passes for a speech service whose key lives elsewhere */
+  voice?: VoiceHost;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
@@ -56,6 +59,7 @@ export class Bridge {
   lastActive = Date.now();
   private phoneSeen = 0;
   private joining?: { name: string; timer: NodeJS.Timeout };
+  private groupsChecked = 0;
 
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
@@ -89,6 +93,11 @@ export class Bridge {
 
   /** Swap agents while running. An agent that stays must be the same object, since it holds its conversations. */
   async setAdapters(next: Adapter[]) {
+    this.swap(next);
+    if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
+  }
+
+  private swap(next: Adapter[]) {
     const old = this.adapters;
     this.adapters = next;
     for (const a of old) if (!next.includes(a)) a.close?.();
@@ -97,7 +106,18 @@ export class Bridge {
       this.listen(a);
       a.warm?.(this.system(a));
     }
-    if (this.o.crypto.ready) await this.send("agents.list.result", { agents: this.agents() });
+  }
+
+  /** Agents that come in groups (OpenClaw) can be added, removed or renamed there at any time. */
+  private async recheckGroups() {
+    if (Date.now() - this.groupsChecked < 30_000) return;
+    this.groupsChecked = Date.now();
+    const before = JSON.stringify(this.agents());
+    for (const a of this.adapters.filter((x) => x.siblings)) {
+      if (!(await a.available().catch(() => false)) || !this.adapters.includes(a)) continue;
+      this.swap(this.adapters.filter((x) => !x.id.startsWith(`${a.id}:`)).flatMap((x) => (x === a ? [a, ...a.siblings!()] : [x])));
+    }
+    if (JSON.stringify(this.agents()) !== before) await this.send("agents.list.result", { agents: this.agents() });
   }
 
   /** How much of this AI's plan is used, if its tool reports it. */
@@ -122,7 +142,7 @@ export class Bridge {
   }
 
   agents(): AgentInfo[] {
-    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}) }));
+    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {
@@ -189,8 +209,18 @@ export class Bridge {
         await this.send("setup.state", state);
         return;
       }
+      case "voice.get": {
+        // The passes travel in the answer, so never over a pairing that isn't encrypted.
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const state = (await this.o.voice?.get(env.id, env.body)) ?? { ref: env.id, available: false };
+        if (state.note) this.log(`voice: ${state.note}`);
+        await this.send("voice.state", state);
+        return;
+      }
       case "agents.list":
         await this.send("agents.list.result", { agents: this.agents() });
+        // Answer with what we know first; a second list follows only if something changed.
+        void this.recheckGroups().catch((e) => this.log(`couldn't check for new agents: ${(e as Error).message}`));
         return;
       case "thread.new": {
         const agent = (env.body as { agent?: string })?.agent ?? env.agent;
