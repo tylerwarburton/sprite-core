@@ -11,10 +11,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.VoiceInfo
+import dev.opencoms.protocol.VoiceStateBody
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +56,7 @@ class VoiceScreenTest {
     @After fun reset() {
         voices(VoiceSettings())
         force<String?>(VoiceCenter.get(app), "_problem", null)
+        VoiceCenter.get(app).passes.clear()
     }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
@@ -89,6 +93,30 @@ class VoiceScreenTest {
         force(VoiceCenter.get(app), "_problem", "ChatGPT: 401: wrong key")
         home(); shot("26-home-voice-problem")
         rule.onNodeWithText("ChatGPT: 401: wrong key").assertExists()
+    }
+
+    @Test fun aKeyKeptOnTheServerNeedsOneTap() {
+        val center = VoiceCenter.get(app)
+        center.onVoiceState(VoiceStateBody(ref = "r", available = true, voices = listOf(VoiceInfo("v1", "Darian - Laid-back"))))
+        home()
+        rule.onNodeWithText("ElevenLabs is ready. Turn it on.").assertExists()
+        rule.onNodeWithText("Fix").performClick(); settle()
+        rule.onNodeWithText("Ready. The key stays on your server.").performScrollTo(); shot("27-voice-elevenlabs-from-server")
+        tap("ElevenLabs")
+        rule.onNodeWithText("On for every AI").assertExists()
+        assertEquals(ElevenSpeech, center.serviceFor("claude"))
+        assertEquals(emptyMap<String, String>(), center.settings.value.keys)
+    }
+
+    @Test fun whenTheServerIsAwayTheBuiltInVoiceTakesOver() {
+        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("v1", "Darian"))))
+        val center = VoiceCenter.get(app)
+        center.onVoiceState(VoiceStateBody(ref = "r", available = true, note = "Your computer couldn't reach the OpenClaw server."))
+        assertNull(center.serviceFor("claude"))
+        home(); shot("28-home-server-away")
+        rule.onNodeWithText("ElevenLabs: Your computer couldn't reach the OpenClaw server.").assertExists()
+        center.onVoiceState(VoiceStateBody(ref = "r", available = true, speak = listOf("p"), expiresIn = 900))
+        assertEquals(ElevenSpeech, center.serviceFor("claude"))
     }
 
     @Test fun openClawAgentsBorrowALinkedVoice() {

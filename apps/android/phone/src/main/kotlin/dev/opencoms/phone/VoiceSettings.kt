@@ -13,6 +13,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +63,9 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
-    val ready = remember(settings, connections) { center.ready() }
+    val down by center.passes.down.collectAsStateWithLifecycle()
+    val ready = remember(settings, connections, down) { center.ready() }
+    LaunchedEffect(Unit) { center.refreshVoices() }
     val ais = remember(connections, agents) { hub.contacts().filter { it.id != Hub.DEMO }.map { center.aiFor(it.id) }.distinct() }
 
     Page(onBack, title = "Voice") {
@@ -100,13 +103,23 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
         }
         Label("Extra")
         CardGroup {
-            val linked = ElevenSpeech.id in ready
+            // The key can be here, or stay on the person's own server and only lend passes.
+            val lent = settings.elevenFromComputer && ElevenSpeech.id !in settings.keys
+            val linked = lent || ElevenSpeech.id in ready
             ListRow(
-                "ElevenLabs", if (linked) (if (settings.elevenOn) "On for every AI" else "Off") else "Add key", onClick = { onLink(ElevenSpeech) },
+                "ElevenLabs",
+                when {
+                    !linked -> "Add key"
+                    lent && settings.elevenOn && down != null -> down.orEmpty()
+                    settings.elevenOn -> "On for every AI"
+                    lent -> "Ready. The key stays on your server."
+                    else -> "Off"
+                },
+                onClick = { if (lent) center.turnEleven(!settings.elevenOn) else onLink(ElevenSpeech) },
                 leading = { Text("E", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
             ) {
                 if (linked) {
-                    Switch(settings.elevenOn, onCheckedChange = { on -> center.change { it.copy(elevenOn = on) } })
+                    Switch(settings.elevenOn, onCheckedChange = { center.turnEleven(it) })
                 } else {
                     Icon(Glyph.PLUS, Muted, 18.dp)
                 }

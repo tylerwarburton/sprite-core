@@ -21,6 +21,7 @@ import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
+import dev.opencoms.protocol.VoiceGetBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 data class ChatItem(
     val id: String,
@@ -68,6 +70,8 @@ class Hub(private val context: Context) {
     private var watchAsk: Job? = null
 
     val updates = Updates(context, scope)
+
+    private val voice get() = VoiceCenter.get(context)
 
     /** Tell the watch our version; it answers with its own. One that doesn't answer is from before this question. */
     fun askWatchVersion() {
@@ -187,6 +191,10 @@ class Hub(private val context: Context) {
         return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
     }
 
+    /** False when it never left the phone. */
+    suspend fun askForVoice(body: VoiceGetBody): Boolean =
+        relay.state.value != RelayState.UNPAIRED && sendToComputer(Types.VOICE_GET, Protocol.json.encodeToJsonElement(VoiceGetBody.serializer(), body).jsonObject)
+
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
     init {
@@ -198,6 +206,7 @@ class Hub(private val context: Context) {
                 if (it == RelayState.ONLINE) {
                     computer.refresh()
                     requestAgents()
+                    voice.onComputer()
                 }
             }
         }
@@ -215,6 +224,7 @@ class Hub(private val context: Context) {
     fun unpair() {
         relay.unpair()
         computer.clear()
+        voice.forgetComputer()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
     }
@@ -246,7 +256,11 @@ class Hub(private val context: Context) {
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
-            Types.UNSUPPORTED -> computer.onHeard()
+            Types.VOICE_STATE -> voice.onVoiceState(env.bodyAs())
+            Types.UNSUPPORTED -> {
+                computer.onHeard()
+                if (env.bodyAs<UnsupportedBody>().type == Types.VOICE_GET) voice.forgetComputer()
+            }
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return
@@ -274,6 +288,7 @@ class Hub(private val context: Context) {
             Types.MSG_AGENT -> {
                 val body = env.bodyAs<MsgAgentBody>()
                 body.replyTo?.let { Timing.mark(it, "final") }
+                voice.computerIsBack()
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }
