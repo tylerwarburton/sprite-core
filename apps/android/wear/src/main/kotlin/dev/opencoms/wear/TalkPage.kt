@@ -264,11 +264,13 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
                         return
                     }
                     at = c.position
+                    println("HOLDDBG move $at")
                     // Main runs from the inside out, so a pager or a scroll shows only now.
                     if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return
                 }
             }
             var over = withTimeoutOrNull(HOLD_MS) { over() } != null
+            println("HOLDDBG down=${down.position} at=$at slop=${viewConfiguration.touchSlop} over=$over t=${android.os.SystemClock.uptimeMillis()} ev=${currentEvent.changes.map { it.uptimeMillis to it.position }}")
             // Drags along the sides often start slowly: don't take one for a hold.
             if (!over && (at - down.position).getDistance() > viewConfiguration.touchSlop / 4) {
                 over = withTimeoutOrNull(SLOW_DRAG_MS) { over() } != null
@@ -277,6 +279,7 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
                 if (up) tap()
                 return@awaitEachGesture
             }
+            println("HOLDDBG start at=$at")
             start()
             try {
                 do {

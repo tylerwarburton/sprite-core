@@ -71,7 +71,7 @@ android {
         isIncludeAndroidResources = true
         all {
             // the build log is the only report anyone sees
-            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }
             it.systemProperty("roborazzi.test.record", "true")
             // Robolectric downloads Android itself, outside Gradle. Same copy as in settings.gradle.kts.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
