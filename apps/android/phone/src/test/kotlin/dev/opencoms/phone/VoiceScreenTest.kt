@@ -153,9 +153,12 @@ class VoiceScreenTest {
         force(hub, "_agents", three)
         voices(VoiceSettings(keys = mapOf("grok" to "xai-test"), elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
         val center = VoiceCenter.get(app)
-        force(center, "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("error 403"))))
+        val deaf = VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("error 403"))
+        center.tryService = { _, _ -> deaf }
         assertEquals(ElevenSpeech, center.serviceFor("grok"))
-        open(); tap("Grok"); shot("31-voice-own-failed")
+        open(); tap("Grok")
+        rule.waitUntil(5_000) { center.checks.value["grok"] == deaf }
+        settle(); shot("31-voice-own-failed")
         rule.onNodeWithText("error 403").assertExists()
         tap("Its own voice")
         assertEquals(GrokSpeech, center.serviceFor("grok"))
@@ -163,6 +166,14 @@ class VoiceScreenTest {
         rule.onNodeWithText("Grok voices").assertExists()
         tap("ElevenLabs")
         assertEquals(ElevenSpeech, center.serviceFor("grok"))
+    }
+
+    @Test fun aFailedTestIsRepeatedWhenThePageOpensAgain() {
+        voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
+        val center = VoiceCenter.get(app)
+        force(center, "_checks", mapOf("chatgpt" to VoiceCheck(VoiceCheck.Failed("Your computer isn't connected."))))
+        open(); tap("ChatGPT")
+        rule.waitUntil(5_000) { center.checks.value["chatgpt"]?.works == true }
     }
 
     @Test fun anAiWithoutAVoiceShowsWhoStandsIn() {

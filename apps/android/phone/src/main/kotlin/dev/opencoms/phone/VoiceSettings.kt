@@ -278,7 +278,8 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
     val ready = remember(settings, connections, down) { center.ready() }
     val service = VoicePlan.serviceFor(ai, ready, settings.elevenOn, settings.choices[ai])
     val about = (VoicePlan.ownService(ai) ?: service)?.takeIf { it.id in ready }
-    LaunchedEffect(about) { if (about != null && about.id !in center.checks.value) center.check(about, ai) }
+    // Also after a failure: the computer or the network may be back by now.
+    LaunchedEffect(about) { if (about != null && center.checks.value[about.id]?.works != true) center.check(about, ai) }
     Page(onBack = { hub.tts.stop(); onBack() }, title = "$name's voice") {
         VoiceBanner(ai, service, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
         if (service == null) return@Page
