@@ -301,7 +301,7 @@ class Hub(private val context: Context) {
     }
 
     private fun agentsForWatch(): Envelope {
-        val agents = contacts().map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
+        val agents = WatchAgents.pick(contacts()).map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
     }
 
