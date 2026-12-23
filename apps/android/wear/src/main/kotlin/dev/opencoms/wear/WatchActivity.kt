@@ -45,6 +45,8 @@ import android.view.HapticFeedbackConstants
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -202,6 +204,7 @@ fun WatchScreen(
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
+    val fallback by hub.speaker.fallback.collectAsStateWithLifecycle()
     val phone by hub.phone.collectAsStateWithLifecycle()
     val contacts by hub.contacts.collectAsStateWithLifecycle()
     val approvals by hub.approvals.collectAsStateWithLifecycle()
@@ -258,7 +261,7 @@ fun WatchScreen(
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             val contact = contacts.getOrNull(page)
             if (contact == null) {
-                SettingsPage(phone, onCheck = { hub.refreshPhone() })
+                SettingsPage(phone, fallback, onCheck = { hub.refreshPhone() })
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
@@ -275,6 +278,7 @@ fun WatchScreen(
             TalkPage(
                 contact, st, emotion, speaking,
                 listening = current && listening, heard = heard, level = level,
+                ownVoice = fallback != null,
                 pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
                 onPressStart = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -294,7 +298,7 @@ private const val ROTARY_STEP = 48f
 
 /** Last page: is the phone there, and which version is this. */
 @Composable
-private fun SettingsPage(phone: PhoneLink, onCheck: () -> Unit) {
+private fun SettingsPage(phone: PhoneLink, fallback: String?, onCheck: () -> Unit) {
     val (label, color) = when (phone) {
         PhoneLink.CONNECTED -> "Phone connected" to Color(0xFF68D391)
         PhoneLink.NONE -> "Phone not connected" to Color(0xFFF6AD55)
@@ -314,6 +318,13 @@ private fun SettingsPage(phone: PhoneLink, onCheck: () -> Unit) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(8.dp))
             Text(label, color = Color.White, fontSize = 14.sp)
+        }
+        if (fallback != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Using the watch's voice: $fallback", color = Color(0xFFF6AD55), fontSize = 12.sp, lineHeight = 15.sp,
+                textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
+            )
         }
         Spacer(Modifier.height(14.dp))
         Text("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}", color = Muted, fontSize = 12.sp)

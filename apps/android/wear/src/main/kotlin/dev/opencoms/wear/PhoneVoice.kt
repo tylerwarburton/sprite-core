@@ -1,6 +1,7 @@
 package dev.opencoms.wear
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.ChannelClient
@@ -50,6 +51,7 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
         if (item.uri.path != VoiceWire.PATH_CONFIG) return
         val json = DataMapItem.fromDataItem(item).dataMap.getString(VoiceWire.CONFIG_KEY) ?: return
         flags = runCatching { Protocol.json.decodeFromString(VoiceFlags.serializer(), json) }.getOrDefault(VoiceFlags())
+        Log.i(TAG, "the phone is set up for listening=${flags.stt}, talking=${flags.tts}")
     }
 
     suspend fun open(path: String): ChannelClient.Channel {
@@ -61,7 +63,8 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
     fun close(channel: ChannelClient.Channel) { channels.close(channel) }
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) = withContext(Dispatchers.IO) {
-        if (!flags.tts) error("the phone has no voice linked")
+        if (!flags.tts) error("no AI voice is linked on the phone")
+        val began = SystemClock.elapsedRealtime()
         val ch = open(VoiceWire.PATH_TTS)
         // Reads block, so an interrupted reply closes the channel to free them.
         val watcher = launch { try { awaitCancellation() } finally { close(ch) } }
@@ -69,7 +72,8 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
         output.write((Protocol.json.encodeToString(SpeechRequest.serializer(), SpeechRequest(agent, text)) + "\n").toByteArray())
         output.flush()
         channels.getInputStream(ch).await().use { input ->
-            if (input.read() != VoiceWire.TTS_OK) error("the phone couldn't speak this")
+            if (input.read() != VoiceWire.TTS_OK) error(input.readBytes().decodeToString().ifBlank { "the phone gave no reason" })
+            Log.i(TAG, "talking with the phone's voice after ${SystemClock.elapsedRealtime() - began} ms")
             val buf = ByteArray(4_800)
             while (true) {
                 val n = input.read(buf)

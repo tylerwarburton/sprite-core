@@ -79,6 +79,8 @@ internal fun TalkPage(
     listening: Boolean,
     heard: String?,
     level: Float,
+    /** The phone's voice failed, so the watch is speaking itself. */
+    ownVoice: Boolean,
     pictures: List<ImageBitmap>,
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
@@ -175,6 +177,7 @@ internal fun TalkPage(
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
                     Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)
                 }
+                playing != null && ownVoice -> Footer("Watch's own voice", Color(0xFFF6AD55), d)
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Mic(accent, d * 0.062f)
                     Footer("Press and hold to talk", Muted, d)

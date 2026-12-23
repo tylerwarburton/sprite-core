@@ -14,14 +14,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
+import java.io.IOException
 
 /** What the user chose on the Voice screen. Keys are stored with it, wrapped by [Secrets]. */
 @Serializable
@@ -100,11 +101,6 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     /** Passes from the paired computer, when the ElevenLabs key is kept there and not here. */
     val passes = VoicePasses(scope, SystemClock::elapsedRealtime) { hub.askForVoice(it) }
 
-    init {
-        // The watch must not count on speech that isn't there.
-        scope.launch { passes.down.drop(1).collect { tellWatch() } }
-    }
-
     private fun usesPasses(service: SpeechService) = service == ElevenSpeech && keyFor(service) == null
 
     /** The computer is connected: ask what it has. */
@@ -173,6 +169,13 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
 
+    /** What to ask when someone talks. ElevenLabs may be back by now, so it's tried even after it had no passes. */
+    fun serviceToTry(ai: String): SpeechService? =
+        serviceFor(ai) ?: _settings.value.let { VoicePlan.serviceFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
+
+    /** Like [ready], but a problem of the moment doesn't count. */
+    private fun setUp(): Set<String> = ready() + listOfNotNull(ElevenSpeech.id.takeIf { _settings.value.elevenFromComputer })
+
     /** Picking ElevenLabs means going back to what its switch does for everyone. */
     fun chooseService(ai: String, service: SpeechService) =
         change { it.copy(choices = if (service == ElevenSpeech) it.choices - ai else it.choices + (ai to service.id)) }
@@ -233,7 +236,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
         val ai = aiFor(agent)
-        val service = serviceFor(ai) ?: error("no speech service linked")
+        val service = serviceToTry(ai) ?: error("no speech service linked")
         val voice = voiceFor(service, ai) ?: error("no voice for $ai")
         val started = System.currentTimeMillis()
         var first = true
@@ -251,7 +254,15 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
                     throw e
                 }
             }
-            say(service, voice, text, play)
+            try {
+                say(service, voice, text, play)
+            } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (!first || listenerGone) throw e
+                // Nothing was said yet, so a dropped connection or a used-up pass costs one more try.
+                Log.i(TAG, "${service.id} failed after ${System.currentTimeMillis() - started} ms, trying again: ${e.message}")
+                say(service, voice, text, play)
+            }
             _problem.value = null
             note(service) { it.copy(talks = VoiceCheck.Works) }
         } catch (e: Exception) {
@@ -278,7 +289,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     }
 
     fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
-        val service = serviceFor(aiFor(agent)) ?: return null
+        val service = serviceToTry(aiFor(agent)) ?: return null
         val done: (String) -> Unit = {
             _problem.value = null
             if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
@@ -294,11 +305,11 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${why?.takeIf { it.isNotBlank() } ?: "no answer"}"
 
-    /** Leaves a note the watch can read at any time: can the phone do speech? */
+    /** Leaves a note the watch can read at any time: is the phone set up for speech? */
     fun tellWatch() {
         scope.launch {
             try {
-                val on = VoicePlan.serviceFor("", ready(), _settings.value.elevenOn) != null
+                val on = VoicePlan.serviceFor("", setUp(), _settings.value.elevenOn) != null
                 val req = PutDataMapRequest.create(VoiceWire.PATH_CONFIG)
                 req.dataMap.putString(VoiceWire.CONFIG_KEY, Protocol.json.encodeToString(VoiceFlags.serializer(), VoiceFlags(stt = on, tts = on)))
                 Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()

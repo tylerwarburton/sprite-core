@@ -165,6 +165,18 @@ class WatchScreenshotTest {
         sees("Can't reach your phone. Is Bluetooth on?"); shot("5-problem")
     }
 
+    @Test fun saysWhenItUsesItsOwnVoice() {
+        show()
+        claude(AgentState(last = r))
+        force("_playing", Speaker.Playing("pc:claude", "happy", 0), hub.speaker)
+        force<String?>("_fallback", "ElevenLabs: your computer isn't connected.", hub.speaker)
+        settle(); sees("Watch's own voice"); shot("8-own-voice")
+        force<Speaker.Playing?>("_playing", null, hub.speaker)
+        next(); next(); shot("9-own-voice-reason")
+        sees("Using the watch's voice: ElevenLabs: your computer isn't connected.")
+        force<String?>("_fallback", null, hub.speaker)
+    }
+
     @Test fun settingsIsLast() {
         show(); next(); shot("6-next-ai"); next(); shot("7-settings")
         // the only page with the version

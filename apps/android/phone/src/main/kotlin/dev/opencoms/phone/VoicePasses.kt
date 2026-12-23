@@ -33,6 +33,9 @@ class VoicePasses(
 
     private val stocks = Pass.entries.associateWith { Stock() }
     private var askedAt = 0L
+    private var asks = 0
+    /** Every request up to this one has been answered or overtaken by an answer. */
+    private var answered = 0
     private var triedAt = Long.MIN_VALUE / 2
 
     private val _down = MutableStateFlow<String?>(null)
@@ -56,7 +59,13 @@ class VoicePasses(
         synchronized(this) {
             prune()
             val ready = stock.ready.removeFirstOrNull()
-            if (ready != null) turn.complete(ready.pass) else stock.waiting.addLast(turn)
+            val why = _down.value
+            when {
+                ready != null -> turn.complete(ready.pass)
+                // It just failed: say so now instead of keeping every sentence waiting.
+                why != null && now() - triedAt < AGAIN_MS -> throw IOException(why)
+                else -> stock.waiting.addLast(turn)
+            }
         }
         ask(spares = true, voices = false)
         try {
@@ -79,6 +88,7 @@ class VoicePasses(
                     if (stock.waiting.removeFirstOrNull()?.complete(pass) == null) stock.ready.addLast(Ready(pass, until))
                 }
             }
+            answered = asks
             _down.value = null
         }
     }
@@ -98,7 +108,7 @@ class VoicePasses(
     }
 
     private fun ask(spares: Boolean, voices: Boolean) {
-        val body = synchronized(this) {
+        val (mine, body) = synchronized(this) {
             prune()
             // An answer that never came doesn't count as on its way.
             if (now() - askedAt > waitMs) stocks.values.forEach { it.asked = 0 }
@@ -111,9 +121,12 @@ class VoicePasses(
             if (listen + speak == 0 && !voices) return
             askedAt = now()
             triedAt = askedAt
-            VoiceGetBody(listen, speak, if (voices) true else null)
+            ++asks to VoiceGetBody(listen, speak, if (voices) true else null)
         }
-        scope.launch { if (!send(body)) failed("Your computer isn't connected.") }
+        scope.launch {
+            // After a gap in the connection, a request can count as lost many seconds after the computer answered it.
+            if (!send(body) && synchronized(this@VoicePasses) { answered < mine }) failed("Your computer isn't connected.")
+        }
     }
 
     private fun prune() {
@@ -124,6 +137,7 @@ class VoicePasses(
         /** A pass must still be good by the time ElevenLabs sees it. */
         const val MARGIN_S = 60
         const val RETRY_MS = 30_000L
+        const val AGAIN_MS = 10_000L
     }
 }
 
