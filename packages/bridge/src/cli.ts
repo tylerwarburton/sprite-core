@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { SetupHost } from "./setup.js";
@@ -323,15 +324,17 @@ async function start(cfg: BridgeConfig) {
   });
   const voice = new VoiceHost({ allowed: () => secure && !!loadConfig().pairing?.verified, openclaw: cfg.agents?.openclaw });
   const claw = openClawGateway(cfg.agents?.openclaw);
-  const approvals = claw && secure ? new OpenClawApprovals({
+  const mayDecide = () => secure && !!loadConfig().pairing?.verified;
+  const openclaw = claw && secure ? new OpenClawApprovals({
     ...claw,
     key: () => loadConfig().openclawKey,
     saveKey: (key) => void updateConfig((c) => (c.openclawKey = key)),
-    allowed: () => !!loadConfig().pairing?.verified,
+    allowed: mayDecide,
     agent: (id) => every.find((a) => a.member)?.member?.(id),
     version: BRIDGE_VERSION,
     log,
   }) : undefined;
+  const approvals = new ApprovalDesk({ allowed: mayDecide, openclaw, log });
   const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
