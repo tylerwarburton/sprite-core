@@ -12,3 +12,4 @@ export { VoiceHost } from "./voice.js";
 export * from "./openclaw-approvals.js";
 export { FileBox, type ChatFile } from "./files.js";
 export { toRichMsg } from "./rich.js";
+export { ApprovalDesk, type ApprovalDeskOptions } from "./approvals.js";

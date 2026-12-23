@@ -81,7 +81,7 @@ private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, openAsk: String? = null, onAskOpened: () -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -118,8 +118,19 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val approvals by hub.approvals.state.collectAsStateWithLifecycle()
     val answering by hub.approvals.sending.collectAsStateWithLifecycle()
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(openAsk) {
+        if (openAsk != null) {
+            reading = openAsk
+            onAskOpened()
+        }
+    }
     val asks = approvals?.items.orEmpty()
-    asks.firstOrNull { it.id == reading }?.let { a ->
+    val page = asks.firstOrNull { it.id == reading }
+    LifecycleResumeEffect(page?.id) {
+        hub.approvalAlerts.onShown(page?.id)
+        onPauseOrDispose { hub.approvalAlerts.onHidden() }
+    }
+    page?.let { a ->
         return ApprovalPage(a, answering[a.id], onBack = { reading = null }) { hub.approvals.answer(a, it) }
     }
     val (here, elsewhere) = asks.partition { Hub.PC + it.agent == contact.id }

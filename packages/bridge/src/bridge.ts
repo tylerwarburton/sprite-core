@@ -5,7 +5,7 @@ import { OpeningStream, richPrompt, toRichMsg } from "./rich.js";
 import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
-import type { OpenClawApprovals } from "./openclaw-approvals.js";
+import type { ApprovalDesk } from "./approvals.js";
 import type { SetupHost } from "./setup.js";
 import type { VoiceHost } from "./voice.js";
 
@@ -30,7 +30,7 @@ export interface BridgeOptions {
   /** gets the phone passes for a speech service whose key lives elsewhere */
   voice?: VoiceHost;
   /** lets a verified phone allow or deny what an agent wants to do */
-  approvals?: OpenClawApprovals;
+  approvals?: ApprovalDesk;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
@@ -94,6 +94,8 @@ export class Bridge {
 
   /** Messages the agent sends without being asked. */
   private listen(a: Adapter) {
+    const desk = this.o.approvals;
+    if (desk) a.askFirst = (r, signal) => desk.ask({ id: a.id, name: brandName(a) }, r, signal);
     for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
     a.onMessage = ({ thread, text }) => void this.send("msg.agent", this.reply(a, text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }
@@ -386,3 +388,6 @@ export class Bridge {
     }
   }
 }
+
+/** The person knows it as Claude, not by the name of the tool that runs it. */
+const brandName = (a: Adapter) => (a.id === "claude-code" ? "Claude" : a.name);

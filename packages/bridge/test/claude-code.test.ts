@@ -18,6 +18,7 @@ const text = (t, extra) => ev({ type: "content_block_delta", delta: { type: "tex
 let n = 0;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
+  if (m.type === "control_response") return out({ type: "result", result: JSON.stringify(m.response) });
   const said = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content);
   if (said === "die unseen") process.exit(3);
   if (said === "unasked first") out({ type: "result", result: "Background job done." });
@@ -25,6 +26,11 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
   if (said === "hang") return;
+  const want = (tool_name, input) => process.stdout.write(JSON.stringify({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name, input } }) + "\\n");
+  if (said === "act") return want("Bash", { command: "touch b.txt", description: "Make a file" });
+  if (said === "act, then die") return want("Bash", { command: "ls" }), setTimeout(() => process.exit(2), 200);
+  if (said === "act, then drop it") return want("Bash", { command: "ls" }), setTimeout(() => (process.stdout.write(JSON.stringify({ type: "control_cancel_request", request_id: "r1" }) + "\\n"), out({ type: "result", result: "Moved on." })), 200);
+  if (said === "ask a question") return want("AskUserQuestion", { questions: [] });
   if (said === "long task") {
     let left = 6;
     const t = setInterval(() => (--left ? out({ type: "system" }) : (clearInterval(t), out({ type: "result", result: "Task done." }))), 150);
@@ -230,5 +236,58 @@ describe("SentenceStream", () => {
     const s = new SentenceStream();
     expect(s.push("Almost there")).toEqual([]);
     expect(s.push(". Next")).toEqual([{ text: "Almost there." }]);
+  });
+});
+
+describe("asking the person before claude acts", () => {
+  const answer = async (a: ClaudeCodeAdapter, text: string) => JSON.parse(await a.send(turn(text), none)).response;
+
+  it("does it only after a yes, exactly as asked", async () => {
+    const { a, starts } = make();
+    const seen: unknown[] = [];
+    a.askFirst = async (r) => (seen.push(r), "allowed");
+    expect(await answer(a, "act")).toEqual({ behavior: "allow", updatedInput: { command: "touch b.txt", description: "Make a file" } });
+    expect(seen).toEqual([{ title: "Run a command", summary: "Make a file", text: "touch b.txt" }]);
+    expect(starts()[0]!.join(" ")).toContain("--permission-mode default --permission-prompt-tool stdio");
+  });
+
+  it("takes anything else as a no", async () => {
+    for (const no of ["denied", "expired", "nobody"] as const) {
+      const { a } = make();
+      a.askFirst = async () => no;
+      expect((await answer(a, "act")).behavior).toBe("deny");
+    }
+    const { a } = make();
+    a.askFirst = async () => { throw new Error("broken"); };
+    expect((await answer(a, "act")).behavior).toBe("deny");
+  });
+
+  it("doesn't take waiting for the person as silence", async () => {
+    const { a } = make({ silentMs: 300 });
+    a.askFirst = () => new Promise((r) => setTimeout(() => r("allowed"), 1000));
+    expect((await answer(a, "act")).behavior).toBe("allow");
+  });
+
+  it("takes the question back when claude stops or moves on", async () => {
+    for (const [text, end] of [["act, then die", undefined], ["act, then drop it", "Moved on."]] as const) {
+      const { a } = make();
+      let signal!: AbortSignal;
+      a.askFirst = (_, s) => ((signal = s), new Promise((r) => s.addEventListener("abort", () => r("cancelled"))));
+      const got = await a.send(turn(text), none).catch(() => undefined);
+      expect(got).toBe(end);
+      expect(signal.aborted).toBe(true);
+    }
+  });
+
+  it("has claude put its own questions in the reply", async () => {
+    const { a } = make();
+    a.askFirst = async () => "allowed";
+    expect((await answer(a, "ask a question")).message).toContain("in your reply");
+  });
+
+  it("changes nothing for a bridge without a phone to ask", async () => {
+    const { a, starts } = make();
+    await a.send(turn("hi"), none);
+    expect(starts()[0]!.join(" ")).not.toContain("--permission");
   });
 });
