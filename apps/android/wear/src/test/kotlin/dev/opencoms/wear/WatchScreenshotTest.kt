@@ -10,11 +10,13 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -43,6 +45,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Galaxy Watch 7, 44 mm. */
 @RunWith(RobolectricTestRunner::class)
@@ -274,10 +279,10 @@ class WatchScreenshotTest {
 
     @Test fun hintShowsOnce() {
         hintSeen(false)
-        show(); rule.onNodeWithText("Volume").assertIsDisplayed(); shot("12-hint")
+        show(); hint().assertIsDisplayed(); shot("12-hint")
         SystemClock.sleep(HintMemory.READ_MS + 100)
         touch { down(center); up() }; settle()
-        rule.onNodeWithText("Volume").assertDoesNotExist()
+        hint().assertDoesNotExist()
         assertFalse(HintMemory(app).needed)
     }
 
@@ -285,7 +290,52 @@ class WatchScreenshotTest {
         hintSeen(false)
         show()
         touch { down(center); up() }; settle()
-        rule.onNodeWithText("Volume").assertDoesNotExist()
+        hint().assertDoesNotExist()
         assertTrue(HintMemory(app).needed)
     }
+
+    private fun hint() = rule.onNodeWithContentDescription("Drag along the left edge", substring = true)
+
+    /** From one angle to another along the rim. 0 = right, 90 = bottom, 180 = left. */
+    private fun rim(from: Int, to: Int) = touch {
+        fun at(a: Double) = Offset((centerX + 0.46 * width * cos(Math.toRadians(a))).toFloat(), (centerY + 0.46 * height * sin(Math.toRadians(a))).toFloat())
+        down(at(from.toDouble()))
+        for (i in 1..12) moveTo(at(from + (to - from) * i / 12.0), delayMillis = 10)
+        up()
+    }
+
+    @Test fun aroundTheRim() {
+        show()
+        rim(140, 230); settle()
+        assertTrue("louder than 5: $loud", loud > 5)
+        val high = loud
+        // starts where the rim runs more sideways than down
+        rim(230, 150); settle()
+        assertTrue("quieter than $high: $loud", loud < high); page("Claude")
+        val now = loud
+        rim(20, -20); settle(); page("ChatGPT")
+        rim(-20, 20); settle(); page("Claude")
+        assertEquals(now, loud); assertEquals(emptyList<String>(), events)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun turn(clicks: Int) = rule.onRoot().performRotaryScrollInput { repeat(abs(clicks)) { rotateToScrollVertically(if (clicks > 0) 60f else -60f) } }
+
+    /** Samsung's touch bezel cancels the touch and turns the dial instead: same result as dragging. */
+    @Test fun touchBezelDoesWhatItsSideDoes() {
+        show()
+        touch { down(Offset(width * 0.05f, height * 0.6f)); cancel() }
+        turn(3); settle(); assertEquals(8, loud); page("Claude"); shot("13-bezel-volume")
+        SystemClock.sleep(1_000)
+        // up along the right edge is counterclockwise
+        touch { down(Offset(width * 0.95f, height * 0.6f)); cancel() }
+        turn(-1); settle(); page("ChatGPT"); assertEquals(8, loud)
+        // a real dial, no finger on the screen
+        SystemClock.sleep(1_000)
+        turn(-1); settle(); page("Claude"); assertEquals(8, loud)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xhdpi")
+    @Test fun squareHint() { hintSeen(false); show(); hint().assertIsDisplayed(); shot("14-hint-square") }
 }

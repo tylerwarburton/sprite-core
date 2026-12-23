@@ -33,7 +33,7 @@ Manual steps:
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
-- Watch: drag up or down on the left side for volume, on the right side for the next AI (or turn the dial, or swipe).
+- Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
