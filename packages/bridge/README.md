@@ -100,6 +100,10 @@ Off by default. Turning on "Approve from this phone" (Settings > OpenClaw in the
 
 Other places that show approvals, such as Telegram, keep working. The first answer counts, and no answer in time means no.
 
+Claude Code asks on the phone each time before it does something it needs permission for, and waits up to an hour; no answer means no. Reading files in its workspace and harmless commands such as `ls` need no permission. Rules saved in Claude Code's own settings on this computer (`permissions.allow`) still apply.
+
+OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
+
 `agents.list.result` tells the phone each agent's `vendor` and `auth`
 (`subscription`, `api-key` or `local`).
 

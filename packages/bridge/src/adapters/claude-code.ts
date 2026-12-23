@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Adapter, AgentTurn } from "./types.js";
 import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
+import type { ActionAnswer, ActionRequest, Adapter, AgentTurn } from "./types.js";
+import { describeAction } from "./claude-actions.js";
 import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
 
@@ -29,6 +30,14 @@ const TASK_MS = 6 * 3_600_000;
 
 type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
+/** What Claude hears when it may not go on. */
+const NO: Record<Exclude<ActionAnswer, "allowed">, string> = {
+  denied: "The person said no. Don't try another way to do the same thing. Go on without it, or tell them what you need.",
+  expired: "The person didn't answer in time, so the answer is no. Go on without it, and say in your reply what is left to do.",
+  cancelled: "This was cancelled.",
+  nobody: "Nobody can allow this right now. Tell the person to scan the pairing code on this computer again with the OpenComs phone app.",
+};
+
 class SessionLost extends Error {}
 
 /** Pictures go in the message itself. Claude opens every other file where it is, so it gets the path. */
@@ -51,6 +60,10 @@ class LiveSession {
   /** gets what claude says when no message is waiting for an answer */
   onUnasked: (text: string) => void = () => {};
   onLimit: (info: unknown) => void = () => {};
+  /** asks the person before claude acts; without it claude itself refuses whatever needs an OK */
+  askFirst?: (r: ActionRequest, signal: AbortSignal) => Promise<ActionAnswer>;
+  /** questions the person hasn't answered yet */
+  private asking = new Map<string, AbortController>();
   dead = false;
   /** goes in front of the next message */
   note = "";
@@ -83,7 +96,7 @@ class LiveSession {
   }
 
   get busy() {
-    return !!this.turn;
+    return !!this.turn || this.asking.size > 0;
   }
 
   ask(turn: AgentTurn, onStatus: OnStatus, timeoutMs: number, silentMs: number): Promise<string> {
@@ -98,7 +111,8 @@ class LiveSession {
       let quiet: NodeJS.Timeout | undefined;
       this.onLife = () => {
         clearTimeout(quiet);
-        quiet = setTimeout(() => stop(`Claude Code went silent for ${span(silentMs)}`), silentMs);
+        // Waiting for the person isn't silence.
+        quiet = setTimeout(() => (this.asking.size ? this.onLife() : stop(`Claude Code went silent for ${span(silentMs)}`)), silentMs);
       };
       this.onLife();
       const onAbort = () => stop("cancelled");
@@ -137,7 +151,31 @@ class LiveSession {
 
   private end(e: Error) {
     this.dead = true;
+    for (const c of this.asking.values()) c.abort();
+    this.asking.clear();
     this.turn?.reject(e);
+  }
+
+  /** Claude wants to do something it may not do by itself. */
+  private async permission(id: string, r: { tool_name: string; input?: Record<string, unknown>; description?: string }) {
+    const input = r.input ?? {};
+    let answer: object;
+    if (r.tool_name === "AskUserQuestion") answer = { behavior: "deny", message: "Ask this in your reply instead. The person will answer with their next message." };
+    else {
+      const ctl = new AbortController();
+      this.asking.set(id, ctl);
+      const a = (await this.askFirst?.(describeAction(r.tool_name, input, r.description), ctl.signal).catch(() => "nobody" as const)) ?? "nobody";
+      this.asking.delete(id);
+      if (ctl.signal.aborted) return; // claude no longer waits for this
+      this.onLife();
+      answer = a === "allowed" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: NO[a] };
+    }
+    this.respond({ subtype: "success", request_id: id, response: answer });
+  }
+
+  private respond(response: object) {
+    if (!this.child.stdin.writable) return;
+    this.child.stdin.write(JSON.stringify({ type: "control_response", response }) + "\n");
   }
 
   private onLine(line: string) {
@@ -148,6 +186,11 @@ class LiveSession {
       return;
     }
     if (ev.session_id) this.sessionId = ev.session_id;
+    if (ev.type === "control_request") {
+      if (ev.request?.subtype === "can_use_tool") return void this.permission(ev.request_id, ev.request);
+      return this.respond({ subtype: "error", request_id: ev.request_id, error: "not supported" });
+    }
+    if (ev.type === "control_cancel_request") return this.asking.get(ev.request_id)?.abort();
     if (ev.type === "rate_limit_event") return this.onLimit(ev.rate_limit_info);
     if (ev.parent_tool_use_id) return; // a subagent's own chatter
     const t = this.turn;
@@ -191,6 +234,7 @@ export class ClaudeCodeAdapter implements Adapter {
   vendor = "claude";
   auth = "subscription" as const;
   onMessage?: (m: { thread: string; text: string }) => void;
+  askFirst?: Adapter["askFirst"];
   readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
   /** the instructions each conversation has been given */
@@ -279,8 +323,11 @@ export class ClaudeCodeAdapter implements Adapter {
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", system,
     ];
     if (this.o.filesDir) args.push("--add-dir", this.o.filesDir);
+    // The person is asked each time, whatever mode this computer normally uses. Rules they saved in Claude Code still count.
+    if (this.askFirst) args.push("--permission-mode", "default", "--permission-prompt-tool", "stdio");
     if (sid) args.push("--resume", sid);
     const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system);
+    s.askFirst = this.askFirst;
     s.onLimit = (info) => this.limits.add(info);
     return s;
   }
