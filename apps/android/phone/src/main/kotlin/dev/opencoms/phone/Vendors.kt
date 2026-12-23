@@ -99,7 +99,7 @@ object Vendors {
         keySteps = listOf("Sign in to the xAI console.", "Open API Keys, create a key, copy it.", "Come back and paste it below."),
         keyPrefix = "xai-",
         preferModels = listOf("fast", "mini", "grok"),
-        plans = "SuperGrok or X Premium+",
+        plans = "X Subscription, SuperGrok or Cursor",
     )
     val openrouter = Vendor(
         "openrouter", "OpenRouter", "Hundreds of models with one key", "openrouter", ApiStyle.OPENAI_COMPAT,

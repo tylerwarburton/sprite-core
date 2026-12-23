@@ -266,7 +266,7 @@ export class SetupHost {
     let shown = false;
     const r = await this.run(step, signal, 15 * MINUTES, (all) => {
       if (shown || !a.deviceLogin) return;
-      const d = findDeviceCode(all, a.deviceLogin.hosts);
+      const d = findDeviceCode(all, a.deviceLogin.hosts, a.deviceLogin.linkHosts);
       if (!d) return;
       shown = true;
       this.step({ vendor, step: "sign_in", ...d });
@@ -294,18 +294,25 @@ function vendorState(s: AccountStatus, choice?: "on" | "off"): Omit<SetupVendorI
   return { state: choice === "on" ? "linked" : "unknown" };
 }
 
-/** The sign-in page and one-time code in a CLI's output. Only pages on the vendor's own hosts count. */
-export function findDeviceCode(output: string, hosts: string[]): { url: string; code: string } | null {
+/**
+ * The sign-in page and one-time code in a CLI's output. Only pages on the vendor's own hosts count.
+ * On linkHosts the link itself carries the one-time part, so there is no code.
+ */
+export function findDeviceCode(output: string, hosts: string[], linkHosts: string[] = []): { url: string; code?: string } | null {
   const text = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
   const urls = [...text.matchAll(/https:\/\/[^\s"'<>)\]]+/g)].map((m) => m[0].replace(/[.,;:]+$/, ""));
-  const url = urls.find((u) => {
+  const on = (list: string[]) => (u: string) => {
     try {
       const h = new URL(u).hostname;
-      return hosts.some((x) => h === x || h.endsWith("." + x));
+      return list.some((x) => h === x || h.endsWith("." + x));
     } catch {
       return false;
     }
-  });
+  };
+  // Output comes in pieces: without something after it, the link may still be half a link.
+  const link = urls.filter(on(linkHosts)).find((u) => /\s/.test(text[text.indexOf(u) + u.length] ?? ""));
+  if (link) return { url: link };
+  const url = urls.find(on(hosts));
   if (!url) return null;
   let code: string | null = null;
   for (const k of ["user_code", "code"]) code ??= new URL(url).searchParams.get(k);

@@ -31,8 +31,8 @@ export interface Account {
   bin?: string;
   install?: () => Step | undefined;
   login?: Step;
-  /** sign-in with a code the person can enter on any device, so on their phone */
-  deviceLogin?: Step & { hosts: string[] };
+  /** sign-in the person can finish on any device, so on their phone: a page plus a code, or on linkHosts just the page */
+  deviceLogin?: Step & { hosts: string[]; linkHosts?: string[] };
   status(): Promise<AccountStatus>;
 }
 
@@ -93,9 +93,9 @@ export const ACCOUNTS: Account[] = [
   {
     id: "grok",
     name: "Grok",
-    plans: "SuperGrok or X Premium+",
+    plans: "X Subscription, SuperGrok or Cursor",
     planLink: true,
-    how: "Runs xAI's own Grok Build CLI on this computer, signed in with your Grok account (xAI built it with a headless mode for scripts and bots).",
+    how: "Runs xAI's own Grok Build CLI on this computer, signed in with your Grok or Cursor account (xAI built it with a headless mode for scripts and bots).",
     agents: ["grok-build"],
     bin: "grok",
     // Both from https://docs.grok.com/build/overview
@@ -104,7 +104,8 @@ export const ACCOUNTS: Account[] = [
         ? { display: "irm https://x.ai/cli/unified/install.ps1 | iex", cmd: "powershell", args: ["-NoProfile", "-Command", "irm https://x.ai/cli/unified/install.ps1 | iex"] }
         : { display: "curl -fsSL https://x.ai/cli/unified/install.sh | bash", cmd: "bash", args: ["-c", "set -o pipefail; curl -fsSL https://x.ai/cli/unified/install.sh | bash"] },
     login: { display: "grok login", cmd: "grok", args: ["login"] },
-    deviceLogin: { display: "grok login --device-auth", cmd: "grok", args: ["login", "--device-auth"], hosts: ["x.ai", "grok.com"] },
+    // grok 2 (Cursor became Grok Build) signs in on cursor.com with a link and no code; grok 1 shows a code on x.ai.
+    deviceLogin: { display: "grok login --device-auth", cmd: "grok", args: ["login", "--device-auth"], hosts: ["x.ai", "grok.com"], linkHosts: ["cursor.com"] },
     status: () => cliStatus("grok"),
   },
   {

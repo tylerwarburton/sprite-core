@@ -66,7 +66,7 @@ Options
 Your subscriptions (no API keys, uses the plan you already pay for):
   Claude       Pro/Max/Team    Claude Code on this computer, signed in (\`claude auth login\`)
   ChatGPT      Plus/Pro        Sign in with ChatGPT (plan usage), or Codex CLI (\`codex login\`)
-  Grok         SuperGrok/X Premium+   Grok Build CLI (\`grok login\`)
+  Grok         X, SuperGrok or Cursor  Grok Build CLI (\`grok login\`)
   Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
   Gemini       not possible: Google forbids other apps using its subscription sign-in; use an AI Studio key
 

@@ -31,7 +31,7 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 | Claude | Pro, Max, Team | Anthropic's unmodified Claude Code, signed in by you (`claude auth login`). Anthropic's terms allow this; OpenComs never sees Claude credentials. | `npx opencoms link claude` |
 | ChatGPT | Plus, Pro | **Sign in with ChatGPT** with plan usage, which OpenAI offers to open-source, locally run apps. Browser sign-in, tokens stay in `~/.opencoms/chatgpt.json` (0600). Cap or disconnect it in ChatGPT Settings. | `npx opencoms link chatgpt` |
 | ChatGPT (Codex) | Plus, Pro | OpenAI's Codex CLI, signed in by you (`codex login`). | `npx opencoms link chatgpt --codex` |
-| Grok | SuperGrok, X Premium+ | xAI's Grok Build CLI (`grok login`, headless `grok -p`). | `npx opencoms link grok` |
+| Grok | X Subscription, SuperGrok, Cursor | xAI's Grok Build CLI (`grok login`, headless `grok -p`). | `npx opencoms link grok` |
 | GitHub Copilot | Free, Pro, Pro+ | GitHub's Copilot CLI (`copilot login`, `copilot -p`). | `npx opencoms link copilot` |
 | Gemini | AI Pro, Ultra | **Not possible.** Google's terms forbid other apps from using Gemini/Antigravity CLI sign-in. Use a free AI Studio key in the phone app. | |
 | Microsoft Copilot | M365, Copilot Pro | **Not possible.** No public way for apps to use it. | |
