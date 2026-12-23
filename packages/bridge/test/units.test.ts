@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClaudeCodeAdapter, CodexAdapter, grok, openClaw, openRouter, parseEmotions } from "../src/index.js";
+import { ClaudeCodeAdapter, CodexAdapter, grok, linkedAdapters, openClaw, openRouter, parseEmotions } from "../src/index.js";
 import type { AgentTurn } from "../src/index.js";
 
 const turn = (o: Partial<AgentTurn> = {}): AgentTurn => ({ text: "hi", thread: "t1", history: [], system: "SYS", ...o });
@@ -47,6 +47,25 @@ describe("OpenAI-compatible adapters", () => {
     expect(calls[0]!.url).toBe("http://gw:18789/v1/chat/completions");
     expect(body).toMatchObject({ model: "openclaw/default", user: "opencoms:t1" });
     expect(body.messages).toHaveLength(2);
+  });
+  it("OpenClaw offers every agent on the gateway, and keeps the same ones between checks", async () => {
+    const models = { data: ["openclaw", "openclaw/default", "openclaw/main", "openclaw/ginger", "openclaw/1337"].map((id) => ({ id })) };
+    const calls: { url?: string; init?: RequestInit }[] = [];
+    const list = [openClaw({ token: "t", agent: "main", names: { main: "Boss" }, fetchImpl: fakeFetch({ ...models, choices: [{ message: { content: "ok" } }] }, calls) })];
+    const first = await linkedAdapters(list);
+    expect(first.map((a) => [a.id, a.name, a.vendor])).toEqual([
+      ["openclaw", "Boss", "openclaw"],
+      ["openclaw:ginger", "Ginger", "openclaw"],
+      ["openclaw:1337", "1337", "openclaw"],
+    ]);
+    await first[1]!.send(turn(), () => {});
+    expect(JSON.parse(String(calls.at(-1)!.init!.body)).model).toBe("openclaw/ginger");
+    const again = await linkedAdapters(list);
+    expect(again.every((a, i) => a === first[i])).toBe(true);
+  });
+  it("OpenClaw without a chosen agent doesn't list the default one twice", async () => {
+    const a = openClaw({ token: "t", fetchImpl: fakeFetch({ data: [{ id: "openclaw/default" }, { id: "openclaw/main" }] }, []) });
+    expect((await linkedAdapters([a])).map((x) => x.id)).toEqual(["openclaw"]);
   });
   it("availability depends on a key", async () => {
     expect(await openRouter({ apiKey: "" }).available()).toBe(false);

@@ -159,7 +159,8 @@ async function main() {
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
-      for (const { adapter, ok } of found)
+      const all = found.flatMap((x) => [x, ...(x.ok ? (x.adapter.siblings?.() ?? []) : []).map((adapter) => ({ adapter, ok: true }))]);
+      for (const { adapter, ok } of all)
         console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(15)} ${adapter.id.padEnd(11)} ${adapter.auth === "subscription" ? "your plan" : adapter.auth ?? ""}${ok ? "" : "  (not found)"}`);
       return;
     }

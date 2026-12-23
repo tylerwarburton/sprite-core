@@ -158,7 +158,9 @@ class Hub(private val context: Context) {
                 "api-key" -> "API key on your computer"
                 else -> "on your computer"
             }
-            out += Contact(PC + a.id, Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name, brandKey, detail)
+            // One OpenClaw can run several agents, so those go by their own names.
+            val name = if (a.kind == Vendors.openclaw.id) a.name else Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name
+            out += Contact(PC + a.id, name, brandKey, detail)
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
