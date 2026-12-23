@@ -18,6 +18,8 @@ export interface Envelope<B = unknown> {
   type: string;
   agent?: string;
   thread?: string;
+  /** the person should be told now: wakes a phone that isn't listening */
+  wake?: true;
   body: B;
 }
 
@@ -77,6 +79,7 @@ export function makeEnvelope<B>(e: Omit<Envelope<B>, "v" | "id" | "ts"> & Partia
   const out: Envelope<B> = { v: 0, id: e.id ?? ulid(), ts: e.ts ?? Date.now(), pair: e.pair, from: e.from, type: e.type, body: e.body };
   if (e.agent !== undefined) out.agent = e.agent;
   if (e.thread !== undefined) out.thread = e.thread;
+  if (e.wake) out.wake = true;
   return out;
 }
 
@@ -92,6 +95,7 @@ export function validateEnvelope(x: unknown): string | null {
   if (typeof e.type !== "string" || !e.type) return "type must be a string";
   if (e.agent !== undefined && typeof e.agent !== "string") return "agent must be a string";
   if (e.thread !== undefined && typeof e.thread !== "string") return "thread must be a string";
+  if (e.wake !== undefined && e.wake !== true) return "wake can only be true";
   if (!("body" in e)) return "body is required";
   if (Buffer.byteLength(JSON.stringify(x)) > MAX_ENVELOPE_BYTES) return "envelope exceeds 256 KB";
   return null;

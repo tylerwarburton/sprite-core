@@ -189,7 +189,7 @@ export class Bridge {
     return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}), ...(this.files && a.takes?.length ? { takes: a.takes } : {}) }));
   }
 
-  async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {
+  async send<B>(type: string, body: B, extra: { agent?: string; thread?: string; wake?: true } = {}) {
     const env = makeEnvelope({ pair: this.o.pair, from: "bridge", type, body, ...extra });
     await this.link.send(this.o.crypto.seal(env));
     return env;
