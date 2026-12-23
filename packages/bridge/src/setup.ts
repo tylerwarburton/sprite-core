@@ -2,12 +2,12 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 import type { VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
-import { onPath, resolveLaunch } from "./adapters/spawn.js";
+import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
 
 /**
  * Setup run from the phone (SPEC.md §3, `setup.*`).
@@ -231,7 +231,7 @@ export class SetupHost {
       if (!install) throw new Stop("confirm_install", { installs: step.display });
       this.step({ vendor, step: "installing" });
       const r = await this.run(step, signal, 10 * MINUTES);
-      addInstallDirs();
+      await addInstallDirs();
       if (r.code !== 0 || !(await this.has(a.bin))) throw failed(`The install didn't finish. On the computer, run: ${step.display}`);
     }
 
@@ -313,11 +313,34 @@ export function findDeviceCode(output: string, hosts: string[]): { url: string; 
   return code && code.length <= 32 ? { url, code } : null;
 }
 
-/** Installers add these to PATH only for new terminals; this program is already running. */
-function addInstallDirs() {
-  const has = (process.env.PATH ?? "").split(delimiter);
-  for (const d of [join(homedir(), ".grok", "bin"), join(homedir(), ".local", "bin")])
-    if (!has.includes(d) && existsSync(d)) process.env.PATH = `${process.env.PATH}${delimiter}${d}`;
+/** Installers change PATH only for new terminals; this program is already running. So add what a new one would get. */
+async function addInstallDirs() {
+  const win = process.platform === "win32";
+  const dirs = [join(homedir(), ".grok", "bin"), join(homedir(), ".local", "bin")].filter((d) => existsSync(d));
+  if (win) {
+    if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, "npm")); // npm install -g
+    for (const key of ["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"]) {
+      const r = await run("reg", ["query", key, "/v", "Path"], { timeoutMs: 10_000 }).catch(() => undefined);
+      dirs.push(...pathFromRegistry(r?.stdout ?? "", process.env));
+    }
+  }
+  process.env.PATH = withDirs(process.env.PATH ?? "", dirs, win ? ";" : ":", win);
+}
+
+/** The folders in `reg query ... /v Path` output, with %NAMES% filled in. */
+export function pathFromRegistry(output: string, env: Record<string, string | undefined>): string[] {
+  const value = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(output)?.[1] ?? "";
+  const names = new Map(Object.entries(env).map(([k, v]) => [k.toUpperCase(), v]));
+  return value.split(";").map((d) => d.trim().replace(/%([^%]+)%/g, (all, n: string) => names.get(n.toUpperCase()) ?? all)).filter(Boolean);
+}
+
+/** `path` with the missing `dirs` at the end, so nothing already found changes. */
+export function withDirs(path: string, dirs: string[], sep: string, ignoreCase: boolean): string {
+  const same = (d: string) => (ignoreCase ? d.toLowerCase() : d).replace(/[\\/]+$/, "");
+  const all = path.split(sep).filter(Boolean);
+  const has = new Set(all.map(same));
+  for (const d of dirs) if (!has.has(same(d))) (has.add(same(d)), all.push(d));
+  return all.join(sep);
 }
 
 /** Run a fixed command with no input, showing its output in the terminal too. */
