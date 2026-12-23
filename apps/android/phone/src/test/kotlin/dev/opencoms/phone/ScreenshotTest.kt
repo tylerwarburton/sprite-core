@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -186,16 +187,16 @@ class ScreenshotTest {
     @Test fun twoWatches() {
         paired()
         watches(watch(name = "Galaxy Watch8 Classic"), watch(WatchLink.ONLINE, "0.0.9", 0))
-        show(); press("Settings"); shot("26-settings-two-watches")
+        show(); press("Settings"); shot("31-settings-two-watches")
         rule.onNodeWithText("Connected nearby").assertExists()
         rule.onNodeWithText("Connected over the internet").assertExists()
-        tap("Updates"); shot("27-updates-two-watches")
+        rule.onNodeWithText("Updates").performScrollTo(); settle(); tap("Updates"); shot("32-updates-two-watches")
         rule.onNodeWithText("Version 0.0.9").assertExists()
-        press("Back"); tap("Galaxy Watch7"); shot("28-two-watches")
+        press("Back"); tap("Galaxy Watch7"); shot("33-two-watches")
         rule.onNodeWithText("Watch connected").assertExists()
-        watches(watch(WatchLink.ONLINE)); settle(); shot("29-watch-online")
+        watches(watch(WatchLink.ONLINE)); settle(); shot("34-watch-online")
         rule.onNodeWithText("It isn't near this phone.", substring = true).assertExists()
-        watches(watch(WatchLink.SILENT)); settle(); shot("30-watch-silent")
+        watches(watch(WatchLink.SILENT)); settle(); shot("35-watch-silent")
         rule.onNodeWithText("Watch connected").assertDoesNotExist()
         watches(); settle()
         rule.onNodeWithText("Connect your watch").assertExists()
