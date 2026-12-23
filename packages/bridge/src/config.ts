@@ -27,6 +27,8 @@ export interface BridgeConfig {
   defaultAgent?: string;
   /** AI accounts the person linked ("on") or told OpenComs not to use ("off") */
   accounts?: Record<string, "on" | "off">;
+  /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
+  openclawKey?: string;
 }
 
 export const configDir = () => process.env.OPENCOMS_HOME ?? join(homedir(), ".opencoms");

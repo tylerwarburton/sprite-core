@@ -9,6 +9,7 @@ import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.EmptyBody
@@ -208,6 +209,9 @@ class Hub(private val context: Context) {
     /** Setup of the paired computer, run from here. */
     val computer = ComputerLink(scope) { type, body -> sendToComputer(type, body) }
 
+    /** What agents want to do that needs an OK. */
+    val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
+
     private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
         val pair = relay.pair ?: return false
         return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
@@ -228,6 +232,7 @@ class Hub(private val context: Context) {
                 if (it == RelayState.ONLINE) {
                     computer.refresh()
                     requestAgents()
+                    approvals.refresh()
                     voice.onComputer()
                 }
             }
@@ -246,6 +251,8 @@ class Hub(private val context: Context) {
     fun unpair() {
         relay.unpair()
         computer.clear()
+        approvals.clear()
+        scope.launch { tellWatchApprovals() }
         voice.forgetComputer()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
@@ -278,6 +285,10 @@ class Hub(private val context: Context) {
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
+            Types.APPROVALS_STATE -> {
+                approvals.onState(env.bodyAs())
+                scope.launch { tellWatchApprovals() }
+            }
             Types.VOICE_STATE -> voice.onVoiceState(env.bodyAs())
             Types.UNSUPPORTED -> {
                 computer.onHeard()
@@ -343,6 +354,18 @@ class Hub(private val context: Context) {
     /** The answer took so long that the person has moved on. */
     private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
 
+    private fun approvalsForWatch(): Envelope =
+        Envelope.make(Types.APPROVALS_STATE, Approvals.forWatch(approvals.state.value ?: ApprovalsStateBody("none", "unavailable")), from = Senders.PHONE)
+
+    @Volatile private var watchHasAsks = false
+
+    /** Only when there is something to show or take away, so a watch from before this isn't bothered. */
+    private suspend fun tellWatchApprovals() {
+        val any = approvals.state.value?.open?.isNotEmpty() == true
+        if (any || watchHasAsks) sendToWatch(approvalsForWatch(), null)
+        watchHasAsks = any
+    }
+
     private fun agentsForWatch(): Envelope {
         val agents = WatchAgents.pick(contacts()).map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
@@ -384,12 +407,14 @@ class Hub(private val context: Context) {
             Types.AGENTS_LIST -> scope.launch {
                 if (relay.state.value != RelayState.UNPAIRED) requestAgents()
                 sendToWatch(agentsForWatch(), sourceNode)
+                if (approvals.state.value?.open?.isNotEmpty() == true) sendToWatch(approvalsForWatch(), sourceNode)
             }
+            Types.APPROVALS_DO -> approvals.fromWatch(env.bodyAs())
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
             Types.ABOUT -> watches.onAnswer(sourceNode, WatchVersion.Is(env.bodyAs()))
-            Types.UNSUPPORTED -> watches.onAnswer(sourceNode, WatchVersion.TooOld)
+            Types.UNSUPPORTED -> if (env.bodyAs<UnsupportedBody>().type != Types.APPROVALS_STATE) watches.onAnswer(sourceNode, WatchVersion.TooOld)
             else -> scope.launch {
                 Log.i(TAG, "too old for ${env.type}")
                 sendToWatch(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.PHONE), sourceNode)

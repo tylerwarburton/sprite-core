@@ -204,6 +204,11 @@ fun WatchScreen(
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
     val phone by hub.phone.collectAsStateWithLifecycle()
     val contacts by hub.contacts.collectAsStateWithLifecycle()
+    val approvals by hub.approvals.collectAsStateWithLifecycle()
+    val answers by hub.answers.collectAsStateWithLifecycle()
+    var later by remember { mutableStateOf(emptySet<String>()) }
+    // An open request comes before everything else, except while you're talking.
+    val ask = approvals.open.firstOrNull { it.id !in later && !listening }
     // one page per AI, then settings
     val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
@@ -224,7 +229,7 @@ fun WatchScreen(
     LaunchedEffect(pager.currentPage, contacts) {
         contacts.getOrNull(pager.currentPage)?.let { onPageAgent(it.id) }
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(ask == null) { if (ask == null) focus.requestFocus() }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -279,6 +284,7 @@ fun WatchScreen(
             )
         }
         PageDots(pager.currentPage, contacts.size + 1)
+        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onLater = { later = later + ask.id })
     }
 }
 

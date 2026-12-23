@@ -1,0 +1,203 @@
+package dev.opencoms.phone
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalActions
+import kotlinx.coroutines.delay
+
+@Composable
+private fun now(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** In the agent's chat: who asks, for whom, and what. Long ones are read on their own page before they can be allowed. */
+@Composable
+internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onAnswer: (Boolean) -> Unit) {
+    if (!a.isOpen) {
+        Text("${a.title}: ${outcome(a)}", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        return
+    }
+    val whole = fitsOnCard(a)
+    val shape = RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(Card).border(1.dp, Warn.copy(alpha = 0.5f), shape).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${a.agentName} needs your OK", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(timeLeft(a, now()), color = Muted, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(a.title, color = Ink, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+        recipients(a)?.let { To(it, maxLines = if (whole) Int.MAX_VALUE else 2) }
+        if (a.text?.contains(a.summary) == false) Text(a.summary, color = Muted, fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(a.text ?: a.summary, color = Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(14.dp))
+        if (whole) Answers(a, sending, ready = true, onAnswer) else PlainButton("Read all", Ink, Hairline, Modifier.fillMaxWidth(), onClick = onRead)
+    }
+}
+
+/** Shown above another chat, so a request isn't missed. */
+@Composable
+internal fun ApprovalBanner(open: List<Approval>, onRead: (Approval) -> Unit) {
+    val a = open.firstOrNull() ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Card)
+            .clickable(onClickLabel = "Read the request") { onRead(a) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("${a.agentName} needs your OK", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (open.size > 1) "${a.title}, and ${open.size - 1} more" else a.title, color = Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("Read", color = Brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Everything that will be sent. Allow works once the end has been on screen. */
+@Composable
+internal fun ApprovalPage(a: Approval, sending: String?, onBack: () -> Unit, onAnswer: (Boolean) -> Unit) {
+    BackHandler(onBack = onBack)
+    val scroll = rememberScrollState()
+    // maxValue is only known after the first layout
+    var laidOut by remember(a.seen) { mutableStateOf(false) }
+    var read by remember(a.seen) { mutableStateOf(false) }
+    LaunchedEffect(a.seen) {
+        delay(50)
+        laidOut = true
+    }
+    if (laidOut && scroll.value >= scroll.maxValue - 8) LaunchedEffect(a.seen) { read = true }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("${a.agentName} needs your OK", left = { IconButton(Glyph.BACK, "Back", onBack) })
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 16.dp)) {
+            Text(a.title, color = Ink, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
+            recipients(a)?.let { To(it) }
+            Spacer(Modifier.height(16.dp))
+            if (a.text?.contains(a.summary) == false) {
+                Text(a.summary, color = Muted, fontSize = 15.sp, lineHeight = 21.sp)
+                Spacer(Modifier.height(12.dp))
+            }
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
+                Text(a.text ?: a.summary, color = Ink, fontSize = 16.sp, lineHeight = 23.sp)
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                when {
+                    !a.isOpen -> outcome(a)
+                    !a.canAllow -> "Can't show all of it"
+                    !read -> "Scroll to the end"
+                    else -> timeLeft(a, now())
+                },
+                color = Muted, fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (a.isOpen) Answers(a, sending, read, onAnswer) else BigButton("Done", onClick = onBack)
+        }
+    }
+}
+
+@Composable
+private fun To(names: String, maxLines: Int = Int.MAX_VALUE) {
+    Text("To: $names", color = Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+}
+
+@Composable
+private fun Answers(a: Approval, sending: String?, ready: Boolean, onAnswer: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PlainButton(if (sending == ApprovalActions.DENY) "Denying…" else "Deny", Ink, Hairline, Modifier.weight(1f), sending == null) { onAnswer(false) }
+        if (a.canAllow) {
+            PlainButton(if (sending == ApprovalActions.ALLOW) "Allowing…" else "Allow", Bg, Good, Modifier.weight(1f), ready && sending == null) { onAnswer(true) }
+        }
+    }
+}
+
+@Composable
+private fun PlainButton(text: String, ink: Color, fill: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 50.dp).clip(CircleShape).background(if (enabled) fill else fill.copy(alpha = 0.3f))
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (enabled) ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+/** On OpenClaw's page. Nothing to show when the computer has no OpenClaw, or is too old for this. */
+@Composable
+internal fun ApprovalSwitch(hub: Hub) {
+    val state by hub.approvals.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { hub.approvals.refresh() }
+    val s = state ?: return
+    if (s.access == "unavailable") return
+    val on = s.access != "off"
+    Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Approve from this phone", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                // What it covers stays in view: it's more than one agent's messages.
+                Text(
+                    when (s.access) {
+                        "waiting" -> "Run this where OpenClaw runs"
+                        "connecting" -> "Connecting…"
+                        else -> "Every OpenClaw approval"
+                    },
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                on, { hub.approvals.turn(it) }, modifier = Modifier.semantics { contentDescription = "Approve from this phone" },
+                colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
+            )
+        }
+        if (s.access == "waiting") {
+            Spacer(Modifier.height(12.dp))
+            CommandBox("openclaw devices approve ${s.request.orEmpty()}".trim())
+        }
+    }
+}

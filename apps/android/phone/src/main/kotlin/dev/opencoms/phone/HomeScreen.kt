@@ -108,6 +108,15 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         else -> "idle"
     }
 
+    val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+    val answering by hub.approvals.sending.collectAsStateWithLifecycle()
+    var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    val asks = approvals?.items.orEmpty()
+    asks.firstOrNull { it.id == reading }?.let { a ->
+        return ApprovalPage(a, answering[a.id], onBack = { reading = null }) { hub.approvals.answer(a, it) }
+    }
+    val (here, elsewhere) = asks.partition { Hub.PC + it.agent == contact.id }
+
     Column(Modifier.fillMaxSize()) {
         TopBar(
             left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
@@ -138,10 +147,12 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             }
         }
 
+        ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
+
         val thread = items.filter { it.agent == contact.id }
         // the reply shows itself growing, so dots only until its first words arrive
         val waiting = contact.id in busy && thread.lastOrNull()?.fromUser != false
-        if (thread.isEmpty() && !waiting) {
+        if (thread.isEmpty() && here.isEmpty() && !waiting) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -158,7 +169,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             }
         } else {
             val listState = rememberLazyListState()
-            val count = thread.size + if (waiting) 1 else 0
+            val count = thread.size + here.size + if (waiting) 1 else 0
             LaunchedEffect(contact.id, count) { if (count > 0) listState.animateScrollToItem(count - 1) }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = listState,
@@ -167,6 +178,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 items(thread, key = { it.id }) { item ->
                     Bubble(item, accent) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                 }
+                items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
             }
         }

@@ -226,7 +226,7 @@ internal fun Step(
 }
 
 @Composable
-private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, onDisconnect: () -> Unit) {
+private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
     Page(onBack, bottom = {
         BigButton("Done", onClick = onDone)
         Spacer(Modifier.height(4.dp))
@@ -237,6 +237,7 @@ private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit
         Picture(Scene.DONE, v)
         Spacer(Modifier.height(24.dp))
         Heading("${v.name} connected", how)
+        extra()
     }
 }
 
@@ -421,7 +422,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = { if (v.id == Vendors.openclaw.id) ApprovalSwitch(hub) }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
             v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",
             onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },

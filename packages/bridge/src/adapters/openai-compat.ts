@@ -124,6 +124,13 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
   });
 }
 
+/** Where the person's OpenClaw is, if they set one up. */
+export function openClawGateway(o: { url?: string; token?: string } = {}): { url: string; token?: string } | undefined {
+  const url = o.url ?? process.env.OPENCLAW_GATEWAY_URL;
+  const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
+  return url || token ? { url: (url ?? "http://127.0.0.1:18789").replace(/\/$/, ""), token } : undefined;
+}
+
 /**
  * OpenClaw gateway's OpenAI-compatible endpoint. Must be enabled in OpenClaw:
  *   gateway.http.endpoints.chatCompletions.enabled = true
@@ -212,6 +219,7 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       if (!known.has(id)) known.set(id, make(() => id, `openclaw:${id}`, nameOf(id) ?? capitalized(id)));
       return known.get(id)!;
     });
+  a.member = (id) => (id === main ? a : known.get(id));
   return a;
 }
 
