@@ -66,7 +66,7 @@ export class ChatGptAdapter implements Adapter {
     });
     const res = await this.f()(`${RESOURCE}/responses`, {
       method: "POST",
-      signal: turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 180_000),
+      signal: turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 900_000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "text/event-stream" },
       body: JSON.stringify({ model, instructions: turn.system, input, store: false, stream: true }),
     });

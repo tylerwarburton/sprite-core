@@ -14,13 +14,18 @@ export interface ClaudeOptions {
   /** where files from the phone are kept, so claude may read them without asking */
   filesDir?: string;
   bin?: string;
-  /** longest one reply may take */
+  /** longest one reply may take; a task can run for hours */
   timeoutMs?: number;
+  /** give up when claude shows no sign of life for this long; its slowest single command may take 10 minutes */
+  silentMs?: number;
   /** stop a conversation's process after this long without a message */
   idleMs?: number;
   /** most conversations kept running at once */
   maxLive?: number;
 }
+
+/** The longest a task may run. */
+const TASK_MS = 6 * 3_600_000;
 
 type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
@@ -52,6 +57,8 @@ class LiveSession {
   /** claude has started on the message it was last given */
   began = false;
   lastUsed = Date.now();
+  /** claude said something, whatever it is */
+  private onLife: () => void = () => {};
   private child: ChildProcessWithoutNullStreams;
   private buf = "";
   private stderr = "";
@@ -60,6 +67,7 @@ class LiveSession {
   constructor(bin: string, args: string[], cwd: string | undefined, public system: string) {
     this.child = start(bin, args, { cwd });
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
+      this.onLife();
       this.buf += d;
       let i;
       while ((i = this.buf.indexOf("\n")) >= 0) {
@@ -78,17 +86,26 @@ class LiveSession {
     return !!this.turn;
   }
 
-  ask(turn: AgentTurn, onStatus: OnStatus, timeoutMs: number): Promise<string> {
+  ask(turn: AgentTurn, onStatus: OnStatus, timeoutMs: number, silentMs: number): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       const uuid = randomUUID();
       const stop = (why: string) => {
         this.end(new Error(why));
         this.kill();
       };
-      const timer = setTimeout(() => stop(`Claude Code took longer than ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
+      const span = (ms: number) => (ms < 120_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)} minutes`);
+      const timer = setTimeout(() => stop(`Claude Code took longer than ${span(timeoutMs)}`), timeoutMs);
+      let quiet: NodeJS.Timeout | undefined;
+      this.onLife = () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => stop(`Claude Code went silent for ${span(silentMs)}`), silentMs);
+      };
+      this.onLife();
       const onAbort = () => stop("cancelled");
       const done = () => {
         clearTimeout(timer);
+        clearTimeout(quiet);
+        this.onLife = () => {};
         turn.signal?.removeEventListener("abort", onAbort);
         this.turn = null;
         this.lastUsed = Date.now();
@@ -226,11 +243,11 @@ export class ClaudeCodeAdapter implements Adapter {
     const reused = this.live.get(turn.thread);
     const s = this.session(turn);
     try {
-      return await s.ask(turn, onStatus, this.o.timeoutMs ?? 600_000);
+      return await s.ask(turn, onStatus, this.o.timeoutMs ?? TASK_MS, this.o.silentMs ?? 30 * 60_000);
     } catch (e) {
       // The kept-open process died before it saw this message: use a new one.
       if (s !== reused || s.began || !(e instanceof SessionLost)) throw e;
-      return await this.session(turn).ask(turn, onStatus, this.o.timeoutMs ?? 600_000);
+      return await this.session(turn).ask(turn, onStatus, this.o.timeoutMs ?? TASK_MS, this.o.silentMs ?? 30 * 60_000);
     } finally {
       const sid = this.live.get(turn.thread)?.sessionId ?? s.sessionId;
       if (sid) this.sessions.set(turn.thread, sid);
