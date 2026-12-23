@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -136,6 +139,19 @@ class WatchActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_PLAY, false)) hub.play(agent)
     }
 
+    /** Samsung's touch bezel: whether touches come along with its dial events differs by watch, so leave a trace. */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            Log.d("OpenComsBezel", "dial ${ev.getAxisValue(MotionEvent.AXIS_SCROLL)} orientation ${ev.orientation}")
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_MOVE) Log.d("OpenComsBezel", "${MotionEvent.actionToString(ev.actionMasked)} ${ev.x.toInt()},${ev.y.toInt()}")
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         hub.foreground = true
@@ -247,7 +263,21 @@ fun WatchScreen(
     var pageTo by remember { mutableIntStateOf(0) }
     var hintShownAt by remember { mutableLongStateOf(0L) }
     var hintNeeded by remember { mutableStateOf(hint.needed) }
-    LaunchedEffect(dragging) {
+    val bezel = remember { BezelTouch() }
+    var bezelTurns by remember { mutableIntStateOf(0) }
+    /** [up] = part of the whole range. */
+    fun changeVolume(up: Float) {
+        volumeLevel = (volumeLevel + up).coerceIn(0f, 1f)
+        showVolume = true
+        if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+    fun goTo(page: Int) {
+        val target = page.coerceIn(0, contacts.size)
+        if (target == pager.targetPage) return
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        scope.launch { pager.animateScrollToPage(target) }
+    }
+    LaunchedEffect(dragging, bezelTurns) {
         if (dragging != Side.LEFT) {
             delay(700)
             showVolume = false
@@ -277,8 +307,8 @@ fun WatchScreen(
         Modifier.fillMaxSize().background(Color.Black)
             // Turn the crown / bezel to flip between your AIs.
             .onRotaryScrollEvent { e ->
-                // a finger near the rim can turn the touch bezel too
-                if (dragging != null) return@onRotaryScrollEvent true
+                if (dragging != null || bezel.touching) return@onRotaryScrollEvent true
+                val side = bezel.side(SystemClock.uptimeMillis())
                 rotaryAccum += e.verticalScrollPixels
                 val step = when {
                     rotaryAccum > ROTARY_STEP -> 1
@@ -287,14 +317,20 @@ fun WatchScreen(
                 }
                 if (step != 0) {
                     rotaryAccum = 0f
-                    val target = (pager.currentPage + step).coerceIn(0, contacts.size)
-                    if (target != pager.currentPage) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        scope.launch { pager.animateScrollToPage(target) }
+                    when (side) {
+                        Side.LEFT -> {
+                            volumeLevel = volume.level
+                            changeVolume(step.toFloat() / volume.steps)
+                            bezelTurns++
+                        }
+                        // On the right, clockwise is down, and dragging down goes back.
+                        Side.RIGHT -> goTo(pager.targetPage - step)
+                        null -> goTo(pager.targetPage + step)
                     }
                 }
                 true
             }
+            .watchBezel(bezel)
             // Any touch puts the hint away and still does what it normally does.
             .pointerInput(showHint) {
                 if (!showHint) return@pointerInput
@@ -313,7 +349,6 @@ fun WatchScreen(
                 dragging = side
                 if (side == Side.LEFT) {
                     volumeLevel = volume.level
-                    showVolume = true
                 } else {
                     pageDrag = 0f
                     pageFrom = pager.currentPage
@@ -321,18 +356,15 @@ fun WatchScreen(
                 }
             },
             onDrag = { side, up ->
-                if (side == Side.LEFT) {
-                    volumeLevel = (volumeLevel + up / VOLUME_DRAG).coerceIn(0f, 1f)
-                    if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                } else {
+                if (side == Side.LEFT) changeVolume(up / VOLUME_DRAG)
+                else {
                     pageDrag += up
                     // The first step comes early, so a short flick is enough.
                     val steps = ((abs(pageDrag) + PAGE_DRAG / 2) / PAGE_DRAG).toInt() * (if (pageDrag < 0) -1 else 1)
                     val target = (pageFrom + steps).coerceIn(0, contacts.size)
                     if (target != pageTo) {
                         pageTo = target
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        scope.launch { pager.animateScrollToPage(target) }
+                        goTo(target)
                     }
                 }
             },
@@ -377,7 +409,9 @@ fun WatchScreen(
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
-            SideHint(Brands.of(shown.kind, shown.name))
+            // Going up is the next AI, going down the one before.
+            val others = listOf(1, -1).map { contacts[(pager.currentPage + it).mod(contacts.size)] }.filter { it.id != shown.id }.distinct()
+            SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }
         if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onLater = { later = later + ask.id })
     }
