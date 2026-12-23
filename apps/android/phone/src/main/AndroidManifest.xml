@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- For updating itself outside Google Play (Updates.kt). The Play build takes these out again (src/release). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -40,7 +41,41 @@
             </intent-filter>
         </activity>
 
+        <!-- Opened by the widgets, also on the Z Flip's cover screen: apart from the main app, so neither moves the other. -->
+        <activity
+            android:name=".TalkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="dev.opencoms.talk" />
+
+        <receiver android:name=".AiWidget" android:exported="true" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ai_info" />
+        </receiver>
+        <receiver android:name=".AiCoverWidget" android:exported="true" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ai_cover_info" />
+            <meta-data android:name="com.samsung.android.appwidget.provider" android:resource="@xml/widget_ai_cover_samsung" />
+        </receiver>
+
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
+
+        <!-- Lends one file at a time to the app that opens it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/files" />
+        </provider>
 
         <service
             android:name=".PhoneListenerService"

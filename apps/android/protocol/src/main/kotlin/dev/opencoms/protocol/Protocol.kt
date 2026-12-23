@@ -16,6 +16,8 @@ import java.security.SecureRandom
 object Protocol {
     const val VERSION = 0
     const val MAX_ENVELOPE_BYTES = 256 * 1024
+    /** What both apps can show in a reply (msg.user `shows`). */
+    val SHOWS = listOf("markdown", "image", "video", "audio", "file")
     const val MAX_SUMMARY_CHARS = 120
 
     /** Wear OS Data Layer message path between phone and watch. */
@@ -50,6 +52,11 @@ object Types {
     const val SETUP_STATE = "setup.state"
     const val VOICE_GET = "voice.get"
     const val VOICE_STATE = "voice.state"
+    const val APPROVALS_GET = "approvals.get"
+    const val APPROVALS_DO = "approvals.do"
+    const val APPROVALS_STATE = "approvals.state"
+    const val FILE_GET = "file.get"
+    const val FILE_PART = "file.part"
     const val ABOUT = "about"
     const val UNSUPPORTED = "unsupported"
 }
@@ -123,7 +130,14 @@ data class Envelope(
 data class AudioRef(val mime: String, val b64: String? = null, val ref: String? = null)
 
 @Serializable
-data class MsgUserBody(val text: String? = null, val audio: AudioRef? = null, val replyTo: String? = null)
+data class MsgUserBody(
+    val text: String? = null,
+    val audio: AudioRef? = null,
+    val replyTo: String? = null,
+    val attachments: List<Attachment>? = null,
+    /** what this device can show in a reply: "markdown" and attachment kinds; null = plain text only */
+    val shows: List<String>? = null,
+)
 
 @Serializable
 data class StatusBody(val state: String, val note: String? = null, val ref: String? = null, val replyTo: String? = null) {
@@ -134,15 +148,34 @@ data class StatusBody(val state: String, val note: String? = null, val ref: Stri
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)
 
+/** Something sent along with a message. A file's contents come separately, by [id] (file.get). */
 @Serializable
 data class Attachment(
+    /** image, video, audio, file, link or card; show any other as a file */
     val kind: String,
     val url: String? = null,
     val title: String? = null,
     val text: String? = null,
     val mime: String? = null,
     val ref: String? = null,
+    val id: String? = null,
+    val name: String? = null,
+    /** bytes */
+    val size: Long? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    /** tiny JPEG as base64, shown until the file is there */
+    val thumb: String? = null,
 )
+
+/** Asks whoever offered a file for one piece of it. */
+@Serializable
+data class FileGetBody(val id: String, val part: Int)
+
+/** One piece of a file ([b64] and [parts]), or [error] when it can't be had any more. */
+@Serializable
+data class FilePartBody(val id: String, val part: Int, val parts: Int? = null, val b64: String? = null, val error: String? = null)
 
 @Serializable
 data class MsgAgentBody(
@@ -151,7 +184,10 @@ data class MsgAgentBody(
     val attachments: List<Attachment>? = null,
     val summary: String,
     val replyTo: String? = null,
-)
+) {
+    /** What is said out loud. [text] can hold more: formatting, tables, code. */
+    val spoken: String get() = segments.joinToString(" ") { it.text }
+}
 
 /** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
 @Serializable
@@ -188,6 +224,8 @@ data class AgentInfo(
     val auth: String? = null,
     /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
     val primary: Boolean? = null,
+    /** kinds of attachment it understands; null = text only */
+    val takes: List<String>? = null,
 )
 
 @Serializable
@@ -195,6 +233,52 @@ data class AgentsListResultBody(val agents: List<AgentInfo>)
 
 @Serializable
 class EmptyBody
+
+object ApprovalActions {
+    const val ON = "on"
+    const val OFF = "off"
+    const val ALLOW = "allow"
+    const val DENY = "deny"
+}
+
+/** Turn deciding from the phone on or off, or answer one request. [seen] stands for exactly what was shown. */
+@Serializable
+data class ApprovalsDoBody(val session: String, val action: String, val id: String? = null, val seen: String? = null)
+
+/** Something an agent wants to do that needs the person's OK. */
+@Serializable
+data class Approval(
+    val id: String,
+    val seen: String,
+    /** agent id as in agents.list, when it's one of those */
+    val agent: String? = null,
+    val agentName: String,
+    val title: String,
+    val summary: String,
+    val to: List<String> = emptyList(),
+    /** how many it goes to in all; [to] may list only some */
+    val toCount: Int? = null,
+    /** everything that will be sent or done */
+    val text: String? = null,
+    val expiresAt: Long,
+    /** false: it can only be denied here, because part of it is missing */
+    val canAllow: Boolean,
+    /** open, allowed, denied, expired or cancelled */
+    val state: String,
+) {
+    val isOpen: Boolean get() = state == "open"
+}
+
+@Serializable
+data class ApprovalsStateBody(
+    val session: String,
+    /** unavailable, off, connecting, waiting (OpenClaw hasn't accepted the computer yet) or on */
+    val access: String,
+    val request: String? = null,
+    val items: List<Approval> = emptyList(),
+) {
+    val open: List<Approval> get() = items.filter { it.isOpen }
+}
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {
@@ -214,6 +298,9 @@ object Ulid {
         repeat(16) { sb.append(B32[rnd.nextInt(32)]) }
         return sb.toString()
     }
+
+    /** When [id] was made, in ms, or null if it isn't one of these. */
+    fun time(id: String): Long? = if (REGEX.matches(id)) id.take(10).fold(0L) { t, c -> t * 32 + B32.indexOf(c) } else null
 }
 
 /** Emotion markers `<<<happy>>>` / `<<<happy-2>>>` → segments (SPEC §3). */

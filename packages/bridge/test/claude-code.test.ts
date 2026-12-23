@@ -18,13 +18,18 @@ const text = (t, extra) => ev({ type: "content_block_delta", delta: { type: "tex
 let n = 0;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
-  const said = m.message.content;
+  const said = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content);
   if (said === "die unseen") process.exit(3);
   if (said === "unasked first") out({ type: "result", result: "Background job done." });
   out({ type: "user", uuid: m.uuid, isReplay: true });
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
   if (said === "hang") return;
+  if (said === "long task") {
+    let left = 6;
+    const t = setInterval(() => (--left ? out({ type: "system" }) : (clearInterval(t), out({ type: "result", result: "Task done." }))), 150);
+    return;
+  }
   if (said === "tool") {
     text("Checking. ");
     ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
@@ -66,6 +71,29 @@ describe.skipIf(process.platform === "win32")("Claude Code, kept running", () =>
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", "SYS",
     ]);
+  });
+
+  it("gives claude pictures in the message and the path of any other file", async () => {
+    const filesDir = mkdtempSync(join(tmpdir(), "fake-files-"));
+    const file = (name: string, mime: string) => {
+      writeFileSync(join(filesDir, name), "DATA");
+      return { kind: "file", name, mime, path: join(filesDir, name), size: 4 };
+    };
+    const { a, starts } = make({ filesDir });
+    const reply = await a.send(turn("parts", { files: [file("a.png", "image/png"), file("d.pdf", "application/pdf")] }), none);
+    expect(starts()[0]!.slice(-2)).toEqual(["--add-dir", filesDir]);
+    expect(JSON.parse(reply.slice(reply.indexOf("[")))).toEqual([
+      { type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.from("DATA").toString("base64") } },
+      { type: "text", text: `parts\n\nThe user attached:\n- d.pdf: ${join(filesDir, "d.pdf")}` },
+    ]);
+  });
+
+  it("tells a conversation that goes on about new instructions, once", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    expect(await a.send(turn("two", { system: "NEW" }), none)).toMatch(/instructions replace.*\nNEW\n[^]*\n\ntwo$/);
+    expect(starts()[1]).toContain("--resume");
+    expect(await a.send(turn("three", { system: "NEW" }), none)).toBe("Answer 2 to three");
   });
 
   it("passes on what claude says about the plan's limits, and nothing before it does", async () => {
@@ -165,6 +193,12 @@ describe.skipIf(process.platform === "win32")("Claude Code, kept running", () =>
     const p = make().a.send(turn("hang", { signal: c.signal }), none);
     setTimeout(() => c.abort(), 100);
     await expect(p).rejects.toThrow(/cancelled/);
+  });
+
+  it("lets a long task run while there are signs of life, and stops one that went silent", async () => {
+    const { a } = make({ silentMs: 600 });
+    expect(await a.send(turn("long task"), none)).toBe("Task done.");
+    await expect(a.send(turn("hang"), none)).rejects.toThrow(/went silent/);
   });
 
   it("passes on what claude says unasked instead of taking it for the answer", async () => {

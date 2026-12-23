@@ -28,9 +28,9 @@ import kotlinx.coroutines.delay
 
 private const val PLAY_PAGE = "https://play.google.com/store/apps/details?id=dev.opencoms"
 
-/** Phone, watch and computer as they are now. A null part isn't there. */
-internal data class Parts(val phone: PartStatus, val watch: PartStatus?, val computer: PartStatus?) {
-    private val all get() = listOfNotNull(phone, watch, computer)
+/** Phone, watches (by name) and computer as they are now. What isn't there is left out. */
+internal data class Parts(val phone: PartStatus, val watches: List<Pair<String, PartStatus>>, val computer: PartStatus?) {
+    private val all get() = listOfNotNull(phone, computer) + watches.map { it.second }
     val summary: String
         get() = when {
             all.any { it.state == PartState.PROBLEM } -> "Needs attention"
@@ -44,14 +44,13 @@ internal data class Parts(val phone: PartStatus, val watch: PartStatus?, val com
 @Composable
 internal fun rememberParts(hub: Hub): Parts {
     val release by hub.updates.release.collectAsStateWithLifecycle()
-    val link by hub.watch.collectAsStateWithLifecycle()
-    val watch by hub.watchVersion.collectAsStateWithLifecycle()
+    val watches by hub.watches.all.collectAsStateWithLifecycle()
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     return Parts(
         phoneStatus(versionLabel, BuildConfig.BUILD, release),
-        watchStatus(link, watch, versionLabel, BuildConfig.BUILD),
+        watches.orEmpty().let { all -> all.map { watchName(it, all) to watchStatus(it, versionLabel, BuildConfig.BUILD) } },
         computerStatus(relay, reach, setup),
     )
 }
@@ -64,7 +63,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         hub.updates.check(now = true)
-        hub.askWatchVersion()
+        hub.watches.askAgain()
     }
     // The computer restarts during an update, so keep asking until it is back.
     LaunchedEffect(Unit) {
@@ -93,9 +92,9 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         CardGroup {
             PartRow("Phone", parts.phone) { Icon(Glyph.PHONE, Ink, 26.dp) }
-            parts.watch?.let {
+            parts.watches.forEach { (name, status) ->
                 RowDivider()
-                PartRow("Watch", it) { Icon(Glyph.WATCH, Ink, 28.dp) }
+                PartRow(name, status) { Icon(Glyph.WATCH, Ink, 28.dp) }
             }
             parts.computer?.let {
                 RowDivider()
@@ -111,7 +110,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
             computer == "waiting" && parts.computer?.state == PartState.UPDATE -> Centered { QuietButton("Update computer now", Brand) { hub.computer.update() } }
             computer == "failed" && parts.computer?.state == PartState.PROBLEM -> Centered { QuietButton("Try the computer again", Brand) { hub.computer.update() } }
         }
-        if (parts.watch?.state == PartState.UPDATE) Centered {
+        if (parts.watches.any { it.second.state == PartState.UPDATE }) Centered {
             if (BuildConfig.PLAY) QuietButton("Open Google Play", Brand) { openUrl(context, PLAY_PAGE) }
             else QuietButton("How to update the watch", Brand) { openUrl(context, INSTALL_DOC) }
         }

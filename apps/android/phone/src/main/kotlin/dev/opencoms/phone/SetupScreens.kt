@@ -226,7 +226,7 @@ internal fun Step(
 }
 
 @Composable
-private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, onDisconnect: () -> Unit) {
+private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
     Page(onBack, bottom = {
         BigButton("Done", onClick = onDone)
         Spacer(Modifier.height(4.dp))
@@ -237,6 +237,7 @@ private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit
         Picture(Scene.DONE, v)
         Spacer(Modifier.height(24.dp))
         Heading("${v.name} connected", how)
+        extra()
     }
 }
 
@@ -421,7 +422,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = { if (v.id == Vendors.openclaw.id) ApprovalSwitch(hub) }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
             v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",
             onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
@@ -437,33 +438,29 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
 
 @Composable
 internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFinish: () -> Unit) {
-    val watch by hub.watch.collectAsStateWithLifecycle()
+    val seen by hub.watches.all.collectAsStateWithLifecycle()
+    val watches = seen.orEmpty()
+    val best = watches.firstOrNull()?.link
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sent by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            hub.refreshWatch()
-            delay(3000)
-        }
-    }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
     Page(onBack, bottom = {
         val finish = if (onboarding) "Finish" else "Done"
-        when (watch) {
-            WatchLink.CONNECTED -> {
+        when (best) {
+            WatchLink.NEARBY, WatchLink.ONLINE -> {
                 BigButton(finish, onClick = onFinish)
                 QuietButton(if (sent) "Sent! Check your watch" else "Send a test hello", if (sent) Good else Muted) {
                     hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
                     sent = true
                 }
             }
-            WatchLink.WATCH_NO_APP -> {
+            WatchLink.NO_APP -> {
                 BigButton("How to install it") { openUrl(context, INSTALL_DOC) }
                 QuietButton("Later", onClick = onFinish)
             }
-            WatchLink.NONE, WatchLink.UNKNOWN -> {
+            WatchLink.SILENT, WatchLink.CHECKING, null -> {
                 BigButton("Open my watch's app") { openWatchCompanion(context) }
                 QuietButton("Later", onClick = onFinish)
             }
@@ -471,11 +468,26 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     }) {
         if (onboarding) Progress(2, 3)
         Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) { WatchHero(kinds, 240.dp) }
-        when (watch) {
-            WatchLink.CONNECTED -> Heading("Watch connected", "Turn the dial to pick an AI.\nHold to talk, let go to send.")
-            WatchLink.WATCH_NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
-            WatchLink.NONE -> Heading("Connect your watch", "Pair it with this phone first.")
-            WatchLink.UNKNOWN -> Heading("Connect your watch", "Looking for it…")
+        when (best) {
+            WatchLink.NEARBY -> Heading("Watch connected", "Turn the dial to pick an AI.\nHold to talk, let go to send.")
+            WatchLink.ONLINE -> Heading("Watch connected", "It isn't near this phone.\nIt's connected over the internet.")
+            WatchLink.CHECKING -> Heading("Watch found", "Checking if it answers…")
+            WatchLink.SILENT -> Heading("Watch not answering", "Bring it near this phone, or turn on its Wi-Fi.")
+            WatchLink.NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
+            null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
+        }
+        if (watches.size > 1) {
+            Spacer(Modifier.height(24.dp))
+            CardGroup {
+                watches.forEachIndexed { i, w ->
+                    if (i > 0) RowDivider()
+                    val install = w.link == WatchLink.NO_APP
+                    ListRow(
+                        w.name, watchLabel(w.link), onClick = { if (install) openUrl(context, INSTALL_DOC) },
+                        leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
+                    ) { if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true) }
+                }
+            }
         }
     }
 }

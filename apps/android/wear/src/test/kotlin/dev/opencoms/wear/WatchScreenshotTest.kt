@@ -5,16 +5,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.FilePartBody
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.Types
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -87,6 +100,20 @@ class WatchScreenshotTest {
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
 
+    /** Who it goes to and the whole text come before the buttons. */
+    @Test fun approve() {
+        val a = Approval("1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,
+            "Hi Sam, are we still on for Saturday at 9? I'll bring the coffee if you bring the map.", System.currentTimeMillis() + 290_000, true, "open")
+        show()
+        force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
+        sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
+        repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
+        sees("Deny"); sees("Allow"); shot("approval2-end")
+        rule.onNodeWithText("Later").performClick(); settle()
+        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Press and hold to talk")
+        force("_approvals", ApprovalsStateBody("none", "unavailable"))
+    }
+
     /** The words stay up for as long as they're being spoken. */
     @Test fun replyStaysWhileSpoken() {
         show()
@@ -98,6 +125,39 @@ class WatchScreenshotTest {
         rule.mainClock.advanceTimeBy(30_000); settle()
         rule.onNodeWithText(r.text).assertDoesNotExist()
     }
+
+    @Test fun formattedReply() {
+        show()
+        val md = "## Two good ones\n- **Pixel Buds** last longer\n- Galaxy Buds fit better\n\n| Model | Price |\n|---|---|\n| Pixel Buds | $229 |\n| Galaxy Buds | $249 |"
+        val body = MsgAgentBody(md, listOf(Segment("Two good ones.")), listOf(Attachment("file", id = ID, name = "compare.md", size = 900)), "Two good ones.")
+        claude(AgentState(last = body)); sees("Two good ones"); shot("8-formatted")
+        repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
+        sees("compare.md"); assertEquals(emptyList<String>(), events); shot("9-table-and-file")
+        rule.onNodeWithText("Open on phone").assertExists()
+    }
+
+    /** The message comes first and its picture right after. */
+    @Test fun pictureReply() {
+        show()
+        val b = Bitmap.createBitmap(450, 360, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFFE58F65.toInt())
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(300f, 160f, 44f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(120f, 470f, 260f, p)
+        val jpg = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val body = MsgAgentBody("", emptyList(), listOf(Attachment("image", id = ID, name = "a.jpg", size = 5000)), "Sent a picture")
+        claude(AgentState(last = body)); sees("Sent a picture")
+        hub.onEnvelope(Envelope.make(Types.FILE_PART, FilePartBody(ID, 0, 1, java.util.Base64.getEncoder().encodeToString(jpg)), from = Senders.PHONE))
+        settle(); rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed(); shot("10-picture")
+        rule.mainClock.advanceTimeBy(60_000); settle()
+        rule.onNodeWithContentDescription("Picture 1").assertDoesNotExist()
+        // a tap brings it back, though there is nothing to play
+        rule.onRoot().performTouchInput { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+    }
+
+    private val ID = "01JFAAAAAAAAAAAAAAAAAAAAG0"
 
     @Test fun problem() {
         show()

@@ -1,4 +1,8 @@
+import http from "node:http";
+import https from "node:https";
 import type { Adapter, AgentTurn } from "./types.js";
+import type { ChatFile } from "../files.js";
+import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 
 export interface OpenAICompatOptions {
   id: string;
@@ -13,6 +17,8 @@ export interface OpenAICompatOptions {
   headers?: Record<string, string>;
   /** extra JSON fields per request (e.g. OpenClaw's `user` for session continuity) */
   extra?: (turn: AgentTurn) => Record<string, unknown>;
+  /** kinds of attachment the endpoint accepts */
+  takes?: string[];
   /** send only the latest user message (agent keeps its own memory) */
   stateful?: boolean;
   fetchImpl?: typeof fetch;
@@ -27,7 +33,9 @@ export class OpenAICompatAdapter implements Adapter {
   characterId: string;
   vendor?: string;
   auth?: "subscription" | "api-key" | "local";
+  takes?: string[];
   constructor(private o: OpenAICompatOptions) {
+    this.takes = o.takes;
     this.id = o.id;
     this.kind = o.kind;
     this.name = o.name;
@@ -42,13 +50,26 @@ export class OpenAICompatAdapter implements Adapter {
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
     onStatus({ state: "thinking" });
+    const turns = [...(this.o.stateful ? [] : turn.history), { role: "user" as const, content: turn.text, files: turn.files }];
+    const seen = pictures(turns);
+    const files = !!this.o.takes?.includes("video"); // only OpenRouter takes more than pictures
+    const asIs = (f: ChatFile) => files && (f.mime === "application/pdf" || f.kind === "video") && readable(f);
     const messages = [
       { role: "system", content: turn.system },
-      ...(this.o.stateful ? [] : turn.history),
-      { role: "user", content: turn.text },
+      ...turns.map((m) => {
+        const parts = (m.files ?? []).flatMap((f): object[] => {
+          if (seen.has(f)) return [{ type: "image_url", image_url: { url: dataUrl(f) } }];
+          if (!asIs(f)) return [];
+          return [f.kind === "video" ? { type: "video_url", video_url: { url: dataUrl(f) } } : { type: "file", file: { filename: f.name, file_data: dataUrl(f) } }];
+        });
+        const text = textWithFiles(m, (f) => seen.has(f) || asIs(f));
+        return { role: m.role, content: parts.length ? [{ type: "text", text }, ...parts] : text };
+      }),
     ];
     const signal = turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 120_000);
-    const res = await (this.o.fetchImpl ?? fetch)(`${this.o.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    // fetch gives up after 5 minutes without an answer, whatever the time limit says.
+    const post = this.o.fetchImpl ?? ((this.o.timeoutMs ?? 0) > 300_000 ? patientFetch : fetch);
+    const res = await post(`${this.o.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       signal,
       headers: {
@@ -57,6 +78,8 @@ export class OpenAICompatAdapter implements Adapter {
         ...this.o.headers,
       },
       body: JSON.stringify({ model: this.o.model, messages, ...(this.o.extra?.(turn) ?? {}) }),
+    }).catch((e: Error) => {
+      throw e.name === "TimeoutError" ? new Error(`${this.name} took too long, so I stopped waiting`) : e;
     });
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
@@ -70,11 +93,35 @@ export class OpenAICompatAdapter implements Adapter {
   }
 }
 
+/** Like fetch for a POST with a text body, but waits as long as `signal` allows. */
+export const patientFetch = ((input: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}) =>
+  new Promise<Response>((resolve, reject) => {
+    const url = new URL(input);
+    const req = (url.protocol === "https:" ? https : http).request(url, { method: init.method ?? "GET", headers: { ...init.headers, "content-length": Buffer.byteLength(init.body ?? "") } }, (res) => {
+      const parts: Buffer[] = [];
+      res.on("data", (d: Buffer) => parts.push(d));
+      res.on("error", reject);
+      res.on("end", () => resolve(new Response(Buffer.concat(parts), { status: res.statusCode ?? 502 })));
+    });
+    const stop = () => {
+      reject(init.signal!.reason);
+      req.destroy();
+    };
+    if (init.signal?.aborted) return stop();
+    init.signal?.addEventListener("abort", stop, { once: true });
+    req.on("close", () => init.signal?.removeEventListener("abort", stop));
+    req.on("error", reject);
+    // Routers forget a connection that stays quiet for minutes.
+    req.on("socket", (s) => s.setKeepAlive(true, 30_000));
+    req.end(init.body);
+  })) as unknown as typeof fetch;
+
 export function openRouter(o: { apiKey?: string; model?: string; fetchImpl?: typeof fetch } = {}) {
   return new OpenAICompatAdapter({
     id: "openrouter",
     kind: "openrouter",
     name: "OpenRouter",
+    takes: ["image", "video", "file"],
     baseUrl: "https://openrouter.ai/api/v1",
     apiKey: o.apiKey ?? process.env.OPENROUTER_API_KEY,
     model: o.model ?? process.env.OPENROUTER_MODEL ?? "openrouter/auto",
@@ -88,11 +135,19 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
     id: "grok",
     kind: "grok",
     name: "Grok (API key)",
+    takes: ["image", "file"],
     baseUrl: process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
     apiKey: o.apiKey ?? process.env.XAI_API_KEY,
     model: o.model ?? process.env.XAI_MODEL ?? "grok-4.7",
     fetchImpl: o.fetchImpl,
   });
+}
+
+/** Where the person's OpenClaw is, if they set one up. */
+export function openClawGateway(o: { url?: string; token?: string } = {}): { url: string; token?: string } | undefined {
+  const url = o.url ?? process.env.OPENCLAW_GATEWAY_URL;
+  const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
+  return url || token ? { url: (url ?? "http://127.0.0.1:18789").replace(/\/$/, ""), token } : undefined;
 }
 
 /**
@@ -124,9 +179,11 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       apiKey: token,
       model: "openclaw/default",
       stateful: true,
+      takes: ["image", "file"],
       extra: (turn) => ({ model: `openclaw/${agent()}`, user: `opencoms:${turn.thread}` }),
       fetchImpl: o.fetchImpl,
-      timeoutMs: 600_000,
+      // A task answers only when it's done. The usual web server in front of OpenClaw waits an hour at most.
+      timeoutMs: 59 * 60_000,
     });
   const a: Adapter = make(() => main ?? "default", "openclaw", (main && o.names?.[main]) || "OpenClaw");
   a.primary = true;
@@ -182,6 +239,7 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       if (!known.has(id)) known.set(id, make(() => id, `openclaw:${id}`, nameOf(id) ?? capitalized(id)));
       return known.get(id)!;
     });
+  a.member = (id) => (id === main ? a : known.get(id));
   return a;
 }
 

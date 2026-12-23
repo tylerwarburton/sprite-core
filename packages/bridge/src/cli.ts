@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
-import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
+import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { SetupHost } from "./setup.js";
 import { VoiceHost } from "./voice.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
-import { configDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
+import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, lanAddresses, newCode, type PairCode } from "./pairing.js";
@@ -296,7 +297,7 @@ async function start(cfg: BridgeConfig) {
   const pairing = cfg.pairing;
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
-  const every = allAdapters(cfg.agents, workDir());
+  const every = allAdapters(cfg.agents, workDir(), filesDir());
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     const adapters = await linkedAdapters(every, loadConfig().accounts);
@@ -321,6 +322,16 @@ async function start(cfg: BridgeConfig) {
     log,
   });
   const voice = new VoiceHost({ allowed: () => secure && !!loadConfig().pairing?.verified, openclaw: cfg.agents?.openclaw });
+  const claw = openClawGateway(cfg.agents?.openclaw);
+  const approvals = claw && secure ? new OpenClawApprovals({
+    ...claw,
+    key: () => loadConfig().openclawKey,
+    saveKey: (key) => void updateConfig((c) => (c.openclawKey = key)),
+    allowed: () => !!loadConfig().pairing?.verified,
+    agent: (id) => every.find((a) => a.member)?.member?.(id),
+    version: BRIDGE_VERSION,
+    log,
+  }) : undefined;
   const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
@@ -332,6 +343,8 @@ async function start(cfg: BridgeConfig) {
     log,
     setup,
     voice,
+    approvals,
+    filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });

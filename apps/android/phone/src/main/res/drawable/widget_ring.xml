@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- White, so the widget can tint it in the AI's colour. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:innerRadiusRatio="2.2" android:shape="ring" android:thicknessRatio="36" android:useLevel="false">
+    <size android:width="100dp" android:height="100dp" />
+    <solid android:color="#FFFFFFFF" />
+</shape>

@@ -76,10 +76,10 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 
 | type | direction | body |
 |---|---|---|
-| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?}]`. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
-| `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, replyTo?}`. Watch transcribes on device by default; audio optional. |
+| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?, takes?}]`. `takes` lists the attachment kinds an agent understands; without it the phone offers none. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
+| `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, attachments?, shows?, replyTo?}`. Watch transcribes on device by default; audio optional. |
 | `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?}` |
-| `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind:"image"|"link"|"card", ...}], summary}` . `summary` ≤ 120 chars for the notification and watch. |
+| `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind: "image"|"video"|"audio"|"file"|"link"|"card", id?, name?, mime?, size?, width?, height?, durationMs?, thumb?, url?, title?, text?}], summary}`. `summary` is plain text, never empty, ≤ 120 chars, for the notification and watch. |
 | `msg.agent.part` | bridge → device | `{replyTo, seq, text, emotion?}`. A piece of a reply, sent while the agent is still writing. |
 | `ask` | bridge/mcp → device | `{questionId, text, options?: string[], allowFreeText: bool, expiresAt, default}` |
 | `answer` | device → bridge/mcp | `{questionId, choice? , text?}` |
@@ -90,6 +90,11 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 | `setup.state` | bridge → phone | `{session, control, computer?, vendors: [{id, state, detail?, usage?}], job?, update?: {state, version?, note?}}`. Sent as an answer and whenever something changes. |
 | `voice.get` | phone → bridge | `{listen?, speak?, voices?}`: how many speech passes, and whether to send the voice list |
 | `voice.state` | bridge → phone | `{ref, available, listen?: string[], speak?: string[], expiresIn?, voices?: [{id, name}], note?}` |
+| `approvals.get` | phone → bridge | `{}` → returns `approvals.state` |
+| `approvals.do` | phone → bridge, watch → phone | `{session, action: "on"|"off"|"allow"|"deny", id?, seen?}` |
+| `approvals.state` | bridge → phone → watch | `{session, access: "unavailable"|"off"|"connecting"|"waiting"|"on", request?, items: [{id, seen, agent?, agentName, title, summary, to?, toCount?, text?, expiresAt, canAllow, state}]}`. Sent as an answer and whenever something changes. |
+| `file.get` | receiver → whoever offered the file | `{id, part}` |
+| `file.part` | back | `{id, part, parts, b64}` or `{id, part, error}` |
 | `about` | phone ↔ watch | `{version, build?}`. The phone sends its own, the watch answers with its own. |
 | `unsupported` | whoever got the message → sender | `{type, ref?}`: "I'm too old for that message." |
 | other `pair.*` | setup | see §6 |
@@ -97,11 +102,14 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 Rules
 - Every `msg.user` gets a `status: received` within 1 s or the device shows "agent offline" and keeps it queued.
 - `msg.agent.part` is optional and only makes a reply feel faster. `seq` counts 0, 1, 2... per `replyTo`, and `text` is whole sentences without markers. The complete `msg.agent` always follows and replaces the parts, so a device may ignore parts, must drop any that arrive after the final, and does not speak again what it already spoke. No push notification is sent for parts.
+- The watch never asks for files. After a `msg.agent` with pictures the phone sends it a small JPEG of each (450 px, 60 KB at most, one message holds about 100 KB) as `file.part` with `part: 0, parts: 1`, and the watch opens every other kind of file on the phone.
 - `setup.*` lets the phone run setup on the paired computer. The request names an action and a vendor from fixed lists and nothing else: the bridge maps them to commands it ships with, and must never run text that arrived in a message.
 - The bridge honours `setup.do` only when all of these hold: the pairing is encrypted and its `pair.accept` proof checked out, the body is `x1`, `from` is `phone`, and `session` is the bridge's current one (random per start, so a stored or replayed request does nothing). A pairing without a checked proof gets `control: "rescan"` and nothing runs.
 - `link` never installs software on its own. If the vendor's CLI is missing, the job stops at `confirm_install` with the exact command, and continues only on a second `link` with `install: true`. Only one job runs at a time.
 - `unlink` makes OpenComs stop using that account. It deletes sign-ins OpenComs made itself (ChatGPT) and leaves the person's own CLI sign-ins alone.
 - `update` asks the bridge to update itself now. It carries no version, address or command: the bridge finds the newest release and verifies it itself. The same checks as for `link` apply, and it waits for a running job. The bridge sends `setup.state` with `update.state: "updating"` before it restarts. A bridge that can't update itself leaves `update` out, and the phone then offers none.
+- `approvals.*` lets the person allow or deny what an agent wants to do (OpenClaw). It's off until they turn it on, and OpenClaw must accept the computer as well. The same checks as for `setup.do` apply; the watch answers through the phone.
+- An answer names the request and repeats its `seen`, which stands for exactly what was shown. The bridge refuses it if the request changed, was answered, or ran out. A request whose text or recipients can't all be shown has `canAllow: false`. No answer means no. The device shows who it goes to and the full `text` before Allow can be pressed, and when `canAllow` is false offers only Deny.
 - Versions that don't match must be visible, never silent. A message type a device or bridge doesn't know gets one `unsupported` back (none for `unsupported` itself). A watch that doesn't answer `about` is too old, and so is a bridge that answers other messages but not `setup.get`.
 - A newer version may add message types and optional fields, and must keep understanding everything older ones send.
 - `usage` carries only what the vendor's own tool reports (`{at, limits: [{name, state?, usedPercent?, used?, total?, resetsAt?}]}`). When a vendor reports nothing it is left out, and the phone says so instead of estimating.
@@ -109,7 +117,10 @@ Rules
 - `voice.*` lets the phone use a speech service whose key stays on a computer or server. The bridge answers with single-use passes that expire within minutes, never with the key, and the phone then talks to the service itself. It answers only the phone, only when the pairing is encrypted, and only a limited number of times a minute, because passes spend the owner's credit. The request can't name a service, address or model.
 - Emotion markers `<<<state>>>` / `<<<state-N>>>` in agent text are parsed by the bridge into `segments`; devices never see raw markers.
 - Audio for agent replies is generated by the phone (on-device TTS, free) unless the character specifies a cloud voice and the user has enabled one; then the bridge attaches it.
-- Size limit per envelope 256 KB; larger audio/images go by `ref` (relay blob store, encrypted, 24 h TTL).
+- Size limit per envelope 256 KB. Files never travel inside a message: it names them in `attachments`, and the receiver fetches each by `id` with `file.get`, 128 KB at a time and only a few pieces at once. The pieces are ordinary encrypted envelopes, so the relay needs no file storage and can't read them. At most 10 files a message, 25 MB each.
+- `file.get` works only for an `id` the other side offered. It can't name a path, and a received `name` is a label, never a path.
+- `shows` says what the device can show in the reply: `markdown` and attachment kinds. Only then is `msg.agent.text` markdown, with its line breaks. `segments` is what's read aloud: the plain opening, up to the first heading, list, table, code block or picture.
+- Pictures on the web arrive as links the person can tap. A device never loads one by itself, because an address can carry private text away.
 
 ## 4. Integrations (many paths, side by side)
 

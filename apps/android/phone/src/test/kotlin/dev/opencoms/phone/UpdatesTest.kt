@@ -32,12 +32,15 @@ class UpdatesTest {
     }
 
     @Test fun saysWhenTheWatchDoesNotMatch() {
-        fun s(v: WatchVersion, link: WatchLink = WatchLink.CONNECTED) = watchStatus(link, v, "0.1.120", 120)?.state
+        fun s(v: WatchVersion, link: WatchLink = WatchLink.NEARBY) = watchStatus(Watch("w", "Watch", link, v), "0.1.120", 120).state
         assertEquals(PartState.UPDATE, s(WatchVersion.TooOld))
         assertEquals(PartState.UPDATE, s(WatchVersion.Is(AboutBody("0.1.97", 97))))
         assertEquals(PartState.GOOD, s(WatchVersion.Is(AboutBody("0.1.120", 120))))
         assertEquals(PartState.PROBLEM, s(WatchVersion.Is(AboutBody("0.1.121", 121))))
-        assertNull(s(WatchVersion.Asking, WatchLink.NONE))
+        assertEquals(PartState.UNKNOWN, s(WatchVersion.Asking, WatchLink.NO_APP))
+        // Silence far away doesn't make it an old version.
+        assertEquals(PartState.UPDATE, s(WatchVersion.NoAnswer))
+        assertEquals(PartState.UNKNOWN, s(WatchVersion.NoAnswer, WatchLink.SILENT))
     }
 
     @Test fun saysHowTheComputerIsDoing() {

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Puts the widget on the Galaxy Z Flip's cover screen. https://developer.samsung.com/codelab/galaxy-z/widget-flex-window.html -->
+<samsung-appwidget-provider display="sub_screen" />

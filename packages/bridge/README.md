@@ -94,8 +94,22 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 | Grok (API key) | `grok` | API key | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) |
 | Echo | `echo` | | nothing; replies with what you said. For testing pairing. |
 
+### Allow or deny OpenClaw requests from the phone
+
+Off by default. Turning on "Approve from this phone" (Settings > OpenClaw in the phone app) makes the bridge join the gateway as its own device with one permission, `operator.approvals`. That covers every plugin approval on that OpenClaw. OpenClaw must accept the device once: `openclaw devices approve <request id>`, with the id the phone shows. Its key is `openclawKey` in `~/.opencoms/config.json`, and turning the switch off deletes it. To remove the device from OpenClaw too, use `openclaw devices`.
+
+Other places that show approvals, such as Telegram, keep working. The first answer counts, and no answer in time means no.
+
 `agents.list.result` tells the phone each agent's `vendor` and `auth`
 (`subscription`, `api-key` or `local`).
+
+**Pictures and files.** Claude, ChatGPT, OpenClaw, OpenRouter and Grok (API key)
+take pictures, PDFs and text files from the phone where their service does
+(OpenClaw and Grok: pictures and text; OpenRouter: videos too, if the model can).
+Claude can also send any file from this computer, by writing `![name](path)`.
+Files go through the relay encrypted, in pieces, up to 25 MB each. They are kept
+in `~/.opencoms/files` and deleted after a week. When the phone shows markdown,
+agents are told so; only the opening of a reply is read aloud.
 
 CLI agents run in `~/.opencoms/workspace`. Every agent gets the watch style
 prompt (short, conclusion first, `<<<emotion>>>` markers), plus the character's

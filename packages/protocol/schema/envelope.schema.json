@@ -62,6 +62,11 @@
         "setup.state",
         "voice.get",
         "voice.state",
+        "approvals.get",
+        "approvals.do",
+        "approvals.state",
+        "file.get",
+        "file.part",
         "about",
         "unsupported"
       ]
@@ -344,6 +349,38 @@
             "if": {
               "properties": {
                 "type": {
+                  "const": "file.get"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/FileGet"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "file.part"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/FilePart"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
                   "const": "about"
                 }
               }
@@ -368,6 +405,38 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/Unsupported"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "approvals.do"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ApprovalsDo"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "approvals.state"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ApprovalsState"
                 }
               }
             }
@@ -465,6 +534,20 @@
         },
         "replyTo": {
           "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "minItems": 1
+        },
+        "shows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "anyOf": [
@@ -476,6 +559,11 @@
         {
           "required": [
             "audio"
+          ]
+        },
+        {
+          "required": [
+            "attachments"
           ]
         }
       ]
@@ -533,9 +621,45 @@
         "kind": {
           "enum": [
             "image",
+            "video",
+            "audio",
+            "file",
             "link",
             "card"
           ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 26214400
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "thumb": {
+          "type": "string",
+          "maxLength": 16384
         },
         "url": {
           "type": "string"
@@ -546,12 +670,43 @@
         "text": {
           "type": "string"
         },
-        "mime": {
-          "type": "string"
-        },
         "ref": {
           "type": "string"
         }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file"
+            ]
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": [
+              "id",
+              "name",
+              "mime",
+              "size"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          },
+          {
+            "required": [
+              "ref"
+            ]
+          }
+        ]
       }
     },
     "MsgAgent": {
@@ -573,6 +728,7 @@
         },
         "attachments": {
           "type": "array",
+          "maxItems": 10,
           "items": {
             "$ref": "#/$defs/Attachment"
           }
@@ -729,6 +885,12 @@
               },
               "primary": {
                 "type": "boolean"
+              },
+              "takes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1115,6 +1277,67 @@
         }
       }
     },
+    "FileGet": {
+      "type": "object",
+      "required": [
+        "id",
+        "part"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 199
+        }
+      }
+    },
+    "FilePart": {
+      "type": "object",
+      "required": [
+        "id",
+        "part"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 199
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "b64": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "parts",
+            "b64"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    },
     "About": {
       "type": "object",
       "required": [
@@ -1146,6 +1369,171 @@
         "ref": {
           "type": "string",
           "maxLength": 64
+        }
+      }
+    },
+    "ApprovalsDo": {
+      "type": "object",
+      "required": [
+        "session",
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "action": {
+          "enum": [
+            "on",
+            "off",
+            "allow",
+            "deny"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "seen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "seen"
+            ]
+          },
+          "else": {
+            "properties": {
+              "id": false,
+              "seen": false
+            }
+          }
+        }
+      ]
+    },
+    "ApprovalsState": {
+      "type": "object",
+      "required": [
+        "session",
+        "access",
+        "items"
+      ],
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "access": {
+          "enum": [
+            "unavailable",
+            "off",
+            "connecting",
+            "waiting",
+            "on"
+          ]
+        },
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "seen",
+              "agentName",
+              "title",
+              "summary",
+              "expiresAt",
+              "canAllow",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "seen": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "agent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "agentName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "toCount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "canAllow": {
+                "type": "boolean"
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "allowed",
+                  "denied",
+                  "expired",
+                  "cancelled"
+                ]
+              }
+            }
+          }
         }
       }
     }

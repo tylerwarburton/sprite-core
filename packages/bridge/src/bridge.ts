@@ -1,8 +1,11 @@
 import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, type StatusBody, type UserMsgBody } from "@opencoms/relay";
 import type { Adapter, ChatMsg } from "./adapters/types.js";
+import { FileBox, MAX_ATTACHMENTS, type ChatFile, type FilePart } from "./files.js";
+import { OpeningStream, richPrompt, toRichMsg } from "./rich.js";
 import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
+import type { OpenClawApprovals } from "./openclaw-approvals.js";
 import type { SetupHost } from "./setup.js";
 import type { VoiceHost } from "./voice.js";
 
@@ -26,12 +29,16 @@ export interface BridgeOptions {
   setup?: SetupHost;
   /** gets the phone passes for a speech service whose key lives elsewhere */
   voice?: VoiceHost;
+  /** lets a verified phone allow or deny what an agent wants to do */
+  approvals?: OpenClawApprovals;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
   historyTurns?: number;
   /** only waits for answers to its own questions, beside the bridge that runs the agents */
   answersOnly?: boolean;
+  /** where files that go with messages are kept; without it, messages are text only */
+  filesDir?: string;
   /** conversations from before an update */
   memory?: BridgeMemory;
 }
@@ -60,20 +67,25 @@ export class Bridge {
   private phoneSeen = 0;
   private joining?: { name: string; timer: NodeJS.Timeout };
   private groupsChecked = 0;
+  private files?: FileBox;
+  /** what the phone last said it can show; the current app shows all of it */
+  private shows = ["markdown", "image", "video", "audio", "file"];
 
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
     this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
     this.adapters = o.adapters;
+    if (o.filesDir) this.files = new FileBox(o.filesDir, { request: (id, part) => this.send("file.get", { id, part }) });
     this.claim = o.claim;
     if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
+    if (o.approvals) o.approvals.onChange = (state) => void (o.crypto.secure && o.crypto.ready ? this.send("approvals.state", state) : Promise.resolve()).catch(() => {});
   }
 
   /** Someone is waiting for an answer, on either side. */
   get busy() {
-    return this.answering > 0 || this.answerWaiters.size > 0 || !!this.o.setup?.busy;
+    return this.answering > 0 || this.answerWaiters.size > 0 || !!this.o.setup?.busy || !!this.o.approvals?.busy;
   }
 
   memory(): BridgeMemory {
@@ -83,7 +95,7 @@ export class Bridge {
   /** Messages the agent sends without being asked. */
   private listen(a: Adapter) {
     for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
-    a.onMessage = ({ thread, text }) => void this.send("msg.agent", toAgentMsg(text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
+    a.onMessage = ({ thread, text }) => void this.send("msg.agent", this.reply(a, text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }
 
   /** A new pairing code is on screen; the previous one no longer counts. */
@@ -126,23 +138,48 @@ export class Bridge {
   }
 
   start() {
+    this.files?.tidy();
     for (const a of this.adapters) a.warm?.(this.system(a));
+    this.o.approvals?.start();
     return this.link.connect();
   }
   stop() {
     this.link.close();
     clearTimeout(this.joining?.timer);
     this.o.setup?.stop();
+    this.o.approvals?.stop();
     for (const a of this.adapters) a.close?.();
   }
 
+  /** Lists, tables and files need somewhere to keep them and a phone that shows them. */
+  private get rich() {
+    return !!this.files && this.shows.includes("markdown");
+  }
+
   private system(a: Adapter) {
+    const style = this.rich ? richPrompt(this.shows, !!a.localFiles) : WATCH_STYLE_PROMPT;
     const extra = this.o.characterPrompt?.(a.characterId);
-    return extra ? `${WATCH_STYLE_PROMPT}\n\n${extra}` : WATCH_STYLE_PROMPT;
+    return extra ? `${style}\n\n${extra}` : style;
+  }
+
+  private reply(a: Adapter, raw: string, replyTo?: string) {
+    return this.rich ? toRichMsg(raw, { files: this.files!, local: a.localFiles, log: this.log }, replyTo) : toAgentMsg(raw, replyTo);
+  }
+
+  /** The files that came with a message, fetched from the phone. */
+  private async fetchFiles(a: Adapter, body: UserMsgBody | undefined): Promise<ChatFile[]> {
+    const list = Array.isArray(body?.attachments) ? body.attachments.slice(0, MAX_ATTACHMENTS) : [];
+    if (!list.length) return [];
+    if (!this.files || !a.takes?.length) throw new Error(`${a.name} can't take pictures or files here yet.`);
+    const no = list.find((x) => !a.takes!.includes(x.kind));
+    if (no) throw new Error(`${a.name} can't take ${no.name ?? "that"}.`);
+    const got: ChatFile[] = [];
+    for (const x of list) got.push(await this.files.receive(x));
+    return got;
   }
 
   agents(): AgentInfo[] {
-    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}) }));
+    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}), ...(this.files && a.takes?.length ? { takes: a.takes } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string } = {}) {
@@ -217,6 +254,20 @@ export class Bridge {
         await this.send("voice.state", state);
         return;
       }
+      case "approvals.get":
+      case "approvals.do": {
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const host = this.o.approvals;
+        await this.send("approvals.state", !host ? { session: "none", access: "unavailable", items: [] } : env.type === "approvals.do" ? await host.do(env.body) : host.state());
+        return;
+      }
+      case "file.get": {
+        const p = (await this.files?.part(env.body as { id?: unknown; part?: unknown })) ?? { ...(env.body as FilePart), error: "That file is gone." };
+        await this.send("file.part", p);
+        return;
+      }
+      case "file.part":
+        return this.files?.onPart(env.body as FilePart);
       case "agents.list":
         await this.send("agents.list.result", { agents: this.agents() });
         // Answer with what we know first; a second list follows only if something changed.
@@ -283,12 +334,14 @@ export class Bridge {
     const status = (s: StatusBody) => this.send("status", { ...s, ref: env.id }, { agent: agentId, thread }).catch(() => {});
     await status({ state: "received" }); // SPEC: within 1 s
     const adapter = this.adapters.find((a) => a.id === agentId);
-    const text = env.body?.text?.trim();
+    const text = env.body?.text?.trim() ?? "";
+    this.shows = Array.isArray(env.body?.shows) ? env.body.shows.map(String) : [];
     try {
       if (!adapter) throw new Error(`agent "${agentId}" isn't set up on this bridge`);
-      if (!text) throw new Error("voice-only messages need on-watch transcription; no text received");
+      const files = await this.fetchFiles(adapter, env.body);
+      if (!text && !files.length) throw new Error("voice-only messages need on-watch transcription; no text received");
       const hist = this.history.get(thread) ?? [];
-      const stream = new SentenceStream();
+      const stream = this.rich ? new OpeningStream() : new SentenceStream();
       let seq = 0;
       let firstText = 0;
       // One after the other, so parts arrive in order and never after the final reply.
@@ -303,7 +356,7 @@ export class Bridge {
         firstText ||= Date.now();
         sendParts(stream.push(delta));
       };
-      const reply = await adapter.send({ text, thread, history: hist.slice(), system: this.system(adapter), onText }, (s) => {
+      const reply = await adapter.send({ text, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter), onText }, (s) => {
         // The agent went off to use a tool: what it said so far is complete.
         if (s.state === "working") sendParts(stream.flush());
         void status(s);
@@ -311,8 +364,9 @@ export class Bridge {
       const finished = Date.now();
       // The last sentence only travels in the final message, which follows at once.
       await sending;
-      const msg = toAgentMsg(reply, env.id);
-      hist.push({ role: "user", content: text }, { role: "assistant", content: msg.text });
+      const msg = this.reply(adapter, reply, env.id);
+      const said = msg.text || msg.summary;
+      hist.push({ role: "user", content: text, ...(files.length ? { files } : {}) }, { role: "assistant", content: said });
       this.history.set(thread, hist.slice(-(this.o.historyTurns ?? 20) * 2));
       await this.send("msg.agent", msg, { agent: agentId, thread });
       await status({ state: "done" });

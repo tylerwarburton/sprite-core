@@ -1,0 +1,105 @@
+package dev.opencoms.phone
+
+import dev.opencoms.protocol.AboutBody
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class WatchesTest {
+    private var list = listOf<SeenWatch>()
+    private val asked = mutableListOf<String>()
+    private var look: suspend () -> List<SeenWatch> = { list }
+    private val is7 = WatchVersion.Is(AboutBody("0.1.130", 130))
+    private val is8 = WatchVersion.Is(AboutBody("0.1.140", 140))
+
+    private fun seen(id: String, nearby: Boolean = true, hasApp: Boolean = true) = SeenWatch(id, id, nearby, hasApp)
+    private fun TestScope.watches() = Watches(backgroundScope, { look() }, { asked += it }, { currentTime })
+    private fun Watches.links() = all.value?.associate { it.id to it.link }
+    private fun TestScope.after(ms: Long) { advanceTimeBy(ms); runCurrent() }
+
+    @Test fun aWatchFarAwayCountsOnlyOnceItAnswers() = runTest {
+        val w = watches()
+        list = listOf(seen("w7", nearby = false))
+        w.open(); runCurrent()
+        assertEquals(mapOf("w7" to WatchLink.CHECKING), w.links())
+        w.onAnswer("w7", is7)
+        assertEquals(mapOf("w7" to WatchLink.ONLINE), w.links())
+        // still listed, but it no longer answers
+        after(Watches.ASK_MS + Watches.ANSWER_MS + Watches.LOOK_MS)
+        assertEquals(mapOf("w7" to WatchLink.SILENT), w.links())
+        w.onAnswer("w7", is7)
+        assertEquals(mapOf("w7" to WatchLink.ONLINE), w.links())
+    }
+
+    @Test fun walkingAwayIsNoticedWithTheAppOpen() = runTest {
+        val w = watches()
+        list = listOf(seen("w7"))
+        w.open(); runCurrent(); w.onAnswer("w7", is7)
+        assertEquals(mapOf("w7" to WatchLink.NEARBY), w.links())
+        list = listOf(seen("w7", nearby = false)); after(Watches.LOOK_MS)
+        assertEquals(mapOf("w7" to WatchLink.CHECKING), w.links())
+        assertEquals(listOf("w7", "w7"), asked)
+        list = emptyList(); after(Watches.LOOK_MS)
+        assertEquals(emptyMap<String, WatchLink>(), w.links())
+    }
+
+    @Test fun nothingIsKeptOnceTheAppCloses() = runTest {
+        val w = watches()
+        list = listOf(seen("w7"))
+        w.open(); runCurrent(); w.onAnswer("w7", is7)
+        w.close()
+        assertNull(w.links())
+        // a look that was still running, and a late answer
+        val slow = CompletableDeferred<List<SeenWatch>>()
+        look = { slow.await() }
+        w.open(); runCurrent(); w.close()
+        slow.complete(list); runCurrent()
+        w.onAnswer("w7", is7)
+        assertNull(w.links())
+    }
+
+    @Test fun eachWatchKeepsItsOwnVersion() = runTest {
+        val w = watches()
+        list = listOf(seen("w7", nearby = false), seen("w8"), seen("new", hasApp = false))
+        w.open(); runCurrent()
+        assertEquals(listOf("w7", "w8"), asked)
+        w.onAnswer("w7", is7); w.onAnswer("w8", is8)
+        assertEquals(listOf("w8" to is8, "w7" to is7, "new" to WatchVersion.Asking), w.all.value!!.map { it.id to it.version })
+        assertEquals(WatchLink.NO_APP, w.links()!!["new"])
+        assertEquals("Connected nearby", watchLabel(w.all.value))
+    }
+
+    @Test fun oneSilentWatchDoesNotHideTheOther() = runTest {
+        val w = watches()
+        list = listOf(seen("w7"), seen("w8"))
+        w.open(); runCurrent()
+        w.onAnswer("w8", is8)
+        after(Watches.ANSWER_MS)
+        assertEquals(mapOf("w7" to WatchVersion.NoAnswer, "w8" to is8), w.all.value!!.associate { it.id to it.version })
+    }
+
+    @Test fun asksAgainWhenTold() = runTest {
+        val w = watches()
+        list = listOf(seen("w7"))
+        w.open(); runCurrent(); w.onAnswer("w7", is7)
+        after(Watches.ASK_MS * 3)
+        assertEquals(1, asked.size) // nearby is certain enough
+        w.askAgain(); after(Watches.LOOK_MS)
+        assertEquals(2, asked.size)
+        assertEquals(is7, w.all.value!!.single().version)
+    }
+
+    @Test fun unaskedMessagesGoToTheWatchAround() {
+        assertEquals(listOf("w8"), Watches.audience(listOf(seen("w7", nearby = false), seen("w8"))))
+        assertEquals(listOf("w7", "w8"), Watches.audience(listOf(seen("w7", nearby = false), seen("w8", nearby = false))))
+        assertEquals(emptyList<String>(), Watches.audience(emptyList()))
+    }
+}

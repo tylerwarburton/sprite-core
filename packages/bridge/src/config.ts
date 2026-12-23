@@ -27,6 +27,8 @@ export interface BridgeConfig {
   defaultAgent?: string;
   /** AI accounts the person linked ("on") or told OpenComs not to use ("off") */
   accounts?: Record<string, "on" | "off">;
+  /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
+  openclawKey?: string;
 }
 
 export const configDir = () => process.env.OPENCOMS_HOME ?? join(homedir(), ".opencoms");
@@ -49,6 +51,13 @@ export function updateConfig(change: (c: BridgeConfig) => void): BridgeConfig {
   change(c);
   saveConfig(c);
   return c;
+}
+
+/** Pictures and files that go with messages (files.ts). Only this user can look inside. */
+export function filesDir() {
+  const d = join(configDir(), "files");
+  mkdirSync(d, { recursive: true, mode: 0o700 });
+  return d;
 }
 
 export function workDir() {

@@ -1,0 +1,12 @@
+<resources>
+    <string name="widget_description">Swipe through your AIs. The latest reply comes first, and a tap lets you answer.</string>
+    <string name="widget_idle">Tap to talk</string>
+    <string name="widget_thinking">Thinking…</string>
+    <string name="widget_talking">Talking</string>
+    <string name="widget_new">New</string>
+    <string name="widget_setup">Tap to set up</string>
+    <plurals name="widget_inbox">
+        <item quantity="one">%d new message</item>
+        <item quantity="other">%d new messages</item>
+    </plurals>
+</resources>

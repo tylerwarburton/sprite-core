@@ -1,6 +1,11 @@
 package dev.opencoms.phone
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -15,7 +20,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Approval
+import dev.opencoms.protocol.ApprovalsStateBody
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
@@ -23,6 +33,7 @@ import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,10 +57,14 @@ class ScreenshotTest {
 
     @Before fun freeze() { rule.mainClock.autoAdvance = false }
 
+    private fun watches(vararg all: Watch) = force(hub.watches, "_all", all.toList())
+    private fun watch(link: WatchLink = WatchLink.NEARBY, version: String = versionLabel, build: Int = BuildConfig.BUILD, name: String = "Galaxy Watch7") =
+        Watch(name, name, link, WatchVersion.Is(AboutBody(version, build)))
+
     private fun paired() {
         force(hub.relay, "_state", RelayState.ONLINE)
         force(hub, "_onboarded", true)
-        force(hub, "_watch", WatchLink.CONNECTED)
+        watches(watch())
         force(hub, "_agents", listOf(
             AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"),
             AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
@@ -73,7 +88,7 @@ class ScreenshotTest {
     private fun chatting() {
         paired()
         val r = Emotions.reply("<<<happy>>> You have two things left today: a dentist visit at 3, and dinner with Sam at 7.")
-        force(hub, "_items", listOf(
+        force(hub.inbox, "_chats", listOf(
             ChatItem("a", "pc:claude", true, "What's left on my calendar today?", "watch"),
             ChatItem("b", "pc:claude", false, r.text, "computer", reply = r),
             ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),
@@ -135,6 +150,50 @@ class ScreenshotTest {
         rule.onNodeWithText("Use my ChatGPT plan").assertExists()
     }
 
+    private fun claws() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
+            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw:ronnie", true, "openclaw", "local"),
+        ))
+    }
+    private fun request(text: String, to: Int = 1) = Approval(
+        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
+    )
+    private fun asks(a: Approval?, access: String = "on") { hub.approvals.onState(ApprovalsStateBody("a_1", access, if (access == "waiting") "7f3a-req" else null, listOfNotNull(a))); settle() }
+
+    @Test fun approveFromPhone() {
+        claws(); show(); asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("30-approval-banner")
+        tap("Ronnie"); shot("31-approval-card")
+        rule.onNodeWithText("To: sam@example.com").assertExists()
+        rule.onNodeWithText("Email about Saturday's drive").assertExists()
+        rule.onNodeWithText("Allow").assertIsEnabled()
+        // A long one can't be allowed until its end has been on screen.
+        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." })); shot("32-approval-long-card")
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        tap("Read all"); shot("33-approval-page")
+        rule.onNodeWithText("Allow").assertIsNotEnabled()
+        // performScrollTo never returns while the test holds the clock.
+        repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
+        shot("34-approval-page-end")
+        rule.onNodeWithText("Allow").assertIsEnabled()
+        asks(request("Hi all", to = 12)); rule.onNodeWithText("Can't show all of it").assertExists()
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        asks(request("Hi Sam").copy(state = "expired")); shot("35-approval-expired")
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        hub.approvals.clear()
+    }
+
+    @Test fun approvalSwitch() {
+        claws(); show(); computer(); press("Settings"); tap("OpenClaw")
+        rule.onNodeWithText("Approve from this phone").assertDoesNotExist()
+        asks(null, "off"); shot("36-approval-switch-off")
+        rule.onNodeWithText("Approve from this phone").assertExists()
+        asks(null, "waiting"); shot("37-approval-switch-waiting")
+        rule.onNodeWithText("openclaw devices approve 7f3a-req").assertExists()
+        hub.approvals.clear()
+    }
+
     /** Settings, an AI's own page and the details must say the same about the computer. */
     @Test fun everyScreenAgreesOnTheComputer() {
         paired()
@@ -178,9 +237,30 @@ class ScreenshotTest {
         press("Back"); rule.onNodeWithText("Connection details").assertExists()
     }
 
+    /** Two watches each show their own connection and version. */
+    // Tall, so all of Settings fits: scrolling to a row never ends while the clock is held.
+    @Config(qualifiers = "w411dp-h1400dp-xhdpi")
+    @Test fun twoWatches() {
+        paired()
+        watches(watch(name = "Galaxy Watch8 Classic"), watch(WatchLink.ONLINE, "0.0.9", 0))
+        show(); press("Settings"); shot("31-settings-two-watches")
+        rule.onNodeWithText("Connected nearby").assertExists()
+        rule.onNodeWithText("Connected over the internet").assertExists()
+        tap("Updates"); shot("32-updates-two-watches")
+        rule.onNodeWithText("Version 0.0.9").assertExists()
+        press("Back"); tap("Galaxy Watch7"); shot("33-two-watches")
+        rule.onNodeWithText("Watch connected").assertExists()
+        watches(watch(WatchLink.ONLINE)); settle(); shot("34-watch-online")
+        rule.onNodeWithText("It isn't near this phone.", substring = true).assertExists()
+        watches(watch(WatchLink.SILENT)); settle(); shot("35-watch-silent")
+        rule.onNodeWithText("Watch connected").assertDoesNotExist()
+        watches(); settle()
+        rule.onNodeWithText("Connect your watch").assertExists()
+    }
+
     @Test fun updates() {
         paired(); show()
-        force(hub, "_watchVersion", WatchVersion.Is(AboutBody("0.0.9", 0)))
+        watches(watch(version = "0.0.9", build = 0))
         val file = AppFile("https://x", "", 1)
         force(hub.updates, "_release", AppRelease("9.9.9", 1_000_000, file, file))
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.2", "DESKTOP-1", update = SetupUpdate("waiting", "0.1.3")))
@@ -195,7 +275,7 @@ class ScreenshotTest {
         // everything newest: nothing to press
         force(hub.updates, "_install", Install.Idle)
         force(hub.updates, "_release", null)
-        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.BUILD)))
+        watches(watch())
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.3", "DESKTOP-1", update = SetupUpdate("current")))
         settle(); shot("24-up-to-date")
         rule.onNodeWithText("Update phone").assertDoesNotExist()
@@ -211,7 +291,7 @@ class ScreenshotTest {
         shot("7-home")
         press("Settings"); shot("9-settings")
         rule.onNodeWithText("Version $versionLabel").assertExists()
-        tap("Watch"); force(hub, "_watch", WatchLink.CONNECTED); settle(); shot("10-watch")
+        tap("Watch"); shot("10-watch")
         press("Back"); rule.onNodeWithText("Run setup again").assertExists()
         tap("Claude"); shot("11-connected")
     }
@@ -220,6 +300,92 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    private var next = 0
+    private fun attachment(kind: String, name: String, mime: String, w: Int? = null, h: Int? = null, write: (java.io.File) -> Unit): Attachment {
+        val id = "01JFAAAAAAAAAAAAAAAAAAAAG" + next++
+        val f = hub.files.shelf.place(id, name).also(write)
+        hub.files.shelf.offered(id)
+        for (side in listOf(TILE_PX, FULL_PX)) if (kind == "image") assertTrue(name, Pictures.load(f, side) != null)
+        return Attachment(kind, id = id, name = name, mime = mime, size = f.length(), width = w, height = h)
+    }
+
+    /** Hills at sunset. */
+    private fun scenery(name: String, w: Int, h: Int, sky: Int) = attachment("image", name, "image/jpeg", w, h) { f ->
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(sky)
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(w * 0.7f, h * 0.45f, h * 0.12f, p)
+        p.color = 0xFF3F5E5A.toInt(); c.drawCircle(w * 0.2f, h * 1.25f, h * 0.7f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(w * 0.85f, h * 1.4f, h * 0.75f, p)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    }
+
+    private fun takingFiles() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription", takes = listOf("image", "file")),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
+        ))
+    }
+
+    private fun answer(md: String, vararg files: Attachment, id: String) = ChatItem(
+        id, "pc:claude", false, md, "computer", attachments = files.toList(),
+        reply = MsgAgentBody(md, listOf(Segment("Here you go.")), summary = "Here you go."),
+    )
+
+    @Test fun picturesAndFiles() {
+        takingFiles()
+        val plan = "# Watering plan\n\n- **Fern**: twice a week\n- **Cactus**: once a month\n\n> Less in winter."
+        val doc = attachment("file", "watering-plan.md", "text/markdown") { it.writeText(plan) }
+        val far = Attachment("file", id = "01JFAAAAAAAAAAAAAAAAAAAAGZ", name = "a-year-of-photos.zip", mime = "application/zip", size = 21L * 1024 * 1024)
+        force(hub.inbox, "_chats", listOf(
+            ChatItem("a", "pc:claude", true, "Where is this?", "phone", attachments = listOf(scenery("hills.jpg", 1200, 800, 0xFFE58F65.toInt()))),
+            answer("Here are two like it.", scenery("one.jpg", 800, 800, 0xFF7FA6C9.toInt()), scenery("two.jpg", 800, 800, 0xFFB79AC8.toInt()), doc, far, id = "b"),
+        ))
+        show(); shot("40-pictures")
+        press("Add picture or file"); shot("41-add")
+        rule.onNodeWithText("Camera").assertExists()
+        press("Add picture or file")
+        force(hub.files, "_drafts", mapOf("pc:claude" to listOf(Draft("d1", listOf(scenery("three.jpg", 800, 600, 0xFFD9A0A0.toInt()))), Draft("d2", listOf(doc)), Draft("d3"))))
+        settle(); shot("42-picked")
+        press("Remove three.jpg")
+        assertTrue(hub.files.drafts.value.getValue("pc:claude").map { it.key } == listOf("d2", "d3"))
+        press("hills.jpg"); shot("43-picture-open")
+        press("Close")
+        rule.onNodeWithText("Where is this?").assertExists()
+        tap("watering-plan.md"); shot("44-document-open")
+        rule.onNodeWithText("Watering plan").assertExists()
+        press("Close")
+        // an AI that takes only text has no button for files
+        tap("ChatGPT")
+        rule.onNodeWithContentDescription("Add picture or file").assertDoesNotExist()
+    }
+
+    @Test fun formattedAnswer() {
+        takingFiles()
+        force(hub.inbox, "_chats", listOf(
+            answer("## Two good ones\nBoth are **under $300** and [well reviewed](https://example.com).\n\n| Model | Price | Battery |\n|---|---|---|\n| Pixel Buds | $229 | 11 h |\n| Galaxy Buds | $249 | 7 h |\n\n1. Try them on\n2. Keep the *receipt*\n\n```\nnpx opencoms\n```", id = "b"),
+        ))
+        show(); shot("45-formatted")
+        rule.onNodeWithText("Two good ones").assertExists()
+        rule.onAllNodesWithText("**", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun inbox() {
+        paired()
+        show(); press("Inbox"); rule.onNodeWithText("No messages").assertExists(); shot("31-inbox-empty")
+        press("Back")
+        hub.inbox.add(ChatItem("a", "pc:claude", false, "Here's the short version of that article.", "computer"))
+        hub.inbox.add(ChatItem("b", "pc:chatgpt", false, "I found three. The 2019 is the best deal.", "computer"), unread = true)
+        settle(); shot("32-home-new-message")
+        press("Inbox"); shot("33-inbox")
+        // Opening it goes to that AI's chat, and it's no longer new.
+        tap("ChatGPT")
+        rule.onNodeWithText("Message ChatGPT").assertExists()
+        assertTrue(hub.inbox.items.value.all { it.read })
     }
 
     /** Samsung's larger text setting on a narrow phone. */
