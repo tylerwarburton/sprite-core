@@ -33,9 +33,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import java.io.File
 
+/** One bubble in a chat. Saved on the phone (Inbox.kt), so new fields need a default. */
+@Serializable
 data class ChatItem(
     val id: String,
     val agent: String,
@@ -44,7 +48,15 @@ data class ChatItem(
     val origin: String,
     val ts: Long = System.currentTimeMillis(),
     val reply: MsgAgentBody? = null,
-)
+    val kind: InboxKind = InboxKind.REPLY,
+) {
+    /** still being written */
+    val isPart: Boolean get() = id.startsWith(PART)
+
+    companion object {
+        const val PART = "part:"
+    }
+}
 
 enum class WatchLink { UNKNOWN, NONE, WATCH_NO_APP, CONNECTED }
 
@@ -56,8 +68,23 @@ class Hub(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val prefs = context.getSharedPreferences("opencoms", Context.MODE_PRIVATE)
 
-    private val _items = MutableStateFlow<List<ChatItem>>(emptyList())
-    val items: StateFlow<List<ChatItem>> = _items.asStateFlow()
+    /** Every message, kept when the app closes. */
+    val inbox = Inbox(File(context.filesDir, "messages.json"), scope)
+    val items: StateFlow<List<ChatItem>> = inbox.chats
+
+    val notifier = Notifier(context)
+
+    /** The AI whose chat is on screen now. */
+    private val showing = MutableStateFlow<String?>(null)
+
+    /** A chat came on screen, so its messages are read. */
+    fun onShown(contactId: String) {
+        showing.value = contactId
+        inbox.markRead(contactId)
+        notifier.cancel(contactId)
+    }
+
+    fun onHidden(contactId: String) = showing.update { if (it == contactId) null else it }
 
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     val busy: StateFlow<Set<String>> = _busy.asStateFlow()
@@ -275,15 +302,14 @@ class Hub(private val context: Context) {
                 val upd = parts.onPart(part) ?: return
                 val p = pending[part.replyTo]
                 val character = p?.character ?: characterForAgent(env.agent)
-                if (part.seq == 0) Timing.mark(part.replyTo, "first part")
-                val partId = "part:${part.replyTo}"
-                _items.update { list ->
-                    val item = ChatItem(partId, character, false, upd.shown, "computer")
-                    if (list.any { it.id == partId }) list.map { if (it.id == partId) item else it } else (list + item).takeLast(200)
+                if (part.seq == 0) {
+                    Timing.mark(part.replyTo, "first part")
+                    if (nobodyWaits(part.replyTo, character)) silent += part.replyTo
                 }
+                inbox.showPart(ChatItem(ChatItem.PART + part.replyTo, character, false, upd.shown, "computer"))
                 if (p == null || p.fromWatch) {
                     scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode) }
-                } else {
+                } else if (part.replyTo !in silent) {
                     upd.speak.forEach { sp ->
                         tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0, agent = character)
                     }
@@ -296,12 +322,17 @@ class Hub(private val context: Context) {
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }
-                _items.update { list -> list.filterNot { it.id == "part:${body.replyTo}" } }
-                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                inbox.dropPart(ChatItem.PART + body.replyTo)
+                val kind = Inbox.kindOf(body.replyTo)
+                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = kind), onWatch = p?.fromWatch == true)) return
                 val out = env.copy(agent = character, from = Senders.PHONE)
+                val speaking = parts.hasSpoken(body.replyTo) && body.replyTo !in silent
+                val quiet = !speaking && nobodyWaits(body.replyTo, character)
+                body.replyTo?.let { silent -= it }
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
                     p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
+                    quiet -> {}
                     tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
@@ -311,13 +342,19 @@ class Hub(private val context: Context) {
                 val character = characterForAgent(env.agent)
                 val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
                 val body = Emotions.reply("<<<surprised>>> $text")
-                addItem(ChatItem(env.id, character, false, body.text, "computer", reply = body))
+                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = InboxKind.QUESTION))) return
                 scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null) }
             }
             Types.MOOD -> scope.launch { sendToWatch(env.copy(agent = characterForAgent(env.agent), from = Senders.PHONE), null) }
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
         }
     }
+
+    /** replies that come as a notification instead of a sudden voice */
+    private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The answer took so long that the person has moved on. */
+    private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
 
     private fun agentsForWatch(): Envelope {
         val agents = WatchAgents.pick(contacts()).map { AgentInfo(id = it.id, name = it.name, kind = it.kind, characterId = it.id, online = true) }
@@ -358,7 +395,7 @@ class Hub(private val context: Context) {
     fun pingWatchAsAgent(characterId: String, name: String) {
         val body = Emotions.reply("<<<happy>>> Hey, it's $name! <<<talking>>> Hold the button and talk to me any time.")
         val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = characterId)
-        addItem(ChatItem(env.id, characterId, false, body.text, "phone", reply = body))
+        inbox.add(ChatItem(env.id, characterId, false, body.text, "phone", reply = body))
         scope.launch { sendToWatch(env, null) }
     }
 
@@ -391,8 +428,8 @@ class Hub(private val context: Context) {
         val agentId = env.agent ?: DEMO
         val text = env.bodyAs<MsgUserBody>().text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
-        val history = _items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
-        addItem(ChatItem(env.id, agentId, true, text, env.from))
+        val history = items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
+        inbox.add(ChatItem(env.id, agentId, true, text, env.from))
         _busy.update { it + agentId }
         scope.launch {
             val relayAgent = relayAgentFor(agentId)
@@ -418,7 +455,7 @@ class Hub(private val context: Context) {
             }
             val body = Emotions.reply(raw, replyTo = env.id)
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
-            addItem(ChatItem(out.id, agentId, false, body.text, "phone", reply = body))
+            arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body), onWatch = fromWatch)
             _busy.update { it - agentId }
             if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId), agent = agentId)
         }
@@ -427,7 +464,17 @@ class Hub(private val context: Context) {
     private fun status(agent: String, state: String, ref: String) =
         Envelope.make(Types.STATUS, StatusBody(state = state, ref = ref), from = Senders.PHONE, agent = agent)
 
-    private fun addItem(item: ChatItem) = _items.update { (it + item).takeLast(200) }
+    /** Saves an AI's message, and says so unless the person sees or hears it already. False if it came before. */
+    private fun arrived(item: ChatItem, onWatch: Boolean = false): Boolean {
+        // The watch shows a quick answer at once. A task's answer may come when nobody looks at it.
+        val seen = showing.value == item.agent || (onWatch && item.kind == InboxKind.REPLY)
+        if (!inbox.add(item, unread = !seen)) return false
+        if (!seen) {
+            val name = contacts().firstOrNull { it.id == item.agent }?.name ?: Brands.of(item.agent.removePrefix(PC)).name
+            notifier.notify(item.agent, name, item.reply?.summary?.ifBlank { null } ?: item.text, Notifier.openChat(context, item.agent))
+        }
+        return true
+    }
 
     private suspend fun sendToWatch(env: Envelope, preferredNode: String?): Boolean {
         return try {

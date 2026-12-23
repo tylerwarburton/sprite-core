@@ -1,0 +1,112 @@
+package dev.opencoms.phone
+
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
+import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Ulid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class InboxTest {
+    @get:Rule val dir = TemporaryFolder()
+    private val file by lazy { File(dir.root, "messages.json") }
+    private fun open() = Inbox(file, CoroutineScope(Dispatchers.Unconfined))
+    private fun from(agent: String, id: String, text: String = "Done.") = ChatItem(id, agent, false, text, "computer", reply = Emotions.reply(text))
+
+    @Test fun `messages are still there after the app was closed`() {
+        val a = open()
+        a.add(from("pc:claude", "1", "All set."), unread = true)
+        a.add(from("pc:openclaw", "2").copy(kind = InboxKind.TASK_DONE))
+        a.showPart(from("pc:claude", ChatItem.PART + "x"))
+        a.add(from("pc:claude", "3"))
+
+        val b = open()
+        assertEquals(listOf("3", "2", "1"), b.items.value.map { it.id })
+        assertEquals(listOf(true, true, false), b.items.value.map { it.read })
+        assertEquals(InboxKind.TASK_DONE, b.items.value[1].kind)
+        assertEquals("All set.", b.chats.value.first().reply?.text)
+    }
+
+    @Test fun `a message the relay repeats counts once`() {
+        val a = open()
+        assertTrue(a.add(from("pc:claude", "1"), unread = true))
+        a.markRead("pc:claude")
+        assertFalse(a.add(from("pc:claude", "1"), unread = true))
+        assertEquals(1, a.items.value.size)
+        assertTrue(a.items.value.single().read)
+    }
+
+    @Test fun `opening one AI leaves the others unread`() {
+        val a = open()
+        a.add(from("pc:claude", "1"), unread = true)
+        a.add(from("pc:openclaw", "2"), unread = true)
+        a.markRead("pc:claude")
+        assertEquals(listOf("2"), a.items.value.filter { !it.read }.map { it.id })
+    }
+
+    @Test fun `a busy AI doesn't push out another's messages`() {
+        val a = open()
+        a.add(from("pc:openclaw", "first"))
+        repeat(Inbox.KEEP + 5) { a.add(from("pc:claude", "$it")) }
+        assertEquals(Inbox.KEEP, a.items.value.count { it.contactId == "pc:claude" })
+        assertEquals("${Inbox.KEEP + 4}", a.items.value.first().id)
+        assertEquals("first", a.items.value.last().id)
+    }
+
+    @Test fun `a file from a newer version still opens, a broken one is kept aside`() {
+        file.writeText("""{"items":[{"id":"1","agent":"pc:claude","fromUser":false,"text":"Hi","origin":"computer","ts":5,"kind":"SONG","files":[1]}],"later":true}""")
+        assertEquals("Hi", open().items.value.single().text)
+        file.writeText("{nope")
+        assertTrue(open().items.value.isEmpty())
+        assertEquals("{nope", File(file.path + ".unreadable").readText())
+    }
+
+    @Test fun `an answer that took a while is a finished task`() {
+        val now = 1_800_000_000_000
+        assertEquals(InboxKind.REPLY, Inbox.kindOf(Ulid.next(now - 5_000), now))
+        assertEquals(InboxKind.TASK_DONE, Inbox.kindOf(Ulid.next(now - 5 * 60_000), now))
+        assertEquals(InboxKind.NOTE, Inbox.kindOf(null, now))
+        assertEquals(InboxKind.REPLY, Inbox.kindOf("something else", now))
+    }
+
+    /** Ask, leave the app, get a notification, open the chat: read, and the notification is gone. */
+    @Test fun `an answer nobody sees is announced until its chat is opened`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
+        shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val shown = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val hub = app.hub
+
+        hub.onShown(Hub.DEMO)
+        hub.sendFromPhone(Hub.DEMO, "hello")
+        withTimeout(20_000) { hub.inbox.items.first { it.size == 1 } }
+        assertTrue(hub.inbox.items.value.single().read)
+        assertEquals(0, shown.size())
+
+        hub.onHidden(Hub.DEMO)
+        hub.sendFromPhone(Hub.DEMO, "and again")
+        withTimeout(20_000) { hub.inbox.items.first { list -> list.any { !it.read } } }
+        withTimeout(20_000) { while (shown.size() == 0) kotlinx.coroutines.delay(20) }
+
+        hub.onShown(Hub.DEMO)
+        withTimeout(20_000) { hub.inbox.items.first { list -> list.all { it.read } } }
+        assertEquals(0, shown.size())
+    }
+}

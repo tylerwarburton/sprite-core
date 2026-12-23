@@ -73,7 +73,7 @@ class ScreenshotTest {
     private fun chatting() {
         paired()
         val r = Emotions.reply("<<<happy>>> You have two things left today: a dentist visit at 3, and dinner with Sam at 7.")
-        force(hub, "_items", listOf(
+        force(hub.inbox, "_chats", listOf(
             ChatItem("a", "pc:claude", true, "What's left on my calendar today?", "watch"),
             ChatItem("b", "pc:claude", false, r.text, "computer", reply = r),
             ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),

@@ -1,5 +1,9 @@
 package dev.opencoms.phone
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -57,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
@@ -74,7 +79,7 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
@@ -84,7 +89,19 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     val contacts = remember(conns, agents, relayState) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(openChat) {
+        if (openChat != null) {
+            selected = openChat
+            onChatOpened()
+        }
+    }
     val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
+    LifecycleResumeEffect(contact.id) {
+        hub.onShown(contact.id)
+        onPauseOrDispose { hub.onHidden(contact.id) }
+    }
+    // Asked when there is a reason for it: the person just sent something and may leave before the answer.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val character = Cast.byId(contact.id)
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -150,7 +167,10 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
-        Composer(contact.name, accent) { hub.sendFromPhone(contact.id, it) }
+        Composer(contact.name, accent) {
+            hub.sendFromPhone(contact.id, it)
+            if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
