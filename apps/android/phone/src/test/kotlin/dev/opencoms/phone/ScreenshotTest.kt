@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -184,13 +183,15 @@ class ScreenshotTest {
     }
 
     /** Two watches each show their own connection and version. */
+    // Tall, so all of Settings fits: scrolling to a row never ends while the clock is held.
+    @Config(qualifiers = "w411dp-h1400dp-xhdpi")
     @Test fun twoWatches() {
         paired()
         watches(watch(name = "Galaxy Watch8 Classic"), watch(WatchLink.ONLINE, "0.0.9", 0))
         show(); press("Settings"); shot("31-settings-two-watches")
         rule.onNodeWithText("Connected nearby").assertExists()
         rule.onNodeWithText("Connected over the internet").assertExists()
-        rule.onNodeWithText("Updates").performScrollTo(); settle(); tap("Updates"); shot("32-updates-two-watches")
+        tap("Updates"); shot("32-updates-two-watches")
         rule.onNodeWithText("Version 0.0.9").assertExists()
         press("Back"); tap("Galaxy Watch7"); shot("33-two-watches")
         rule.onNodeWithText("Watch connected").assertExists()
