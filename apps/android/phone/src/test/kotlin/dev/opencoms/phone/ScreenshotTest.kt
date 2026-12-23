@@ -23,6 +23,7 @@ import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +74,7 @@ class ScreenshotTest {
     private fun chatting() {
         paired()
         val r = Emotions.reply("<<<happy>>> You have two things left today: a dentist visit at 3, and dinner with Sam at 7.")
-        force(hub, "_items", listOf(
+        force(hub.inbox, "_chats", listOf(
             ChatItem("a", "pc:claude", true, "What's left on my calendar today?", "watch"),
             ChatItem("b", "pc:claude", false, r.text, "computer", reply = r),
             ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),
@@ -220,6 +221,20 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    @Test fun inbox() {
+        paired()
+        show(); press("Inbox"); rule.onNodeWithText("No messages").assertExists(); shot("31-inbox-empty")
+        press("Back")
+        hub.inbox.add(ChatItem("a", "pc:claude", false, "Here's the short version of that article.", "computer"))
+        hub.inbox.add(ChatItem("b", "pc:chatgpt", false, "I found three. The 2019 is the best deal.", "computer"), unread = true)
+        settle(); shot("32-home-new-message")
+        press("Inbox"); shot("33-inbox")
+        // Opening it goes to that AI's chat, and it's no longer new.
+        tap("ChatGPT")
+        rule.onNodeWithText("Message ChatGPT").assertExists()
+        assertTrue(hub.inbox.items.value.all { it.read })
     }
 
     /** Samsung's larger text setting on a narrow phone. */

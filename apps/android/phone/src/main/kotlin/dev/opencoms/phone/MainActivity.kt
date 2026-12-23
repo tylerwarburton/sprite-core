@@ -31,17 +31,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private val pairLink = mutableStateOf<String?>(null)
+    /** the AI a tapped notification is about */
+    private val openChat = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hub = (application as OpenComsApp).hub
         pairLink.value = intent?.dataString?.takeIf { it.startsWith("opencoms://") }
-        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value) { pairLink.value = null } } }
+        // Only when freshly opened: turning the phone must not jump back to it.
+        if (savedInstanceState == null) openChat.value = intent?.getStringExtra(Notifier.EXTRA_CONTACT)
+        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }) { pairLink.value = null } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.dataString?.takeIf { it.startsWith("opencoms://") }?.let { pairLink.value = it }
+        intent.getStringExtra(Notifier.EXTRA_CONTACT)?.let { openChat.value = it }
     }
 
     override fun onResume() {
@@ -68,6 +73,7 @@ private sealed interface Screen {
     data class Setup(val vendor: String) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
+    data object Inbox : Screen
     data object Settings : Screen
     data object Details : Screen
     data class Voice(val from: Screen) : Screen
@@ -75,7 +81,7 @@ private sealed interface Screen {
 }
 
 @Composable
-fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
+fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
     // Scanning the bridge's QR with the camera opens the app with the pairing link: pair right away.
@@ -87,13 +93,17 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
         }
     }
 
+    /** the AI tapped in the inbox */
+    var picked by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(openChat) { if (openChat != null && onboarded) screen = Screen.Home }
+
     fun backFrom(s: Screen): Screen? = when (s) {
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
         Screen.First -> Screen.Pick
         is Screen.Setup -> if (onboarded) Screen.Settings else Screen.First
         is Screen.Watch -> s.from
-        Screen.Settings -> Screen.Home
+        Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
         is Screen.Voice -> s.from
         Screen.Updates -> Screen.Settings
@@ -127,7 +137,11 @@ fun PhoneRoot(hub: Hub, pairLink: String?, onPairLinkUsed: () -> Unit) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
+                Screen.Inbox -> InboxScreen(hub, back) {
+                    picked = it
+                    screen = Screen.Home
+                }
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 Screen.Updates -> UpdateScreen(hub, back)

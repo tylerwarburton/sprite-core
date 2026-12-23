@@ -25,6 +25,11 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
   if (said === "hang") return;
+  if (said === "long task") {
+    let left = 6;
+    const t = setInterval(() => (--left ? out({ type: "system" }) : (clearInterval(t), out({ type: "result", result: "Task done." }))), 150);
+    return;
+  }
   if (said === "tool") {
     text("Checking. ");
     ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
@@ -165,6 +170,12 @@ describe.skipIf(process.platform === "win32")("Claude Code, kept running", () =>
     const p = make().a.send(turn("hang", { signal: c.signal }), none);
     setTimeout(() => c.abort(), 100);
     await expect(p).rejects.toThrow(/cancelled/);
+  });
+
+  it("lets a long task run while there are signs of life, and stops one that went silent", async () => {
+    const { a } = make({ silentMs: 600 });
+    expect(await a.send(turn("long task"), none)).toBe("Task done.");
+    await expect(a.send(turn("hang"), none)).rejects.toThrow(/went silent/);
   });
 
   it("passes on what claude says unasked instead of taking it for the answer", async () => {

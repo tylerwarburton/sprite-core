@@ -1,5 +1,9 @@
 package dev.opencoms.phone
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
@@ -74,8 +80,9 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
+    val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
     val conns by hub.connections.collectAsStateWithLifecycle()
@@ -84,7 +91,20 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     val contacts = remember(conns, agents, relayState) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(openChat) {
+        if (openChat != null) {
+            selected = openChat
+            onChatOpened()
+        }
+    }
     val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
+    LifecycleResumeEffect(contact.id) {
+        hub.onShown(contact.id)
+        onPauseOrDispose { hub.onHidden(contact.id) }
+    }
+    // Asked when there is a reason for it: the person just sent something and may leave before the answer.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val unread = remember(messages, contacts) { inboxRows(messages, contacts).filter { it.unread }.map { it.contact.id }.toSet() }
     val character = Cast.byId(contact.id)
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -97,7 +117,12 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
     Column(Modifier.fillMaxSize()) {
         TopBar(
             left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
-            right = { IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch)) },
+            right = {
+                Row {
+                    IconButton(Glyph.INBOX, "Inbox", onInbox, dot = if (unread.isNotEmpty()) Brand else null)
+                    IconButton(Glyph.WATCH, "Watch: ${watchLabel(watch)}", onWatch, dot = watchColor(watch))
+                }
+            },
         )
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
@@ -107,7 +132,9 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
                 val b = Brands.of(c.kind, c.name)
                 val on = c.id == contact.id
                 PickerItem(c.name, on, onClick = { selected = c.id }) {
-                    AiBadge(b, mood(c.id), Modifier.size(64.dp).alpha(if (on) 1f else 0.55f))
+                    val new = c.id in unread
+                    AiBadge(b, mood(c.id), Modifier.size(64.dp).alpha(if (on || new) 1f else 0.55f))
+                    if (new) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(14.dp).clip(CircleShape).background(Bg).padding(2.dp).clip(CircleShape).background(Brand))
                 }
             }
             item {
@@ -150,7 +177,10 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, o
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
-        Composer(contact.name, accent) { hub.sendFromPhone(contact.id, it) }
+        Composer(contact.name, accent) {
+            hub.sendFromPhone(contact.id, it)
+            if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
@@ -187,7 +217,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
 }
 
 @Composable
-private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Composable () -> Unit) {
+private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
     Column(
         Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

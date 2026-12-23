@@ -214,6 +214,9 @@ object Ulid {
         repeat(16) { sb.append(B32[rnd.nextInt(32)]) }
         return sb.toString()
     }
+
+    /** When [id] was made, in ms, or null if it isn't one of these. */
+    fun time(id: String): Long? = if (REGEX.matches(id)) id.take(10).fold(0L) { t, c -> t * 32 + B32.indexOf(c) } else null
 }
 
 /** Emotion markers `<<<happy>>>` / `<<<happy-2>>>` → segments (SPEC §3). */
