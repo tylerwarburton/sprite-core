@@ -12,7 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -252,22 +252,29 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            var up: PointerInputChange? = null
-            var over = false
-            withTimeoutOrNull(HOLD_MS) {
-                up = waitForUpOrCancellation()
-                over = true
-            }
-            // Drags along the sides often start slowly: don't take one for a hold.
-            val at = currentEvent.changes.firstOrNull { it.id == down.id }?.position ?: down.position
-            if (!over && (at - down.position).getDistance() > viewConfiguration.touchSlop / 4) {
-                withTimeoutOrNull(SLOW_DRAG_MS) {
-                    up = waitForUpOrCancellation()
-                    over = true
+            var at = down.position
+            var up = false
+            // Until the finger lifts, or something else takes the touch.
+            suspend fun AwaitPointerEventScope.over() {
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    if (c == null || c.isConsumed) return
+                    if (!c.pressed) {
+                        up = true
+                        return
+                    }
+                    at = c.position
+                    // Main runs from the inside out, so a pager or a scroll shows only now.
+                    if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return
                 }
             }
+            var over = withTimeoutOrNull(HOLD_MS) { over() } != null
+            // Drags along the sides often start slowly: don't take one for a hold.
+            if (!over && (at - down.position).getDistance() > viewConfiguration.touchSlop / 4) {
+                over = withTimeoutOrNull(SLOW_DRAG_MS) { over() } != null
+            }
             if (over) {
-                if (up != null) tap()
+                if (up) tap()
                 return@awaitEachGesture
             }
             start()

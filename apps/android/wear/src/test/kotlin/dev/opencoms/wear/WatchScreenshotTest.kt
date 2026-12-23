@@ -234,9 +234,14 @@ class WatchScreenshotTest {
     @Test fun slowDragIsNotTalking() {
         show()
         touch { down(Offset(width * 0.15f, height * 0.7f)); moveBy(Offset(0f, -viewConfiguration.touchSlop / 2)) }
-        rule.mainClock.advanceTimeBy(250)
-        touch { repeat(10) { moveBy(Offset(0f, -height * 0.04f)) }; up() }; settle()
-        assertEquals(emptyList<String>(), events)
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals("before the hold", emptyList<String>(), events)
+        rule.mainClock.advanceTimeBy(150)
+        assertEquals("after the hold time", emptyList<String>(), events)
+        touch { repeat(10) { moveBy(Offset(0f, -height * 0.04f)) } }
+        assertEquals("while dragging", emptyList<String>(), events)
+        touch { up() }; settle()
+        assertEquals("after letting go", emptyList<String>(), events)
         assertTrue("louder than 5: $loud", loud > 5)
         val before = loud
         touch { down(Offset(width * 0.15f, height * 0.7f)) }
