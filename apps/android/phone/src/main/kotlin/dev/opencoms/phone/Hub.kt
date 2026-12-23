@@ -25,9 +25,7 @@ import dev.opencoms.protocol.UnsupportedBody
 import dev.opencoms.protocol.VoiceGetBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,8 +59,6 @@ data class ChatItem(
     }
 }
 
-enum class WatchLink { UNKNOWN, NONE, WATCH_NO_APP, CONNECTED }
-
 /**
  * Phone-side brain: receives envelopes from the watch (Data Layer) or the
  * phone UI, routes them to a backend, and sends status + replies back.
@@ -92,26 +88,15 @@ class Hub(private val context: Context) {
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     val busy: StateFlow<Set<String>> = _busy.asStateFlow()
 
-    private val _watch = MutableStateFlow(WatchLink.UNKNOWN)
-    val watch: StateFlow<WatchLink> = _watch.asStateFlow()
-
-    private val _watchVersion = MutableStateFlow<WatchVersion>(WatchVersion.Asking)
-    val watchVersion: StateFlow<WatchVersion> = _watchVersion.asStateFlow()
-    private var watchAsk: Job? = null
+    /** The watches in reach. Each is told our version and answers with its own. */
+    val watches = Watches(
+        scope, ::lookForWatches,
+        ask = { sendToNode(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), it) },
+    )
 
     val updates = Updates(context, scope)
 
     private val voice get() = VoiceCenter.get(context)
-
-    /** Tell the watch our version; it answers with its own. One that doesn't answer is from before this question. */
-    fun askWatchVersion() {
-        watchAsk?.cancel()
-        watchAsk = scope.launch {
-            if (!sendToWatch(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), null)) return@launch
-            delay(10_000)
-            _watchVersion.value = WatchVersion.TooOld
-        }
-    }
 
     /** AI accounts connected directly from the phone with the user's own key. */
     private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
@@ -311,7 +296,7 @@ class Hub(private val context: Context) {
                 }
                 inbox.showPart(ChatItem(ChatItem.PART + part.replyTo, character, false, upd.shown, "computer"))
                 if (p == null || p.fromWatch) {
-                    scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode) }
+                    scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode, announce = true) }
                 } else if (part.replyTo !in silent) {
                     upd.speak.forEach { sp ->
                         tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0, agent = character)
@@ -334,7 +319,7 @@ class Hub(private val context: Context) {
                 body.replyTo?.let { silent -= it }
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
-                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
+                    p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode, announce = true) }
                     quiet -> {}
                     tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
@@ -346,7 +331,7 @@ class Hub(private val context: Context) {
                 val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
                 val body = Emotions.reply("<<<surprised>>> $text")
                 if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = InboxKind.QUESTION))) return
-                scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null) }
+                scope.launch { sendToWatch(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character), null, announce = true) }
             }
             Types.MOOD -> scope.launch { sendToWatch(env.copy(agent = characterForAgent(env.agent), from = Senders.PHONE), null) }
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
@@ -370,22 +355,14 @@ class Hub(private val context: Context) {
         return DirectBackend(v, c)
     }
 
-    fun refreshWatch() {
-        scope.launch {
-            _watch.value = try {
-                val nodes = Wearable.getNodeClient(context).connectedNodes.await()
-                if (nodes.isEmpty()) {
-                    WatchLink.NONE
-                } else {
-                    val cap = Wearable.getCapabilityClient(context)
-                        .getCapability(WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await()
-                    if (cap.nodes.isNotEmpty()) WatchLink.CONNECTED else WatchLink.WATCH_NO_APP
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "wearable api unavailable", e)
-                WatchLink.NONE
-            }
-        }
+    private suspend fun watchesWithApp() = Wearable.getCapabilityClient(context)
+        .getCapability(WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
+
+    private suspend fun lookForWatches(): List<SeenWatch> {
+        val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+        if (nodes.isEmpty()) return emptyList()
+        val withApp = watchesWithApp().map { it.id }.toSet()
+        return nodes.map { SeenWatch(it.id, it.displayName, it.isNearby, it.id in withApp) }
     }
 
     /** Typed on the phone. */
@@ -399,7 +376,7 @@ class Hub(private val context: Context) {
         val body = Emotions.reply("<<<happy>>> Hey, it's $name! <<<talking>>> Hold the button and talk to me any time.")
         val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = characterId)
         inbox.add(ChatItem(env.id, characterId, false, body.text, "phone", reply = body))
-        scope.launch { sendToWatch(env, null) }
+        scope.launch { sendToWatch(env, null, announce = true) }
     }
 
     fun handle(env: Envelope, sourceNode: String?) {
@@ -412,14 +389,8 @@ class Hub(private val context: Context) {
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
-            Types.ABOUT -> {
-                watchAsk?.cancel()
-                _watchVersion.value = WatchVersion.Is(env.bodyAs())
-            }
-            Types.UNSUPPORTED -> {
-                watchAsk?.cancel()
-                _watchVersion.value = WatchVersion.TooOld
-            }
+            Types.ABOUT -> watches.onAnswer(sourceNode, WatchVersion.Is(env.bodyAs()))
+            Types.UNSUPPORTED -> watches.onAnswer(sourceNode, WatchVersion.TooOld)
             else -> scope.launch {
                 Log.i(TAG, "too old for ${env.type}")
                 sendToWatch(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.PHONE), sourceNode)
@@ -479,25 +450,31 @@ class Hub(private val context: Context) {
         return true
     }
 
-    private suspend fun sendToWatch(env: Envelope, preferredNode: String?): Boolean {
-        return try {
-            val bytes = env.encode().toByteArray(Charsets.UTF_8)
-            val targets = if (preferredNode != null) {
-                listOf(preferredNode)
-            } else {
-                Wearable.getCapabilityClient(context)
-                    .getCapability(WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await()
-                    .nodes.map { it.id }
+    /** To the watch that asked. Without one: to every watch, or with [announce] only to those the person has around. */
+    private suspend fun sendToWatch(env: Envelope, preferredNode: String?, announce: Boolean = false) {
+        val targets = try {
+            when {
+                preferredNode != null -> listOf(preferredNode)
+                announce -> Watches.audience(watchesWithApp().map { SeenWatch(it.id, it.displayName, it.isNearby, true) })
+                else -> watchesWithApp().map { it.id }
             }
-            if (targets.isEmpty()) Log.i(TAG, "no watch reachable for ${env.type}")
-            for (node in targets) {
-                Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, bytes).await()
-            }
-            targets.isNotEmpty()
         } catch (e: Exception) {
-            Log.w(TAG, "send to watch failed", e)
-            false
+            Log.w(TAG, "can't look for watches", e)
+            return
         }
+        if (targets.isEmpty()) Log.i(TAG, "no watch reachable for ${env.type}")
+        for (node in targets) {
+            // One watch out of reach must not keep it from the next.
+            try {
+                sendToNode(env, node)
+            } catch (e: Exception) {
+                Log.w(TAG, "send to watch failed", e)
+            }
+        }
+    }
+
+    private suspend fun sendToNode(env: Envelope, node: String) {
+        Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, env.encode().toByteArray(Charsets.UTF_8)).await()
     }
 
     companion object {

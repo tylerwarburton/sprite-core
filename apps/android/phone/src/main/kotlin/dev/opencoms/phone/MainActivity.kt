@@ -49,10 +49,18 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(Notifier.EXTRA_CONTACT)?.let { openChat.value = it }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as OpenComsApp).hub.watches.open()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as OpenComsApp).hub.watches.close()
+    }
+
     override fun onResume() {
         super.onResume()
-        (application as OpenComsApp).hub.refreshWatch()
-        (application as OpenComsApp).hub.askWatchVersion()
         (application as OpenComsApp).hub.updates.check()
         (application as OpenComsApp).hub.relay.nudge()
     }

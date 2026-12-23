@@ -25,9 +25,11 @@ Manual steps:
    ```powershell
    .\adb pair 192.168.1.42:37123 123456      # pairing IP:port and code from the watch
    .\adb connect 192.168.1.42:41234          # IP:port on the main Wireless debugging screen
-   .\adb install -r C:\Users\you\Downloads\opencoms-watch-v0.1.N.apk
+   .\adb -s 192.168.1.42:41234 install -r C:\Users\you\Downloads\opencoms-watch-v0.1.N.apk
    ```
 6. Turn Wireless debugging off afterwards to save battery.
+7. Two watches: do steps 2 to 6 on each one, with its own IP:port. Both work with the same phone. Galaxy watches take
+   turns on Bluetooth: Galaxy Wearable switches to the one you put on (**Settings > Auto switch**).
 
 ## 3. Use it
 - Watch: swipe between characters, **hold the round button, talk, let go**. The face listens, thinks, then talks back.
