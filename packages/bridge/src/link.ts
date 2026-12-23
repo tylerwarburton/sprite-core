@@ -46,7 +46,8 @@ export interface LinkOptions {
   relayUrl: string;
   pair: string;
   token: string;
-  onEnvelope: (env: Envelope) => Promise<void> | void;
+  /** Return false to leave the envelope for the bridge it's meant for (it isn't acked). */
+  onEnvelope: (env: Envelope) => Promise<void | boolean> | void | boolean;
   onState?: (s: "open" | "closed") => void;
   /** how often to check that the connection is still alive */
   pingMs?: number;
@@ -126,12 +127,14 @@ export class RelayLink {
     // After a reconnect the relay sends unacked envelopes again; don't run one twice.
     if (this.handling.has(env.id)) return;
     this.handling.add(env.id);
+    let mine: void | boolean = true;
     try {
-      await this.o.onEnvelope(env);
+      mine = await this.o.onEnvelope(env);
     } catch (e) {
       this.o.log?.(`handler error for ${env.type}: ${(e as Error).message}`);
     }
     this.handling.delete(env.id);
+    if (mine === false) return;
     this.seen.add(env.id);
     if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-1000));
     this.ack([env.id]);

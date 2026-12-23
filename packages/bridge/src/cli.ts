@@ -9,6 +9,7 @@ import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Enve
 import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { SetupHost } from "./setup.js";
+import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
@@ -223,6 +224,18 @@ async function startLocalRelay(host: string) {
 async function start(cfg: BridgeConfig) {
   const launcher = await connectLauncher();
   const relaunched = !!launcher?.init.relaunched;
+  let running: Bridge | undefined;
+  const { replaced } = await takeOver({
+    onTakeover: () => {
+      log("OpenComs was started again in another window, so this one stopped.");
+      running?.stop();
+      process.exit(0);
+    },
+  });
+  if (replaced) {
+    log("OpenComs was already running in another window. That one has stopped; this one takes over.");
+    cfg = loadConfig(); // it may have saved something since we started
+  }
   let choice = keepRelay(chooseRelay(flags, cfg.relayUrl), cfg.pairing);
   if (choice.mode !== "local" && !(await relayReachable(choice.url))) {
     if (cfg.pairing?.deviceName && cfg.pairing.relayUrl === choice.url) {
@@ -317,6 +330,7 @@ async function start(cfg: BridgeConfig) {
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });
+  running = bridge;
   bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
   await bridge.start();
   launcher?.ready();
@@ -389,12 +403,13 @@ async function sayOrAsk(cfg: BridgeConfig, kind: "say" | "ask", text: string) {
   const p = cfg.pairing;
   if (!p) throw new Error("Not paired yet. Run `npx opencoms` first.");
   if (!text) throw new Error(`Usage: npx opencoms ${kind} "text"`);
-  const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [], ...pairingHooks(cfg, p, () => {}) });
-  await bridge.start();
+  const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [], answersOnly: true });
+  // The running bridge owns the phone's messages. `say` only sends; `ask` listens for its own answer.
   if (kind === "say") {
     await bridge.say(text, flags.agent ?? "echo");
     console.log("sent");
   } else {
+    await bridge.start();
     const a = await bridge.ask(text, { options: flags.options?.split(",").map((s) => s.trim()), agent: flags.agent });
     console.log(a ? a.choice ?? a.text : "no answer (timed out)");
   }
