@@ -8,11 +8,11 @@ import androidx.compose.ui.geometry.Offset
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -114,7 +114,8 @@ class WatchScreenshotTest {
         val md = "## Two good ones\n- **Pixel Buds** last longer\n- Galaxy Buds fit better\n\n| Model | Price |\n|---|---|\n| Pixel Buds | $229 |\n| Galaxy Buds | $249 |"
         val body = MsgAgentBody(md, listOf(Segment("Two good ones.")), listOf(Attachment("file", id = ID, name = "compare.md", size = 900)), "Two good ones.")
         claude(AgentState(last = body)); sees("Two good ones"); shot("8-formatted")
-        rule.onNodeWithText("compare.md").performScrollTo(); settle(); shot("9-table-and-file")
+        repeat(3) { rule.onRoot().performTouchInput { swipeUp(durationMillis = 100) }; settle() }
+        sees("compare.md"); assertEquals(emptyList<String>(), events); shot("9-table-and-file")
         rule.onNodeWithText("Open on phone").assertExists()
     }
 
