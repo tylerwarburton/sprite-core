@@ -6,6 +6,7 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Cast
@@ -49,6 +50,8 @@ data class ChatItem(
     val ts: Long = System.currentTimeMillis(),
     val reply: MsgAgentBody? = null,
     val kind: InboxKind = InboxKind.REPLY,
+    /** Pictures and files, on both sides of the chat. What they are, never their contents. */
+    val attachments: List<Attachment> = emptyList(),
 ) {
     /** still being written */
     val isPart: Boolean get() = id.startsWith(PART)
@@ -324,7 +327,7 @@ class Hub(private val context: Context) {
                 if (p != null) _busy.update { it - character }
                 inbox.dropPart(ChatItem.PART + body.replyTo)
                 val kind = Inbox.kindOf(body.replyTo)
-                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = kind), onWatch = p?.fromWatch == true)) return
+                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body, kind = kind, attachments = body.attachments.orEmpty()), onWatch = p?.fromWatch == true)) return
                 val out = env.copy(agent = character, from = Senders.PHONE)
                 val speaking = parts.hasSpoken(body.replyTo) && body.replyTo !in silent
                 val quiet = !speaking && nobodyWaits(body.replyTo, character)

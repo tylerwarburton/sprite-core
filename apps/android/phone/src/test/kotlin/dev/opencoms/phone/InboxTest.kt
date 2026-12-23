@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Ulid
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,7 @@ class InboxTest {
 
     @Test fun `messages are still there after the app was closed`() {
         val a = open()
-        a.add(from("pc:claude", "1", "All set."), unread = true)
+        a.add(from("pc:claude", "1", "All set.").copy(attachments = listOf(Attachment(kind = "image"))), unread = true)
         a.add(from("pc:openclaw", "2").copy(kind = InboxKind.TASK_DONE))
         a.showPart(from("pc:claude", ChatItem.PART + "x"))
         a.add(from("pc:claude", "3"))
@@ -43,6 +44,7 @@ class InboxTest {
         assertEquals(listOf(true, true, false), b.items.value.map { it.read })
         assertEquals(InboxKind.TASK_DONE, b.items.value[1].kind)
         assertEquals("All set.", b.chats.value.first().reply?.text)
+        assertEquals("image", b.chats.value.first().attachments.single().kind)
     }
 
     @Test fun `a message the relay repeats counts once`() {
@@ -64,11 +66,14 @@ class InboxTest {
 
     @Test fun `a busy AI doesn't push out another's messages`() {
         val a = open()
+        val dropped = mutableListOf<String>()
+        a.onDropped = { list -> dropped += list.map { it.id } }
         a.add(from("pc:openclaw", "first"))
         repeat(Inbox.KEEP + 5) { a.add(from("pc:claude", "$it")) }
         assertEquals(Inbox.KEEP, a.items.value.count { it.contactId == "pc:claude" })
         assertEquals("${Inbox.KEEP + 4}", a.items.value.first().id)
         assertEquals("first", a.items.value.last().id)
+        assertEquals(listOf("0", "1", "2", "3", "4"), dropped)
     }
 
     @Test fun `a file from a newer version still opens, a broken one is kept aside`() {

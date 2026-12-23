@@ -41,6 +41,9 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
     @Serializable
     private data class Saved(val items: List<ChatItem> = emptyList(), val unread: Set<String> = emptySet())
 
+    /** Old messages that made room for new ones, so what belongs to them can go too. */
+    var onDropped: (List<ChatItem>) -> Unit = {}
+
     private val start = load()
 
     private val _chats = MutableStateFlow(start.items)
@@ -58,14 +61,18 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
     /** Puts [item] in and saves it. False if it was already here: the relay repeats what it isn't sure arrived. */
     fun add(item: ChatItem, unread: Boolean = false): Boolean {
         var new = false
+        var dropped = emptyList<ChatItem>()
         _chats.update { list ->
             new = list.none { it.id == item.id }
-            if (new) trimmed(list + item) else list
+            val next = if (new) trimmed(list + item) else list
+            dropped = if (new && next.size <= list.size) list - next.toSet() else emptyList()
+            next
         }
         if (!new) return false
         if (unread) _unread.update { it + item.id }
         // An AI's message is saved before the relay hears that we have it, because the relay then forgets it.
         if (item.fromUser) scope.launch(Dispatchers.IO) { save() } else save()
+        if (dropped.isNotEmpty()) onDropped(dropped)
         return true
     }
 
