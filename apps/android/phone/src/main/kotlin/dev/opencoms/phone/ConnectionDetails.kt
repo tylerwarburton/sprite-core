@@ -41,6 +41,15 @@ data class ConnectionDetail(
 /** What a provider said about the key saved on this phone. */
 data class KeyCheck(val problem: String? = null, val usage: List<UsageRow> = emptyList())
 
+/** Whether the paired computer can be reached right now. Every screen asks here, so they can't disagree. */
+internal fun computerHealth(relay: RelayState, reach: ComputerReach): Pair<Health, String> = when {
+    relay == RelayState.OFFLINE -> Health.BAD to "Can't reach the computer"
+    relay != RelayState.ONLINE -> Health.CHECKING to "Connecting…"
+    reach == ComputerReach.SILENT -> Health.BAD to "The computer isn't answering"
+    reach == ComputerReach.WAITING -> Health.CHECKING to "Checking…"
+    else -> Health.GOOD to "Ready"
+}
+
 object ConnectionDetails {
     /** Pages where each vendor shows usage itself. */
     private val planPages = mapOf(
@@ -87,13 +96,7 @@ object ConnectionDetails {
 
     private fun onComputer(agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, now: Long, zone: ZoneId): List<ConnectionDetail> {
         val computer = setup?.computer ?: "Your computer"
-        val (health, status) = when {
-            relay == RelayState.OFFLINE -> Health.BAD to "Can't reach the computer"
-            relay != RelayState.ONLINE -> Health.CHECKING to "Connecting…"
-            reach == ComputerReach.SILENT -> Health.BAD to "The computer isn't answering"
-            reach == ComputerReach.WAITING -> Health.CHECKING to "Checking…"
-            else -> Health.GOOD to "Ready"
-        }
+        val (health, status) = computerHealth(relay, reach)
         val seen = mutableSetOf<String>()
         return agents.filter { it.kind != "mock" }.mapNotNull { a ->
             val v = Vendors.byId(a.vendor)
