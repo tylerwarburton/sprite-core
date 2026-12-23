@@ -73,6 +73,7 @@ private sealed interface Screen {
     data class Setup(val vendor: String) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
+    data object Inbox : Screen
     data object Settings : Screen
     data object Details : Screen
     data class Voice(val from: Screen) : Screen
@@ -92,6 +93,8 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
         }
     }
 
+    /** the AI tapped in the inbox */
+    var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openChat) { if (openChat != null && onboarded) screen = Screen.Home }
 
     fun backFrom(s: Screen): Screen? = when (s) {
@@ -100,7 +103,7 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
         Screen.First -> Screen.Pick
         is Screen.Setup -> if (onboarded) Screen.Settings else Screen.First
         is Screen.Watch -> s.from
-        Screen.Settings -> Screen.Home
+        Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
         is Screen.Voice -> s.from
         Screen.Updates -> Screen.Settings
@@ -134,7 +137,11 @@ fun PhoneRoot(hub: Hub, pairLink: String?, openChat: String? = null, onChatOpene
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat, onChatOpened, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) })
+                Screen.Inbox -> InboxScreen(hub, back) {
+                    picked = it
+                    screen = Screen.Home
+                }
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 Screen.Updates -> UpdateScreen(hub, back)
