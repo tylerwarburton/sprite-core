@@ -86,6 +86,8 @@ interface Snapshot {
     allowedDecisions: string[];
   };
 }
+/** What a plugin on the OpenClaw machine can add: OpenClaw keeps only 512 characters and five names of a plugin's request. */
+interface Full { title: string; summary: string; text: string; to?: string[] }
 interface Frame { type: string; id?: string; event?: string; ok?: boolean; payload?: any; error?: { message?: string; details?: { code?: string; requestId?: string } } }
 
 /** Long enough for any email; the relay takes at most 256 KB for a whole message. */
@@ -101,6 +103,8 @@ export class OpenClawApprovals {
   private access: ApprovalsState["access"] = "off";
   private request?: string;
   private items = new Map<string, Approval & { closedAt?: number }>();
+  /** by request: the tool call it's about, and what the plugin gave for it */
+  private asked = new Map<string, { call: string; full?: Full }>();
   private ws?: WebSocket;
   private calls = new Map<string, { ok: (v: any) => void; no: (e: Error) => void; timer: NodeJS.Timeout }>();
   private n = 0;
@@ -154,6 +158,7 @@ export class OpenClawApprovals {
     } else if (d.action === "off") {
       this.stop();
       this.items.clear();
+      this.asked.clear();
       // Without the key nobody can use this device again, whatever OpenClaw remembers of it.
       this.o.saveKey(undefined);
     } else {
@@ -213,7 +218,9 @@ export class OpenClawApprovals {
     } else if (m.event === "connect.challenge") {
       void this.hello(m.payload);
     } else if (m.event === "plugin.approval.requested" || m.event === "plugin.approval.resolved") {
-      if (typeof m.payload?.id === "string") void this.refresh(m.payload.id);
+      if (typeof m.payload?.id !== "string") return;
+      this.note(m.payload);
+      void this.refresh(m.payload.id);
     }
   }
 
@@ -238,7 +245,8 @@ export class OpenClawApprovals {
         ...(this.o.token ? { auth: { token: this.o.token } } : {}),
         device: { id, publicKey, signature: sign(null, Buffer.from(payload), priv).toString("base64url"), signedAt: ts, nonce },
       });
-      const list = (await this.call("plugin.approval.list", {})) as { id: string }[];
+      const list = (await this.call("plugin.approval.list", {})) as { id: string; request?: { toolCallId?: string } }[];
+      list.forEach((x) => this.note(x));
       const open = [...this.items.values()].filter((i) => i.state === "open").map((i) => i.id);
       await Promise.all([...new Set([...list.map((x) => x.id), ...open])].map((x) => this.refresh(x)));
       this.request = undefined;
@@ -300,15 +308,43 @@ export class OpenClawApprovals {
   private async refresh(id: string) {
     try {
       const r = await this.call("approval.get", { id, includeReviewEvidence: true });
-      this.take(r.approval, r.reviewEvidence);
+      const full = r.approval.status === "pending" && r.reviewEvidence === undefined ? await this.lookUp(r.approval) : undefined;
+      this.take(r.approval, r.reviewEvidence, full);
     } catch (e) {
       this.log(`couldn't read a request from OpenClaw: ${(e as Error).message}`);
     }
   }
 
-  private take(s: Snapshot, evidence?: string) {
+  private note(x: { id: string; request?: { toolCallId?: string | null } }) {
+    const call = x.request?.toolCallId;
+    if (call && !this.asked.has(x.id)) this.asked.set(x.id, { call });
+  }
+
+  /** The whole request from the plugin that made it (README), or undefined if it doesn't offer that. */
+  private async lookUp(s: Snapshot): Promise<Full | undefined> {
+    const a = this.asked.get(s.id);
+    if (!a || a.full) return a?.full;
+    try {
+      const r = await fetch(`${this.o.url.replace(/^ws/, "http").replace(/\/$/, "")}/opencoms/approval?call=${encodeURIComponent(a.call)}`, {
+        headers: this.o.token ? { authorization: `Bearer ${this.o.token}` } : {},
+        redirect: "error",
+        signal: AbortSignal.timeout(CALL_MS),
+      });
+      if (!r.ok) return;
+      const f = (await r.json()) as Full;
+      // Some models reuse call ids, so it must also be about the same thing.
+      if (typeof f?.text !== "string" || !f.text || !same(f.title, s.presentation.title) || !same(f.summary, s.presentation.description)) return;
+      if (f.to !== undefined && !(Array.isArray(f.to) && f.to.every((x) => typeof x === "string"))) return;
+      return (a.full = f);
+    } catch (e) {
+      this.log(`couldn't read a whole request from OpenClaw: ${(e as Error).message}`);
+    }
+  }
+
+  private take(s: Snapshot, evidence?: string, more?: Full) {
     const old = this.items.get(s.id);
     if (s.status !== "pending") {
+      this.asked.delete(s.id);
       // Closed before this phone could see it: nothing to show.
       if (!old || old.closedAt) return;
       Object.assign(old, { state: s.status, closedAt: Date.now() });
@@ -316,19 +352,20 @@ export class OpenClawApprovals {
     }
     const p = s.presentation;
     if (p.kind !== "plugin" || old?.closedAt) return;
-    const full = evidence ?? p.detail;
+    const full = evidence ?? more?.text ?? p.detail;
     const who = p.agentId ? this.o.agent?.(p.agentId) : undefined;
     const shown = {
       title: p.title,
       summary: p.description,
       ...(p.scope ? recipients(p.scope) : {}),
+      ...(more?.to?.length && more.to.length >= (p.scope?.recipientCount ?? 0) ? { to: more.to, toCount: more.to.length } : {}),
       ...(full ? { text: full.slice(0, MAX_TEXT) } : {}),
       agentName: who?.name ?? p.agentId ?? "OpenClaw",
       expiresAt: s.expiresAtMs,
     };
     // Nobody should allow a message without seeing everyone it goes to.
     const allNamed = (shown.toCount ?? 0) <= (shown.to?.length ?? 0);
-    const whole = allNamed && (full?.length ?? 0) <= MAX_TEXT && !(p.hasReviewEvidence && evidence === undefined);
+    const whole = allNamed && !(full === undefined && looksCut(p.description)) && (full?.length ?? 0) <= MAX_TEXT && !(p.hasReviewEvidence && evidence === undefined);
     const seen = createHash("sha256").update(JSON.stringify([s.id, shown])).digest("base64url").slice(0, 22);
     this.items.set(s.id, { id: s.id, seen, ...(who ? { agent: who.id } : {}), ...shown, canAllow: whole && p.allowedDecisions.includes("allow-once"), state: "open" });
     // Forget the oldest answers.
@@ -336,6 +373,12 @@ export class OpenClawApprovals {
     this.changed();
   }
 }
+
+/** OpenClaw cleans up odd characters, so only letters and digits are compared. */
+const same = (a: unknown, b: string) => typeof a === "string" && a.replace(/[^\p{L}\p{N}]/gu, "") === b.replace(/[^\p{L}\p{N}]/gu, "");
+
+/** A description at OpenClaw's limit of 512, or one that says itself that there is more. */
+const looksCut = (s: string) => s.length >= 500 || /(…|\.\.\.|\[[^\]]*(cut|more|truncated)[^\]]*\])\s*$/i.test(s);
 
 function recipients(s: NonNullable<Snapshot["presentation"]["scope"]>): { to?: string[]; toCount?: number } {
   if (s.recipients?.length) return { to: s.recipients, toCount: s.recipientCount ?? s.recipients.length };
