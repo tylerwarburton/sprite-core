@@ -337,8 +337,7 @@ class Hub(private val context: Context) {
                 body.replyTo?.let { silent -= it }
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
-                    // An answer the person walked away from reaches the watch too, whichever device asked.
-                    p == null || p.fromWatch || quiet -> scope.launch { sendToWatch(out, p?.sourceNode) }
+                    answerGoesToWatch(p?.fromWatch, quiet) -> scope.launch { sendToWatch(out, p?.sourceNode) }
                     tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
                     tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
@@ -502,6 +501,13 @@ class Hub(private val context: Context) {
 
     companion object {
         const val TAG = "OpenComsHub"
+
+        /**
+         * [askedOnWatch] is null when nobody is known to have asked. A [quiet] answer, one the person walked
+         * away from, reaches the watch whichever device asked: the phone's notification stays on the phone.
+         */
+        internal fun answerGoesToWatch(askedOnWatch: Boolean?, quiet: Boolean) = askedOnWatch != false || quiet
+
         const val WATCH_CAPABILITY = "opencoms_watch"
         const val PC = "pc:"
         const val DEMO = "demo"

@@ -114,4 +114,11 @@ class InboxTest {
         withTimeout(20_000) { hub.inbox.items.first { list -> list.all { it.read } } }
         assertEquals(0, shown.size())
     }
+
+    @Test fun `the watch hears about a long task the phone asked for, but not a quick answer`() {
+        assertTrue(Hub.answerGoesToWatch(askedOnWatch = false, quiet = true))
+        assertFalse(Hub.answerGoesToWatch(askedOnWatch = false, quiet = false))
+        assertTrue(Hub.answerGoesToWatch(askedOnWatch = true, quiet = false))
+        assertTrue(Hub.answerGoesToWatch(askedOnWatch = null, quiet = false))
+    }
 }
