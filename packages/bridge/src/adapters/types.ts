@@ -39,6 +39,8 @@ export interface Adapter {
   usage?(): Promise<VendorUsage | undefined>;
   /** the tool's own session for each conversation, so conversations go on after an update */
   sessions?: Map<string, string>;
+  /** other agents behind the same connection (OpenClaw can run several), found by the last available() */
+  siblings?(): Adapter[];
   /** stop anything the adapter keeps running */
   close?(): void;
 }

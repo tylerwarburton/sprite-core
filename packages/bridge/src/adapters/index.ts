@@ -18,7 +18,8 @@ export { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
 export interface AgentConfig {
   openrouter?: { apiKey?: string; model?: string };
   grok?: { apiKey?: string; model?: string };
-  openclaw?: { url?: string; token?: string; agent?: string };
+  /** names: what to call its agents, by OpenClaw agent id */
+  openclaw?: { url?: string; token?: string; agent?: string; names?: Record<string, string> };
   claudeCode?: { cwd?: string };
   codex?: { cwd?: string };
   chatgpt?: { model?: string };
@@ -65,5 +66,5 @@ export async function linkedAdapters(list: Adapter[], choices: Record<string, "o
       return !(await account.status().catch(() => undefined))?.signedOut;
     }),
   );
-  return found.filter((_, i) => keep[i]);
+  return found.filter((_, i) => keep[i]).flatMap((a) => [a, ...(a.siblings?.() ?? [])]);
 }

@@ -99,32 +99,55 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
  * OpenClaw gateway's OpenAI-compatible endpoint. Must be enabled in OpenClaw:
  *   gateway.http.endpoints.chatCompletions.enabled = true
  * The `user` field gives each OpenComs thread a stable OpenClaw session.
+ *
+ * One gateway can run several agents. The one in `agent` keeps the id
+ * "openclaw"; the others show up beside it as "openclaw:<agent>".
  */
-export function openClaw(o: { url?: string; token?: string; agent?: string; fetchImpl?: typeof fetch } = {}) {
+export function openClaw(o: { url?: string; token?: string; agent?: string; names?: Record<string, string>; fetchImpl?: typeof fetch } = {}): Adapter {
   const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
-  const a = new OpenAICompatAdapter({
-    id: "openclaw",
-    kind: "openclaw",
-    name: "OpenClaw",
-    auth: "local",
-    baseUrl: `${(o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "")}/v1`,
-    apiKey: token,
-    model: `openclaw/${o.agent ?? process.env.OPENCLAW_AGENT ?? "default"}`,
-    stateful: true,
-    extra: (turn) => ({ user: `opencoms:${turn.thread}` }),
-    fetchImpl: o.fetchImpl,
-    timeoutMs: 600_000,
-  });
-  const base = a["o"].baseUrl;
+  const main = o.agent ?? process.env.OPENCLAW_AGENT ?? "default";
+  const base = `${(o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "")}/v1`;
   const f = o.fetchImpl ?? fetch;
+  const make = (agent: string, id: string, name: string) =>
+    new OpenAICompatAdapter({
+      id,
+      kind: "openclaw",
+      name,
+      vendor: "openclaw",
+      auth: "local",
+      baseUrl: base,
+      apiKey: token,
+      model: `openclaw/${agent}`,
+      stateful: true,
+      extra: (turn) => ({ user: `opencoms:${turn.thread}` }),
+      fetchImpl: o.fetchImpl,
+      timeoutMs: 600_000,
+    });
+  const a: Adapter = make(main, "openclaw", o.names?.[main] ?? "OpenClaw");
+  // Kept between checks: an agent that stays must be the same object.
+  const known = new Map<string, Adapter>();
+  let others: string[] = [];
   // Available when the gateway answers /v1/models (token may be optional with auth mode "none").
   a.available = async () => {
     try {
       const r = await f(`${base}/models`, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(1500) });
+      if (r.ok) others = agentIds(await r.json().catch(() => undefined)).filter((id) => id !== (main === "default" ? "main" : main));
       return r.ok;
     } catch {
       return false;
     }
   };
+  a.siblings = () =>
+    others.map((id) => {
+      if (!known.has(id)) known.set(id, make(id, `openclaw:${id}`, o.names?.[id] ?? id.charAt(0).toUpperCase() + id.slice(1)));
+      return known.get(id)!;
+    });
   return a;
+}
+
+/** Agents in the gateway's model list, without its aliases for the default one. */
+function agentIds(list: unknown): string[] {
+  const data = (list as { data?: { id?: unknown }[] } | undefined)?.data;
+  if (!Array.isArray(data)) return [];
+  return data.flatMap(({ id }) => (typeof id === "string" && id.startsWith("openclaw/") && id !== "openclaw/default" ? [id.slice("openclaw/".length)] : []));
 }
