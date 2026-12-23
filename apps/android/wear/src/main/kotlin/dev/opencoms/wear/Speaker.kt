@@ -23,13 +23,14 @@ class Speaker(context: Context) {
     private val _playing = MutableStateFlow<Playing?>(null)
     val playing: StateFlow<Playing?> = _playing.asStateFlow()
 
-    private val builtIn = BuiltInVoice(context)
+    private val sound = ReplySound(context)
+    private val builtIn = BuiltInVoice(context, sound)
     val available: Boolean get() = builtIn.available
 
     private val pipeline = SpeechPipeline(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         source = PhoneVoice.get(context),
-        out = PcmPlayer(),
+        out = PcmPlayer(sound),
         builtIn = builtIn::say,
         onPlaying = { p -> _playing.value = p?.let { Playing(it.agent, it.emotion, it.index) } },
     )

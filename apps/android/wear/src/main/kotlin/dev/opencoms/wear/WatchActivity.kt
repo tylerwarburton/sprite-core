@@ -9,10 +9,15 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +47,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
@@ -53,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 
 class WatchActivity : ComponentActivity() {
@@ -217,6 +231,30 @@ fun WatchScreen(
     val focus = remember { FocusRequester() }
     var rotaryAccum by remember { mutableFloatStateOf(0f) }
 
+    // Dragging along the left side changes the volume, along the right side the AI.
+    val context = LocalContext.current
+    val volume = remember { Volume(context) }
+    val hint = remember { HintMemory(context) }
+    var pressing by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf<Side?>(null) }
+    var showVolume by remember { mutableStateOf(false) }
+    var volumeLevel by remember { mutableFloatStateOf(0f) }
+    var pageDrag by remember { mutableFloatStateOf(0f) }
+    var pageFrom by remember { mutableIntStateOf(0) }
+    var pageTo by remember { mutableIntStateOf(0) }
+    var hintShownAt by remember { mutableLongStateOf(0L) }
+    var hintNeeded by remember { mutableStateOf(hint.needed) }
+    LaunchedEffect(dragging) {
+        if (dragging != Side.LEFT) {
+            delay(700)
+            showVolume = false
+        }
+    }
+    val shown = contacts.getOrNull(pager.currentPage)
+    // Once, on a calm screen, when there is a real AI to talk to.
+    val showHint = hintNeeded && shown != null && !shown.isDemo && ask == null && !listening && playing == null &&
+        (states[shown.id] ?: AgentState()).let { !it.thinking && it.last == null && it.status == null }
+
     LaunchedEffect(requested, contacts) {
         val ix = contacts.indexOfFirst { it.id == requested?.first }
         if (ix >= 0) pager.scrollToPage(ix)
@@ -236,6 +274,8 @@ fun WatchScreen(
         Modifier.fillMaxSize().background(Color.Black)
             // Turn the crown / bezel to flip between your AIs.
             .onRotaryScrollEvent { e ->
+                // a finger near the rim can turn the touch bezel too
+                if (dragging != null) return@onRotaryScrollEvent true
                 rotaryAccum += e.verticalScrollPixels
                 val step = when {
                     rotaryAccum > ROTARY_STEP -> 1
@@ -252,10 +292,50 @@ fun WatchScreen(
                 }
                 true
             }
+            // Any touch puts the hint away and still does what it normally does.
+            .pointerInput(showHint) {
+                if (!showHint) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    hint.dismissed(hintShownAt)
+                    hintNeeded = false
+                }
+            }
             .focusRequester(focus)
             .focusable(),
     ) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+        val sides = Modifier.sideDrags(
+            talking = { pressing },
+            onStart = { side ->
+                dragging = side
+                if (side == Side.LEFT) {
+                    volumeLevel = volume.level
+                    showVolume = true
+                } else {
+                    pageDrag = 0f
+                    pageFrom = pager.currentPage
+                    pageTo = pageFrom
+                }
+            },
+            onDrag = { side, up ->
+                if (side == Side.LEFT) {
+                    volumeLevel = (volumeLevel + up / VOLUME_DRAG).coerceIn(0f, 1f)
+                    if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                } else {
+                    pageDrag += up
+                    // The first step comes early, so a short flick is enough.
+                    val steps = ((abs(pageDrag) + PAGE_DRAG / 2) / PAGE_DRAG).toInt() * (if (pageDrag < 0) -1 else 1)
+                    val target = (pageFrom + steps).coerceIn(0, contacts.size)
+                    if (target != pageTo) {
+                        pageTo = target
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch { pager.animateScrollToPage(target) }
+                    }
+                }
+            },
+            onEnd = { dragging = null },
+        )
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(sides)) { page ->
             val contact = contacts.getOrNull(page)
             if (contact == null) {
                 SettingsPage(phone, onCheck = { hub.refreshPhone() })
@@ -277,20 +357,35 @@ fun WatchScreen(
                 listening = current && listening, heard = heard, level = level,
                 pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
                 onPressStart = {
+                    pressing = true
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onPressStart(contact.id)
                 },
-                onPressEnd = { onPressEnd(contact.id) },
+                onPressEnd = {
+                    pressing = false
+                    onPressEnd(contact.id)
+                },
                 // tap = hear the last answer again, or stop it
                 onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
             )
         }
         PageDots(pager.currentPage, contacts.size + 1)
+        AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
+        if (showHint && shown != null) {
+            LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
+            SideHint(Brands.of(shown.kind, shown.name))
+        }
         if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onLater = { later = later + ask.id })
     }
 }
 
 private const val ROTARY_STEP = 48f
+
+/** Dragging this much of the screen's height goes from silent to loudest. */
+private const val VOLUME_DRAG = 0.6f
+
+/** Dragging this much of the screen's height is one AI further. */
+private const val PAGE_DRAG = 0.24f
 
 /** Last page: is the phone there, and which version is this. */
 @Composable
