@@ -291,7 +291,7 @@ class WatchHub(private val context: Context) {
             .putExtra(WatchActivity.EXTRA_PLAY, true)
         val pi = PendingIntent.getActivity(context, agent.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(displayName)
             .setContentText(body.summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.text))
