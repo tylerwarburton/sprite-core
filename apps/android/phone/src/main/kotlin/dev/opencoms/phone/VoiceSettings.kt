@@ -42,6 +42,7 @@ private sealed interface VoicePage {
     /** [forAi]: opened from that AI's page, so it should use the account once it's linked. */
     data class Link(val service: SpeechService, val forAi: String? = null) : VoicePage
     data class Pick(val ai: String) : VoicePage
+    data object OnPhone : VoicePage
 }
 
 /** Whose voice each AI uses, and which speech accounts are linked. The watch has no voice settings of its own. */
@@ -52,8 +53,10 @@ internal fun VoiceSettingsScreen(hub: Hub, onBack: () -> Unit) {
     fun back() { page = (page as? VoicePage.Link)?.forAi?.let { VoicePage.Pick(it) } ?: VoicePage.Main }
     BackHandler(enabled = page != VoicePage.Main) { back() }
     when (val p = page) {
-        VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) })
-        is VoicePage.Link -> VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
+        VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) }, onKokoro = { page = VoicePage.OnPhone })
+        VoicePage.OnPhone -> KokoroVoices(center) { page = VoicePage.Main }
+        is VoicePage.Link -> if (p.service == ElevenSpeech) ElevenConnect(hub, center) { back() }
+        else VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
         is VoicePage.Pick -> VoicePick(hub, center, p.ai, onLink = { page = VoicePage.Link(it, p.ai) }) { page = VoicePage.Main }
     }
 }
@@ -64,7 +67,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink: (SpeechService) -> Unit, onPick: (String) -> Unit) {
+private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink: (SpeechService) -> Unit, onPick: (String) -> Unit, onKokoro: () -> Unit) {
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -93,7 +96,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
         }
         Label("Speech accounts")
         CardGroup {
-            SpeechService.all.filter { it != ElevenSpeech }.forEachIndexed { i, s ->
+            VoicePlan.COMPANIES.forEachIndexed { i, s ->
                 if (i > 0) RowDivider()
                 val on = s.id in ready
                 ListRow(
@@ -110,17 +113,17 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
             ListRow(
                 "ElevenLabs",
                 when {
-                    !linked -> "Add key"
+                    !linked -> "Connect"
                     lent && settings.elevenOn && down != null -> down.orEmpty()
                     settings.elevenOn -> {
                         val others = ais.filter { VoicePlan.serviceFor(it, ready, true, settings.choices[it]) != ElevenSpeech }
                         if (others.isEmpty()) "On for every AI" else "On, except for ${others.joinToString { Brands.of(it).name }}"
                     }
-                    lent -> "Ready. The key stays on your server."
+                    lent -> "Ready, with the key on your server"
                     else -> "Off"
                 },
-                onClick = { if (lent) center.turnEleven(!settings.elevenOn) else onLink(ElevenSpeech) },
-                leading = { Text("E", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                onClick = { onLink(ElevenSpeech) },
+                leading = { AiBadge(Brands.of(ElevenSpeech.id), "idle", Modifier.size(52.dp)) },
             ) {
                 if (linked) {
                     Switch(settings.elevenOn, onCheckedChange = { center.turnEleven(it) })
@@ -128,8 +131,68 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     Icon(Glyph.PLUS, Muted, 18.dp)
                 }
             }
+            if (center.kokoro.fits) {
+                RowDivider()
+                KokoroRow(center.kokoro, onKokoro)
+            }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Tap to download, tap again to stop; once it's there, the row opens its voices. */
+@Composable
+private fun KokoroRow(kokoro: Kokoro, onOpen: () -> Unit) {
+    val state by kokoro.state.collectAsStateWithLifecycle()
+    ListRow(
+        "Kokoro",
+        when (val s = state) {
+            Kokoro.State.Missing -> "Free, runs on this phone · 330 MB"
+            is Kokoro.State.Downloading -> "Downloading ${(s.part * 100).toInt()}%"
+            Kokoro.State.Ready -> "On this phone"
+            is Kokoro.State.Failed -> s.why
+        },
+        onClick = {
+            when (state) {
+                Kokoro.State.Ready -> onOpen()
+                is Kokoro.State.Downloading -> kokoro.pause()
+                else -> kokoro.get()
+            }
+        },
+        leading = { KokoroMark() },
+    ) {
+        when (state) {
+            Kokoro.State.Ready -> Icon(Glyph.NEXT, Muted, 18.dp)
+            is Kokoro.State.Downloading -> Icon(Glyph.CLOSE, Muted, 18.dp)
+            else -> Icon(Glyph.PLUS, Muted, 18.dp)
+        }
+    }
+}
+
+/** Kokoro has no logo. This is its name, the Japanese word for heart. */
+@Composable
+private fun KokoroMark() = Text("心", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+@Composable
+private fun KokoroVoices(center: VoiceCenter, onBack: () -> Unit) {
+    val pace by center.kokoro.pace.collectAsStateWithLifecycle()
+    fun leave() { center.stopPlaying(); onBack() }
+    BackHandler { leave() }
+    Page(::leave, title = "Kokoro", bottom = { QuietButton("Remove", Bad) { leave(); center.kokoro.remove() } }) {
+        Label("Voices")
+        CardGroup {
+            KokoroSpeech.voices.forEachIndexed { i, v ->
+                if (i > 0) RowDivider()
+                ListRow(v.name, v.note.ifBlank { null }, onClick = { center.play(KokoroSpeech, v.id) }, leading = { Icon(Glyph.PLAY, Ink, 20.dp) }) { }
+            }
+        }
+        pace?.let { p ->
+            val slow = p.ratio > 1f
+            Text(
+                if (slow) "Too slow on this phone" else "Starts in %.1f seconds".format(p.firstMs / 1000f),
+                color = if (slow) Warn else Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            )
+        }
     }
 }
 
@@ -159,12 +222,7 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
         Spacer(Modifier.height(16.dp))
         Heading(if (own) "$shown is linked" else "Link $shown")
         Spacer(Modifier.height(20.dp))
-        val steps = if (service == ElevenSpeech) {
-            listOf("Create a key and set a credit limit.", "Allow Text to Speech, Speech to Text and Voices.", "Paste it here.")
-        } else {
-            listOf("Create a key.", "Paste it here.")
-        }
-        steps.forEachIndexed { i, s ->
+        listOf("Create a key.", "Paste it here.").forEachIndexed { i, s ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill("${i + 1}", Brand)
                 Text(s, color = Ink, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(start = 12.dp))
@@ -182,7 +240,8 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
             OpenAiSpeech -> "OpenAI bills speech separately from ChatGPT Plus or Pro."
             GrokSpeech -> "xAI bills speech separately from SuperGrok."
             GeminiSpeech -> "Google can use what you say on its free tier."
-            ElevenSpeech -> "Uses your ElevenLabs credits."
+            ElevenSpeech -> "Uses your ElevenLabs credits." // has its own page, ElevenConnect
+            KokoroSpeech -> "Free."
         }
         Text(bill, color = Muted, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
     }
@@ -195,7 +254,7 @@ private fun article(company: String) = if (company.first() in "AEIOU") "an $comp
 
 /** Says so when a voice belongs to another AI, so it isn't taken for this one's own. */
 private fun from(service: SpeechService, ai: String) =
-    if (service == ElevenSpeech || service.id == ai) service.name else "borrowed from ${service.name}"
+    if (service == ElevenSpeech || service == KokoroSpeech || service.id == ai) service.name else "borrowed from ${service.name}"
 
 @Composable
 private fun OwnVoicePill(ai: String, used: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>) {
@@ -214,12 +273,19 @@ private fun OwnVoicePill(ai: String, used: SpeechService?, ready: Set<String>, c
     Pill(text, color)
 }
 
+/** "ElevenLabs speaks and listens", or who does which. */
+private fun doing(speaker: SpeechService, listener: SpeechService?) = when {
+    speaker.listens -> "${speaker.name} speaks and listens"
+    listener != null -> "${speaker.name} speaks, ${listener.name} listens"
+    else -> "${speaker.name} speaks, the phone listens"
+}
+
 /**
  * Does this AI's company offer a voice, and does it work here? While that isn't linked, the same for the service
  * that stands in. [away] = why ElevenLabs, whose key is on the person's server, can't be used right now.
  */
 @Composable
-private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
+private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechService?, away: String?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
     val name = Brands.of(ai).name
     val own = VoicePlan.ownService(ai)
     val about = own?.takeIf { it.id in ready } ?: used ?: own
@@ -228,7 +294,7 @@ private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: 
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
         Text(
             when {
-                own != null && about != own -> "${about?.name} speaks and listens for $name"
+                own != null && about != own -> "${about?.let { doing(it, listener) }} for $name"
                 own != null -> "$name has its own voice"
                 ai == "openrouter" -> "OpenRouter voices don't work here yet"
                 else -> "$name has no voice for other apps"
@@ -242,7 +308,7 @@ private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: 
                 own != null && !linked -> "To use it, add a key from ${account(own)}."
                 own != null && used != own && used != null -> "Right now it uses ${used.name} instead."
                 own != null -> "It's in use."
-                used != null -> "${used.name} speaks and listens for it."
+                used != null -> "${doing(used, listener)} for it."
                 else -> "It uses the phone's built-in voice."
             },
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
@@ -250,7 +316,7 @@ private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: 
         if (about == null) return@Column
         Spacer(Modifier.height(10.dp))
         CheckLine("Talking", linked, check?.talks)
-        CheckLine("Listening", linked, check?.hears)
+        if (about.listens) CheckLine("Listening", linked, check?.hears)
         when {
             !linked -> {}
             check?.busy == true -> QuietButton("Testing…", Muted) { }
@@ -261,7 +327,7 @@ private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: 
 }
 
 @Composable
-private fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
+internal fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(what, color = Ink, fontSize = 15.sp)
@@ -287,12 +353,13 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
     val name = Brands.of(ai).name
     val ready = remember(settings, connections, down) { center.ready() }
     val service = VoicePlan.serviceFor(ai, ready, settings.elevenOn, settings.choices[ai])
+    val listener = VoicePlan.listenerFor(ai, ready, settings.elevenOn, settings.choices[ai])
     val about = VoicePlan.ownService(ai)?.takeIf { it.id in ready } ?: service
     val away = down?.takeIf { settings.elevenOn && settings.elevenFromComputer && ElevenSpeech.id !in ready }
     // Also after a failure: the computer or the network may be back by now.
     LaunchedEffect(about) { if (about != null && center.checks.value[about.id]?.works != true) center.check(about, ai) }
     Page(onBack = { hub.tts.stop(); onBack() }, title = "$name's voice") {
-        VoiceBanner(ai, service, away, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
+        VoiceBanner(ai, service, listener, away, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
         if (service == null) return@Page
         val options = VoicePlan.options(ready, settings.elevenOn)
         if (options.size > 1) {
@@ -301,10 +368,10 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
                 options.forEachIndexed { i, s ->
                     if (i > 0) RowDivider()
                     ListRow(
-                        s.name, if (s.id == ai) "Its own voice" else if (s == ElevenSpeech) null else "Borrowed",
+                        s.name, when (s) { ElevenSpeech -> null; KokoroSpeech -> "Only speaks"; else -> if (s.id == ai) "Its own voice" else "Borrowed" },
                         onClick = { hub.tts.stop(); center.chooseService(ai, s) },
                         leading = {
-                            if (s == ElevenSpeech) Text("E", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            if (s == KokoroSpeech) KokoroMark()
                             else AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp))
                         },
                     ) { Tick(s == service) }

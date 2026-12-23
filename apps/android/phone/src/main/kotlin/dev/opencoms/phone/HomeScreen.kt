@@ -232,7 +232,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (settings.kokoro) "Using Kokoro" else "Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
                 when {
                     linked -> problem.orEmpty()

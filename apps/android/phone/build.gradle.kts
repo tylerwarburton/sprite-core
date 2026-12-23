@@ -69,6 +69,12 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging.jniLibs {
+        // Compressed, or the app would grow by 36 MB instead of 14.
+        useLegacyPackaging = true
+        // Kokoro needs a 64-bit phone. The small helper library stays, so the app still installs on the others.
+        excludes += listOf("lib/armeabi-v7a/libonnxruntime.so", "lib/x86/libonnxruntime.so", "lib/x86_64/libonnxruntime.so")
+    }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
@@ -85,6 +91,8 @@ android {
 dependencies {
     implementation(project(":protocol"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Runs the Kokoro voice (Kokoro.kt).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
@@ -103,6 +111,8 @@ dependencies {
     // Screen tests: the real screens, drawn on the JVM (pictures land in build/shots).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    // The same with the library for computers, to run a small stand-in model.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")

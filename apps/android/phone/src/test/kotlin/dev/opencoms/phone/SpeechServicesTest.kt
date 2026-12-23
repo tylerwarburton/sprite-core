@@ -42,13 +42,24 @@ class SpeechServicesTest {
         assertEquals(listOf(GrokSpeech, GeminiSpeech), VoicePlan.options(ready, elevenOn = false))
     }
 
+    @Test fun `Kokoro speaks when nothing better is linked, and never listens`() {
+        assertEquals(KokoroSpeech, VoicePlan.serviceFor("claude", setOf("kokoro"), elevenOn = false))
+        assertNull(VoicePlan.listenerFor("claude", setOf("kokoro"), elevenOn = false))
+        val ready = setOf("grok", "elevenlabs", "kokoro")
+        assertEquals(GrokSpeech, VoicePlan.serviceFor("claude", ready, elevenOn = false))
+        assertEquals(ElevenSpeech, VoicePlan.serviceFor("claude", ready, elevenOn = true))
+        // Picked for one AI: the usual service still does the listening.
+        assertEquals(KokoroSpeech, VoicePlan.serviceFor("claude", ready, elevenOn = true, choice = "kokoro"))
+        assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready, elevenOn = true, choice = "kokoro"))
+    }
+
     @Test fun `who has a voice of their own`() {
         assertEquals(listOf("chatgpt", "gemini", "grok"), VoicePlan.AIS.filter { VoicePlan.ownService(it) != null })
         assertNull(VoicePlan.ownService("elevenlabs"))
     }
 
     @Test fun `every default voice exists`() {
-        for (s in listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech)) for (ai in VoicePlan.AIS + "something-new") {
+        for (s in listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, KokoroSpeech)) for (ai in VoicePlan.AIS + "something-new") {
             assertTrue(s.voices.any { it.id == s.defaultVoice(ai) })
         }
     }
@@ -113,6 +124,10 @@ class SpeechServicesTest {
         assertEquals(listOf(VoiceOption("a1", "Darian", "Laid-back"), VoiceOption("b2", "Talia", "american")), v)
         assertTrue(ElevenSpeech.defaultVoice("claude", v) != ElevenSpeech.defaultVoice("chatgpt", v))
         assertTrue(ElevenSpeech.problem(401, """{"detail":{"status":"missing_permissions","message":"x"}}""").contains("access"))
+        assertEquals(
+            "This key needs access to Speech to Text.",
+            ElevenSpeech.problem(401, """{"detail":{"status":"missing_permissions","message":"The API key you used is missing the permission speech_to_text to execute this operation."}}"""),
+        )
     }
 
     @Test fun `resampling keeps length and level`() {

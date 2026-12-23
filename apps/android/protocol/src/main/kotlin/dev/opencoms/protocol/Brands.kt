@@ -42,6 +42,8 @@ object Brands {
         AiBrand("openclaw", "OpenClaw", 0xFFF2545B, monogram = "OC"),
         AiBrand("hermes", "Hermes", 0xFFC9A227),
         AiBrand("copilot", "Copilot", 0xFF3FA9F5),
+        // Not an AI: it lends its voices to them.
+        AiBrand("elevenlabs", "ElevenLabs", 0xFFE8E8EA, monogram = "EL"),
         AiBrand("computer", "My computer", 0xFFA0AEC0, monogram = "PC"),
         AiBrand("mock", "Demo", 0xFF7DD3FC),
     )
