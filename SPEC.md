@@ -70,6 +70,7 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
   "type": "msg.user",        // see below
   "agent": "claude",         // character/agent id, when relevant
   "thread": "t_...",         // conversation id, optional
+  "wake": true,              // optional: the person should be told now, see Rules
   "body": { }                // encrypted in transit
 }
 ```
@@ -101,6 +102,7 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 
 Rules
 - Every `msg.user` gets a `status: received` within 1 s or the device shows "agent offline" and keeps it queued.
+- `wake: true` asks the relay to wake a phone that isn't listening. The bridge sets it only on something the person should see now (a finished answer, a question, a new request for their OK), because Google slows down an app whose urgent pushes show nothing. The push itself says only that there is mail. `wake` isn't encrypted or authenticated, so it must never decide anything but whether to push. The relay also wakes for `msg.agent` and `ask` without it, for older bridges.
 - `msg.agent.part` is optional and only makes a reply feel faster. `seq` counts 0, 1, 2... per `replyTo`, and `text` is whole sentences without markers. The complete `msg.agent` always follows and replaces the parts, so a device may ignore parts, must drop any that arrive after the final, and does not speak again what it already spoke. No push notification is sent for parts.
 - The watch never asks for files. After a `msg.agent` with pictures the phone sends it a small JPEG of each (450 px, 60 KB at most, one message holds about 100 KB) as `file.part` with `part: 0, parts: 1`, and the watch opens every other kind of file on the phone.
 - `setup.*` lets the phone run setup on the paired computer. The request names an action and a vendor from fixed lists and nothing else: the bridge maps them to commands it ships with, and must never run text that arrived in a message.

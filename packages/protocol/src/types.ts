@@ -479,6 +479,8 @@ export interface Envelope<T extends MessageType = MessageType> {
   type: T;
   agent?: string;
   thread?: string;
+  /** the person should be told now: the relay wakes a phone that isn't listening. Not encrypted. */
+  wake?: true;
   body: BodyByType[T];
 }
 

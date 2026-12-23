@@ -39,6 +39,9 @@
         "relay"
       ]
     },
+    "wake": {
+      "const": true
+    },
     "type": {
       "enum": [
         "agents.list",
