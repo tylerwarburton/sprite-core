@@ -6,7 +6,7 @@ export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
 status=0
 
 echo "::group::TypeScript packages"
-npx -y pnpm@9.15.0 install --frozen-lockfile && npx -y pnpm@9.15.0 -r test || { status=1; echo "::error title=TS tests failed::see log"; }
+npx -y pnpm@9.15.0 install --frozen-lockfile && npx -y pnpm@9.15.0 -r test && (cd integrations/openclaw-voice && node --test) || { status=1; echo "::error title=TS tests failed::see log"; }
 echo "::endgroup::"
 
 echo "::group::Android"
