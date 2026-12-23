@@ -89,10 +89,15 @@ scan, and any typed keys again. Do it once, and give Play the same key.
 3. Copy `ci/workflow.yml` over `.github/workflows/ci.yml`. **The next build uses the
    new key**, for GitHub and for Play.
 4. That build's GitHub release also has `opencoms-phone-play-*.aab` and
-   `opencoms-watch-play-*.aab`. When the app is created in Play Console, choose to
-   use your own app signing key and give it this one, not a key made by Google.
-   Otherwise Play and GitHub builds can't replace each other. Upload the phone
-   file to internal testing and the watch file to the Wear OS track.
+   `opencoms-watch-play-*.aab`. In Play Console, **before the first upload is rolled
+   out**: Protected with Play > Play Store distribution > Play Store protection >
+   Manage Play app signing > **Change key**, and provide a copy of this key instead of
+   the one Google makes. Otherwise Play and GitHub builds can't replace each other.
+5. Phone file: Test and release > Testing > Internal testing.
+   Watch file: Test and release > Advanced settings > Form factors > add Wear OS
+   (it wants a watch screenshot), then its own track.
+
+The package name in Play Console has to be `dev.opencoms`. It can't be changed later.
 
 Before a public listing: every vendor logo marked `cleared: false` in
 `characters/logos/` needs that vendor's OK first.
