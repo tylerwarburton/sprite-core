@@ -35,6 +35,6 @@ class AppIconTest {
         val icon = context.getDrawable(R.mipmap.ic_launcher) as AdaptiveIconDrawable
         assertNotNull("themed icons need a one-color version", icon.monochrome)
         val b = draw(icon, 432, "icon")
-        assertEquals("the radio is white", Color.WHITE, b.getPixel(216, 170))
+        assertEquals("the radio is yellow", Color.rgb(0xFF, 0xCA, 0x25), b.getPixel(216, 170))
     }
 }
