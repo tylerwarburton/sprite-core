@@ -29,6 +29,8 @@ export const MESSAGE_TYPES = [
   "setup.state",
   "voice.get",
   "voice.state",
+  "file.get",
+  "file.part",
   "about",
   "unsupported",
 ] as const;
@@ -70,11 +72,16 @@ export interface AgentInfo {
   auth?: "subscription" | "api-key" | "local";
   /** the main one of several agents behind the same vendor; small screens leave out that vendor's others */
   primary?: boolean;
+  /** kinds of attachment it understands. Absent: text only, so the phone offers no attachments */
+  takes?: string[];
 }
 
 export interface MsgUserBody {
   text?: string;
   audio?: AudioRef;
+  attachments?: Attachment[];
+  /** what this device can show in a reply (SHOWS). Absent: plain text only */
+  shows?: string[];
   replyTo?: string;
 }
 
@@ -94,20 +101,63 @@ export interface Segment {
   audio?: AudioRef;
 }
 
+/** Attachment kinds that are files. */
+export const FILE_KINDS = ["image", "video", "audio", "file"] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
+
+/** What a device can say it shows, in msg.user `shows`. */
+export const SHOWS = ["markdown", ...FILE_KINDS] as const;
+
+/**
+ * Something sent along with a message. A file's contents are never in here: the
+ * receiver asks for them by `id` (file.get). A device shows a kind it doesn't
+ * know as a file.
+ */
 export interface Attachment {
-  kind: "image" | "link" | "card";
+  kind: FileKind | "link" | "card";
+  /** the file, for file.get. A ULID */
+  id?: string;
+  /** file name, without a folder */
+  name?: string;
+  mime?: string;
+  /** bytes */
+  size?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** tiny JPEG as base64, shown until the file is there. At most 12 KB before encoding */
+  thumb?: string;
   url?: string;
   title?: string;
   text?: string;
-  mime?: string;
   ref?: string;
 }
 
+/** Asks whoever offered a file for one piece of it. There is deliberately no field for a path. */
+export interface FileGetBody {
+  id: string;
+  /** 0, 1, 2... */
+  part: number;
+}
+
+/** One piece of a file, or `error` when it can't be had any more. */
+export interface FilePartBody {
+  id: string;
+  part: number;
+  /** how many pieces the file has */
+  parts?: number;
+  /** FILE_PART_BYTES of the file as base64; the last piece may be shorter */
+  b64?: string;
+  error?: string;
+}
+
 export interface MsgAgentBody {
+  /** markdown when the msg.user said its device shows it, otherwise plain. May be empty when there are attachments */
   text: string;
+  /** what is read aloud, always plain */
   segments: Segment[];
   attachments?: Attachment[];
-  /** ≤ 120 chars, shown in notifications and on the watch */
+  /** plain, never empty, ≤ 120 chars, shown in notifications and on the watch */
   summary: string;
   replyTo?: string;
 }
@@ -363,6 +413,8 @@ export interface BodyByType {
   "setup.state": SetupStateBody;
   "voice.get": VoiceGetBody;
   "voice.state": VoiceStateBody;
+  "file.get": FileGetBody;
+  "file.part": FilePartBody;
   about: AboutBody;
   unsupported: UnsupportedBody;
 }
@@ -381,6 +433,10 @@ export interface Envelope<T extends MessageType = MessageType> {
 
 /** Max serialized envelope size in bytes (SPEC §3). */
 export const MAX_ENVELOPE_BYTES = 256 * 1024;
+/** Size of one piece of a file, so that it fits in an envelope once encrypted. */
+export const FILE_PART_BYTES = 128 * 1024;
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 10;
 /** Max notification/watch summary length. */
 export const MAX_SUMMARY_CHARS = 120;
 /** Wear OS Data Layer message path used between phone and watch. */
