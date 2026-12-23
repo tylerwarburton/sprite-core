@@ -121,6 +121,8 @@ class VoiceScreenTest {
         val center = VoiceCenter.get(app)
         center.onVoiceState(VoiceStateBody(ref = "r", available = true, note = "Your computer couldn't reach the OpenClaw server."))
         assertNull(center.serviceFor("claude"))
+        // The next reply still tries it: by then it may be back.
+        assertEquals(ElevenSpeech, center.serviceToTry("claude"))
         home(); shot("28-home-server-away")
         rule.onNodeWithText("ElevenLabs: Your computer couldn't reach the OpenClaw server.").assertExists()
         center.onVoiceState(VoiceStateBody(ref = "r", available = true, speak = listOf("p"), expiresIn = 900))
@@ -139,12 +141,14 @@ class VoiceScreenTest {
         force(VoiceCenter.get(app), "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Works)))
         open(); shot("29-voice-own-or-not")
         rule.onNodeWithText("No own voice").assertExists()
-        rule.onNodeWithText("Own voice needs a key").assertExists()
+        rule.onNodeWithText("Own voice needs an OpenAI key").assertExists()
         rule.onNodeWithText("Own voice works").assertExists()
         rule.onNodeWithText("Eve · Grok").assertExists()
         rule.onNodeWithText("On, except for Grok").assertExists()
         tap("ChatGPT"); shot("30-voice-own-needs-key")
-        rule.onNodeWithText("ChatGPT has its own voice").assertExists()
+        // ElevenLabs works for it, so nothing says that ElevenLabs needs a key.
+        rule.onNodeWithText("ElevenLabs speaks and listens for ChatGPT").assertExists()
+        rule.onNodeWithText("Needs a key").assertDoesNotExist()
         rule.onNodeWithText("Add OpenAI key").performScrollTo().performClick(); settle()
         rule.onNodeWithText("Link OpenAI").assertExists()
     }
@@ -182,6 +186,14 @@ class VoiceScreenTest {
         open(); tap("Claude"); shot("32-voice-borrowed")
         rule.onNodeWithText("Claude has no voice for other apps").assertExists()
         rule.onNodeWithText("ChatGPT speaks and listens for it.").assertExists()
+    }
+
+    @Test fun aServerThatIsAwayNeverAsksForAKey() {
+        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        VoiceCenter.get(app).passes.failed("Your computer isn't connected.")
+        open(); tap("Claude"); shot("33-voice-server-away")
+        rule.onNodeWithText("ElevenLabs can't be used right now: Your computer isn't connected.").assertExists()
+        rule.onNodeWithText("Needs a key").assertDoesNotExist()
     }
 
     @Test fun openClawAgentsBorrowALinkedVoice() {
