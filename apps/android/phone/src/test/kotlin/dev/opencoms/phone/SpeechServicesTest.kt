@@ -33,6 +33,20 @@ class SpeechServicesTest {
         assertNull(VoicePlan.serviceFor("claude", emptySet(), elevenOn = false))
     }
 
+    @Test fun `one AI can use its own voice while ElevenLabs does the rest`() {
+        val ready = setOf("grok", "gemini", "elevenlabs")
+        assertEquals(GrokSpeech, VoicePlan.serviceFor("grok", ready, elevenOn = true, choice = "grok"))
+        assertEquals(GeminiSpeech, VoicePlan.serviceFor("claude", ready, elevenOn = false, choice = "gemini"))
+        // Unlinked since: back to the usual one.
+        assertEquals(ElevenSpeech, VoicePlan.serviceFor("grok", ready - "grok", elevenOn = true, choice = "grok"))
+        assertEquals(listOf(GrokSpeech, GeminiSpeech), VoicePlan.options(ready, elevenOn = false))
+    }
+
+    @Test fun `who has a voice of their own`() {
+        assertEquals(listOf("chatgpt", "gemini", "grok"), VoicePlan.AIS.filter { VoicePlan.ownService(it) != null })
+        assertNull(VoicePlan.ownService("elevenlabs"))
+    }
+
     @Test fun `every default voice exists`() {
         for (s in listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech)) for (ai in VoicePlan.AIS + "something-new") {
             assertTrue(s.voices.any { it.id == s.defaultVoice(ai) })

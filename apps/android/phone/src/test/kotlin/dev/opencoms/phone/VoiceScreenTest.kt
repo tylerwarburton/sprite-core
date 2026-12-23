@@ -49,6 +49,7 @@ class VoiceScreenTest {
         // There is no computer here: what the phone asks it goes nowhere, and each test gives the answers itself.
         val nowhere: suspend (VoiceGetBody) -> Boolean = { true }
         val passes = VoiceCenter.get(app).passes
+        VoiceCenter.get(app).tryService = { _, _ -> VoiceCheck(VoiceCheck.Works, VoiceCheck.Works) }
         passes.javaClass.getDeclaredField("send").apply { isAccessible = true }.set(passes, nowhere)
         force(hub.relay, "_state", RelayState.ONLINE)
         force(hub, "_onboarded", true)
@@ -63,6 +64,7 @@ class VoiceScreenTest {
         voices(VoiceSettings())
         force<String?>(VoiceCenter.get(app), "_problem", null)
         VoiceCenter.get(app).passes.clear()
+        force(VoiceCenter.get(app), "_checks", emptyMap<String, VoiceCheck>())
     }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
@@ -125,6 +127,52 @@ class VoiceScreenTest {
         assertEquals(ElevenSpeech, center.serviceFor("claude"))
     }
 
+    private val three = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "grok" to "Grok")
+        .map { (id, name) -> AgentInfo(id, name, id, id, true, id, "subscription") }
+
+    @Test fun eachAiSaysWhetherItsOwnVoiceWorks() {
+        force(hub, "_agents", three)
+        voices(VoiceSettings(
+            keys = mapOf("grok" to "xai-test"), elevenOn = true, elevenFromComputer = true, choices = mapOf("grok" to "grok"),
+            elevenVoices = listOf(ElevenVoice("a", "Darian", "Laid-back"), ElevenVoice("b", "Talia", "Warm")),
+        ))
+        force(VoiceCenter.get(app), "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Works)))
+        open(); shot("29-voice-own-or-not")
+        rule.onNodeWithText("No own voice").assertExists()
+        rule.onNodeWithText("Own voice needs a key").assertExists()
+        rule.onNodeWithText("Own voice works").assertExists()
+        rule.onNodeWithText("Eve · Grok").assertExists()
+        rule.onNodeWithText("On, except for Grok").assertExists()
+        tap("ChatGPT"); shot("30-voice-own-needs-key")
+        rule.onNodeWithText("ChatGPT has its own voice").assertExists()
+        rule.onNodeWithText("Add OpenAI key").performScrollTo().performClick(); settle()
+        rule.onNodeWithText("Link OpenAI").assertExists()
+    }
+
+    @Test fun pickingBetweenOwnVoiceAndElevenLabs() {
+        force(hub, "_agents", three)
+        voices(VoiceSettings(keys = mapOf("grok" to "xai-test"), elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        val center = VoiceCenter.get(app)
+        force(center, "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("error 403"))))
+        assertEquals(ElevenSpeech, center.serviceFor("grok"))
+        open(); tap("Grok"); shot("31-voice-own-failed")
+        rule.onNodeWithText("error 403").assertExists()
+        tap("Its own voice")
+        assertEquals(GrokSpeech, center.serviceFor("grok"))
+        assertEquals(ElevenSpeech, center.serviceFor("claude"))
+        rule.onNodeWithText("Grok voices").assertExists()
+        tap("ElevenLabs")
+        assertEquals(ElevenSpeech, center.serviceFor("grok"))
+    }
+
+    @Test fun anAiWithoutAVoiceShowsWhoStandsIn() {
+        voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
+        force(VoiceCenter.get(app), "_checks", mapOf("chatgpt" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Works)))
+        open(); tap("Claude"); shot("32-voice-borrowed")
+        rule.onNodeWithText("Claude has no voice for other apps").assertExists()
+        rule.onNodeWithText("ChatGPT speaks and listens for it.").assertExists()
+    }
+
     @Test fun openClawAgentsBorrowALinkedVoice() {
         voices(VoiceSettings(keys = mapOf("grok" to "xai-test")))
         force(hub, "_agents", listOf(
@@ -150,7 +198,7 @@ class VoiceScreenTest {
         voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
         open(); shot("22-voice-linked")
         rule.onNodeWithText("Marin · ChatGPT").assertExists()
-        rule.onNodeWithText("Cedar · ChatGPT").assertExists()
+        rule.onNodeWithText("Cedar · borrowed from ChatGPT").assertExists()
         tap("Claude"); shot("23-voice-pick")
         rule.onNodeWithText("Claude's voice").assertExists()
     }

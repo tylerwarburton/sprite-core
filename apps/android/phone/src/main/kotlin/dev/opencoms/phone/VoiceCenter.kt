@@ -35,6 +35,8 @@ data class VoiceSettings(
     val elevenVoices: List<ElevenVoice> = emptyList(),
     /** The paired computer can get ElevenLabs passes, so no key is needed here. */
     val elevenFromComputer: Boolean = false,
+    /** AI → service picked for it instead of the usual one. Never ElevenLabs, which has its own switch. */
+    val choices: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -53,10 +55,19 @@ object VoicePlan {
         else -> kind
     }
 
-    /** ElevenLabs when turned on; else the AI's own service; else another linked one (Claude has none of its own). */
-    fun serviceFor(ai: String, ready: Set<String>, elevenOn: Boolean): SpeechService? {
-        if (elevenOn && ElevenSpeech.id in ready) return ElevenSpeech
-        val own = SpeechService.all.filter { it != ElevenSpeech && it.id in ready }
+    /** The company's own speech service, if it lets other apps use one. */
+    fun ownService(ai: String): SpeechService? = SpeechService.byId(ai)?.takeIf { it != ElevenSpeech }
+
+    /** What an AI can speak and listen with right now. */
+    fun options(ready: Set<String>, elevenOn: Boolean): List<SpeechService> =
+        SpeechService.all.filter { it.id in ready && (it != ElevenSpeech || elevenOn) }
+
+    /** The one picked for this AI; else ElevenLabs when turned on; else the AI's own; else another linked one (Claude has none of its own). */
+    fun serviceFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? {
+        val options = options(ready, elevenOn)
+        options.firstOrNull { it.id == choice }?.let { return it }
+        if (ElevenSpeech in options) return ElevenSpeech
+        val own = options
         return own.firstOrNull { it.id == ai } ?: own.firstOrNull()
     }
 }
@@ -74,6 +85,15 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     private val _problem = MutableStateFlow<String?>(null)
     /** Why the last try with a linked service failed, so the built-in voice took over. Null once one works again. */
     val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    private val _checks = MutableStateFlow<Map<String, VoiceCheck>>(emptyMap())
+    /** service id → whether it really worked, from a test or from the last time it was used. Forgotten when the app closes. */
+    val checks: StateFlow<Map<String, VoiceCheck>> = _checks.asStateFlow()
+
+    /** Replaced in tests, which have no accounts. */
+    internal var tryService: suspend (SpeechService, String) -> VoiceCheck = { service, voice ->
+        tryOut(say = { text, onAudio -> say(service, voice, text, onAudio) }, open = { done, failed -> open(service, {}, done, failed) })
+    }
 
     private val hub get() = OpenComsApp.instance.hub
 
@@ -151,7 +171,32 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         return VoicePlan.company(vendor ?: id)
     }
 
-    fun serviceFor(ai: String): SpeechService? = VoicePlan.serviceFor(ai, ready(), _settings.value.elevenOn)
+    fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
+
+    /** Picking ElevenLabs means going back to what its switch does for everyone. */
+    fun chooseService(ai: String, service: SpeechService) =
+        change { it.copy(choices = if (service == ElevenSpeech) it.choices - ai else it.choices + (ai to service.id)) }
+
+    /** Lets the service say a few words and then listen to them. Keeps going when the screen closes. */
+    fun check(service: SpeechService, ai: String) {
+        val voice = voiceFor(service, ai) ?: return
+        synchronized(_checks) {
+            if (_checks.value[service.id]?.busy == true) return
+            _checks.value += service.id to VoiceCheck(VoiceCheck.Busy, VoiceCheck.Busy)
+        }
+        scope.launch {
+            val found = tryService(service, voice)
+            // Unlinked meanwhile: the answer is about a key that's gone.
+            synchronized(_checks) { if (service.id in _checks.value) _checks.value += service.id to found }
+        }
+    }
+
+    private fun note(service: SpeechService, f: (VoiceCheck) -> VoiceCheck) = synchronized(_checks) {
+        val old = _checks.value[service.id] ?: VoiceCheck()
+        if (!old.busy) _checks.value += service.id to f(old)
+    }
+
+    private fun forgetCheck(service: SpeechService) = synchronized(_checks) { _checks.value -= service.id }
 
     fun voicesOf(service: SpeechService): List<VoiceOption> =
         if (service == ElevenSpeech) _settings.value.elevenVoices.map { VoiceOption(it.id, it.name, it.note) } else service.voices
@@ -174,6 +219,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             DirectBackend.verify(Vendors.byId(service.id)!!, key).getOrThrow()
             change { s -> s.copy(keys = s.keys + (service.id to key)) }
         }
+        forgetCheck(service)
     }
 
     fun unlink(service: SpeechService) = change { s ->
@@ -181,8 +227,9 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             keys = s.keys - service.id,
             elevenOn = if (service == ElevenSpeech) false else s.elevenOn,
             elevenVoices = if (service == ElevenSpeech) emptyList() else s.elevenVoices,
+            choices = s.choices.filterValues { it != service.id },
         )
-    }.also { if (service == ElevenSpeech && _settings.value.elevenFromComputer) onComputer() }
+    }.also { forgetCheck(service) }.also { if (service == ElevenSpeech && _settings.value.elevenFromComputer) onComputer() }
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
         val ai = aiFor(agent)
@@ -204,25 +251,45 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
                     throw e
                 }
             }
-            val key = keyFor(service)
-            if (key != null) service.speak(key, voice, text, play) else ElevenSpeech.speakWithPass(passes.take(Pass.SPEAK), voice, text, play)
+            say(service, voice, text, play)
             _problem.value = null
+            note(service) { it.copy(talks = VoiceCheck.Works) }
         } catch (e: Exception) {
             Log.w(TAG, "${service.id} couldn't speak: ${e.message}")
             // An interrupted reply is not the service's fault.
-            if (!listenerGone && currentCoroutineContext().isActive) _problem.value = problemText(service, e.message)
+            if (!listenerGone && currentCoroutineContext().isActive) {
+                _problem.value = problemText(service, e.message)
+                note(service) { it.copy(talks = VoiceCheck.failed(e.message)) }
+            }
             throw e
         }
     }
 
-    fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
-        val service = serviceFor(aiFor(agent)) ?: return null
-        val done: (String) -> Unit = { _problem.value = null; onFinal(it) }
-        val failed: (String) -> Unit = { _problem.value = problemText(service, it); onError(it) }
+    private suspend fun say(service: SpeechService, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
+        val key = keyFor(service)
+        if (key != null) service.speak(key, voice, text, onAudio) else ElevenSpeech.speakWithPass(passes.take(Pass.SPEAK), voice, text, onAudio)
+    }
+
+    private fun open(service: SpeechService, onPartial: (String) -> Unit, done: (String) -> Unit, failed: (String) -> Unit): Listening {
         val key = keyFor(service) ?: return LateListening(scope, failed) {
             SttSession(ElevenSpeech.listen(withPass = true), passes.take(Pass.LISTEN), onPartial, done, failed)
         }
         return SttSession(service.listen(), key, onPartial, done, failed)
+    }
+
+    fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
+        val service = serviceFor(aiFor(agent)) ?: return null
+        val done: (String) -> Unit = {
+            _problem.value = null
+            if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
+            onFinal(it)
+        }
+        val failed: (String) -> Unit = {
+            _problem.value = problemText(service, it)
+            note(service) { c -> c.copy(hears = VoiceCheck.failed(it)) }
+            onError(it)
+        }
+        return open(service, onPartial, done, failed)
     }
 
     private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${why?.takeIf { it.isNotBlank() } ?: "no answer"}"
