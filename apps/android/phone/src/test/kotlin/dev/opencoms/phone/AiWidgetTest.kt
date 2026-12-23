@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,11 +102,13 @@ class AiWidgetTest {
             shot(Widgets.cardViews(app, other, cover), w, h, "widget-$where-other")
             val i = shot(Widgets.inboxViews(app, listOf(done, replied), cover), w, h, "widget-$where-inbox")
             assertEquals("3 new messages", i.findViewById<TextView>(R.id.widget_name).text.toString())
-            assertEquals(View.INVISIBLE, i.findViewById<View>(R.id.widget_row3).visibility)
+            assertEquals(View.GONE, i.findViewById<View>(R.id.widget_row3).visibility)
         }
         val deck = WidgetDeck(listOf(done, replied, other))
         val stack = shot(Widgets.deckViews(app, 7, deck, true), 352, 339, "widget-cover-deck").findViewById<StackView>(R.id.widget_cards)
         assertEquals("the inbox and three AIs", 4, stack.adapter.count)
+        for (i in 0 until stack.childCount) assertEquals("every card is as wide as the first", stack.getChildAt(0).width, stack.getChildAt(i).width)
+        assertTrue("cards fill the widget", stack.getChildAt(0).width > stack.width * 0.8)
         shot(Widgets.deckViews(app, 8, deck, false), 160, 170, "widget-home-deck")
     }
 

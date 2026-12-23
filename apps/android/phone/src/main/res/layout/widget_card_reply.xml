@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One AI with its latest reply. Same ids as widget_card_logo. -->
+<!-- One AI with its latest reply. Same ids as widget_card_logo. The large minimum fills the stack, which otherwise shrinks a card to its words. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_card"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_card"
+    android:minWidth="1000dp"
+    android:minHeight="1000dp"
     android:orientation="vertical"
     android:padding="10dp">
 

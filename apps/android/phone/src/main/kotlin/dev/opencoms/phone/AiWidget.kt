@@ -92,7 +92,6 @@ class AiCoverWidget : AiWidget()
 internal object Widgets {
     /** Samsung's number for the cover screen; the main screen is 0. */
     private const val COVER_DISPLAY = 1
-    private const val INBOX_ROWS = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val drawn = HashMap<Int, WidgetDeck>()
@@ -208,10 +207,10 @@ internal object Widgets {
                 listOf(R.id.widget_row2, R.id.widget_logo2, R.id.widget_name2, R.id.widget_text2),
                 listOf(R.id.widget_row3, R.id.widget_logo3, R.id.widget_name3, R.id.widget_text3),
             )
-            for (i in 0 until INBOX_ROWS) {
+            for (i in rows.indices) {
                 val (row, logo, name, text) = rows[i]
-                val card = inbox.getOrNull(i)
-                setViewVisibility(row, if (card == null) View.INVISIBLE else View.VISIBLE)
+                val card = inbox.getOrNull(i)?.takeIf { cover || i < 2 } // the home screen has room for two
+                setViewVisibility(row, if (card == null) View.GONE else View.VISIBLE)
                 if (card == null) continue
                 val brand = Brands.of(card.contact.kind, card.contact.name)
                 logo(logo, brand)
