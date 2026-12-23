@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.PairAcceptBody
@@ -34,7 +35,9 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.net.HttpURLConnection
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.net.URL
 
 /** Parsed `opencoms://pair?r=&p=&c=&k=&e=&s=` link (packages/relay/README.md). [secret] is for the computer only: never send it. */
@@ -117,6 +120,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, Secrets.wrap(tok))
                 .putBoolean(K_SECURE, link.secure).putString(K_PRIV, Secrets.wrap(keys?.priv)).putString(K_PEER, link.bridgePub).commit()
             cachedKey = null
+            unconfirmed.clear()
             _error.value = null
             _state.value = RelayState.CONNECTING
             poller?.cancel()
@@ -153,25 +157,48 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
     fun unpair() {
         poller?.cancel()
         ws?.cancel()
+        unconfirmed.clear()
         prefs.edit().clear().apply()
         _state.value = RelayState.UNPAIRED
     }
 
+    /** A failure here doesn't change [state]: this one request may have hit a gap while the connection itself is fine. */
     suspend fun send(env: Envelope): Boolean = withContext(Dispatchers.IO) {
         val url = relayUrl ?: return@withContext false
         val p = pair ?: return@withContext false
         try {
             val wire = if (secure) X1.seal(key() ?: error("no E2E key; pair again"), env) else env
-            ws?.let { if (it.send(wire.encode())) return@withContext true }
-            val (code, text) = http("POST", "$url/v0/pairs/$p/envelopes", wire.encode(), token)
-            if (code !in 200..299) Log.w(TAG, "relay refused ${env.type}: $code $text")
+            val text = wire.encode()
+            ws?.let {
+                // Noted first: the relay's answer can come back before send() returns.
+                unconfirmed[env.id] = Sent(it, text, SystemClock.elapsedRealtime())
+                if (it.send(text)) return@withContext true
+                unconfirmed.remove(env.id)
+            }
+            val (code, answer) = http("POST", "$url/v0/pairs/$p/envelopes", text, token)
+            if (code !in 200..299) Log.w(TAG, "relay refused ${env.type}: $code $answer")
             code in 200..299
         } catch (e: Exception) {
             Log.w(TAG, "relay send failed", e)
-            _state.value = RelayState.OFFLINE
             false
         }
     }
+
+    private class Sent(val socket: WebSocket, val text: String, val at: Long)
+
+    /** Sent, but the relay hasn't said it has them. A dead socket swallows messages without an error. */
+    private val unconfirmed = ConcurrentHashMap<String, Sent>()
+
+    /** Send again what an earlier socket may have lost. The computer drops a repeated id. */
+    private fun resend(socket: WebSocket) {
+        val now = SystemClock.elapsedRealtime()
+        for ((id, sent) in unconfirmed.entries.sortedBy { it.value.at }) {
+            if (now - sent.at > RESEND_MS) unconfirmed.remove(id)
+            else if (sent.socket !== socket && socket.send(sent.text)) unconfirmed[id] = Sent(socket, sent.text, sent.at)
+        }
+    }
+
+    @Volatile private var wsFails = 0
 
     /**
      * WebSocket first (it hibernates for free on the hosted relay); HTTP long-poll
@@ -179,7 +206,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
      */
     private suspend fun pollLoop() {
         var backoff = 1000L
-        var wsFails = 0
+        wsFails = 0
         var polls = 0
         while (scope.isActive) {
             val url = relayUrl ?: return
@@ -214,7 +241,9 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 wsFails = 0
             }
             try {
-                val (code, text) = http("GET", "$url/v0/pairs/$p/envelopes?wait=25", null, token, readTimeoutMs = 40_000)
+                // The first answer says we're connected, so don't let the relay hold it back for new mail.
+                val wait = if (_state.value == RelayState.ONLINE) 25 else 0
+                val (code, text) = http("GET", "$url/v0/pairs/$p/envelopes?wait=$wait", null, token, readTimeoutMs = 40_000)
                 if (code == 401 || code == 403 || code == 404) {
                     _error.value = "The relay forgot this phone (HTTP $code). Pair again."
                     _state.value = RelayState.OFFLINE
@@ -244,10 +273,29 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         kotlinx.coroutines.withTimeoutOrNull(ms) { wake.receive() }
     }
 
-    /** Reconnect now if we're waiting (app foregrounded, network back). */
+    /** App foregrounded or network back: reconnect now if we're waiting, and check that an open connection still works. */
     fun nudge() {
+        wsFails = 0
         wake.trySend(Unit)
+        checkSocket()
         if (token != null && poller?.isActive != true) start()
+    }
+
+    private var checking: Job? = null
+
+    /** While the app sleeps, its connection can die without a word. Ask the relay for an answer; without one, start over. */
+    private fun checkSocket() {
+        val socket = ws ?: return
+        if (_state.value != RelayState.ONLINE || checking?.isActive == true) return
+        val before = heard.get()
+        if (!socket.send("""{"ctl":"ping"}""")) return
+        checking = scope.launch {
+            delay(PONG_MS)
+            if (ws === socket && heard.get() == before) {
+                Timing.event("socket dead")
+                socket.cancel()
+            }
+        }
     }
 
     init {
@@ -266,6 +314,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             .connectTimeout(10, TimeUnit.SECONDS).build()
     }
     @Volatile private var ws: WebSocket? = null
+    /** frames received, to tell a live socket from a dead one */
+    private val heard = AtomicLong()
 
     /** Runs one WebSocket session until it ends; frames are envelopes, acked with {"ctl":"ack"}. */
     private suspend fun runSocket(url: String): SocketEnd {
@@ -278,13 +328,17 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 opened = true
                 Timing.event("socket open")
                 _error.value = null
+                resend(webSocket)
                 _state.value = RelayState.ONLINE
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                heard.incrementAndGet()
                 val el = runCatching { Protocol.json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return
                 if (el.containsKey("ctl")) {
-                    if (el["ctl"]?.jsonPrimitive?.content == "nack") Log.w(TAG, "relay rejected: $text")
+                    val ctl = el["ctl"]?.jsonPrimitive?.content
+                    if (ctl == "nack") Log.w(TAG, "relay rejected: $text")
+                    if (ctl == "nack" || ctl == "accepted") el["id"]?.jsonPrimitive?.content?.let { unconfirmed.remove(it) }
                     return
                 }
                 handleRaw(el)?.let { webSocket.send(ackJson(listOf(it), ctl = true)) }
@@ -308,7 +362,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         return try {
             done.await()
         } finally {
-            ws = null
+            if (ws === socket) ws = null // after a new pairing the next one is already open
             socket.cancel()
         }
     }
@@ -363,6 +417,9 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     companion object {
         private const val TAG = "OpenComsRelay"
+        /** how long the relay has to answer before a connection counts as dead */
+        internal const val PONG_MS = 5_000L
+        private const val RESEND_MS = 5 * 60_000L
         private const val K_URL = "url"
         private const val K_PAIR = "pair"
         private const val K_TOKEN = "token"

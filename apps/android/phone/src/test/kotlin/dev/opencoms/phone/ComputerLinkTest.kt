@@ -63,6 +63,31 @@ class ComputerLinkTest {
         assertEquals(ComputerReach.READY, old.reach.value)
     }
 
+    @Test fun asksAgainBeforeSayingTheComputerIsSilent() = runBlocking {
+        val c = link(waitMs = 600)
+        c.refresh()
+        withTimeout(5_000) { while (sent.size < 2) kotlinx.coroutines.delay(10) }
+        assertEquals(listOf(Types.SETUP_GET, Types.SETUP_GET), sent.map { it.first })
+        assertEquals(ComputerReach.WAITING, c.reach.value)
+        c.onState(state("s_1"))
+        kotlinx.coroutines.delay(500)
+        assertEquals(ComputerReach.READY, c.reach.value)
+    }
+
+    @Test fun anythingFromTheComputerEndsTheSilence() = runBlocking {
+        val c = link(waitMs = 50)
+        c.onState(state("s_1"))
+        c.refresh()
+        withTimeout(5_000) { c.reach.first { it == ComputerReach.SILENT } }
+        c.onHeard()
+        assertEquals(ComputerReach.READY, c.reach.value)
+        // Slow to answer, but known to understand the question.
+        c.refresh()
+        c.onHeard()
+        kotlinx.coroutines.delay(300)
+        assertEquals(ComputerReach.READY, c.reach.value)
+    }
+
     @Test fun opensOnlyTheVendorsOwnSignInPage() {
         assertEquals("https://github.com/login/device", signInUrl("copilot", "https://github.com/login/device"))
         assertEquals("https://accounts.x.ai/d?user_code=A", signInUrl("grok", "https://accounts.x.ai/d?user_code=A"))

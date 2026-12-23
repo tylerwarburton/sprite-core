@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -132,6 +133,29 @@ class ScreenshotTest {
         press("Settings"); tap("ChatGPT"); shot("18-linked")
         tap("Unlink ChatGPT")
         rule.onNodeWithText("Use my ChatGPT plan").assertExists()
+    }
+
+    /** Settings, an AI's own page and the details must say the same about the computer. */
+    @Test fun everyScreenAgreesOnTheComputer() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"),
+            AgentInfo("openclaw", "OpenClaw", "openclaw", "openclaw", true, "openclaw", "local"),
+        ))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
+        press("Settings")
+        rule.onAllNodesWithText("Can't reach the computer").assertCountEquals(0)
+        force(hub.relay, "_state", RelayState.OFFLINE); settle(); shot("24-settings-offline")
+        rule.onAllNodesWithText("Can't reach the computer").onFirst().assertExists()
+        tap("Connection details")
+        rule.onAllNodesWithText("Can't reach the computer").onFirst().assertExists()
+        press("Back"); tap("OpenClaw")
+        rule.onNodeWithText("Computer offline").assertExists()
+        force(hub.relay, "_state", RelayState.ONLINE); settle()
+        rule.onNodeWithText("OpenClaw connected").assertExists()
+        force(hub.computer, "_reach", ComputerReach.SILENT); settle()
+        rule.onNodeWithText("Computer offline").assertExists()
     }
 
     /** The advanced view: where each AI runs, how it's signed in, and usage only where the vendor reports it. */
