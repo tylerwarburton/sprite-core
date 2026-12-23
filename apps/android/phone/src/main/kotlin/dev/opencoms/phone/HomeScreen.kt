@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -171,6 +173,14 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             val listState = rememberLazyListState()
             val count = thread.size + if (waiting) 1 else 0
             LaunchedEffect(contact.id, count) { if (count > 0) listState.animateScrollToItem(count - 1) }
+            // The keyboard or picked files take room from below, so what was at the bottom moves up with them.
+            LaunchedEffect(listState) {
+                var before = 0
+                snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { now ->
+                    if (now in 1 until before) listState.scrollBy((before - now).toFloat())
+                    before = now
+                }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = listState,
                 contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
