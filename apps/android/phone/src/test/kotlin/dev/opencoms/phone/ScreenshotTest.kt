@@ -149,7 +149,7 @@ class ScreenshotTest {
         ))
     }
     private fun request(text: String, to: Int = 1) = Approval(
-        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, true, "open",
+        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
     )
     private fun asks(a: Approval?, access: String = "on") { hub.approvals.onState(ApprovalsStateBody("a_1", access, if (access == "waiting") "7f3a-req" else null, listOfNotNull(a))); settle() }
 
@@ -160,7 +160,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Email about Saturday's drive").assertExists()
         rule.onNodeWithText("Allow").assertIsEnabled()
         // A long one can't be allowed until its end has been on screen.
-        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." }, to = 12)); shot("32-approval-long-card")
+        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." })); shot("32-approval-long-card")
         rule.onNodeWithText("Allow").assertDoesNotExist()
         tap("Read all"); shot("33-approval-page")
         rule.onNodeWithText("Allow").assertIsNotEnabled()
@@ -168,7 +168,9 @@ class ScreenshotTest {
         repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
         shot("34-approval-page-end")
         rule.onNodeWithText("Allow").assertIsEnabled()
-        asks(request("x").copy(state = "expired")); shot("35-approval-expired")
+        asks(request("Hi all", to = 12)); rule.onNodeWithText("Can't show all of it").assertExists()
+        rule.onNodeWithText("Allow").assertDoesNotExist()
+        asks(request("Hi Sam").copy(state = "expired")); shot("35-approval-expired")
         rule.onNodeWithText("Allow").assertDoesNotExist()
         hub.approvals.clear()
     }

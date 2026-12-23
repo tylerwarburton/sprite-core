@@ -34,6 +34,9 @@ class ApprovalsTest {
         assertEquals(mapOf("1" to "deny"), a.sending.value)
         a.onState(state(ask(state = "denied")))
         assertTrue(a.sending.value.isEmpty())
+        // A second watch that still showed it changes nothing.
+        a.fromWatch(ApprovalsDoBody("a_1", "allow", "1", "seen-1"))
+        assertEquals(1, answers().size)
     }
 
     @Test fun ignoresAnswersToAnythingElse() {

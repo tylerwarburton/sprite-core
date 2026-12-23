@@ -146,6 +146,19 @@ describe("OpenClaw approvals", () => {
     expect(g.resolved.map((r) => r.decision)).toEqual(["deny"]);
   });
 
+  it("only offers Deny when it goes to more people than OpenClaw names", async () => {
+    const g = await gateway();
+    const h = host(g.url);
+    await h.act("on");
+    await until(() => h.a.state().access === "on");
+    g.ask("plugin:1", { scope: { kind: "message-send", target: "email", recipientCount: 12, recipients: ["sam@example.com"] } });
+    await until(() => h.a.state().items.length === 1);
+    const item = h.a.state().items[0]!;
+    expect(item).toMatchObject({ toCount: 12, canAllow: false });
+    await h.act("allow", item);
+    expect(g.resolved).toEqual([]);
+  });
+
   it("follows an answer given elsewhere, and time running out", async () => {
     const g = await gateway();
     const h = host(g.url);

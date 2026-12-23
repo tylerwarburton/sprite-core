@@ -326,7 +326,9 @@ export class OpenClawApprovals {
       agentName: who?.name ?? p.agentId ?? "OpenClaw",
       expiresAt: s.expiresAtMs,
     };
-    const whole = (full?.length ?? 0) <= MAX_TEXT && !(p.hasReviewEvidence && evidence === undefined);
+    // Nobody should allow a message without seeing everyone it goes to.
+    const allNamed = (shown.toCount ?? 0) <= (shown.to?.length ?? 0);
+    const whole = allNamed && (full?.length ?? 0) <= MAX_TEXT && !(p.hasReviewEvidence && evidence === undefined);
     const seen = createHash("sha256").update(JSON.stringify([s.id, shown])).digest("base64url").slice(0, 22);
     this.items.set(s.id, { id: s.id, seen, ...(who ? { agent: who.id } : {}), ...shown, canAllow: whole && p.allowedDecisions.includes("allow-once"), state: "open" });
     // Forget the oldest answers.
