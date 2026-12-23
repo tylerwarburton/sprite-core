@@ -692,6 +692,9 @@
                   "api-key",
                   "local"
                 ]
+              },
+              "primary": {
+                "type": "boolean"
               }
             }
           }

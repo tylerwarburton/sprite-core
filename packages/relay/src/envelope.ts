@@ -46,8 +46,8 @@ export const MAX_ENVELOPE_BYTES = 256 * 1024;
 export type AgentState = "received" | "thinking" | "working" | "done" | "error";
 /** `ref` = id of the envelope this status refers to (the msg.user being handled). */
 export interface StatusBody { state: AgentState; note?: string; ref?: string }
-/** kind: claude | openai | grok | openrouter | openclaw | mcp | mock */
-export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean }
+/** kind: claude | openai | grok | openrouter | openclaw | mcp | mock. primary: the main one of several agents behind the same vendor. */
+export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean }
 export interface AgentsListResultBody { agents: AgentInfo[] }
 export interface AudioRef { mime: string; b64?: string; ref?: string }
 export interface UserMsgBody { text?: string; audio?: AudioRef; replyTo?: string }
