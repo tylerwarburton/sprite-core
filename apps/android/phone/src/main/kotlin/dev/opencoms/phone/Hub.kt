@@ -249,7 +249,7 @@ class Hub(private val context: Context) {
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
-            Types.UNSUPPORTED -> {}
+            Types.UNSUPPORTED -> computer.onHeard()
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return
