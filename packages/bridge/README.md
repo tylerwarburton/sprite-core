@@ -89,7 +89,7 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 | Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. `codex exec --json`, read-only sandbox. |
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |
 | Copilot | `copilot` | your plan | `copilot` on PATH and signed in. One Copilot session per thread (`--session-id`). |
-| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too, each under its own name |
+| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too, each under its own name. With [the voice plugin](../../integrations/openclaw-voice), the phone can also use an ElevenLabs key kept on that server |
 | OpenRouter | `openrouter` | API key | `OPENROUTER_API_KEY` (`OPENROUTER_MODEL`, default `openrouter/auto`) |
 | Grok (API key) | `grok` | API key | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) |
 | Echo | `echo` | | nothing; replies with what you said. For testing pairing. |

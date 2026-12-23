@@ -8,3 +8,4 @@ export { pairProof, type Claim } from "./pair-proof.js";
 export { SetupHost } from "./setup.js";
 export * from "./config.js";
 export { loadCharacters, assignCharacters, type CharacterLite } from "./characters.js";
+export { VoiceHost } from "./voice.js";
