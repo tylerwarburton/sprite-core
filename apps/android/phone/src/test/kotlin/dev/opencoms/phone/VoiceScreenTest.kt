@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.VoiceGetBody
 import dev.opencoms.protocol.VoiceInfo
 import dev.opencoms.protocol.VoiceStateBody
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,11 @@ class VoiceScreenTest {
 
     @Before fun setUp() {
         rule.mainClock.autoAdvance = false
+        FakeKeyStore.install()
+        // There is no computer here: what the phone asks it goes nowhere, and each test gives the answers itself.
+        val nowhere: suspend (VoiceGetBody) -> Boolean = { true }
+        val passes = VoiceCenter.get(app).passes
+        passes.javaClass.getDeclaredField("send").apply { isAccessible = true }.set(passes, nowhere)
         force(hub.relay, "_state", RelayState.ONLINE)
         force(hub, "_onboarded", true)
         force(hub, "_agents", listOf(
