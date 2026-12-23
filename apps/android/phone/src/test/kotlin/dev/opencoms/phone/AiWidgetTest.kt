@@ -107,8 +107,10 @@ class AiWidgetTest {
         val deck = WidgetDeck(listOf(done, replied, other))
         val stack = shot(Widgets.deckViews(app, 7, deck, true), 352, 339, "widget-cover-deck").findViewById<StackView>(R.id.widget_cards)
         assertEquals("the inbox and three AIs", 4, stack.adapter.count)
-        for (i in 0 until stack.childCount) assertEquals("every card is as wide as the first", stack.getChildAt(0).width, stack.getChildAt(i).width)
-        assertTrue("cards fill the widget", stack.getChildAt(0).width > stack.width * 0.8)
+        // StackView also has a child of its own, for the press highlight.
+        val cards = (0 until stack.childCount).mapNotNull { stack.getChildAt(it).findViewById<View>(R.id.widget_card) }
+        assertTrue("several cards are laid out", cards.size > 1)
+        for (c in cards) assertTrue("a card fills the widget: ${c.width} of ${stack.width}", c.width > stack.width * 0.8)
         shot(Widgets.deckViews(app, 8, deck, false), 160, 170, "widget-home-deck")
     }
 
