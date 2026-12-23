@@ -14,10 +14,12 @@ data class VoiceCheck(val talks: Part? = null, val hears: Part? = null) {
     sealed interface Part
     data object Busy : Part
     data object Works : Part
+    /** It isn't meant to do this. */
+    data object Unused : Part
     data class Failed(val why: String) : Part
 
     val busy get() = talks == Busy || hears == Busy
-    val works get() = talks == Works && hears == Works
+    val works get() = talks == Works && (hears == Works || hears == Unused)
     val failed get() = talks is Failed || hears is Failed
 
     companion object {
@@ -27,11 +29,11 @@ data class VoiceCheck(val talks: Part? = null, val hears: Part? = null) {
 
 /**
  * Tries both directions for real: the service says a few words, then has to understand its own recording.
- * [say] gives 24 kHz sound; [open] starts listening and calls back once.
+ * [say] gives 24 kHz sound; [open] starts listening and calls back once; null = it only speaks.
  */
 internal suspend fun tryOut(
     say: suspend (String, suspend (ByteArray) -> Unit) -> Unit,
-    open: ((String) -> Unit, (String) -> Unit) -> Listening,
+    open: (((String) -> Unit, (String) -> Unit) -> Listening)?,
     waitMs: Long = 20_000,
 ): VoiceCheck {
     val sound = ByteArrayOutputStream()
@@ -43,6 +45,7 @@ internal suspend fun tryOut(
         // What a dropped call says when it took too long.
         return VoiceCheck(VoiceCheck.failed(e.message.takeIf { it != "Canceled" }), null)
     }
+    if (open == null) return VoiceCheck(VoiceCheck.Works, VoiceCheck.Unused)
     val heard = CompletableDeferred<Result<String>>()
     val session = open({ heard.complete(Result.success(it)) }, { heard.complete(Result.failure(IOException(it))) })
     try {
