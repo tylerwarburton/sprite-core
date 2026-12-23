@@ -124,6 +124,10 @@ npx opencoms reset                  forget the pairing
 State lives in `~/.opencoms/config.json` (keys, pairing; mode 600). Set
 `OPENCOMS_HOME` to use another folder.
 
+One bridge runs per folder. Start it again in another window and the first one
+stops and the new one takes over. Versions before 0.1.2 don't know this: close
+their window yourself.
+
 ## Library
 
 `Bridge`, `DeviceClient` (the fake device used by tests and `simulate`, and a

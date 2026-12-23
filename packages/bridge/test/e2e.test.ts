@@ -70,6 +70,37 @@ describe.each([false, true])("fake device <-> relay <-> bridge <-> fake agent (e
 });
 
 describe("bridge behaviour", () => {
+  it("`opencoms ask` beside the running bridge gets its answer and leaves the phone's messages alone", async () => {
+    const { p, bridge, device, agent, crypto } = await setup({ secure: true });
+    bridge.link.close(); // the running bridge is away for a moment
+    await until(() => !bridge.link.open);
+    const sent = await device.send("msg.user", { text: "still for the agent" }, { agent: "fake" });
+    const asker = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: [], answersOnly: true });
+    cleanups.push(() => asker.stop());
+    await asker.start();
+    const answer = asker.ask("Go?", { options: ["Yes", "No"] });
+    const q = await device.next<AskBody>((e) => e.type === "ask");
+    await device.send("agents.list", {});
+    await device.send("answer", { questionId: q.body.questionId, choice: "Yes" });
+    expect((await answer)?.choice).toBe("Yes");
+    expect(device.inbox.filter((e) => e.type !== "ask")).toEqual([]);
+    const back = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: [agent] });
+    cleanups.push(() => back.stop());
+    await back.start();
+    const reply = await device.next<AgentMsgBody>((e) => e.type === "msg.agent");
+    expect(reply.body.replyTo).toBe(sent.id);
+    expect((await device.next((e) => e.type === "agents.list.result")).body).toMatchObject({ agents: [{ id: "fake" }] });
+  });
+
+  it("logs once that the phone is connected", async () => {
+    const { device, bridge } = await setup({ secure: true });
+    const lines: string[] = [];
+    (bridge as any).log = (m: string) => lines.push(m);
+    await device.agents();
+    await device.agents();
+    expect(lines).toEqual(["The phone app is connected to this computer."]);
+  });
+
   it("sends whole sentences early, then the complete reply, and logs the timing", async () => {
     const talker = new FakeAdapter("talker");
     talker.send = async (turn) => {
