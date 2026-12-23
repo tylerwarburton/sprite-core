@@ -32,11 +32,14 @@ class SpeechPipeline(
     private val builtIn: suspend (String) -> Unit,
     private val onPlaying: (Piece?) -> Unit,
     private val firstAudioTimeoutMs: Long = 8_000,
+    /** Why the last piece needed [builtIn]; null once the source speaks again. */
+    private val onFallback: (String?) -> Unit = {},
 ) {
     data class Piece(val agent: String, val text: String, val emotion: String?, val index: Int)
 
     private class Queued(val piece: Piece) {
         val audio = Channel<ByteArray>(Channel.UNLIMITED)
+        @Volatile var problem: String? = null
     }
 
     private class Session(val fetch: Channel<Queued>, val play: Channel<Queued>, val waiting: AtomicInteger, val job: Job)
@@ -91,7 +94,8 @@ class SpeechPipeline(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            q.problem = e.message
             // Closing with nothing sent makes the built-in voice read this piece.
         } finally {
             q.audio.close()
@@ -102,9 +106,11 @@ class SpeechPipeline(
         val first = withTimeoutOrNull(firstAudioTimeoutMs) { q.audio.receiveCatching().getOrNull() }
         if (first == null) {
             q.audio.cancel()
+            onFallback(q.problem ?: "no sound in time")
             builtIn(q.piece.text)
             return
         }
+        onFallback(null)
         out.write(first)
         for (chunk in q.audio) out.write(chunk)
         out.drain()

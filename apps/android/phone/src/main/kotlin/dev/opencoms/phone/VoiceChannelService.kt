@@ -43,8 +43,10 @@ class VoiceChannelService : WearableListenerService() {
                 output.write(pcm)
                 output.flush()
             }
-        } finally {
-            if (!started) output.write(VoiceWire.TTS_FAILED)
+        } catch (e: Exception) {
+            if (started) throw e
+            output.write(VoiceWire.TTS_FAILED)
+            output.write((e.message ?: "no answer").toByteArray())
         }
     }
 

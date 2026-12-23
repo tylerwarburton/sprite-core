@@ -1,6 +1,7 @@
 package dev.opencoms.wear
 
 import android.content.Context
+import android.util.Log
 import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
@@ -23,15 +24,24 @@ class Speaker(context: Context) {
     private val _playing = MutableStateFlow<Playing?>(null)
     val playing: StateFlow<Playing?> = _playing.asStateFlow()
 
-    private val builtIn = BuiltInVoice(context)
+    private val _fallback = MutableStateFlow<String?>(null)
+    /** Why the watch had to use its own voice last time; null when the phone's voice worked. */
+    val fallback: StateFlow<String?> = _fallback.asStateFlow()
+
+    private val sound = ReplySound(context)
+    private val builtIn = BuiltInVoice(context, sound)
     val available: Boolean get() = builtIn.available
 
     private val pipeline = SpeechPipeline(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         source = PhoneVoice.get(context),
-        out = PcmPlayer(),
+        out = PcmPlayer(sound),
         builtIn = builtIn::say,
         onPlaying = { p -> _playing.value = p?.let { Playing(it.agent, it.emotion, it.index) } },
+        onFallback = {
+            if (it != null) Log.w("OpenComsVoice", "talking with the watch's own voice: $it")
+            _fallback.value = it
+        },
     )
 
     /**

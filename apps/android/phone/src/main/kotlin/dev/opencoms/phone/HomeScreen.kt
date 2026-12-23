@@ -480,7 +480,7 @@ private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, o
         list.forEachIndexed { i, v ->
             if (i > 0) RowDivider()
             val trouble = problem(v)
-            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected && trouble == null) }
+            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }, below = { if (!connected) WayTags(v) }) { RowStatus(connected && trouble == null) }
         }
     }
 }

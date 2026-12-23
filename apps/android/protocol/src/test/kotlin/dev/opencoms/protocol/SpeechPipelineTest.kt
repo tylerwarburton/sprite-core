@@ -20,8 +20,11 @@ class SpeechPipelineTest {
         override fun stop() {}
     }
 
+    private val reasons = mutableListOf<String?>()
+
     private fun TestScope.pipeline(source: SpeechSource) = SpeechPipeline(
         backgroundScope, source, out, builtIn = { log += "builtin:$it" }, onPlaying = { log += "playing:${it?.index}" }, firstAudioTimeoutMs = 1_000,
+        onFallback = { reasons += it },
     )
 
     private fun piece(i: Int, text: String) = SpeechPipeline.Piece("claude", text, "talking", i)
@@ -57,6 +60,7 @@ class SpeechPipelineTest {
         p.speak(listOf(piece(0, "fail"), piece(1, "hang")), append = false)
         advanceTimeBy(3_000); runCurrent()
         assertEquals(listOf("builtin:fail", "builtin:hang"), log.filter { it.startsWith("builtin") })
+        assertEquals(listOf<String?>("no key", "no sound in time"), reasons)
     }
 
     @Test fun `samples split across chunks are put back together`() {

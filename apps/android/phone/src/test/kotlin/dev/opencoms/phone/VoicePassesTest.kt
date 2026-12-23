@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import dev.opencoms.protocol.VoiceGetBody
 import dev.opencoms.protocol.VoiceStateBody
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -72,6 +73,35 @@ class VoicePassesTest {
         assertTrue(passes.take(Pass.SPEAK).startsWith("s"))
     }
 
+    @Test fun `right after a failure nobody waits, later it's tried again`() = runBlocking {
+        online = false
+        runCatching { passes.take(Pass.SPEAK) }
+        val before = asked.size
+        assertEquals("Your computer isn't connected.", runCatching { passes.take(Pass.SPEAK) }.exceptionOrNull()?.message)
+        assertEquals(before, asked.size)
+        online = true
+        time += 23_000
+        val got = async(Dispatchers.Unconfined) { passes.take(Pass.SPEAK) }
+        answer()
+        assertTrue(got.await().startsWith("s"))
+        assertNull(passes.down.value)
+    }
+
+    @Test fun `a slow reply is still spoken when an old request counts as lost`() = runBlocking {
+        val gap = CompletableDeferred<Boolean>()
+        val sent = mutableListOf<VoiceGetBody>()
+        val p = VoicePasses(CoroutineScope(Dispatchers.Unconfined), { time }, waitMs = 200) { sent += it; if (sent.size == 2) gap.await() else true }
+        p.refresh(spares = true)
+        p.onState(VoiceStateBody("r", true, listOf("l1"), listOf("s1", "s2", "s3"), 900))
+        // You talk: the request for the next pass gets through, but its answer to the phone is cut off.
+        p.take(Pass.LISTEN)
+        p.onState(VoiceStateBody("r", true, listOf("l2"), emptyList(), 900))
+        time += 20_000
+        gap.complete(false)
+        assertNull(p.down.value)
+        assertEquals("s1", p.take(Pass.SPEAK))
+    }
+
     @Test fun `silence is a failure too`() = runBlocking {
         assertTrue(runCatching { passes.take(Pass.LISTEN) }.exceptionOrNull() is IOException)
         assertEquals("Your computer didn't answer.", passes.down.value)
@@ -104,6 +134,7 @@ class VoicePassesTest {
         LateListening(CoroutineScope(Dispatchers.Unconfined), { errors += it }) { passes.take(Pass.LISTEN); Fake() }
         passes.failed("away")
         assertEquals(listOf("away"), errors)
+        time += 20_000
         LateListening(CoroutineScope(Dispatchers.Unconfined), { errors += it }) { passes.take(Pass.LISTEN); Fake() }.cancel()
         passes.failed("away again")
         assertEquals(1, errors.size)

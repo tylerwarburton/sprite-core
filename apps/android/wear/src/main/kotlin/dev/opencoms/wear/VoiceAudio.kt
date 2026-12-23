@@ -3,7 +3,9 @@ package dev.opencoms.wear
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -20,16 +22,39 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
+/**
+ * How replies sound. They play as media, the volume people know and the app can
+ * change. Galaxy watches keep a separate assistant volume that apps can't reach (it was 0 on a Watch 7).
+ * Speech is mixed much quieter than music, so it also gets a lift for the small speaker.
+ */
+class ReplySound(context: Context) {
+    val session: Int = context.getSystemService(AudioManager::class.java).generateAudioSessionId()
+    val attributes: AudioAttributes =
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+    // Kept here: it works for as long as something holds on to it.
+    private val lift = runCatching {
+        LoudnessEnhancer(session).apply {
+            setTargetGain(LIFT_MB)
+            enabled = true
+        }
+    }.onFailure { Log.w("OpenComsVoice", "no loudness lift on this watch", it) }.getOrNull()
+
+    private companion object {
+        /** 6 dB, in hundredths. The effect holds back peaks instead of clipping them. */
+        const val LIFT_MB = 600
+    }
+}
+
 /** Plays 24 kHz mono PCM16 as it arrives. */
-class PcmPlayer : AudioOut {
+class PcmPlayer(private val sound: ReplySound) : AudioOut {
     private var track: AudioTrack? = null
     private var written = 0
 
     @Synchronized
     private fun open(): AudioTrack = track ?: AudioTrack.Builder()
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-        )
+        .setAudioAttributes(sound.attributes)
+        .setSessionId(sound.session)
         .setAudioFormat(
             AudioFormat.Builder().setSampleRate(VoiceWire.VOICE_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
@@ -88,7 +113,7 @@ class PcmPlayer : AudioOut {
 }
 
 /** Android's own voice. Only used when no speech service is linked or it fails. */
-class BuiltInVoice(context: Context) {
+class BuiltInVoice(context: Context, private val sound: ReplySound) {
     private val ready = CompletableDeferred<Boolean>()
     private val speaking = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     @Volatile var available = true
@@ -120,7 +145,9 @@ class BuiltInVoice(context: Context) {
         speaking[id] = done
         tts.language = Locale.getDefault()
         tts.setSpeechRate(1.05f)
-        if (tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) end(id)
+        tts.setAudioAttributes(sound.attributes)
+        val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sound.session) }
+        if (tts.speak(text, TextToSpeech.QUEUE_ADD, params, id) != TextToSpeech.SUCCESS) end(id)
         done.await()
     }
 

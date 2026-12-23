@@ -86,7 +86,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     ListRow(
                         Brands.of(ai).name, detail, onClick = { onPick(ai) },
                         leading = { AiBadge(Brands.of(ai), "idle", Modifier.size(52.dp)) },
-                        below = { OwnVoicePill(ai, ready, checks) },
+                        below = { OwnVoicePill(ai, service, ready, checks) },
                     ) { Icon(Glyph.NEXT, Muted, 18.dp) }
                 }
             }
@@ -191,17 +191,20 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
 /** The company that gives the key. */
 private fun account(service: SpeechService) = if (service == OpenAiSpeech) "OpenAI" else service.name
 
+private fun article(company: String) = if (company.first() in "AEIOU") "an $company" else "a $company"
+
 /** Says so when a voice belongs to another AI, so it isn't taken for this one's own. */
 private fun from(service: SpeechService, ai: String) =
     if (service == ElevenSpeech || service.id == ai) service.name else "borrowed from ${service.name}"
 
 @Composable
-private fun OwnVoicePill(ai: String, ready: Set<String>, checks: Map<String, VoiceCheck>) {
+private fun OwnVoicePill(ai: String, used: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>) {
     val own = VoicePlan.ownService(ai)
     val check = own?.let { checks[it.id] }
     val (text, color) = when {
         own == null -> "No own voice" to Muted
-        own.id !in ready -> "Own voice needs a key" to Warn
+        // Names whose key, and only stands out when there's no other good voice.
+        own.id !in ready -> "Own voice needs ${article(account(own))} key" to if (used == null) Warn else Muted
         check?.busy == true -> "Testing own voice…" to Brand
         check?.failed == true -> "Own voice isn't working" to Bad
         check?.works == true -> "Own voice works" to Good
@@ -211,17 +214,21 @@ private fun OwnVoicePill(ai: String, ready: Set<String>, checks: Map<String, Voi
     Pill(text, color)
 }
 
-/** Does this AI's company offer a voice, and does it work here? Without one, the same for the service that stands in. */
+/**
+ * Does this AI's company offer a voice, and does it work here? While that isn't linked, the same for the service
+ * that stands in. [away] = why ElevenLabs, whose key is on the person's server, can't be used right now.
+ */
 @Composable
-private fun VoiceBanner(ai: String, used: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
+private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
     val name = Brands.of(ai).name
     val own = VoicePlan.ownService(ai)
-    val about = own ?: used
+    val about = own?.takeIf { it.id in ready } ?: used ?: own
     val linked = about != null && about.id in ready
     val check = about?.let { checks[it.id] }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
         Text(
             when {
+                own != null && about != own -> "${about?.name} speaks and listens for $name"
                 own != null -> "$name has its own voice"
                 ai == "openrouter" -> "OpenRouter voices don't work here yet"
                 else -> "$name has no voice for other apps"
@@ -230,6 +237,8 @@ private fun VoiceBanner(ai: String, used: SpeechService?, ready: Set<String>, ch
         )
         Text(
             when {
+                own != null && about != own -> "$name also has its own voice. It's optional and needs ${article(account(own))} key."
+                away != null && used == null -> "ElevenLabs can't be used right now: $away"
                 own != null && !linked -> "To use it, add a key from ${account(own)}."
                 own != null && used != own && used != null -> "Right now it uses ${used.name} instead."
                 own != null -> "It's in use."
@@ -243,10 +252,11 @@ private fun VoiceBanner(ai: String, used: SpeechService?, ready: Set<String>, ch
         CheckLine("Talking", linked, check?.talks)
         CheckLine("Listening", linked, check?.hears)
         when {
-            !linked -> QuietButton("Add ${account(about)} key", Brand) { onLink(about) }
+            !linked -> {}
             check?.busy == true -> QuietButton("Testing…", Muted) { }
             else -> QuietButton(if (check == null) "Test" else "Test again", Brand) { onTest(about) }
         }
+        if (own != null && own.id !in ready) QuietButton("Add ${account(own)} key", Brand) { onLink(own) }
     }
 }
 
@@ -277,11 +287,12 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
     val name = Brands.of(ai).name
     val ready = remember(settings, connections, down) { center.ready() }
     val service = VoicePlan.serviceFor(ai, ready, settings.elevenOn, settings.choices[ai])
-    val about = (VoicePlan.ownService(ai) ?: service)?.takeIf { it.id in ready }
+    val about = VoicePlan.ownService(ai)?.takeIf { it.id in ready } ?: service
+    val away = down?.takeIf { settings.elevenOn && settings.elevenFromComputer && ElevenSpeech.id !in ready }
     // Also after a failure: the computer or the network may be back by now.
     LaunchedEffect(about) { if (about != null && center.checks.value[about.id]?.works != true) center.check(about, ai) }
     Page(onBack = { hub.tts.stop(); onBack() }, title = "$name's voice") {
-        VoiceBanner(ai, service, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
+        VoiceBanner(ai, service, away, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
         if (service == null) return@Page
         val options = VoicePlan.options(ready, settings.elevenOn)
         if (options.size > 1) {
