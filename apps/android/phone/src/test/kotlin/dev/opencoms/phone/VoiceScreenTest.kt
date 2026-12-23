@@ -87,7 +87,7 @@ class VoiceScreenTest {
 
     @Test fun homeSaysWhenTheBuiltInVoiceIsUsed() {
         home(); shot("25-home-built-in-voice")
-        rule.onNodeWithText("No AI voice is linked yet.").assertExists()
+        rule.onNodeWithText("No voice is linked yet.").assertExists()
         rule.onNodeWithText("Fix").performClick(); settle()
         rule.onNodeWithText("Speech accounts").assertExists()
     }
@@ -113,7 +113,7 @@ class VoiceScreenTest {
         rule.onNodeWithText("Fix").performClick(); settle()
         rule.onNodeWithText("Ready, with the key on your server").performScrollTo(); shot("27-voice-elevenlabs-from-server")
         rule.onNode(isToggleable()).performScrollTo().performClick(); settle()
-        rule.onNodeWithText("On for every AI").assertExists()
+        rule.onNodeWithText("On for every agent").assertExists()
         assertEquals(ElevenSpeech, center.serviceFor("claude"))
         assertEquals(emptyMap<String, String>(), center.settings.value.keys)
     }

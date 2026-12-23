@@ -172,7 +172,7 @@ The bridge uses the project's hosted relay by default. Both sides dial out
 to it, so there is nothing to open in Windows Firewall and no Cloudflare
 account needed.
 
-Without a clone, `npx opencoms` does the same thing (npm version 0.1.1 or
+Without a clone, `npx.cmd opencoms` does the same thing (npm version 0.1.1 or
 newer).
 
 ## 9. Relay deploys (only when you change the relay)

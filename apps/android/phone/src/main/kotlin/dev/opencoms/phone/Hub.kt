@@ -105,7 +105,7 @@ class Hub(private val context: Context) {
     private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
     val connections: StateFlow<List<Connection>> = _connections.asStateFlow()
 
-    /** Vendors picked on the "which AIs do you use?" screen. */
+    /** Vendors picked on the "which agents do you use?" screen. */
     private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.toSet())
     val picked: StateFlow<Set<String>> = _picked.asStateFlow()
 

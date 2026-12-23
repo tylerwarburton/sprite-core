@@ -188,7 +188,7 @@ class TalkActivity : ComponentActivity() {
         released = done
         val center = VoiceCenter.get(this)
         if (center.serviceToTry(center.aiFor(contact)) == null) {
-            problem.value = "No AI voice is linked yet. Open OpenComs, Settings, Voice."
+            problem.value = "No voice is linked yet. Open OpenComs, Settings, Voice."
             return
         }
         listening.value = true

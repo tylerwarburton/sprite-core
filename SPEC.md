@@ -177,7 +177,7 @@ Agent badges: one per supported agent, shown under the product's real name (Clau
 The phone app is where everything is set up. The computer needs one command, once.
 
 1. Install phone app (watch app installs alongside). Pick the AIs you use.
-2. On your computer: `npx opencoms`. It prints a QR; scan it in the phone app. Bridge, phone and relay are now paired (single use, 10 min).
+2. On your computer: `npx opencoms` (Windows: `npx.cmd opencoms`). It prints a QR; scan it in the phone app. Bridge, phone and relay are now paired (single use, 10 min).
    - The QR is `opencoms://pair?r=&p=&c=&e=&k=&s=`. `k` is the bridge's public key and `s` is 32 random bytes (base64url). `s` is never sent to the relay.
    - After claiming, the phone sends `pair.accept` with `proof = HMAC-SHA256(s, "opencoms/pair1|<pair>|<bridgePub>|<devicePub>")`. The bridge trusts a device key only once its proof checks out, so a dishonest relay can't pair a key of its own. `s` works once and expires with the code. Codes without `s` exist only on unencrypted LAN pairings (`e=0`) and from older bridges.
 3. The phone links each AI on the computer with `setup.do`. Vendor sign-ins that offer a device code, or a link that works on any device (Grok), happen on the phone; the others (Claude, ChatGPT) open on the computer, because the vendor's own sign-in has to finish there. The bridge reports each agent with `vendor` + `auth` (`subscription` / `api-key` / `local`).

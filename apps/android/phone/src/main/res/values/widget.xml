@@ -1,5 +1,5 @@
 <resources>
-    <string name="widget_description">Swipe through your AIs. The latest reply comes first, and a tap lets you answer.</string>
+    <string name="widget_description">Swipe through your agents. The latest reply comes first, and a tap lets you answer.</string>
     <string name="widget_idle">Tap to talk</string>
     <string name="widget_thinking">Thinking…</string>
     <string name="widget_talking">Talking</string>

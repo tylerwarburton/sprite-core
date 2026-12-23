@@ -150,7 +150,7 @@ object Cast {
  * can't reach the phone.
  */
 object MockAgent {
-    const val DEMO_GREETING = "<<<happy>>> Hi! This is the OpenComs demo. <<<talking>>> Hold the button, talk, and let go. Connect your AI in the phone app to get real answers."
+    const val DEMO_GREETING = "<<<happy>>> Hi! This is the OpenComs demo. <<<talking>>> Hold the button, talk, and let go. Connect an agent in the phone app to get real answers."
 
     private val jokes = listOf(
         "<<<happy>>> Why did the watch go to school? <<<surprised>>> To improve its time management!",
@@ -170,11 +170,11 @@ object MockAgent {
                 "<<<focused>>> It's ${now.format(DateTimeFormatter.ofPattern("h:mm a"))}. <<<happy>>> Right on time."
             "joke" in lower -> jokes[jokeIx++ % jokes.size]
             "who are you" in lower || "your name" in lower ->
-                "<<<happy>>> I'm the OpenComs demo. <<<talking>>> Connect Claude, ChatGPT or another AI in the phone app and you'll talk to it right here."
+                "<<<happy>>> I'm the OpenComs demo. <<<talking>>> Connect Claude, ChatGPT or another agent in the phone app and you'll talk to it right here."
             "how are you" in lower -> "<<<happy>>> Running smooth, thanks for asking! <<<thinking>>> What can I do for you?"
             else ->
                 "<<<happy>>> Got it: \"${t.take(80)}\". <<<thinking>>> This is demo mode, so I can only echo for now. " +
-                    "<<<talking>>> Connect an AI in the phone app and your message goes straight to it."
+                    "<<<talking>>> Connect an agent in the phone app and your message goes straight to it."
         }
     }
 }

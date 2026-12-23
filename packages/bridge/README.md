@@ -6,12 +6,17 @@ ports), and puts each agent on your watch as a character (SPEC.md §2).
 ## Quick start
 
 ```bash
-npx opencoms
+npx opencoms        # Mac or Linux
+npx.cmd opencoms    # Windows
 ```
 
+(On Windows, PowerShell blocks plain `npx` by default: "running scripts is
+disabled on this system". `npx.cmd` works there without changing any setting,
+so use it for every command below too.)
+
 Run it on the computer, scan the QR with the phone app, and do the rest on the
-phone: pick an AI, link the plan you already pay for, unlink it again. No API
-keys. Leave the command running while you use the AIs on this computer.
+phone: pick an agent, link the plan you already pay for, unlink it again. No API
+keys. Leave the command running while you use the agents on this computer.
 
 (From a clone: `pnpm install`, then `pnpm --filter opencoms dev`. Releasing:
 docs/RELEASING.md.)

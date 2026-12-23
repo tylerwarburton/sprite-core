@@ -159,7 +159,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 }
             }
             item {
-                PickerItem("Add AI", false, onClick = onSettings) {
+                PickerItem("Add agent", false, onClick = onSettings) {
                     Box(Modifier.size(48.dp).border(1.5.dp, Hairline, CircleShape), contentAlignment = Alignment.Center) { Icon(Glyph.PLUS, Muted, 20.dp) }
                 }
             }
@@ -182,7 +182,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 Text(contact.detail.replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center)
                 if (contact.kind == "mock") {
                     Spacer(Modifier.height(20.dp))
-                    QuietButton("Connect an AI", Brand, onSettings)
+                    QuietButton("Connect an agent", Brand, onSettings)
                 }
             }
         } else {
@@ -238,7 +238,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
                     linked -> problem.orEmpty()
                     settings.elevenFromComputer && !settings.elevenOn -> "ElevenLabs is ready. Turn it on."
                     settings.elevenFromComputer && down != null -> "ElevenLabs: $down"
-                    else -> "No AI voice is linked yet."
+                    else -> "No voice is linked yet."
                 },
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
@@ -437,10 +437,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
-            VendorGroup("Your AIs", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
+            VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
             Spacer(Modifier.height(12.dp))
             CardGroup {
-                ListRow("Connection details", "Where each AI runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
+                ListRow("Connection details", "Where each agent runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
             }
         }
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
