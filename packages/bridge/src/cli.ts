@@ -223,6 +223,7 @@ async function startLocalRelay(host: string) {
 }
 
 async function start(cfg: BridgeConfig) {
+  log(`OpenComs ${BRIDGE_VERSION}`);
   const launcher = await connectLauncher();
   const relaunched = !!launcher?.init.relaunched;
   let running: Bridge | undefined;
