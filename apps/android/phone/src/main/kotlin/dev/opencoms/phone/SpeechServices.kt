@@ -39,8 +39,11 @@ import java.util.concurrent.TimeUnit
 
 data class VoiceOption(val id: String, val name: String, val note: String = "")
 
-/** A company's speech service, used with the user's own key for it. */
+/** A company's speech service, used with the user's own key for it. [KokoroSpeech] runs on the phone and needs none. */
 sealed class SpeechService(val id: String, val name: String, val keyUrl: String, val keyPrefix: String?) {
+    /** false = it only speaks, and another service does the listening. */
+    open val listens: Boolean get() = true
+
     /** Built-in voices; ElevenLabs instead lists the user's own (see [ElevenSpeech.loadVoices]). */
     abstract val voices: List<VoiceOption>
 
@@ -59,7 +62,7 @@ sealed class SpeechService(val id: String, val name: String, val keyUrl: String,
 
     companion object {
         // Lazy: the subclasses are objects of this class.
-        val all: List<SpeechService> by lazy { listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, ElevenSpeech) }
+        val all: List<SpeechService> by lazy { listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, ElevenSpeech, KokoroSpeech) }
         fun byId(id: String?): SpeechService? = all.firstOrNull { it.id == id }
     }
 }

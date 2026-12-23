@@ -1,0 +1,6 @@
+us.txt is made from the English dictionaries of hexgrad/misaki (https://github.com/hexgrad/misaki),
+Copyright hexgrad, licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+Changed: both US lists merged into one, one reading per word.
+
+The Kokoro-82M voice model and its voices (https://huggingface.co/hexgrad/Kokoro-82M, Apache License 2.0)
+aren't part of the app. The phone downloads them when the person asks for them.

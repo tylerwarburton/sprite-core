@@ -65,6 +65,7 @@ class VoiceScreenTest {
         force<String?>(VoiceCenter.get(app), "_problem", null)
         VoiceCenter.get(app).passes.clear()
         force(VoiceCenter.get(app), "_checks", emptyMap<String, VoiceCheck>())
+        kokoro(Kokoro.State.Missing)
     }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
@@ -234,5 +235,33 @@ class VoiceScreenTest {
         open(); shot("24-voice-elevenlabs-on")
         rule.onNodeWithText("Darian · ElevenLabs").assertExists()
         rule.onNodeWithText("Talia · ElevenLabs").assertExists()
+    }
+
+    private fun kokoro(s: Kokoro.State) = force<Kokoro.State>(VoiceCenter.get(app).kokoro, "_state", s)
+
+    @Test fun kokoroFromDownloadToVoices() {
+        open()
+        rule.onNodeWithText("Free, runs on this phone · 330 MB").performScrollTo().assertExists(); shot("34-voice-kokoro-offer")
+        kokoro(Kokoro.State.Downloading(0.42f)); settle()
+        rule.onNodeWithText("Downloading 42%").performScrollTo().assertExists(); shot("35-voice-kokoro-downloading")
+        kokoro(Kokoro.State.Ready); voices(VoiceSettings(kokoro = true)); settle()
+        rule.onNodeWithText("Heart · Kokoro").assertExists()
+        tap("Kokoro"); shot("36-voice-kokoro-voices")
+        rule.onNodeWithText("Heart").assertExists()
+    }
+
+    @Test fun kokoroSpeaksWhileElevenLabsListens() {
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), kokoro = true))
+        val center = VoiceCenter.get(app)
+        center.tryService = { _, _ -> VoiceCheck(VoiceCheck.Works, VoiceCheck.Unused) }
+        assertEquals(ElevenSpeech, center.serviceFor("claude"))
+        open(); tap("Claude"); tap("Only speaks")
+        assertEquals(KokoroSpeech, center.serviceFor("claude"))
+        assertEquals(ElevenSpeech, center.listenerFor("claude"))
+        assertEquals(ElevenSpeech, center.serviceFor("chatgpt"))
+        rule.waitUntil(5_000) { center.checks.value["kokoro"]?.works == true }
+        settle(); shot("37-voice-kokoro-for-claude")
+        rule.onNodeWithText("Kokoro speaks, ElevenLabs listens for it.").assertExists()
+        rule.onNodeWithText("Listening").assertDoesNotExist()
     }
 }
