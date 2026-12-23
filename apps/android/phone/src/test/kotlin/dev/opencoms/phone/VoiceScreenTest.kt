@@ -13,6 +13,8 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AgentInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +50,10 @@ class VoiceScreenTest {
         voices(VoiceSettings())
     }
 
-    @After fun reset() = voices(VoiceSettings())
+    @After fun reset() {
+        voices(VoiceSettings())
+        force<String?>(VoiceCenter.get(app), "_problem", null)
+    }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
     private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performScrollTo().performClick(); settle() }
@@ -59,6 +64,45 @@ class VoiceScreenTest {
         settle()
         rule.onNodeWithContentDescription("Settings", substring = true).performClick(); settle()
         tap("Voice")
+    }
+
+    private fun home() {
+        rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }
+        settle()
+    }
+
+    @Test fun homeSaysWhenTheBuiltInVoiceIsUsed() {
+        home(); shot("25-home-built-in-voice")
+        rule.onNodeWithText("No AI voice is linked yet.").assertExists()
+        rule.onNodeWithText("Fix").performClick(); settle()
+        rule.onNodeWithText("Speech accounts").assertExists()
+    }
+
+    @Test fun homeIsQuietWhenAVoiceIsLinked() {
+        voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
+        home()
+        rule.onNodeWithText("Using the built-in voice").assertDoesNotExist()
+    }
+
+    @Test fun homeSaysWhyALinkedVoiceFailed() {
+        voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
+        force(VoiceCenter.get(app), "_problem", "ChatGPT: 401: wrong key")
+        home(); shot("26-home-voice-problem")
+        rule.onNodeWithText("ChatGPT: 401: wrong key").assertExists()
+    }
+
+    @Test fun openClawAgentsBorrowALinkedVoice() {
+        voices(VoiceSettings(keys = mapOf("grok" to "xai-test")))
+        force(hub, "_agents", listOf(
+            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local"),
+            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw", true, "openclaw", "local"),
+        ))
+        val center = VoiceCenter.get(app)
+        for (id in listOf("pc:openclaw", "pc:openclaw:ronnie")) {
+            assertEquals("openclaw", center.aiFor(id))
+            assertEquals(GrokSpeech, center.serviceFor(center.aiFor(id)))
+            assertNotNull(center.voiceFor(GrokSpeech, center.aiFor(id)))
+        }
     }
 
     @Test fun nothingLinked() {

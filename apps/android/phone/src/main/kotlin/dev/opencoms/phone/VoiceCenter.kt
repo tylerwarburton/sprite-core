@@ -11,9 +11,11 @@ import dev.opencoms.protocol.VoiceWire
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
@@ -64,6 +66,10 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     )
     val settings: StateFlow<VoiceSettings> = _settings.asStateFlow()
 
+    private val _problem = MutableStateFlow<String?>(null)
+    /** Why the last try with a linked service failed, so the built-in voice took over. Null once one works again. */
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
     private val hub get() = OpenComsApp.instance.hub
 
     @Synchronized
@@ -71,6 +77,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         val next = f(_settings.value)
         prefs.edit().putString(KEY, Secrets.wrap(Protocol.json.encodeToString(VoiceSettings.serializer(), next))).apply()
         _settings.value = next
+        _problem.value = null
         tellWatch()
     }
 
@@ -125,24 +132,39 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         val voice = voiceFor(service, ai) ?: error("no voice for $ai")
         val started = System.currentTimeMillis()
         var first = true
+        var listenerGone = false
         try {
             service.speak(keyFor(service)!!, voice, text) {
                 if (first) {
                     first = false
                     Log.i(TAG, "${service.id} first audio after ${System.currentTimeMillis() - started} ms")
                 }
-                onAudio(it)
+                try {
+                    onAudio(it)
+                } catch (e: Exception) {
+                    listenerGone = true
+                    throw e
+                }
             }
+            _problem.value = null
         } catch (e: Exception) {
             Log.w(TAG, "${service.id} couldn't speak: ${e.message}")
+            // An interrupted reply is not the service's fault.
+            if (!listenerGone && currentCoroutineContext().isActive) _problem.value = problemText(service, e.message)
             throw e
         }
     }
 
     fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): SttSession? {
         val service = serviceFor(aiFor(agent)) ?: return null
-        return SttSession(service.listen(), keyFor(service)!!, onPartial, onFinal, onError)
+        return SttSession(
+            service.listen(), keyFor(service)!!, onPartial,
+            onFinal = { _problem.value = null; onFinal(it) },
+            onError = { _problem.value = problemText(service, it); onError(it) },
+        )
     }
+
+    private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${why?.takeIf { it.isNotBlank() } ?: "no answer"}"
 
     /** Leaves a note the watch can read at any time: can the phone do speech? */
     fun tellWatch() {

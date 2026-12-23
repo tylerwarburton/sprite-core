@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -73,7 +74,7 @@ private fun watchLabel(w: WatchLink) = when (w) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
+internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit) {
     val items by hub.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
     val watch by hub.watch.collectAsStateWithLifecycle()
@@ -148,7 +149,34 @@ internal fun HomeScreen(hub: Hub, onSettings: () -> Unit, onWatch: () -> Unit) {
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
             }
         }
+        if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
         Composer(contact.name, accent) { hub.sendFromPhone(contact.id, it) }
+    }
+}
+
+/** Says so when replies come in Android's own voice, on the phone or the watch. A tap opens the Voice screen. */
+@Composable
+private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix: () -> Unit) {
+    val center = VoiceCenter.get(LocalContext.current)
+    val settings by center.settings.collectAsStateWithLifecycle()
+    val problem by center.problem.collectAsStateWithLifecycle()
+    // conns: a key an AI is connected with also gives it a voice
+    val linked = remember(contactId, settings, conns) { center.serviceFor(center.aiFor(contactId)) != null }
+    if (linked && problem == null) return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Card)
+            .clickable(onClickLabel = "Fix the voice", onClick = onFix).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                if (linked) problem.orEmpty() else "No AI voice is linked yet.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("Fix", color = Brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
