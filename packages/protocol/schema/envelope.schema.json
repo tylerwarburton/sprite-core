@@ -62,6 +62,9 @@
         "setup.state",
         "voice.get",
         "voice.state",
+        "approvals.get",
+        "approvals.do",
+        "approvals.state",
         "about",
         "unsupported"
       ]
@@ -368,6 +371,38 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/Unsupported"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "approvals.do"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ApprovalsDo"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "approvals.state"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ApprovalsState"
                 }
               }
             }
@@ -1146,6 +1181,171 @@
         "ref": {
           "type": "string",
           "maxLength": 64
+        }
+      }
+    },
+    "ApprovalsDo": {
+      "type": "object",
+      "required": [
+        "session",
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "action": {
+          "enum": [
+            "on",
+            "off",
+            "allow",
+            "deny"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "seen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "seen"
+            ]
+          },
+          "else": {
+            "properties": {
+              "id": false,
+              "seen": false
+            }
+          }
+        }
+      ]
+    },
+    "ApprovalsState": {
+      "type": "object",
+      "required": [
+        "session",
+        "access",
+        "items"
+      ],
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "access": {
+          "enum": [
+            "unavailable",
+            "off",
+            "connecting",
+            "waiting",
+            "on"
+          ]
+        },
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "seen",
+              "agentName",
+              "title",
+              "summary",
+              "expiresAt",
+              "canAllow",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "seen": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "agent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "agentName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "toCount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "canAllow": {
+                "type": "boolean"
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "allowed",
+                  "denied",
+                  "expired",
+                  "cancelled"
+                ]
+              }
+            }
+          }
         }
       }
     }

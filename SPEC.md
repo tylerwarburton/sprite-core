@@ -90,6 +90,9 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 | `setup.state` | bridge → phone | `{session, control, computer?, vendors: [{id, state, detail?, usage?}], job?, update?: {state, version?, note?}}`. Sent as an answer and whenever something changes. |
 | `voice.get` | phone → bridge | `{listen?, speak?, voices?}`: how many speech passes, and whether to send the voice list |
 | `voice.state` | bridge → phone | `{ref, available, listen?: string[], speak?: string[], expiresIn?, voices?: [{id, name}], note?}` |
+| `approvals.get` | phone → bridge | `{}` → returns `approvals.state` |
+| `approvals.do` | phone → bridge, watch → phone | `{session, action: "on"|"off"|"allow"|"deny", id?, seen?}` |
+| `approvals.state` | bridge → phone → watch | `{session, access: "unavailable"|"off"|"connecting"|"waiting"|"on", request?, items: [{id, seen, agent?, agentName, title, summary, to?, toCount?, text?, expiresAt, canAllow, state}]}`. Sent as an answer and whenever something changes. |
 | `about` | phone ↔ watch | `{version, build?}`. The phone sends its own, the watch answers with its own. |
 | `unsupported` | whoever got the message → sender | `{type, ref?}`: "I'm too old for that message." |
 | other `pair.*` | setup | see §6 |
@@ -102,6 +105,8 @@ Rules
 - `link` never installs software on its own. If the vendor's CLI is missing, the job stops at `confirm_install` with the exact command, and continues only on a second `link` with `install: true`. Only one job runs at a time.
 - `unlink` makes OpenComs stop using that account. It deletes sign-ins OpenComs made itself (ChatGPT) and leaves the person's own CLI sign-ins alone.
 - `update` asks the bridge to update itself now. It carries no version, address or command: the bridge finds the newest release and verifies it itself. The same checks as for `link` apply, and it waits for a running job. The bridge sends `setup.state` with `update.state: "updating"` before it restarts. A bridge that can't update itself leaves `update` out, and the phone then offers none.
+- `approvals.*` lets the person allow or deny what an agent wants to do (OpenClaw). It's off until they turn it on, and OpenClaw must accept the computer as well. The same checks as for `setup.do` apply; the watch answers through the phone.
+- An answer names the request and repeats its `seen`, which stands for exactly what was shown. The bridge refuses it if the request changed, was answered, or ran out. No answer means no. The device shows who it goes to and the full `text` before Allow can be pressed, and when `canAllow` is false offers only Deny.
 - Versions that don't match must be visible, never silent. A message type a device or bridge doesn't know gets one `unsupported` back (none for `unsupported` itself). A watch that doesn't answer `about` is too old, and so is a bridge that answers other messages but not `setup.get`.
 - A newer version may add message types and optional fields, and must keep understanding everything older ones send.
 - `usage` carries only what the vendor's own tool reports (`{at, limits: [{name, state?, usedPercent?, used?, total?, resetsAt?}]}`). When a vendor reports nothing it is left out, and the phone says so instead of estimating.

@@ -29,6 +29,9 @@ export const MESSAGE_TYPES = [
   "setup.state",
   "voice.get",
   "voice.state",
+  "approvals.get",
+  "approvals.do",
+  "approvals.state",
   "about",
   "unsupported",
 ] as const;
@@ -259,6 +262,51 @@ export interface SetupStateBody {
   update?: SetupUpdate;
 }
 
+/** Turn deciding from the phone on or off, or answer one request. */
+export interface ApprovalsDoBody {
+  /** `session` from the latest approvals.state; the bridge refuses any other */
+  session: string;
+  action: "on" | "off" | "allow" | "deny";
+  /** allow and deny: which request, and its `seen` exactly as shown */
+  id?: string;
+  seen?: string;
+}
+
+/** Something an agent wants to do that needs the person's OK. */
+export interface Approval {
+  id: string;
+  /** stands for exactly what is shown; an answer repeats it */
+  seen: string;
+  /** agent id as in agents.list, when it's one of those */
+  agent?: string;
+  agentName: string;
+  title: string;
+  /** what will happen, in a line or two */
+  summary: string;
+  /** who or what it goes to */
+  to?: string[];
+  /** how many it goes to in all; `to` may list only some */
+  toCount?: number;
+  /** everything that will be sent or done */
+  text?: string;
+  /** ms; no answer by then means no */
+  expiresAt: number;
+  /** false: it can only be denied here, because part of it is missing */
+  canAllow: boolean;
+  state: "open" | "allowed" | "denied" | "expired" | "cancelled";
+}
+
+/** Answer to approvals.get and approvals.do, and sent again whenever something changes. */
+export interface ApprovalsStateBody {
+  /** random, new each time the bridge starts */
+  session: string;
+  /** waiting: the agents' host hasn't accepted this computer yet. unavailable: nothing here asks for approvals */
+  access: "unavailable" | "off" | "connecting" | "waiting" | "on";
+  /** the pending request to join, while waiting */
+  request?: string;
+  items: Approval[];
+}
+
 /**
  * Phone -> bridge: the ElevenLabs key lives on a computer or server, so ask it for
  * passes. A pass opens one connection to ElevenLabs and dies within minutes.
@@ -363,6 +411,9 @@ export interface BodyByType {
   "setup.state": SetupStateBody;
   "voice.get": VoiceGetBody;
   "voice.state": VoiceStateBody;
+  "approvals.get": Record<string, never>;
+  "approvals.do": ApprovalsDoBody;
+  "approvals.state": ApprovalsStateBody;
   about: AboutBody;
   unsupported: UnsupportedBody;
 }

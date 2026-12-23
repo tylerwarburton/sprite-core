@@ -50,6 +50,9 @@ object Types {
     const val SETUP_STATE = "setup.state"
     const val VOICE_GET = "voice.get"
     const val VOICE_STATE = "voice.state"
+    const val APPROVALS_GET = "approvals.get"
+    const val APPROVALS_DO = "approvals.do"
+    const val APPROVALS_STATE = "approvals.state"
     const val ABOUT = "about"
     const val UNSUPPORTED = "unsupported"
 }
@@ -195,6 +198,52 @@ data class AgentsListResultBody(val agents: List<AgentInfo>)
 
 @Serializable
 class EmptyBody
+
+object ApprovalActions {
+    const val ON = "on"
+    const val OFF = "off"
+    const val ALLOW = "allow"
+    const val DENY = "deny"
+}
+
+/** Turn deciding from the phone on or off, or answer one request. [seen] stands for exactly what was shown. */
+@Serializable
+data class ApprovalsDoBody(val session: String, val action: String, val id: String? = null, val seen: String? = null)
+
+/** Something an agent wants to do that needs the person's OK. */
+@Serializable
+data class Approval(
+    val id: String,
+    val seen: String,
+    /** agent id as in agents.list, when it's one of those */
+    val agent: String? = null,
+    val agentName: String,
+    val title: String,
+    val summary: String,
+    val to: List<String> = emptyList(),
+    /** how many it goes to in all; [to] may list only some */
+    val toCount: Int? = null,
+    /** everything that will be sent or done */
+    val text: String? = null,
+    val expiresAt: Long,
+    /** false: it can only be denied here, because part of it is missing */
+    val canAllow: Boolean,
+    /** open, allowed, denied, expired or cancelled */
+    val state: String,
+) {
+    val isOpen: Boolean get() = state == "open"
+}
+
+@Serializable
+data class ApprovalsStateBody(
+    val session: String,
+    /** unavailable, off, connecting, waiting (OpenClaw hasn't accepted the computer yet) or on */
+    val access: String,
+    val request: String? = null,
+    val items: List<Approval> = emptyList(),
+) {
+    val open: List<Approval> get() = items.filter { it.isOpen }
+}
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

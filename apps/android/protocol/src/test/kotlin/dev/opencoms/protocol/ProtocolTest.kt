@@ -33,6 +33,12 @@ class ProtocolTest {
                     val s = env.bodyAs<VoiceStateBody>()
                     assertEquals(if (s.available) 3 else 0, s.speak.size)
                 }
+                Types.APPROVALS_DO -> assertEquals("a_1", env.bodyAs<ApprovalsDoBody>().session)
+                Types.APPROVALS_STATE -> {
+                    val a = env.bodyAs<ApprovalsStateBody>().open.single()
+                    assertEquals(listOf("sam@example.com"), a.to)
+                    assertTrue(a.canAllow)
+                }
                 Types.ABOUT -> assertEquals(AboutBody("0.1.120", 120), env.bodyAs())
                 Types.UNSUPPORTED -> assertEquals("setup.get", env.bodyAs<UnsupportedBody>().type)
                 Types.SETUP_STATE -> {
