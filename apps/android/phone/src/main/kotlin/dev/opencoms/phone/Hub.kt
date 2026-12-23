@@ -214,6 +214,7 @@ class Hub(private val context: Context) {
 
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
+    val approvalAlerts = ApprovalAlerts(context, notifier)
 
     private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
         val pair = relay.pair ?: return false
@@ -260,6 +261,7 @@ class Hub(private val context: Context) {
         relay.unpair()
         computer.clear()
         approvals.clear()
+        approvalAlerts.onOpen(emptyList())
         scope.launch { tellWatchApprovals() }
         voice.forgetComputer()
         _agents.value = emptyList()
@@ -295,6 +297,7 @@ class Hub(private val context: Context) {
             Types.SETUP_STATE -> computer.onState(env.bodyAs())
             Types.APPROVALS_STATE -> {
                 approvals.onState(env.bodyAs())
+                approvalAlerts.onOpen(approvals.state.value?.open.orEmpty())
                 scope.launch { tellWatchApprovals() }
             }
             Types.VOICE_STATE -> voice.onVoiceState(env.bodyAs())
