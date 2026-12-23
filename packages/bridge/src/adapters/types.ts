@@ -1,10 +1,14 @@
 import type { StatusBody } from "@opencoms/relay";
+import type { ChatFile } from "../files.js";
 import type { VendorUsage } from "../usage.js";
 
-export interface ChatMsg { role: "user" | "assistant"; content: string }
+export interface ChatMsg { role: "user" | "assistant"; content: string; files?: ChatFile[] }
 
 export interface AgentTurn {
+  /** may be empty when there are files */
   text: string;
+  /** what the person sent along, already on this computer */
+  files?: ChatFile[];
   /** conversation id; adapters may keep their own session per thread */
   thread: string;
   /** previous turns in this thread (oldest first), for stateless HTTP agents */
@@ -30,6 +34,10 @@ export interface Adapter {
   auth?: AgentAuth;
   /** the main one of several agents behind the same vendor (see siblings) */
   primary?: boolean;
+  /** kinds of attachment it understands: image, video, audio, file. Left out: text only */
+  takes?: string[];
+  /** it works with the files on this computer, so its replies can send them. cwd: where it works */
+  localFiles?: { cwd: string };
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;

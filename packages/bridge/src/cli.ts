@@ -12,7 +12,7 @@ import { SetupHost } from "./setup.js";
 import { VoiceHost } from "./voice.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
-import { configDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
+import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { createPair, lanAddress, lanAddresses, newCode, type PairCode } from "./pairing.js";
@@ -296,7 +296,7 @@ async function start(cfg: BridgeConfig) {
   const pairing = cfg.pairing;
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
-  const every = allAdapters(cfg.agents, workDir());
+  const every = allAdapters(cfg.agents, workDir(), filesDir());
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     const adapters = await linkedAdapters(every, loadConfig().accounts);
@@ -332,6 +332,7 @@ async function start(cfg: BridgeConfig) {
     log,
     setup,
     voice,
+    filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });

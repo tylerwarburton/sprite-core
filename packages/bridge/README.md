@@ -97,6 +97,14 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 `agents.list.result` tells the phone each agent's `vendor` and `auth`
 (`subscription`, `api-key` or `local`).
 
+**Pictures and files.** Claude, ChatGPT, OpenClaw, OpenRouter and Grok (API key)
+take pictures, PDFs and text files from the phone where their service does
+(OpenClaw and Grok: pictures and text; OpenRouter: videos too, if the model can).
+Claude can also send any file from this computer, by writing `![name](path)`.
+Files go through the relay encrypted, in pieces, up to 25 MB each. They are kept
+in `~/.opencoms/files` and deleted after a week. When the phone shows markdown,
+agents are told so; only the opening of a reply is read aloud.
+
 CLI agents run in `~/.opencoms/workspace`. Every agent gets the watch style
 prompt (short, conclusion first, `<<<emotion>>>` markers), plus the character's
 `behavior` when a `characters/<id>/character.json` "fronts" that agent.

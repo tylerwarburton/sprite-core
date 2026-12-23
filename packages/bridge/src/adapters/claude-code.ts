@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Adapter, AgentTurn } from "./types.js";
+import { isPicture } from "../files.js";
+import { withPaths } from "../rich.js";
 import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
 
@@ -8,6 +11,8 @@ export interface CliOptions { cwd?: string; bin?: string; timeoutMs?: number; ru
 
 export interface ClaudeOptions {
   cwd?: string;
+  /** where files from the phone are kept, so claude may read them without asking */
+  filesDir?: string;
   bin?: string;
   /** longest one reply may take */
   timeoutMs?: number;
@@ -21,6 +26,20 @@ type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
 class SessionLost extends Error {}
 
+/** Pictures go in the message itself. Claude opens every other file where it is, so it gets the path. */
+function userContent(turn: AgentTurn, note = "") {
+  const files = turn.files ?? [];
+  const pictures = files.filter((f) => isPicture(f) && f.size <= MAX_PICTURE);
+  const text = note + withPaths(turn.text, files.filter((f) => !pictures.includes(f)));
+  if (!pictures.length) return text;
+  return [
+    ...pictures.map((f) => ({ type: "image", source: { type: "base64", media_type: f.mime, data: readFileSync(f.path).toString("base64") } })),
+    { type: "text", text: text || "See what I sent." },
+  ];
+}
+/** larger ones are left for claude to open itself */
+const MAX_PICTURE = 3 * 1024 * 1024;
+
 /** One running `claude`, holding one conversation. */
 class LiveSession {
   sessionId?: string;
@@ -28,6 +47,8 @@ class LiveSession {
   onUnasked: (text: string) => void = () => {};
   onLimit: (info: unknown) => void = () => {};
   dead = false;
+  /** goes in front of the next message */
+  note = "";
   /** claude has started on the message it was last given */
   began = false;
   lastUsed = Date.now();
@@ -81,7 +102,8 @@ class LiveSession {
       if (this.dead) return this.turn.reject(new SessionLost("Claude Code stopped"));
       if (turn.signal?.aborted) return onAbort();
       turn.signal?.addEventListener("abort", onAbort);
-      this.child.stdin.write(JSON.stringify({ type: "user", uuid, message: { role: "user", content: turn.text } }) + "\n");
+      this.child.stdin.write(JSON.stringify({ type: "user", uuid, message: { role: "user", content: userContent(turn, this.note) } }) + "\n");
+      this.note = "";
     });
   }
 
@@ -154,11 +176,17 @@ export class ClaudeCodeAdapter implements Adapter {
   onMessage?: (m: { thread: string; text: string }) => void;
   readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
+  /** the instructions each conversation has been given */
+  private told = new Map<string, string>();
   /** started ahead of time, not yet used by a conversation */
   private spare?: LiveSession;
   private queue = new Map<string, Promise<unknown>>();
   private sweeper?: NodeJS.Timeout;
   private limits = new ClaudeUsage();
+  readonly takes = ["image", "file"];
+  get localFiles() {
+    return { cwd: this.o.cwd ?? process.cwd() };
+  }
   constructor(private o: ClaudeOptions = {}) {}
 
   available() {
@@ -180,7 +208,8 @@ export class ClaudeCodeAdapter implements Adapter {
 
   /** Starting claude with a few MCP servers takes about 5 s on a Windows PC, so do it before the first message. */
   warm(system: string) {
-    if (this.spare && !this.spare.dead) return;
+    if (this.spare && !this.spare.dead && this.spare.system === system) return;
+    this.spare?.close();
     this.spare = this.launch(system);
   }
 
@@ -217,6 +246,9 @@ export class ClaudeCodeAdapter implements Adapter {
     let s = this.spare;
     if (!sid && s && !s.dead && s.system === turn.system) this.spare = undefined;
     else s = this.launch(turn.system, sid);
+    // claude keeps the instructions a conversation began with, whatever a later start says.
+    if (sid && this.told.get(thread) !== turn.system) s.note = `[OpenComs: these instructions replace the earlier ones]\n${turn.system}\n[End of instructions]\n\n`;
+    this.told.set(thread, turn.system);
     s.onUnasked = (text) => this.onMessage?.({ thread, text });
     this.live.set(thread, s);
     this.tidy(thread);
@@ -229,6 +261,7 @@ export class ClaudeCodeAdapter implements Adapter {
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", system,
     ];
+    if (this.o.filesDir) args.push("--add-dir", this.o.filesDir);
     if (sid) args.push("--resume", sid);
     const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system);
     s.onLimit = (info) => this.limits.add(info);

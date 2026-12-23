@@ -46,13 +46,14 @@ export const MAX_ENVELOPE_BYTES = 256 * 1024;
 export type AgentState = "received" | "thinking" | "working" | "done" | "error";
 /** `ref` = id of the envelope this status refers to (the msg.user being handled). */
 export interface StatusBody { state: AgentState; note?: string; ref?: string }
-/** kind: claude | openai | grok | openrouter | openclaw | mcp | mock. primary: the main one of several agents behind the same vendor. */
-export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean }
+/** kind: claude | openai | grok | openrouter | openclaw | mcp | mock. primary: the main one of several agents behind the same vendor. takes: attachment kinds it understands. */
+export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean; takes?: string[] }
 export interface AgentsListResultBody { agents: AgentInfo[] }
 export interface AudioRef { mime: string; b64?: string; ref?: string }
-export interface UserMsgBody { text?: string; audio?: AudioRef; replyTo?: string }
+export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: Attachment[]; shows?: string[]; replyTo?: string }
 export interface Segment { text: string; emotion?: string; audio?: AudioRef }
-export interface Attachment { kind: "image" | "link" | "card"; [k: string]: unknown }
+/** A file is named here and fetched by id with file.get. */
+export interface Attachment { kind: "image" | "video" | "audio" | "file" | "link" | "card"; id?: string; name?: string; mime?: string; size?: number; title?: string; url?: string; [k: string]: unknown }
 export interface AgentMsgBody { text: string; segments: Segment[]; attachments?: Attachment[]; summary: string; replyTo?: string }
 export interface AskBody { questionId: string; text: string; options?: string[]; allowFreeText: boolean; expiresAt: number; default?: string }
 export interface AnswerBody { questionId: string; choice?: string; text?: string }

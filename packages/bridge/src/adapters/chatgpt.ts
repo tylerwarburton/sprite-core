@@ -1,4 +1,6 @@
 import type { Adapter, AgentTurn } from "./types.js";
+import type { ChatFile } from "../files.js";
+import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 import { chatGptAccessToken, chatGptLinked, RESOURCE } from "../accounts/chatgpt-auth.js";
 
 export interface ChatGptOptions {
@@ -21,6 +23,7 @@ export class ChatGptAdapter implements Adapter {
   characterId = "chatgpt";
   vendor = "chatgpt";
   auth = "subscription" as const;
+  readonly takes = ["image", "file"];
   private model?: string;
   constructor(private o: ChatGptOptions = {}) {
     this.model = o.model ?? process.env.CHATGPT_MODEL;
@@ -51,7 +54,16 @@ export class ChatGptAdapter implements Adapter {
     onStatus({ state: "thinking" });
     const token = await (this.o.token ?? (() => chatGptAccessToken(this.o.fetchImpl)))();
     const model = await this.pickModel(token);
-    const input = [...turn.history, { role: "user", content: turn.text }].map((m) => ({ role: m.role, content: m.content }));
+    const turns = [...turn.history, { role: "user" as const, content: turn.text, files: turn.files }];
+    const seen = pictures(turns);
+    const isPdf = (f: ChatFile) => f.mime === "application/pdf" && readable(f);
+    const input = turns.map((m) => {
+      const parts = (m.files ?? []).flatMap((f): object[] =>
+        seen.has(f) ? [{ type: "input_image", image_url: dataUrl(f) }] : isPdf(f) ? [{ type: "input_file", filename: f.name, file_data: dataUrl(f) }] : [],
+      );
+      const text = textWithFiles(m, (f) => seen.has(f) || isPdf(f));
+      return { role: m.role, content: parts.length ? [...parts, { type: "input_text", text }] : text };
+    });
     const res = await this.f()(`${RESOURCE}/responses`, {
       method: "POST",
       signal: turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 180_000),
