@@ -113,6 +113,10 @@ class SpeechServicesTest {
         assertEquals(listOf(VoiceOption("a1", "Darian", "Laid-back"), VoiceOption("b2", "Talia", "american")), v)
         assertTrue(ElevenSpeech.defaultVoice("claude", v) != ElevenSpeech.defaultVoice("chatgpt", v))
         assertTrue(ElevenSpeech.problem(401, """{"detail":{"status":"missing_permissions","message":"x"}}""").contains("access"))
+        assertEquals(
+            "This key needs access to Speech to Text.",
+            ElevenSpeech.problem(401, """{"detail":{"status":"missing_permissions","message":"The API key you used is missing the permission speech_to_text to execute this operation."}}"""),
+        )
     }
 
     @Test fun `resampling keeps length and level`() {

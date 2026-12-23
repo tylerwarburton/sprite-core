@@ -53,7 +53,8 @@ internal fun VoiceSettingsScreen(hub: Hub, onBack: () -> Unit) {
     BackHandler(enabled = page != VoicePage.Main) { back() }
     when (val p = page) {
         VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) })
-        is VoicePage.Link -> VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
+        is VoicePage.Link -> if (p.service == ElevenSpeech) ElevenConnect(hub, center) { back() }
+        else VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
         is VoicePage.Pick -> VoicePick(hub, center, p.ai, onLink = { page = VoicePage.Link(it, p.ai) }) { page = VoicePage.Main }
     }
 }
@@ -110,17 +111,17 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
             ListRow(
                 "ElevenLabs",
                 when {
-                    !linked -> "Add key"
+                    !linked -> "Connect"
                     lent && settings.elevenOn && down != null -> down.orEmpty()
                     settings.elevenOn -> {
                         val others = ais.filter { VoicePlan.serviceFor(it, ready, true, settings.choices[it]) != ElevenSpeech }
                         if (others.isEmpty()) "On for every AI" else "On, except for ${others.joinToString { Brands.of(it).name }}"
                     }
-                    lent -> "Ready. The key stays on your server."
+                    lent -> "Ready, with the key on your server"
                     else -> "Off"
                 },
-                onClick = { if (lent) center.turnEleven(!settings.elevenOn) else onLink(ElevenSpeech) },
-                leading = { Text("E", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                onClick = { onLink(ElevenSpeech) },
+                leading = { AiBadge(Brands.of(ElevenSpeech.id), "idle", Modifier.size(52.dp)) },
             ) {
                 if (linked) {
                     Switch(settings.elevenOn, onCheckedChange = { center.turnEleven(it) })
@@ -159,12 +160,7 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
         Spacer(Modifier.height(16.dp))
         Heading(if (own) "$shown is linked" else "Link $shown")
         Spacer(Modifier.height(20.dp))
-        val steps = if (service == ElevenSpeech) {
-            listOf("Create a key and set a credit limit.", "Allow Text to Speech, Speech to Text and Voices.", "Paste it here.")
-        } else {
-            listOf("Create a key.", "Paste it here.")
-        }
-        steps.forEachIndexed { i, s ->
+        listOf("Create a key.", "Paste it here.").forEachIndexed { i, s ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill("${i + 1}", Brand)
                 Text(s, color = Ink, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(start = 12.dp))
@@ -182,7 +178,7 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
             OpenAiSpeech -> "OpenAI bills speech separately from ChatGPT Plus or Pro."
             GrokSpeech -> "xAI bills speech separately from SuperGrok."
             GeminiSpeech -> "Google can use what you say on its free tier."
-            ElevenSpeech -> "Uses your ElevenLabs credits."
+            ElevenSpeech -> "Uses your ElevenLabs credits." // has its own page, ElevenConnect
         }
         Text(bill, color = Muted, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
     }
@@ -261,7 +257,7 @@ private fun VoiceBanner(ai: String, used: SpeechService?, away: String?, ready: 
 }
 
 @Composable
-private fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
+internal fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(what, color = Ink, fontSize = 15.sp)
@@ -304,8 +300,7 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
                         s.name, if (s.id == ai) "Its own voice" else if (s == ElevenSpeech) null else "Borrowed",
                         onClick = { hub.tts.stop(); center.chooseService(ai, s) },
                         leading = {
-                            if (s == ElevenSpeech) Text("E", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            else AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp))
+                            AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp))
                         },
                     ) { Tick(s == service) }
                 }

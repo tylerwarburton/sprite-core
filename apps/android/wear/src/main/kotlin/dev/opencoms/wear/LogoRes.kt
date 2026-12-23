@@ -6,6 +6,7 @@ internal fun logoRes(markId: String): Int? = when (markId) {
     "chatgpt" -> R.drawable.logo_chatgpt
     "claude" -> R.drawable.logo_claude
     "codex" -> R.drawable.logo_codex
+    "elevenlabs" -> R.drawable.logo_elevenlabs
     "gemini" -> R.drawable.logo_gemini
     "github" -> R.drawable.logo_github
     "grok" -> R.drawable.logo_grok
