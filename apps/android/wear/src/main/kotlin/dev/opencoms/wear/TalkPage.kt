@@ -211,7 +211,7 @@ internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?) {
         else -> 16
     }
     Column(
-        Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll, enabled = scroll.maxValue > 0), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
@@ -240,9 +240,12 @@ private fun Mic(color: Color, size: Dp) {
 
 private const val HOLD_MS = 180L
 
+/** How much longer a finger that is already moving gets to become a drag. */
+private const val SLOW_DRAG_MS = 250L
+
 /**
  * Hold = talk until released, quick tap = [onTap]. Moving before the hold starts
- * is a swipe between AIs, so it's left alone; once talking, movement is ignored.
+ * is a swipe or a drag along a side, so it's left alone; once talking, movement is ignored.
  */
 @Composable
 private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: () -> Unit): Modifier {
@@ -251,12 +254,20 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
     val tap by rememberUpdatedState(onTap)
     return pointerInput(Unit) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = false)
             var up: PointerInputChange? = null
             var over = false
             withTimeoutOrNull(HOLD_MS) {
                 up = waitForUpOrCancellation()
                 over = true
+            }
+            // Drags along the sides often start slowly: don't take one for a hold.
+            val at = currentEvent.changes.firstOrNull { it.id == down.id }?.position ?: down.position
+            if (!over && (at - down.position).getDistance() > viewConfiguration.touchSlop / 4) {
+                withTimeoutOrNull(SLOW_DRAG_MS) {
+                    up = waitForUpOrCancellation()
+                    over = true
+                }
             }
             if (over) {
                 if (up != null) tap()

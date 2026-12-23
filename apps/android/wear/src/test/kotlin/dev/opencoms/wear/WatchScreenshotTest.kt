@@ -5,8 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -30,6 +34,8 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -56,7 +62,15 @@ class WatchScreenshotTest {
         rule.mainClock.autoAdvance = false
         force("_contacts", listOf(Contact("pc:claude", "Claude", "claude"), Contact("pc:chatgpt", "ChatGPT", "chatgpt")))
         force("_phone", PhoneLink.CONNECTED)
+        hintSeen(true)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
     }
+
+    private val app get() = ApplicationProvider.getApplicationContext<WatchApp>()
+    private val audio get() = app.getSystemService(AudioManager::class.java)
+    private val loud get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    private fun hintSeen(seen: Boolean) =
+        app.getSharedPreferences("opencoms_watch", Context.MODE_PRIVATE).edit().putBoolean(HintMemory.KEY, seen).commit()
 
     private val r = Emotions.reply("<<<happy>>> Two things left today: a dentist visit at 3, and dinner with Sam at 7.")
     private var listening by mutableStateOf(false)
@@ -192,5 +206,80 @@ class WatchScreenshotTest {
         rule.onRoot().performTouchInput { moveBy(Offset(-60f, 0f)); up() }
         settle()
         assertEquals(listOf("start pc:chatgpt", "end pc:chatgpt"), events)
+    }
+
+    private fun touch(f: TouchInjectionScope.() -> Unit) = rule.onRoot().performTouchInput(f)
+    private fun page(name: String) = rule.onNodeWithContentDescription("$name. Press and hold to talk").assertIsDisplayed()
+
+    /** From (x, y) by dy, all parts of the screen, without letting go. */
+    private fun drag(x: Float, y: Float, dy: Float) = touch {
+        down(Offset(width * x, height * y))
+        repeat(10) { moveBy(Offset(0f, height * dy / 10), delayMillis = 10) }
+    }
+
+    @Test fun leftSideIsVolume() {
+        show()
+        drag(0.15f, 0.7f, -0.4f); settle()
+        assertTrue("louder than 5: $loud", loud > 5); shot("11-volume")
+        val high = loud
+        touch { repeat(10) { moveBy(Offset(0f, height * 0.05f), delayMillis = 10) }; up() }; settle()
+        assertTrue("quieter than $high: $loud", loud < high)
+        rule.mainClock.advanceTimeBy(2_000); settle()
+        rule.onNodeWithContentDescription("Volume", substring = true).assertDoesNotExist()
+        page("Claude"); assertEquals(emptyList<String>(), events)
+    }
+
+    @Test fun rightSideIsTheAi() {
+        show()
+        drag(0.85f, 0.6f, -0.25f); touch { up() }; settle(); page("ChatGPT")
+        drag(0.85f, 0.4f, 0.25f); touch { up() }; settle(); page("Claude")
+        assertEquals(5, loud); assertEquals(emptyList<String>(), events)
+    }
+
+    @Test fun middleDoesNeither() {
+        show()
+        drag(0.5f, 0.7f, -0.4f); touch { up() }; settle(); page("Claude")
+        assertEquals(5, loud); assertEquals(emptyList<String>(), events)
+    }
+
+    /** A finger that sets off slowly is still a drag, and one that holds first is talking. */
+    @Test fun slowDragIsNotTalking() {
+        show()
+        touch { down(Offset(width * 0.15f, height * 0.7f)); moveBy(Offset(0f, -viewConfiguration.touchSlop / 2)) }
+        rule.mainClock.advanceTimeBy(250)
+        touch { repeat(10) { moveBy(Offset(0f, -height * 0.04f)) }; up() }; settle()
+        assertTrue(loud > 5); assertEquals(emptyList<String>(), events)
+        val before = loud
+        touch { down(Offset(width * 0.15f, height * 0.7f)) }
+        rule.mainClock.advanceTimeBy(400)
+        touch { repeat(10) { moveBy(Offset(0f, height * 0.04f)) }; up() }; settle()
+        assertEquals(before, loud); assertEquals(listOf("start pc:claude", "end pc:claude"), events)
+    }
+
+    /** On a long answer the right side still scrolls the text, and the left side is still the volume. */
+    @Test fun longReplyScrolls() {
+        show()
+        claude(AgentState(last = MsgAgentBody((1..12).joinToString("\n") { "- Point number $it" }, listOf(Segment("Points.")), emptyList(), "Points")))
+        repeat(4) { drag(0.85f, 0.8f, -0.6f); touch { up() }; settle() }
+        page("Claude"); sees("Point number 12"); assertEquals(5, loud)
+        drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()
+        assertTrue(loud > 5); page("Claude")
+    }
+
+    @Test fun hintShowsOnce() {
+        hintSeen(false)
+        show(); rule.onNodeWithText("Volume").assertIsDisplayed(); shot("12-hint")
+        SystemClock.sleep(HintMemory.READ_MS + 100)
+        touch { down(center); up() }; settle()
+        rule.onNodeWithText("Volume").assertDoesNotExist()
+        assertFalse(HintMemory(app).needed)
+    }
+
+    @Test fun hintComesBackWhenTouchedTooSoon() {
+        hintSeen(false)
+        show()
+        touch { down(center); up() }; settle()
+        rule.onNodeWithText("Volume").assertDoesNotExist()
+        assertTrue(HintMemory(app).needed)
     }
 }
