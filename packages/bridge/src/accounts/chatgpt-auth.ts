@@ -119,7 +119,7 @@ const PAGE = (title: string, body: string) =>
  * Run the browser sign-in. Resolves once the plan-usage grant is saved.
  * `log` gets the URL to print in case the browser didn't open.
  */
-export async function signInWithChatGpt(o: { log?: (m: string) => void; open?: boolean; timeoutMs?: number; port?: number } = {}): Promise<ChatGptCreds> {
+export async function signInWithChatGpt(o: { log?: (m: string) => void; open?: boolean; timeoutMs?: number; port?: number; signal?: AbortSignal } = {}): Promise<ChatGptCreds> {
   const log = o.log ?? console.log;
   const store = loadStore();
   const host = hostId();
@@ -160,7 +160,7 @@ export async function signInWithChatGpt(o: { log?: (m: string) => void; open?: b
         reject(new Error("Callback client_id changed"));
         return;
       }
-      res.writeHead(200, { "content-type": "text/html" }).end(PAGE("ChatGPT linked ✓", "OpenComs can now use your ChatGPT plan. You can close this tab and go back to the terminal."));
+      res.writeHead(200, { "content-type": "text/html" }).end(PAGE("ChatGPT linked ✓", "OpenComs can now use your ChatGPT plan. You can close this tab."));
       resolve({ code, clientId, redirectUri, scope: p.get("scope") ?? "" });
     });
     server.on("error", reject);
@@ -172,6 +172,7 @@ export async function signInWithChatGpt(o: { log?: (m: string) => void; open?: b
       if (o.open !== false) openBrowser(url);
       log(`Opening your browser to sign in to ChatGPT. If it didn't open, paste this link into your browser:\n\n${url}\n`);
     });
+    o.signal?.addEventListener("abort", () => reject(new Error("Sign-in was cancelled.")));
     setTimeout(() => reject(new Error("Timed out waiting for sign-in (10 minutes).")), o.timeoutMs ?? 600_000).unref();
   }).finally(() => server?.close());
 
@@ -215,12 +216,12 @@ let refreshing: Promise<ChatGptCreds> | undefined;
 /** A valid access token, refreshing it (serialized) when it is about to expire. */
 export async function chatGptAccessToken(fetchImpl: typeof fetch = fetch): Promise<string> {
   const c = loadStore().creds;
-  if (!c) throw new Error("ChatGPT isn't linked. Run `npx opencoms link chatgpt`.");
+  if (!c) throw new Error("ChatGPT isn't linked. Link it in the phone app.");
   if (c.expires_at - Date.now() > 120_000) return c.access_token;
   refreshing ??= (async () => {
     const res = await tokenRequest({ grant_type: "refresh_token", client_id: c.client_id, refresh_token: c.refresh_token, resource: RESOURCE }, fetchImpl);
     const j = (await res.json().catch(() => ({}))) as Record<string, any>;
-    if (!res.ok) throw new Error(`ChatGPT link expired (${j.error ?? res.status}). Run \`npx opencoms link chatgpt\` again.`);
+    if (!res.ok) throw new Error(`ChatGPT link expired (${j.error ?? res.status}). Link ChatGPT again in the phone app.`);
     const next: ChatGptCreds = {
       ...c,
       access_token: j.access_token,

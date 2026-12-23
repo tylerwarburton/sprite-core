@@ -19,8 +19,8 @@ docker build -f packages/relay/Dockerfile -t opencoms-relay . && docker run -p 8
 fly launch --config packages/relay/fly.toml       # Fly.io
 ```
 
-Most people never run this by hand: `npx opencoms` with no relay set starts one
-inside the bridge on your LAN.
+Most people never run this by hand: `npx opencoms` with no relay set uses the
+project's hosted relay, and `--local` starts one inside the bridge on your LAN.
 
 ### Getting a public relay today
 
@@ -51,12 +51,18 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
 1. Bridge: `POST /v0/pairs` `{bridgePub}` (or `{secure:false}` on a dev relay)
    → `{pair, bridgeToken, code, codeExpiresAt, mcpUrl, secure}`.
 2. Bridge shows a QR whose text is
-   `opencoms://pair?r=<relayUrl>&p=<pair>&c=<code>&e=<1|0>&k=<bridgePub>`.
+   `opencoms://pair?r=<relayUrl>&p=<pair>&c=<code>&e=<1|0>&k=<bridgePub>&s=<secret>`.
+   `s` is made by the bridge and is never sent to the relay.
    The code is single use and expires after 10 minutes. `POST /v0/pairs/:pair/code`
    (bridge token) issues a new one.
 3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
    `devicePub` is required when `e=1`.
 4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.
+5. Phone: sends `pair.accept` `{devicePub, proof}` in the clear, where `proof` is an
+   HMAC keyed with `s` (SPEC.md §6). The bridge doesn't trust the `devicePub` the relay
+   reported until this checks out.
+
+After a re-scan the relay seals MCP messages to the newest device key.
 
 Tokens are opaque to clients. They happen to start with the pair id
 (`b_<pair>.<secret>`, `d_<pair>.<secret>`) so the Cloudflare front Worker can

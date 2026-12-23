@@ -41,7 +41,7 @@ data class Vendor(
     val preferModels: List<String> = emptyList(),
     val avoidModels: List<String> = listOf("embed", "tts", "audio", "realtime", "transcribe", "image", "vision", "search", "moderation", "whisper", "dall", "live", "codex"),
     val defaultModel: String? = null,
-    /** plans that can be linked through the bridge (`npx opencoms setup <id>`); null = no plan linking */
+    /** plans that can be linked through the bridge (setup.do); null = no plan linking */
     val plans: String? = null,
     /** shown when a plan can't be linked, to say why */
     val noPlanNote: String? = null,
@@ -169,7 +169,9 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
         suspend fun verify(vendor: Vendor, key: String): Result<String> = withContext(Dispatchers.IO) {
             runCatching {
                 val headers = if (vendor.style == ApiStyle.ANTHROPIC) anthropicHeaders(key) else bearer(key)
-                val (code, body) = Http.call("GET", "${vendor.baseUrl}/models", headers, null)
+                // OpenRouter lists its models to anyone, so only its key page can tell a wrong key.
+                val page = if (vendor.id == "openrouter") "key" else "models"
+                val (code, body) = Http.call("GET", "${vendor.baseUrl}/$page", headers, null)
                 if (code == 401 || code == 403) error("That key was rejected. Copy it again and paste the whole thing.")
                 if (code !in 200..299) error("${vendor.name} returned error $code: ${Http.errorMessage(body).take(120)}")
                 vendor.defaultModel ?: pickModel(vendor, body) ?: error("Connected, but no chat model was found on this account.")

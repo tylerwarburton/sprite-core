@@ -1,8 +1,12 @@
 import { networkInterfaces } from "node:os";
 import { pairingUrl, type PairingInfo } from "./device.js";
 import type { PairState } from "./config.js";
+import { newClaim, type Claim } from "./pair-proof.js";
 
 export interface CreatedPair extends PairState { code: string; codeExpiresAt: number; link: string }
+
+/** A code to show: the QR link, plus what the bridge must remember to check the phone that scans it. */
+export interface PairCode { link: string; claim?: Claim }
 
 /** Ask the relay for a new pairing; returns the state to save plus the QR link. */
 export async function createPair(relayUrl: string, o: { secure: boolean; bridgePub?: string }): Promise<CreatedPair> {
@@ -13,16 +17,18 @@ export async function createPair(relayUrl: string, o: { secure: boolean; bridgeP
   });
   const j = (await r.json()) as { pair: string; bridgeToken: string; code: string; codeExpiresAt: number; mcpUrl: string; error?: string };
   if (!r.ok) throw new Error(`relay refused pairing: ${j.error ?? r.status}`);
-  const info: PairingInfo = { relayUrl, pair: j.pair, code: j.code, bridgePub: o.bridgePub, secure: o.secure };
-  return { relayUrl, pair: j.pair, bridgeToken: j.bridgeToken, secure: o.secure, mcpUrl: j.mcpUrl, code: j.code, codeExpiresAt: j.codeExpiresAt, link: pairingUrl(info) };
+  const claim = o.secure ? newClaim(j.codeExpiresAt) : undefined;
+  const info: PairingInfo = { relayUrl, pair: j.pair, code: j.code, bridgePub: o.bridgePub, secure: o.secure, secret: claim?.secret };
+  return { relayUrl, pair: j.pair, bridgeToken: j.bridgeToken, secure: o.secure, mcpUrl: j.mcpUrl, claim, code: j.code, codeExpiresAt: j.codeExpiresAt, link: pairingUrl(info) };
 }
 
 /** Fresh one-time code for an existing pairing (to pair another phone or re-pair). */
-export async function newCode(p: PairState, bridgePub?: string): Promise<string> {
+export async function newCode(p: PairState, bridgePub?: string): Promise<PairCode> {
   const r = await fetch(`${p.relayUrl}/v0/pairs/${p.pair}/code`, { method: "POST", headers: { authorization: `Bearer ${p.bridgeToken}` } });
   if (!r.ok) throw new Error(`relay refused new code: ${r.status}`);
-  const j = (await r.json()) as { code: string };
-  return pairingUrl({ relayUrl: p.relayUrl, pair: p.pair, code: j.code, bridgePub, secure: p.secure });
+  const j = (await r.json()) as { code: string; codeExpiresAt: number };
+  const claim = p.secure ? newClaim(j.codeExpiresAt) : undefined;
+  return { link: pairingUrl({ relayUrl: p.relayUrl, pair: p.pair, code: j.code, bridgePub, secure: p.secure, secret: claim?.secret }), claim };
 }
 
 const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|br-|veth|utun|tun|tap|wg|wireguard|pia|vpn|nord|proton|mullvad|expressvpn|openvpn|tailscale|zerotier|hamachi|loopback|bluetooth/i;

@@ -18,6 +18,7 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
@@ -32,6 +33,7 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.UnsupportedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -210,7 +212,7 @@ class WatchHub(private val context: Context) {
                 if (foreground) {
                     if (part.seq == 0) _replies.tryEmit(agent)
                     upd.speak.forEach { sp ->
-                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0)
+                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0, agent = agent)
                     }
                 }
             }
@@ -230,7 +232,15 @@ class WatchHub(private val context: Context) {
             }
             Types.PONG -> _phone.value = PhoneLink.CONNECTED
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
+            // The phone says when the two don't match; the watch only answers.
+            Types.ABOUT -> reply(Envelope.make(Types.ABOUT, AboutBody(BuildConfig.VERSION_NAME.removeSuffix("-dev"), BuildConfig.BUILD), from = Senders.WATCH))
+            Types.UNSUPPORTED -> Log.w(TAG, "the phone is too old for ${env.bodyAs<UnsupportedBody>().type}")
+            else -> reply(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.WATCH))
         }
+    }
+
+    private fun reply(env: Envelope) {
+        scope.launch { phoneNode()?.let { send(env, it) } }
     }
 
     /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */
@@ -241,8 +251,8 @@ class WatchHub(private val context: Context) {
         if (foreground) {
             if (!streamed) _replies.tryEmit(agent)
             when {
-                !streamed -> speaker.speak(body, Cast.byId(agent))
-                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true)
+                !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
+                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true, agent = agent)
             }
         } else {
             notify(agent, body)
@@ -253,7 +263,7 @@ class WatchHub(private val context: Context) {
 
     fun play(agent: String) {
         val body = _states.value[agent]?.last ?: return
-        speaker.speak(body, Cast.byId(agent))
+        speaker.speak(body, Cast.byId(agent), agent = agent)
     }
 
     private fun buzz() {

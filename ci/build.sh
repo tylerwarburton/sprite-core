@@ -12,13 +12,28 @@ echo "::endgroup::"
 echo "::group::Android"
 pushd apps/android >/dev/null
 ./gradlew --no-daemon --continue :protocol:test :phone:testDebugUnitTest :wear:testDebugUnitTest \
-  :phone:assembleDebug :wear:assembleDebug 2>&1 | tee build.log
+  :phone:assembleDebug :wear:assembleDebug :phone:bundleRelease :wear:bundleRelease 2>&1 | tee build.log
 gstatus=${PIPESTATUS[0]}
 popd >/dev/null
 echo "::endgroup::"
+# Branch builds: put the app screenshots in the log, so a UI change can be looked at before it merges.
+if [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ]; then
+  echo "::group::App screenshots (base64 PNG)"
+  for f in apps/android/{phone,wear}/build/shots/*.png; do
+    [ -f "$f" ] && { echo "SHOT-BEGIN $(basename "$f")"; base64 -w 2000 "$f"; echo "SHOT-END"; }
+  done
+  echo "::endgroup::"
+fi
 if [ "$gstatus" -ne 0 ]; then
   msg=$(grep -E "^e: |error:|What went wrong|FAILED|Could not|Exception|warning:.*unresolved" -A2 apps/android/build.log | head -100 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
   echo "::error title=Android build failed::${msg}"
+  exit 1
+fi
+
+# Google Play rejects an app that can install apps, so the Play build must not ask for it.
+play_manifest=$(find apps/android/phone/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
+if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver" "$play_manifest"; then
+  echo "::error title=Play build can install apps::${play_manifest:-no merged manifest found}"
   exit 1
 fi
 
@@ -26,25 +41,48 @@ mkdir -p out
 ver="0.1.${GITHUB_RUN_NUMBER:-0}"
 cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk "out/opencoms-phone-v${ver}.apk"
 cp apps/android/wear/build/outputs/apk/debug/wear-debug.apk "out/opencoms-watch-v${ver}.apk"
+# What gets uploaded to Google Play. Only with the private key: Play keeps the first key it sees.
+play=()
+if [ -n "${OPENCOMS_KEYSTORE_BASE64:-}" ]; then
+  play=("out/opencoms-phone-play-v${ver}.aab" "out/opencoms-watch-play-v${ver}.aab")
+  cp apps/android/phone/build/outputs/bundle/release/phone-release.aab "${play[0]}"
+  cp apps/android/wear/build/outputs/bundle/release/wear-release.aab "${play[1]}"
+fi
 # stable names too, for the installer script and bookmarks
 cp "out/opencoms-phone-v${ver}.apk" out/opencoms-phone.apk
 cp "out/opencoms-watch-v${ver}.apk" out/opencoms-watch.apk
+# What the phone app reads to see whether there is something newer (Updates.kt).
+app() { printf '{"url":"https://github.com/%s/releases/download/opencoms-v%s/%s","sha256":"%s","size":%s}' "$GITHUB_REPOSITORY" "$ver" "$1" "$(sha256sum "out/$1" | cut -d' ' -f1)" "$(stat -c %s "out/$1")"; }
+printf '{"version":"%s","build":%s,"phone":%s,"watch":%s}\n' "$ver" "${GITHUB_RUN_NUMBER:-0}" \
+  "$(app "opencoms-phone-v${ver}.apk")" "$(app "opencoms-watch-v${ver}.apk")" > out/update.json
+cat out/update.json
 ls -la out
 
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
-  gh release delete opencoms-dev --yes --cleanup-tag || true
-  gh release create opencoms-dev out/*.apk \
-    --prerelease --target "$GITHUB_SHA" \
-    --title "OpenComs v${ver}-dev" \
-    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
   # A permanent release per build, so versioned links keep working after newer builds.
-  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" \
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver}" \
     --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || status=1
-  # Keep the newest 20 per-build releases.
-  gh release list --limit 200 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("opencoms-v"))] | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' \
+  # Last, because its update.json points at the release above.
+  gh release delete opencoms-dev --yes --cleanup-tag || true
+  gh release create opencoms-dev out/*.apk out/update.json \
+    --prerelease --target "$GITHUB_SHA" \
+    --title "OpenComs v${ver}-dev" \
+    --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
+  # Keep the newest 20 per-build releases. The bridge's npm releases share the tag prefix but aren't prereleases: never touch those.
+  gh release list --limit 200 --json tagName,createdAt,isPrerelease --jq '[.[] | select(.isPrerelease and (.tagName | startswith("opencoms-v")))] | sort_by(.createdAt) | reverse | .[20:] | .[].tagName' \
     | while read -r old; do gh release delete "$old" --yes --cleanup-tag || true; done
   echo "::notice title=APKs published::https://github.com/${GITHUB_REPOSITORY}/releases/download/opencoms-v${ver}/opencoms-phone-v${ver}.apk"
+fi
+
+# A branch can publish a test build: put [test-apk] in the commit message. It gets the
+# usual versioned names but never touches the "latest" opencoms-dev release.
+if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ] \
+  && git log -1 --format=%B | grep -qF '[test-apk]'; then
+  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
+    --prerelease --target "$GITHUB_SHA" --latest=false \
+    --title "OpenComs v${ver} (test build)" \
+    --notes "Test build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}, not merged yet." || status=1
 fi
 exit $status

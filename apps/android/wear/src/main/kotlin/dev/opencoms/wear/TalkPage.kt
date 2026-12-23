@@ -1,0 +1,253 @@
+package dev.opencoms.wear
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.Brands
+import kotlinx.coroutines.delay
+
+internal val Muted = Color(0xFF8B95A5)
+
+/** What fills the screen: the AI's logo, what you said, or what the AI (or the app) says back. */
+private enum class Stage { LOGO, YOU, REPLY }
+
+/**
+ * One AI. The logo fills the screen; press and hold anywhere to talk. The logo
+ * turns into your words as you speak, then into the reply, then comes back.
+ */
+@Composable
+internal fun TalkPage(
+    contact: Contact,
+    st: AgentState,
+    emotion: String,
+    playing: Speaker.Playing?,
+    listening: Boolean,
+    heard: String?,
+    level: Float,
+    onPressStart: () -> Unit,
+    onPressEnd: () -> Unit,
+    onTap: () -> Unit,
+) {
+    val brand = Brands.of(contact.kind, contact.name)
+    val accent = Color(brand.accent)
+
+    // Your words stay up from the first one heard until the answer comes.
+    var said by remember { mutableStateOf("") }
+    if (listening && heard == null && said.isNotEmpty() && !st.thinking) said = ""
+    if (listening && !heard.isNullOrBlank() && heard != said) said = heard
+    // spoken through the system's own voice screen: the words only arrive with the message
+    if (st.thinking && said.isEmpty() && st.status?.startsWith("“") == true) said = st.status.trim('“', '”')
+    LaunchedEffect(st.thinking, listening) {
+        if (!st.thinking && !listening) {
+            delay(600)
+            said = ""
+        }
+    }
+
+    // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
+    val answer: Any? = if (st.thinking) null else st.last ?: st.status
+    val text = if (st.thinking) "" else st.last?.text ?: st.status.orEmpty()
+    var seen by remember { mutableStateOf(answer) }
+    var showing by remember { mutableStateOf(false) }
+    LaunchedEffect(answer, playing != null) {
+        if (answer == null) {
+            showing = false
+            seen = null
+            return@LaunchedEffect
+        }
+        if (playing != null || answer != seen) showing = true
+        seen = answer
+        if (playing == null && showing) {
+            delay(readingTimeMs(text))
+            showing = false
+        }
+    }
+
+    val stage = when {
+        listening -> if (heard.isNullOrBlank()) Stage.LOGO else Stage.YOU
+        st.thinking -> if (said.isEmpty()) Stage.LOGO else Stage.YOU
+        showing && text.isNotEmpty() -> Stage.REPLY
+        else -> Stage.LOGO
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().holdToTalk(onPressStart, onPressEnd, onTap).semantics(mergeDescendants = false) {
+            contentDescription = "${contact.name}. Press and hold to talk"
+            onClick("Play the last answer") { onTap(); true }
+            // screen readers can't hold: one long press starts, the next one sends
+            onLongClick(if (listening) "Send" else "Talk") { if (listening) onPressEnd() else onPressStart(); true }
+        },
+    ) {
+        val d = maxHeight
+        if (listening) LevelRing(level, accent)
+        AnimatedContent(
+            stage, label = "stage",
+            transitionSpec = {
+                (fadeIn(tween(260, 90)) + scaleIn(tween(320), initialScale = 0.8f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.7f))
+            },
+            modifier = Modifier.fillMaxWidth().height(d * 0.8f).align(Alignment.TopCenter),
+        ) { s ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (s) {
+                    // the badge draws its disc at 76% of its box, so this disc is about 62% of the screen; it may overhang the box
+                    Stage.LOGO -> Box(Modifier.padding(top = d * 0.05f)) { AiBadge(brand, emotion, Modifier.requiredSize(d * 0.82f)) }
+                    Stage.YOU -> Words(said, if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
+                    Stage.REPLY -> {
+                        val n = st.last?.segments?.size ?: 0
+                        val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
+                        Words(text, Color.White, d, follow = at?.coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.085f).height(d * 0.12f), contentAlignment = Alignment.Center) {
+            when {
+                listening -> Footer("Let go to send", accent, d)
+                st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
+                    Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)
+                }
+                else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Mic(accent, d * 0.062f)
+                    Footer("Press and hold to talk", Muted, d)
+                }
+            }
+        }
+    }
+}
+
+private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(30_000L)
+
+/** Sized from the screen, because the round edge leaves this line no room to grow. */
+@Composable
+private fun Footer(text: String, color: Color, d: Dp) {
+    Text(text, color = color, fontSize = with(LocalDensity.current) { (d * 0.053f).toSp() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Big when short, smaller when long, scrolls when it doesn't fit. [follow] = how far through to keep in view. */
+@Composable
+private fun Words(text: String, color: Color, d: Dp, follow: Float?) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(text, follow, scroll.maxValue) {
+        if (follow != null && scroll.maxValue in 1 until Int.MAX_VALUE) scroll.animateScrollTo((scroll.maxValue * follow).toInt())
+    }
+    val size = when {
+        text.length <= 36 -> 22
+        text.length <= 80 -> 18
+        else -> 16
+    }
+    Column(
+        Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+    }
+}
+
+/** Your voice level around the edge of the screen. */
+@Composable
+private fun LevelRing(level: Float, accent: Color) {
+    val l by animateFloatAsState(level.coerceIn(0f, 1f), tween(90), label = "level")
+    Canvas(Modifier.fillMaxSize()) {
+        val w = (3f + 5f * l).dp.toPx()
+        drawCircle(accent.copy(alpha = 0.45f + 0.5f * l), radius = (size.minDimension - w) / 2, style = Stroke(w))
+    }
+}
+
+@Composable
+private fun Mic(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val line = w * 0.1f
+        drawRoundRect(color, Offset(w * 0.33f, 0f), Size(w * 0.34f, w * 0.58f), CornerRadius(w * 0.17f))
+        drawArc(color, 0f, 180f, false, Offset(w * 0.18f, w * 0.14f), Size(w * 0.64f, w * 0.62f), style = Stroke(line, cap = StrokeCap.Round))
+        drawLine(color, Offset(w * 0.5f, w * 0.78f), Offset(w * 0.5f, w * 0.94f), line, StrokeCap.Round)
+    }
+}
+
+private const val HOLD_MS = 180L
+
+/**
+ * Hold = talk until released, quick tap = [onTap]. Moving before the hold starts
+ * is a swipe between AIs, so it's left alone; once talking, movement is ignored.
+ */
+@Composable
+private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: () -> Unit): Modifier {
+    val start by rememberUpdatedState(onStart)
+    val end by rememberUpdatedState(onEnd)
+    val tap by rememberUpdatedState(onTap)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var up: PointerInputChange? = null
+            var over = false
+            withTimeoutOrNull(HOLD_MS) {
+                up = waitForUpOrCancellation()
+                over = true
+            }
+            if (over) {
+                if (up != null) tap()
+                return@awaitEachGesture
+            }
+            start()
+            try {
+                do {
+                    val e = awaitPointerEvent()
+                    e.changes.forEach { it.consume() }
+                } while (e.changes.any { it.pressed })
+            } finally {
+                end()
+            }
+        }
+    }
+}

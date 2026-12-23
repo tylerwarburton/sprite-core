@@ -35,8 +35,8 @@ Manual steps:
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
 ## 4. Connect your computer's agents (optional)
-On a computer on the same Wi-Fi, from the repo: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js --local`.
-Scan the QR it prints with the phone camera (it opens OpenComs) or paste the `opencoms://pair` link in **Agents & keys**.
+On the computer, run `npx opencoms` and scan the QR it prints with the phone app. Link your AIs in the app.
+From a clone instead: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js`.
 
 ## Troubleshooting
 - "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.

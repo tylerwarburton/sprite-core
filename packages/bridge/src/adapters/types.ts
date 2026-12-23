@@ -1,4 +1,5 @@
 import type { StatusBody } from "@opencoms/relay";
+import type { VendorUsage } from "../usage.js";
 
 export interface ChatMsg { role: "user" | "assistant"; content: string }
 
@@ -11,6 +12,8 @@ export interface AgentTurn {
   /** character + watch style instructions */
   system: string;
   signal?: AbortSignal;
+  /** called with raw text as the agent writes it (may contain emotion markers); agents that can't stream never call it */
+  onText?: (delta: string) => void;
 }
 
 export type AgentAuth = "subscription" | "api-key" | "local";
@@ -28,4 +31,14 @@ export interface Adapter {
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;
+  /** set by the bridge: the agent said something nobody was waiting for, e.g. a background job finished */
+  onMessage?: (m: { thread: string; text: string }) => void;
+  /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
+  warm?(system: string): void;
+  /** how much of the plan is used, if the vendor's tool reports it */
+  usage?(): Promise<VendorUsage | undefined>;
+  /** the tool's own session for each conversation, so conversations go on after an update */
+  sessions?: Map<string, string>;
+  /** stop anything the adapter keeps running */
+  close?(): void;
 }

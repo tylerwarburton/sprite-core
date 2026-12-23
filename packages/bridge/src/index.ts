@@ -4,5 +4,7 @@ export { DeviceClient, parsePairingUrl, pairingUrl, type PairingInfo } from "./d
 export { BodyCrypto, RelayLink } from "./link.js";
 export { parseEmotions, toAgentMsg, WATCH_STYLE_PROMPT } from "./emotion.js";
 export { createPair, newCode, lanAddress } from "./pairing.js";
+export { pairProof, type Claim } from "./pair-proof.js";
+export { SetupHost } from "./setup.js";
 export * from "./config.js";
 export { loadCharacters, assignCharacters, type CharacterLite } from "./characters.js";

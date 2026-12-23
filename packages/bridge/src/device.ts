@@ -1,9 +1,10 @@
 import { generateKeyPair, makeEnvelope, type AgentInfo, type AgentsListResultBody, type AgentMsgBody, type Envelope, type From, type KeyPair } from "@opencoms/relay";
 import { BodyCrypto, RelayLink } from "./link.js";
+import { pairProof } from "./pair-proof.js";
 
-export interface PairingInfo { relayUrl: string; pair: string; code: string; bridgePub?: string; secure: boolean }
+export interface PairingInfo { relayUrl: string; pair: string; code: string; bridgePub?: string; secure: boolean; /** QR-only secret for pair.accept; never sent to the relay */ secret?: string }
 
-/** Parse the QR payload `opencoms://pair?r=..&p=..&c=..&k=..&e=0|1`. */
+/** Parse the QR payload `opencoms://pair?r=..&p=..&c=..&k=..&e=0|1&s=..`. */
 export function parsePairingUrl(s: string): PairingInfo {
   const u = new URL(s.trim());
   if (u.protocol !== "opencoms:") throw new Error("not an opencoms:// pairing link");
@@ -11,12 +12,13 @@ export function parsePairingUrl(s: string): PairingInfo {
   const p = u.searchParams.get("p");
   const c = u.searchParams.get("c");
   if (!r || !p || !c) throw new Error("pairing link is missing r, p or c");
-  return { relayUrl: r.replace(/\/$/, ""), pair: p, code: c, bridgePub: u.searchParams.get("k") ?? undefined, secure: u.searchParams.get("e") !== "0" };
+  return { relayUrl: r.replace(/\/$/, ""), pair: p, code: c, bridgePub: u.searchParams.get("k") ?? undefined, secure: u.searchParams.get("e") !== "0", secret: u.searchParams.get("s") ?? undefined };
 }
 
 export function pairingUrl(i: PairingInfo): string {
   const q = new URLSearchParams({ r: i.relayUrl, p: i.pair, c: i.code, e: i.secure ? "1" : "0" });
   if (i.bridgePub) q.set("k", i.bridgePub);
+  if (i.secret) q.set("s", i.secret);
   return `opencoms://pair?${q}`;
 }
 
@@ -44,11 +46,15 @@ export class DeviceClient {
     if (!r.ok || !j.deviceToken) throw new Error(`pairing failed: ${j.error ?? r.status}`);
     const d = new DeviceClient(info, j.deviceToken, keys, from);
     await d.connect();
+    if (info.secure && info.secret && info.bridgePub) {
+      const proof = pairProof({ secret: info.secret, pair: info.pair, bridgePub: info.bridgePub, devicePub: keys.pub });
+      await d.link.send(makeEnvelope({ pair: info.pair, from, type: "pair.accept", body: { devicePub: keys.pub, proof } }));
+    }
     return d;
   }
 
   async connect() {
-    this.crypto = new BodyCrypto(this.info.secure, this.info.pair, this.keys.priv, this.info.bridgePub);
+    this.crypto = new BodyCrypto(this.info.secure, this.info.pair, this.keys.priv, this.info.bridgePub, "device");
     this.link = new RelayLink({
       relayUrl: this.info.relayUrl,
       pair: this.info.pair,

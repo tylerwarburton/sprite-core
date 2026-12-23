@@ -119,8 +119,8 @@ sources: `docs/subscriptions.md`.
 | **Remote MCP connector** (`https://<relay>/mcp/<pair>`) added in Claude app, ChatGPT dev mode, Cursor, VS Code, Gemini CLI | agent → you; you → agent when the agent next checks in | No | Tools below. OAuth 2.1 or bearer token. MCP 2026-07-28 + Tasks extension, back-compat with 2025-11-25. |
 | **Bridge: OpenRouter** | both | No if bridge on an always-on box; otherwise yes | One-tap OAuth PKCE in the phone app; key stored on the bridge. |
 | **Bridge: OpenClaw** | both | Wherever OpenClaw runs | Pair with `openclaw qr --voice-node` scope or gateway token. |
-| **Bridge: Claude Code** | both | Yes | **Claude plan.** Unmodified `claude` CLI signed in by the person (`npx opencoms link claude`). Headless `claude -p`; Channels later (custom channels need a dev flag during the preview). |
-| **Bridge: ChatGPT** | both | Yes (phone-only is a spike) | **ChatGPT Plus/Pro plan** via Sign in with ChatGPT plan usage, open to open-source local apps (`npx opencoms link chatgpt`). Or Codex CLI (`codex exec`). |
+| **Bridge: Claude Code** | both | Yes | **Claude plan.** Unmodified `claude` CLI signed in by the person (linked from the phone). Headless `claude -p`; Channels later (custom channels need a dev flag during the preview). |
+| **Bridge: ChatGPT** | both | Yes (phone-only is a spike) | **ChatGPT Plus/Pro plan** via Sign in with ChatGPT plan usage, open to open-source local apps (linked from the phone). Or Codex CLI (`codex exec`). |
 | **Bridge: Grok Build** | both | Yes | **SuperGrok / X Premium+ plan** via xAI's `grok` CLI (`grok -p`). xAI API key remains a fallback. |
 | **Bridge: Copilot** | both | Yes | **GitHub Copilot plan** via GitHub's `copilot` CLI (`copilot -p`). |
 | Gemini, Microsoft Copilot | | | Plans can't be linked (vendor terms / no API). Gemini via AI Studio key. See docs/subscriptions.md. |

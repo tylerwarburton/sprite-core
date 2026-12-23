@@ -1,0 +1,130 @@
+package dev.opencoms.phone
+
+import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.SetupActions
+import dev.opencoms.protocol.SetupDoBody
+import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.Types
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+
+/** What we know about the program on the computer. */
+enum class ComputerReach {
+    /** asked, no answer yet */
+    WAITING,
+    /** it answers setup requests */
+    READY,
+    /** it answers, but its version is too old for setup from the phone */
+    OLD,
+    /** nothing answers: the command isn't running */
+    SILENT,
+}
+
+/**
+ * Runs setup on the paired computer (SPEC §3, `setup.*`): link an AI, unlink it, cancel.
+ * The computer decides what each request does and reports back; this only asks and listens.
+ */
+class ComputerLink(
+    private val scope: CoroutineScope,
+    private val waitMs: Long = 12_000,
+    private val send: suspend (type: String, body: JsonObject) -> Boolean,
+) {
+    private val _state = MutableStateFlow<SetupStateBody?>(null)
+    val state: StateFlow<SetupStateBody?> = _state.asStateFlow()
+
+    private val _reach = MutableStateFlow(ComputerReach.WAITING)
+    val reach: StateFlow<ComputerReach> = _reach.asStateFlow()
+
+    private var timer: Job? = null
+    @Volatile private var heard = false
+
+    /** Sent with a session the computer may have dropped by restarting: repeat it once if so. */
+    @Volatile private var unanswered: SetupDoBody? = null
+
+    /** linked, off, not_installed or unknown; null when the computer hasn't said. */
+    fun vendorState(id: String): String? = _state.value?.vendors?.firstOrNull { it.id == id }?.state
+
+    fun refresh() {
+        ask { send(Types.SETUP_GET, JsonObject(emptyMap())) }
+    }
+
+    // Link and unlink show at once; the computer's answer then replaces the guess.
+    fun link(vendor: String, install: Boolean = false) {
+        act(SetupActions.LINK, vendor, if (install) true else null)
+        _state.update { it?.copy(job = SetupJob(vendor, if (install) "installing" else "checking")) }
+    }
+
+    fun unlink(vendor: String) {
+        act(SetupActions.UNLINK, vendor)
+        _state.update { s -> s?.copy(job = null, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
+    }
+
+    /** Ask it to update itself. It decides to what, and restarts when it isn't answering anyone. */
+    fun update() {
+        act(SetupActions.UPDATE, null)
+        _state.update { s -> s?.copy(update = s.update?.copy(state = "updating", note = null)) }
+    }
+
+    fun cancel() = act(SetupActions.CANCEL, null)
+
+    private fun act(action: String, vendor: String?, install: Boolean? = null) {
+        val session = _state.value?.session ?: return refresh()
+        submit(SetupDoBody(session, action, vendor, install), retry = true)
+    }
+
+    private fun submit(body: SetupDoBody, retry: Boolean) {
+        unanswered = if (retry) body else null
+        ask { send(Types.SETUP_DO, Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), body).jsonObject) }
+    }
+
+    /** Send, then work out from the silence what's wrong on the other side. */
+    private fun ask(block: suspend () -> Boolean) {
+        heard = false
+        timer?.cancel()
+        scope.launch { block() }
+        timer = scope.launch {
+            delay(waitMs)
+            _reach.value = if (heard) ComputerReach.OLD else ComputerReach.SILENT
+        }
+    }
+
+    /** The computer said something else, so it's running. */
+    fun onHeard() {
+        heard = true
+    }
+
+    fun onState(s: SetupStateBody) {
+        timer?.cancel()
+        _reach.value = ComputerReach.READY
+        _state.value = s
+        val again = unanswered
+        unanswered = null
+        if (again != null && again.session != s.session && s.control == "ok") submit(again.copy(session = s.session), retry = false)
+    }
+
+    fun clear() {
+        timer?.cancel()
+        unanswered = null
+        _state.value = null
+        _reach.value = ComputerReach.WAITING
+    }
+}
+
+/** Sign-in pages the phone will open for each AI. Anything else the computer names is ignored. */
+private val SIGN_IN_HOSTS = mapOf("copilot" to listOf("github.com"), "grok" to listOf("x.ai", "grok.com"))
+
+internal fun signInUrl(vendor: String, url: String?): String? {
+    val u = runCatching { java.net.URI(url ?: return null) }.getOrNull() ?: return null
+    val host = u.host?.lowercase() ?: return null
+    val ok = u.scheme == "https" && u.userInfo == null && SIGN_IN_HOSTS[vendor].orEmpty().any { host == it || host.endsWith(".$it") }
+    return if (ok) url else null
+}

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
+import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.AgentsListResultBody
@@ -19,15 +20,19 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.UnsupportedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonObject
 
 data class ChatItem(
     val id: String,
@@ -57,6 +62,22 @@ class Hub(private val context: Context) {
 
     private val _watch = MutableStateFlow(WatchLink.UNKNOWN)
     val watch: StateFlow<WatchLink> = _watch.asStateFlow()
+
+    private val _watchVersion = MutableStateFlow<WatchVersion>(WatchVersion.Asking)
+    val watchVersion: StateFlow<WatchVersion> = _watchVersion.asStateFlow()
+    private var watchAsk: Job? = null
+
+    val updates = Updates(context, scope)
+
+    /** Tell the watch our version; it answers with its own. One that doesn't answer is from before this question. */
+    fun askWatchVersion() {
+        watchAsk?.cancel()
+        watchAsk = scope.launch {
+            if (!sendToWatch(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), null)) return@launch
+            delay(10_000)
+            _watchVersion.value = WatchVersion.TooOld
+        }
+    }
 
     /** AI accounts connected directly from the phone with the user's own key. */
     private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
@@ -108,6 +129,8 @@ class Hub(private val context: Context) {
     /** The bridge agent using this vendor's subscription, if the computer has linked it. */
     fun subscriptionAgent(vendorId: String): AgentInfo? {
         if (relay.state.value == RelayState.UNPAIRED) return null
+        // Installed but maybe not signed in: not linked until the computer says so.
+        if (computer.vendorState(vendorId).let { it != null && it != "linked" }) return null
         return _agents.value.firstOrNull { it.vendor == vendorId && it.auth == "subscription" }
     }
 
@@ -154,6 +177,14 @@ class Hub(private val context: Context) {
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
+    /** Setup of the paired computer, run from here. */
+    val computer = ComputerLink(scope) { type, body -> sendToComputer(type, body) }
+
+    private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
+        val pair = relay.pair ?: return false
+        return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
+    }
+
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
     init {
@@ -161,17 +192,27 @@ class Hub(private val context: Context) {
         // Ask the computer for its agents every time the link (re)connects, so a restarted
         // app or bridge never leaves the watch on the Demo fallback.
         scope.launch {
-            relay.state.collect { if (it == RelayState.ONLINE) requestAgents() }
+            relay.state.collect {
+                if (it == RelayState.ONLINE) {
+                    computer.refresh()
+                    requestAgents()
+                }
+            }
         }
     }
 
     suspend fun pairWith(link: String): Result<Unit> {
         val parsed = runCatching { PairingLink.parse(link) }.getOrElse { return Result.failure(it) }
-        return relay.claim(parsed).onSuccess { requestAgents() }
+        return relay.claim(parsed).onSuccess {
+            computer.clear()
+            computer.refresh()
+            requestAgents()
+        }
     }
 
     fun unpair() {
         relay.unpair()
+        computer.clear()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
     }
@@ -197,10 +238,13 @@ class Hub(private val context: Context) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
+                computer.onHeard()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { sendToWatch(agentsForWatch(), null) }
             }
             "pair.done", "pair.joined" -> scope.launch { requestAgents() }
+            Types.SETUP_STATE -> computer.onState(env.bodyAs())
+            Types.UNSUPPORTED -> computer.onHeard()
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 val p = s.about?.let { pending[it] } ?: return
@@ -221,7 +265,7 @@ class Hub(private val context: Context) {
                     scope.launch { sendToWatch(env.copy(agent = character, from = Senders.PHONE), p?.sourceNode) }
                 } else {
                     upd.speak.forEach { sp ->
-                        tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0)
+                        tts.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(character), append = sp.seq > 0, agent = character)
                     }
                 }
             }
@@ -237,8 +281,8 @@ class Hub(private val context: Context) {
                 val tail = parts.onFinal(body.replyTo, body.text)
                 when {
                     p == null || p.fromWatch -> scope.launch { sendToWatch(out, p?.sourceNode) }
-                    tail == body.text -> tts.speak(body, Cast.byId(character))
-                    tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true)
+                    tail == body.text -> tts.speak(body, Cast.byId(character), agent = character)
+                    tail.isNotEmpty() -> tts.speak(Emotions.reply(tail), Cast.byId(character), append = true, agent = character)
                 }
             }
             Types.ASK -> {
@@ -307,7 +351,18 @@ class Hub(private val context: Context) {
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
-            else -> Log.i(TAG, "ignoring ${env.type}")
+            Types.ABOUT -> {
+                watchAsk?.cancel()
+                _watchVersion.value = WatchVersion.Is(env.bodyAs())
+            }
+            Types.UNSUPPORTED -> {
+                watchAsk?.cancel()
+                _watchVersion.value = WatchVersion.TooOld
+            }
+            else -> scope.launch {
+                Log.i(TAG, "too old for ${env.type}")
+                sendToWatch(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.PHONE), sourceNode)
+            }
         }
     }
 
@@ -344,7 +399,7 @@ class Hub(private val context: Context) {
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
             addItem(ChatItem(out.id, agentId, false, body.text, "phone", reply = body))
             _busy.update { it - agentId }
-            if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId))
+            if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId), agent = agentId)
         }
     }
 
@@ -353,8 +408,8 @@ class Hub(private val context: Context) {
 
     private fun addItem(item: ChatItem) = _items.update { (it + item).takeLast(200) }
 
-    private suspend fun sendToWatch(env: Envelope, preferredNode: String?) {
-        try {
+    private suspend fun sendToWatch(env: Envelope, preferredNode: String?): Boolean {
+        return try {
             val bytes = env.encode().toByteArray(Charsets.UTF_8)
             val targets = if (preferredNode != null) {
                 listOf(preferredNode)
@@ -367,8 +422,10 @@ class Hub(private val context: Context) {
             for (node in targets) {
                 Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, bytes).await()
             }
+            targets.isNotEmpty()
         } catch (e: Exception) {
             Log.w(TAG, "send to watch failed", e)
+            false
         }
     }
 

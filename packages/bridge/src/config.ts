@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentConfig } from "./adapters/index.js";
+import type { Claim } from "./pair-proof.js";
 
 export interface PairState {
   relayUrl: string;
@@ -11,6 +12,10 @@ export interface PairState {
   mcpUrl?: string;
   devicePub?: string;
   deviceName?: string;
+  /** the phone proved it read our QR, so it may run setup here */
+  verified?: boolean;
+  /** the code being shown now, until a phone uses it */
+  claim?: Claim;
 }
 
 export interface BridgeConfig {
@@ -20,6 +25,8 @@ export interface BridgeConfig {
   pairing?: PairState;
   agents?: AgentConfig;
   defaultAgent?: string;
+  /** AI accounts the person linked ("on") or told OpenComs not to use ("off") */
+  accounts?: Record<string, "on" | "off">;
 }
 
 export const configDir = () => process.env.OPENCOMS_HOME ?? join(homedir(), ".opencoms");
@@ -34,6 +41,14 @@ export function loadConfig(): BridgeConfig {
 export function saveConfig(c: BridgeConfig) {
   mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   writeFileSync(configPath(), JSON.stringify(c, null, 2), { mode: 0o600 });
+}
+
+/** Change the saved config without losing what another part of the program saved meanwhile. */
+export function updateConfig(change: (c: BridgeConfig) => void): BridgeConfig {
+  const c = loadConfig();
+  change(c);
+  saveConfig(c);
+  return c;
 }
 
 export function workDir() {

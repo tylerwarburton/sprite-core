@@ -1,0 +1,200 @@
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { SentenceStream } from "../src/emotion.js";
+import { ClaudeCodeAdapter } from "../src/index.js";
+import type { AgentTurn } from "../src/index.js";
+
+// Stands in for the real `claude` binary and speaks its stream-json format.
+const FAKE = `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.appendFileSync(__dirname + "/starts.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");
+const i = process.argv.indexOf("--resume");
+const session_id = i > 0 ? process.argv[i + 1] : "s-" + process.pid;
+const out = (o) => process.stdout.write(JSON.stringify({ session_id, parent_tool_use_id: null, ...o }) + "\\n");
+const ev = (event, extra) => out({ type: "stream_event", event, ...extra });
+const text = (t, extra) => ev({ type: "content_block_delta", delta: { type: "text_delta", text: t } }, extra);
+let n = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  const said = m.message.content;
+  if (said === "die unseen") process.exit(3);
+  if (said === "unasked first") out({ type: "result", result: "Background job done." });
+  out({ type: "user", uuid: m.uuid, isReplay: true });
+  if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
+  if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
+  if (said === "hang") return;
+  if (said === "tool") {
+    text("Checking. ");
+    ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
+    text("subagent noise", { parent_tool_use_id: "toolu_1" });
+  }
+  if (said === "limits") out({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.815, resetsAt: 4102444800 } });
+  text("Answer ");
+  text(++n + ".");
+  out({ type: "result", is_error: false, result: "Answer " + n + " to " + said });
+}).on("close", () => process.exit(0));
+`;
+
+const turn = (text: string, o: Partial<AgentTurn> = {}): AgentTurn => ({ text, thread: "t1", history: [], system: "SYS", ...o });
+const open: ClaudeCodeAdapter[] = [];
+afterEach(() => open.splice(0).forEach((a) => a.close()));
+
+function make(o: ConstructorParameters<typeof ClaudeCodeAdapter>[0] = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+  const bin = join(dir, "claude.cjs");
+  writeFileSync(bin, FAKE);
+  chmodSync(bin, 0o755);
+  const a = new ClaudeCodeAdapter({ bin, ...o });
+  open.push(a);
+  const starts = () => readFileSync(join(dir, "starts.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
+  return { a, starts };
+}
+const none = () => {};
+
+// The fake is a script with a #! line, which Windows can't start directly.
+describe.skipIf(process.platform === "win32")("Claude Code, kept running", () => {
+  it("streams text and answers follow-ups from the same process", async () => {
+    const { a, starts } = make();
+    const deltas: string[] = [];
+    expect(await a.send(turn("one", { onText: (d) => deltas.push(d) }), none)).toBe("Answer 1 to one");
+    expect(deltas).toEqual(["Answer ", "1."]);
+    expect(await a.send(turn("two"), none)).toBe("Answer 2 to two");
+    expect(starts()).toHaveLength(1);
+    expect(starts()[0]).toEqual([
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", "SYS",
+    ]);
+  });
+
+  it("passes on what claude says about the plan's limits, and nothing before it does", async () => {
+    const { a } = make();
+    await a.send(turn("one"), none);
+    expect(await a.usage()).toBeUndefined();
+    await a.send(turn("limits"), none);
+    expect((await a.usage())?.limits).toEqual([{ name: "5-hour limit", state: "near", usedPercent: 81.5, resetsAt: 4102444800000 }]);
+  });
+
+  it("keeps conversations apart and answers one message at a time in each", async () => {
+    const { a, starts } = make();
+    const r = await Promise.all([a.send(turn("a1"), none), a.send(turn("a2"), none), a.send(turn("b1", { thread: "t2" }), none)]);
+    expect(r).toEqual(["Answer 1 to a1", "Answer 2 to a2", "Answer 1 to b1"]);
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("reports tool use and hides subagent text", async () => {
+    const { a } = make();
+    const deltas: string[] = [];
+    const states: string[] = [];
+    await a.send(turn("tool", { onText: (d) => deltas.push(d) }), (s) => states.push(s.state));
+    expect(states).toEqual(["thinking", "working"]);
+    expect(deltas.join("")).toBe("Checking. Answer 1.");
+  });
+
+  it("closes quiet conversations beyond the limit and resumes them later", async () => {
+    const { a, starts } = make({ maxLive: 1 });
+    await a.send(turn("x"), none);
+    await a.send(turn("y", { thread: "t2" }), none);
+    await a.send(turn("z"), none);
+    expect(starts()).toHaveLength(3);
+    expect(starts()[2]!.slice(-2)[0]).toBe("--resume");
+  });
+
+  it("closes a quiet conversation but keeps the latest one open", async () => {
+    const { a, starts } = make({ idleMs: 0 });
+    await a.send(turn("x"), none);
+    await new Promise((r) => setTimeout(r, 20));
+    await a.send(turn("y", { thread: "t2" }), none);
+    await new Promise((r) => setTimeout(r, 20));
+    (a as any).tidy();
+    expect([...(a as any).live.keys()]).toEqual(["t2"]);
+    expect(await a.send(turn("y2", { thread: "t2" }), none)).toBe("Answer 2 to y2");
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("answers the first message from a process started ahead of time", async () => {
+    const { a, starts } = make();
+    const unasked: unknown[] = [];
+    a.onMessage = (m) => unasked.push(m);
+    a.warm("SYS");
+    a.warm("SYS");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(starts()).toHaveLength(1);
+    expect(await a.send(turn("unasked first"), none)).toBe("Answer 1 to unasked first");
+    expect(starts()).toHaveLength(1);
+    expect(unasked).toEqual([{ thread: "t1", text: "Background job done." }]);
+    await a.send(turn("other", { thread: "t2" }), none);
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("starts again when the kept-open process died before seeing the message", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    (a as any).live.get("t1").child.kill("SIGKILL");
+    expect(await a.send(turn("two"), none)).toBe("Answer 1 to two");
+    expect(starts()).toHaveLength(2);
+    expect(starts()[1]).toContain("--resume");
+  });
+
+  it("does not loop when a message kills claude every time", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    await expect(a.send(turn("die unseen"), none)).rejects.toThrow(/exit 3/);
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("does not repeat a message claude had already started on", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    await expect(a.send(turn("crash"), none)).rejects.toThrow(/exit 2.*boom/);
+    expect(starts()).toHaveLength(1);
+  });
+
+  it("reports a failed sign-in and starts fresh on the next message", async () => {
+    const { a, starts } = make();
+    await expect(a.send(turn("login"), none)).rejects.toThrow(/Not logged in/);
+    expect(await a.send(turn("again"), none)).toBe("Answer 1 to again");
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("gives up after the time limit, and can be cancelled", async () => {
+    const { a } = make({ timeoutMs: 300 });
+    await expect(a.send(turn("hang"), none)).rejects.toThrow(/longer than/);
+    const c = new AbortController();
+    const p = make().a.send(turn("hang", { signal: c.signal }), none);
+    setTimeout(() => c.abort(), 100);
+    await expect(p).rejects.toThrow(/cancelled/);
+  });
+
+  it("passes on what claude says unasked instead of taking it for the answer", async () => {
+    const { a } = make();
+    const unasked: unknown[] = [];
+    a.onMessage = (m) => unasked.push(m);
+    expect(await a.send(turn("unasked first"), none)).toBe("Answer 1 to unasked first");
+    expect(unasked).toEqual([{ thread: "t1", text: "Background job done." }]);
+  });
+});
+
+describe("SentenceStream", () => {
+  const run = (chunks: string[]) => {
+    const s = new SentenceStream();
+    return [...chunks.flatMap((c) => s.push(c)), ...s.flush()];
+  };
+  it("gives the same sentences however the text is chunked", () => {
+    const t = '<<<happy-2>>>It works! Dr. Lee said "yes." At 3.5 seconds, e.g. now. <<<sad>>>One left';
+    const want = [
+      { text: "It works!", emotion: "happy" },
+      { text: 'Dr. Lee said "yes."', emotion: "happy" },
+      { text: "At 3.5 seconds, e.g. now.", emotion: "happy" },
+      { text: "One left", emotion: "sad" },
+    ];
+    expect(run([...t])).toEqual(want);
+    expect(run(t.match(/.{1,7}/g)!)).toEqual(want);
+  });
+  it("holds back an unfinished sentence", () => {
+    const s = new SentenceStream();
+    expect(s.push("Almost there")).toEqual([]);
+    expect(s.push(". Next")).toEqual([{ text: "Almost there." }]);
+  });
+});

@@ -1,0 +1,207 @@
+package dev.opencoms.phone
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.AboutBody
+import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupUpdate
+import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.UsageLimit
+import dev.opencoms.protocol.VendorUsage
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h960dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+    private val hub get() = ApplicationProvider.getApplicationContext<OpenComsApp>().hub
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> force(owner: Any, field: String, value: T) {
+        val f = owner.javaClass.getDeclaredField(field).apply { isAccessible = true }
+        (f.get(owner) as MutableStateFlow<T>).value = value
+    }
+
+    @Before fun freeze() { rule.mainClock.autoAdvance = false }
+
+    private fun paired() {
+        force(hub.relay, "_state", RelayState.ONLINE)
+        force(hub, "_onboarded", true)
+        force(hub, "_watch", WatchLink.CONNECTED)
+        force(hub, "_agents", listOf(
+            AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
+        ))
+    }
+
+    private fun show(fontScale: Float = 1f) {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                OpenComsTheme { PhoneRoot(hub, null) {} }
+            }
+        }
+        settle()
+    }
+
+    private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
+    private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performClick(); settle() }
+    private fun press(label: String) { rule.onNodeWithContentDescription(label, substring = true).performClick(); settle() }
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
+
+    private fun chatting() {
+        paired()
+        val r = Emotions.reply("<<<happy>>> You have two things left today: a dentist visit at 3, and dinner with Sam at 7.")
+        force(hub, "_items", listOf(
+            ChatItem("a", "pc:claude", true, "What's left on my calendar today?", "watch"),
+            ChatItem("b", "pc:claude", false, r.text, "computer", reply = r),
+            ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),
+        ))
+        force(hub, "_busy", setOf("pc:claude"))
+    }
+
+    @Test fun onboarding() {
+        show(); shot("1-welcome")
+        tap("Get started"); tap("Claude"); tap("ChatGPT"); shot("2-pick")
+        tap("Continue"); shot("3-first")
+        tap("Claude"); shot("4-setup")
+        tap("Use my Claude plan"); shot("5-command")
+        rule.onNodeWithText("npx opencoms").assertExists()
+        tap("Done"); shot("6-scan")
+        // Back walks the setup steps one at a time instead of leaving the setup.
+        press("Back"); rule.onNodeWithText("Run this on your computer").assertExists()
+        press("Back"); rule.onNodeWithText("Use my Claude plan").assertExists()
+    }
+
+    private fun computer(job: SetupJob? = null, control: String = "ok") {
+        hub.computer.onState(SetupStateBody(
+            "s_1", control, "0.2.0", "DESKTOP-1",
+            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), SetupVendorInfo("copilot", "unknown")), job,
+        ))
+        settle()
+    }
+
+    /** With a computer paired, linking an AI needs no command: the phone asks and shows progress. */
+    @Test fun linkFromPhone() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
+        show(); computer()
+        press("Settings"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        rule.onNodeWithText("npx opencoms", substring = true).assertDoesNotExist()
+        computer(SetupJob("copilot", "confirm_install", installs = "npm install -g @github/copilot")); shot("12-install")
+        rule.onNodeWithText("Install GitHub Copilot on DESKTOP-1?").assertExists()
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/device", code = "ABCD-1234")); shot("13-sign-in-code")
+        rule.onNodeWithText("ABCD-1234").assertExists()
+        // a page that isn't GitHub's is never offered
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com.evil.io/login", code = "ABCD-1234"))
+        rule.onNodeWithText("Open sign-in page").assertDoesNotExist()
+        computer(SetupJob("copilot", "sign_in")); shot("14-sign-in-computer")
+        computer(SetupJob("copilot", "failed", note = "GitHub Copilot's sign-in didn't finish.")); shot("15-failed")
+        rule.onNodeWithText("Try again").assertExists()
+        computer(control = "rescan"); shot("16-rescan")
+        rule.onNodeWithText("Scan a new code").assertExists()
+        force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
+        rule.onNodeWithText("npx opencoms@latest").assertExists()
+    }
+
+    @Test fun unlinkFromPhone() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
+        show(); computer()
+        press("Settings"); tap("ChatGPT"); shot("18-linked")
+        tap("Unlink ChatGPT")
+        rule.onNodeWithText("Use my ChatGPT plan").assertExists()
+    }
+
+    /** The advanced view: where each AI runs, how it's signed in, and usage only where the vendor reports it. */
+    @Test fun connectionDetails() {
+        paired()
+        force(hub, "_agents", listOf("claude", "chatgpt", "grok", "copilot").map { AgentInfo(it, it, it, it, true, it, "subscription") })
+        show()
+        val at = System.currentTimeMillis()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
+            SetupVendorInfo("claude", "linked", "signed in with your Claude account (max)", VendorUsage(at, listOf(UsageLimit("5-hour limit", "near", 81.5)))),
+            SetupVendorInfo("chatgpt", "linked", "signed in with ChatGPT (plan usage)"),
+            SetupVendorInfo("grok", "linked"),
+            SetupVendorInfo("copilot", "linked", "signed in with your GitHub account", VendorUsage(at, listOf(UsageLimit("Premium requests", null, 14.0, 42.0, 300.0)))),
+        )))
+        settle()
+        press("Settings"); shot("19-settings"); tap("Connection details"); shot("20-details")
+        rule.onNodeWithText("82% used").assertExists()
+        rule.onNodeWithText("42 of 300").assertExists()
+        rule.onNodeWithText("ChatGPT doesn't share this with other apps.").assertExists()
+        press("Back"); rule.onNodeWithText("Connection details").assertExists()
+    }
+
+    @Test fun updates() {
+        paired(); show()
+        force(hub, "_watchVersion", WatchVersion.Is(AboutBody("0.0.9", 0)))
+        val file = AppFile("https://x", "", 1)
+        force(hub.updates, "_release", AppRelease("9.9.9", 1_000_000, file, file))
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.2", "DESKTOP-1", update = SetupUpdate("waiting", "0.1.3")))
+        settle(); shot("21-home-update")
+        press("Settings")
+        rule.onNodeWithText("Update available").assertExists()
+        tap("Updates"); shot("22-updates")
+        rule.onNodeWithText("Update phone").assertExists()
+        rule.onNodeWithText("Update computer now").assertExists()
+        force(hub.updates, "_install", Install.Downloading(0.4f)); settle(); shot("23-downloading")
+        rule.onNodeWithText("Downloading… 40%").assertExists()
+        // everything newest: nothing to press
+        force(hub.updates, "_install", Install.Idle)
+        force(hub.updates, "_release", null)
+        force(hub, "_watchVersion", WatchVersion.Is(AboutBody(versionLabel, BuildConfig.BUILD)))
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.3", "DESKTOP-1", update = SetupUpdate("current")))
+        settle(); shot("24-up-to-date")
+        rule.onNodeWithText("Update phone").assertDoesNotExist()
+        rule.onNodeWithText("Update computer now").assertDoesNotExist()
+        force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("25-old-computer")
+        rule.onNodeWithText("npx opencoms@latest").assertExists()
+    }
+
+    @Test fun home() {
+        paired(); show()
+        rule.onNodeWithText("OpenComs").assertExists()
+        rule.onNodeWithText(versionLabel, substring = true).assertDoesNotExist()
+        shot("7-home")
+        press("Settings"); shot("9-settings")
+        rule.onNodeWithText("Version $versionLabel").assertExists()
+        tap("Watch"); force(hub, "_watch", WatchLink.CONNECTED); settle(); shot("10-watch")
+        press("Back"); rule.onNodeWithText("Run setup again").assertExists()
+        tap("Claude"); shot("11-connected")
+    }
+
+    @Test fun chat() {
+        chatting(); show(); shot("8-chat")
+        tap("ChatGPT")
+        rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    /** Samsung's larger text setting on a narrow phone. */
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    @Test fun largeText() {
+        chatting(); show(1.4f); shot("large-chat")
+        press("Settings"); shot("large-settings")
+    }
+}

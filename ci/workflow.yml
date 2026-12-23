@@ -10,3 +10,6 @@ jobs:
       - run: bash ci/build.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          # The private app key (docs/RELEASING.md). Empty until it is added: builds then use the public key.
+          OPENCOMS_KEYSTORE_BASE64: ${{ secrets.OPENCOMS_KEYSTORE_BASE64 }}
+          OPENCOMS_KEYSTORE_PASSWORD: ${{ secrets.OPENCOMS_KEYSTORE_PASSWORD }}

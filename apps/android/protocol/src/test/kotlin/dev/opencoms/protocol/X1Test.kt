@@ -37,6 +37,28 @@ class X1Test {
         assertEquals("sealed", X1.open(e2, null, bPriv).body["text"]!!.jsonPrimitive.content)
     }
 
+    @Test fun pairProofMatchesTheSharedFixture() {
+        val dir = java.io.File(System.getProperty("fixtures.dir") ?: "../../../packages/protocol/fixtures")
+        val env = Envelope.decode(java.io.File(dir, "valid/pair-accept.json").readText())
+        val b = env.bodyAs<PairAcceptBody>()
+        val secret = X1.b64(ByteArray(32) { it.toByte() })
+        assertEquals(b.proof, X1.pairProof(secret, env.pair, "pOCSkrZRwni5dyxWn1-puxPZBrRqtoyd-dwrRAn4ogk", b.devicePub))
+    }
+
+    @Test fun relayCannotSpeakForTheComputer() {
+        fun e(from: String, type: String, enc: String?) =
+            header.copy(from = from, type = type, body = if (enc == null) body("a" to "b") else body("\$enc" to enc))
+        assertEquals(true, X1.accepts(e("bridge", Types.SETUP_STATE, "x1")))
+        assertEquals(true, X1.accepts(e("mcp", Types.MSG_AGENT, "x1s")))
+        assertEquals(true, X1.accepts(e("relay", "pair.done", null)))
+        assertEquals(false, X1.accepts(e("bridge", Types.SETUP_STATE, "x1s")))
+        assertEquals(false, X1.accepts(e("mcp", Types.SETUP_STATE, "x1s")))
+        assertEquals(false, X1.accepts(e("relay", Types.SETUP_STATE, null)))
+        assertEquals(false, X1.accepts(e("mcp", Types.AGENTS_LIST_RESULT, null)))
+        // our own message sent back to us
+        assertEquals(false, X1.accepts(e("phone", Types.SETUP_DO, "x1")))
+    }
+
     @Test fun roundTripAndTamperDetection() {
         val key = X1.deriveKey(aPriv, bPub, pair)
         val plain = header.copy(body = body("text" to "hello"))

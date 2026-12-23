@@ -1,0 +1,358 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type AgentsListResultBody, type Envelope, type Relay } from "@opencoms/relay";
+import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pairProof, parsePairingUrl, SetupHost } from "../src/index.js";
+import { deriveKey } from "@opencoms/relay";
+import { ACCOUNTS, type Account, type AccountStatus } from "../src/accounts/index.js";
+import { linkedAdapters } from "../src/adapters/index.js";
+import { findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
+
+const protocol = (p: string) => fileURLToPath(new URL(`../../protocol/${p}`, import.meta.url));
+const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(JSON.parse(readFileSync(protocol("schema/envelope.schema.json"), "utf8")));
+const fixture = (dir: string, f: string) => JSON.parse(readFileSync(protocol(`fixtures/${dir}/${f}`), "utf8")) as Envelope<any>;
+
+let relay: Relay;
+const cleanups: (() => void)[] = [];
+beforeEach(async () => {
+  relay = await startRelay({ port: 0, host: "127.0.0.1", allowInsecure: true, log: () => {} });
+});
+afterEach(async () => {
+  cleanups.splice(0).forEach((f) => f());
+  await relay.close();
+});
+
+/** A computer with nothing linked; `world` says what its CLIs would report. */
+function host(o: Partial<SetupHostOptions> = {}) {
+  const world: Record<string, AccountStatus> = {
+    claude: { linked: false, installed: true, signedOut: true, detail: "" },
+    chatgpt: { linked: false, detail: "" },
+    grok: { linked: false, installed: false, detail: "" },
+    copilot: { linked: false, installed: true, detail: "" },
+  };
+  const ran: string[] = [];
+  const choices: Record<string, "on" | "off"> = {};
+  const refresh = vi.fn(async () => {});
+  const h = new SetupHost({
+    allowed: () => true,
+    choices: () => choices,
+    choose: (v, c) => void (choices[v] = c),
+    refresh,
+    test: async (v) => (world[v]!.linked ? null : "not signed in"),
+    accounts: ACCOUNTS.map((a): Account => ({ ...a, status: async () => world[a.id] ?? a.status() })),
+    installed: async (bin) => world[bin]?.installed !== false,
+    runStep: async (s) => {
+      ran.push([s.cmd, ...s.args].join(" "));
+      const v = ["grok", "copilot", "claude"].find((x) => s.cmd === x || s.display.includes(x) || s.display.includes("x.ai"))!;
+      if (/login/.test(s.args.join(" "))) world[v] = { linked: true, installed: true, detail: "signed in" };
+      else world.grok = { linked: false, installed: true, signedOut: true, detail: "" };
+      return { code: 0, output: "" };
+    },
+    computer: "desktop",
+    ...o,
+  });
+  const steps: string[] = [];
+  h.onChange = (s) => void steps.push(s.job!.step);
+  const ended = () => vi.waitFor(() => expect(["done", "failed", "cancelled", "confirm_install"]).toContain(steps.at(-1)));
+  let n = 0;
+  const go = (body: object, id = `id${n++}`) => h.do(id, { session: h.session, ...body });
+  return { h, world, ran, choices, refresh, steps, ended, go };
+}
+
+describe("what a phone may ask for", () => {
+
+  it("reports usage only for linked AIs whose tool says it, in the agreed format", async () => {
+    const usage = { at: 1, limits: [{ name: "5-hour limit", state: "near" as const, usedPercent: 81.5, resetsAt: 2 }] };
+    const { h, world } = host({ usage: async (v) => (v === "chatgpt" ? undefined : usage) });
+    world.claude = { linked: true, installed: true, detail: "signed in" };
+    world.chatgpt = { linked: true, detail: "signed in" };
+    const s = await h.state();
+    expect(s.vendors.map((v) => v.usage)).toEqual([usage, undefined, undefined, undefined]);
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it("can ask for an update, but not say which", async () => {
+    const now = vi.fn();
+    const { h, go } = host({ updater: { state: () => ({ state: "waiting", version: "0.1.3" }), now } });
+    const s = await go({ action: "update" }, "same");
+    expect(s.update).toEqual({ state: "waiting", version: "0.1.3" });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+    await go({ action: "update" }, "same");
+    await h.do("other", { session: "s_old", action: "update" });
+    await go({ action: "update", version: "9.9.9" });
+    expect(now).toHaveBeenCalledTimes(1);
+    const { h: unproven } = host({ allowed: () => false, updater: { state: () => ({ state: "current" }), now } });
+    expect((await unproven.do("x", { session: unproven.session, action: "update" })).update).toBeUndefined();
+    expect(now).toHaveBeenCalledTimes(1);
+  });
+
+  it("agrees with the protocol's fixtures", () => {
+    for (const f of readdirSync(protocol("fixtures/valid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("valid", f).body), f).not.toBeNull();
+    for (const f of readdirSync(protocol("fixtures/invalid")).filter((x) => x.startsWith("setup-do"))) expect(parseSetupDo(fixture("invalid", f).body), f).toBeNull();
+  });
+
+  it("drops anything outside the fixed lists without running it", async () => {
+    const { h, ran, refresh } = host();
+    const s = h.session;
+    for (const body of [
+      null, [], "link",
+      { session: s, action: "run", vendor: "claude" },
+      { session: s, action: "link", vendor: "claude; calc" },
+      { session: s, action: "link", vendor: "__proto__" },
+      { session: s, action: "link", vendor: ["claude"] },
+      { session: s, action: "link", vendor: "claude", args: ["--danger"] },
+      { session: s, action: "link", vendor: "claude", install: "yes" },
+      { session: s, action: "link" },
+    ]) expect((await h.do("x", body)).job).toBeUndefined();
+    expect(ran).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("refuses an old session and a repeated request", async () => {
+    const { h, ran, go, ended } = host();
+    await h.do("a", { session: "s_yesterday", action: "link", vendor: "claude" });
+    expect(ran).toEqual([]);
+    await go({ action: "link", vendor: "claude" }, "same");
+    await ended();
+    expect(ran).toHaveLength(1);
+    await go({ action: "unlink", vendor: "claude" });
+    const s = await go({ action: "link", vendor: "claude" }, "same");
+    expect(s.job).toBeUndefined();
+    expect(ran).toHaveLength(1);
+  });
+
+  it("an unproven phone learns nothing and runs nothing", async () => {
+    const { ran, go } = host({ allowed: () => false });
+    const s = await go({ action: "link", vendor: "claude" });
+    expect(s).toMatchObject({ control: "rescan", vendors: [] });
+    expect(ran).toEqual([]);
+  });
+});
+
+describe("linking", () => {
+  it("signs in, tests, remembers the choice and refreshes the agents", async () => {
+    const { h, ran, go, ended, steps, choices, refresh } = host();
+    expect((await h.state()).vendors).toEqual([{ id: "claude", state: "off" }, { id: "chatgpt", state: "off" }, { id: "grok", state: "not_installed" }, { id: "copilot", state: "unknown" }]);
+    await go({ action: "link", vendor: "claude" });
+    await ended();
+    expect(steps).toEqual(["checking", "sign_in", "testing", "done"]);
+    expect(ran).toEqual(["claude auth login"]);
+    expect(choices).toEqual({ claude: "on" });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect((await h.state()).vendors[0]!.state).toBe("linked");
+  });
+
+  it("asks before installing, and shows the exact command", async () => {
+    const { h, ran, go, ended, steps } = host();
+    await go({ action: "link", vendor: "grok" });
+    await ended();
+    expect(steps.at(-1)).toBe("confirm_install");
+    expect((await h.state()).job!.installs).toMatch(/^(curl|irm) .*https:\/\/x\.ai\/cli/);
+    expect(ran).toEqual([]);
+    await go({ action: "link", vendor: "grok", install: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("done"));
+    expect(steps.slice(2)).toEqual(["checking", "installing", "sign_in", "testing", "done"]);
+    expect(ran[1]).toBe("grok login --device-auth");
+  });
+
+  it("shows a device code so the person can sign in on the phone", async () => {
+    const seen: SetupState[] = [];
+    const run: RunStep = async (_s, o) => {
+      o.onOutput("To authenticate, visit https://github.com/login/device and enter code 12AB-5678.");
+      return { code: 1, output: "" };
+    };
+    const { h, go } = host({ runStep: run });
+    h.onChange = (s) => void seen.push(s);
+    await go({ action: "link", vendor: "copilot" });
+    await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("failed"));
+    expect(seen.find((s) => s.job!.code)!.job).toEqual({ vendor: "copilot", step: "sign_in", url: "https://github.com/login/device", code: "12AB-5678" });
+  });
+
+  it("does one thing at a time, and cancel stops it", async () => {
+    const run: RunStep = (_s, o) => new Promise((r) => o.signal.addEventListener("abort", () => r({ code: 1, output: "" })));
+    const { h, go, steps, choices } = host({ runStep: run });
+    await go({ action: "link", vendor: "claude" });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("sign_in"));
+    expect((await go({ action: "unlink", vendor: "copilot" })).job!.vendor).toBe("claude");
+    expect(choices).toEqual({});
+    await go({ action: "cancel" });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("cancelled"));
+    expect((await go({ action: "cancel" })).job).toBeUndefined();
+    expect(h.session).toMatch(/^s_/);
+  });
+
+  it("unlinking ChatGPT deletes our sign-in; unlinking Claude leaves the person's own", async () => {
+    const gone = vi.fn();
+    const { ran, go, choices, world } = host({ chatGptUnlink: gone });
+    world.claude = { linked: true, installed: true, detail: "signed in" };
+    const s = await go({ action: "unlink", vendor: "claude" });
+    expect(s.vendors[0]).toEqual({ id: "claude", state: "off" });
+    expect(gone).not.toHaveBeenCalled();
+    await go({ action: "unlink", vendor: "chatgpt" });
+    expect(gone).toHaveBeenCalledOnce();
+    expect(choices).toEqual({ claude: "off", chatgpt: "off" });
+    expect(ran).toEqual([]);
+  });
+});
+
+describe("sign-in codes", () => {
+  it("only believes pages on the vendor's own hosts", () => {
+    expect(findDeviceCode("go to https://github.com.evil.io/login/device code ABCD-1234", ["github.com"])).toBeNull();
+    expect(findDeviceCode("go to http://github.com/login/device code ABCD-1234", ["github.com"])).toBeNull();
+    expect(findDeviceCode("\x1b[1mhttps://accounts.x.ai/device?user_code=WXYZ-9876\x1b[0m", ["x.ai"])).toEqual({ url: "https://accounts.x.ai/device?user_code=WXYZ-9876", code: "WXYZ-9876" });
+    expect(findDeviceCode("https://github.com/login/device", ["github.com"])).toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32")("cancelling also stops what the command started", async () => {
+    const secs = String(600 + Math.random()); // finds our own sleep in the process list
+    const running = () => execFileSync("ps", ["-eo", "stat,args"], { encoding: "utf8" }).split("\n").some((l) => l.endsWith(`sleep ${secs}`) && !l.startsWith("Z"));
+    const ctl = new AbortController();
+    const p = runStep({ display: "", cmd: "bash", args: ["-c", `sleep ${secs} & wait`] }, { signal: ctl.signal, timeoutMs: 60_000, onOutput: () => {} });
+    await vi.waitFor(() => expect(running()).toBe(true));
+    ctl.abort();
+    await p;
+    await vi.waitFor(() => expect(running()).toBe(false));
+  });
+});
+
+it("linkedAdapters leaves out what the person unlinked", async () => {
+  const a = new FakeAdapter("chatgpt");
+  const b = new FakeAdapter("echo");
+  expect(await linkedAdapters([a, b], { chatgpt: "off" })).toEqual([b]);
+  expect(await linkedAdapters([a, b], {})).toEqual([a, b]);
+});
+
+describe("pairing proof", () => {
+  async function computer(o: { log?: (m: string) => void; adapters?: FakeAdapter[]; setup?: SetupHost } = {}) {
+    const keys = generateKeyPair();
+    const p = await createPair(relay.url, { secure: true, bridgePub: keys.pub });
+    const crypto = new BodyCrypto(true, p.pair, keys.priv);
+    const agent = new FakeAdapter("fake");
+    const joined: { verified: boolean }[] = [];
+    const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: o.adapters ?? [agent], proofWaitMs: 30, onDeviceJoined: (d) => void joined.push(d), ...o });
+    cleanups.push(() => bridge.stop());
+    await bridge.start();
+    return { keys, p, crypto, bridge, agent, joined };
+  }
+  const phone = async (link: string) => {
+    const d = await DeviceClient.claim(link, "phone");
+    cleanups.push(() => d.close());
+    return d;
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 150));
+
+  it("matches the protocol's fixture", () => {
+    const e = fixture("valid", "pair-accept.json");
+    const secret = Buffer.from([...Array(32).keys()]).toString("base64url");
+    expect(pairProof({ secret, pair: e.pair, bridgePub: "pOCSkrZRwni5dyxWn1-puxPZBrRqtoyd-dwrRAn4ogk", devicePub: e.body.devicePub })).toBe(e.body.proof);
+  });
+
+  it("the relay never sees the QR's secret", async () => {
+    const { p, joined } = await computer();
+    const bodies: string[] = [];
+    const orig = relay.hub.accept.bind(relay.hub);
+    relay.hub.accept = (pair, side, env) => (bodies.push(JSON.stringify(env)), orig(pair, side, env));
+    await phone(p.link);
+    await vi.waitFor(() => expect(joined).toMatchObject([{ verified: true, deviceName: "phone" }]));
+    const secret = parsePairingUrl(p.link).secret!;
+    expect(bodies.join()).toContain("pair.accept");
+    expect(bodies.join() + JSON.stringify([...relay.store.pairs.values()])).not.toContain(secret);
+  });
+
+  it("a key only the relay vouches for isn't trusted, and the log says what to do", async () => {
+    const lines: string[] = [];
+    const { p, crypto, joined } = await computer({ log: (m) => void lines.push(m) });
+    const old = new URL(p.link);
+    old.searchParams.delete("s"); // an older phone app, or a relay inventing a phone
+    await phone(old.href);
+    await vi.waitFor(() => expect(lines.join()).toMatch(/Update the OpenComs phone app/));
+    expect(crypto.ready).toBe(false);
+    expect(joined).toEqual([]);
+  });
+
+  it("refuses a proof made for another key, and a second use of the code", async () => {
+    const { p, keys, crypto, bridge, joined } = await computer();
+    const info = parsePairingUrl(p.link);
+    const mine = generateKeyPair();
+    const theirs = generateKeyPair();
+    const proof = pairProof({ secret: info.secret!, pair: p.pair, bridgePub: keys.pub, devicePub: mine.pub });
+    const accept = (devicePub: string) => bridge.handle(makeEnvelope({ pair: p.pair, from: "phone", type: "pair.accept", body: { devicePub, proof } }));
+    await accept(theirs.pub);
+    expect(crypto.ready).toBe(false);
+    await accept(mine.pub);
+    await accept(mine.pub);
+    expect(joined).toHaveLength(1);
+  });
+
+  it("someone who only knows the bridge's public key can't talk to it", async () => {
+    const { p, keys, agent, bridge } = await computer();
+    const d = await phone(p.link);
+    await d.agents();
+    const forge = (type: string, body: object, enc: boolean) => {
+      const env = makeEnvelope({ pair: p.pair, from: "phone", type, agent: "fake", body });
+      return enc ? { ...env, body: sealBody(keys.pub, env, body) } : env;
+    };
+    await bridge.handle(forge("msg.user", { text: "sealed" }, true));
+    await bridge.handle(forge("msg.user", { text: "plain" }, false));
+    await bridge.handle({ ...forge("msg.user", { text: "plain mcp" }, false), from: "mcp" });
+    expect(agent.turns).toEqual([]);
+  });
+
+  it("a phone links an AI over the encrypted relay, and only the phone can", async () => {
+    const sent: Envelope[] = [];
+    const next = new FakeAdapter("claude-code");
+    const stays = new FakeAdapter("fake");
+    const w = host({ refresh: async () => bridge.setAdapters([next, stays]) });
+    const { bridge, p, keys } = await computer({ setup: w.h, adapters: [stays] });
+    const send = bridge.send.bind(bridge);
+    bridge.send = (async (type: string, body: unknown, extra: object) => {
+      const e = await send(type, body, extra);
+      sent.push(e as Envelope);
+      return e;
+    }) as typeof bridge.send;
+    const d = await phone(p.link);
+    await d.send("setup.get", {});
+    const s = await d.next<SetupState>((e) => e.type === "setup.state");
+    expect(s.body).toMatchObject({ control: "ok", computer: "desktop" });
+
+    const body = { session: s.body.session, action: "link", vendor: "claude" };
+    const env = makeEnvelope({ pair: p.pair, from: "watch", type: "setup.do", body });
+    await d.link.send({ ...env, body: encryptBody(deriveKey(d.keys.priv, keys.pub, p.pair), env, body) });
+    await settle();
+    expect(w.ran).toEqual([]);
+
+    await d.send("setup.do", body);
+    await d.next<SetupState>((e) => e.type === "setup.state" && (e.body as SetupState).job?.step === "done");
+    const list = await d.next<AgentsListResultBody>((e) => e.type === "agents.list.result");
+    expect(list.body.agents.map((a) => a.id)).toEqual(["claude-code", "fake"]);
+    expect((await d.chat("hi", "claude-code")).body.text).toContain("Got it: hi");
+    for (const e of sent) expect(validate(e), `${e.type} ${JSON.stringify(validate.errors)}`).toBe(true);
+  });
+
+  it("scanning a new code replaces the phone, and relay messages go to the new one", async () => {
+    const { p, keys, bridge } = await computer();
+    const first = await phone(p.link);
+    await first.agents();
+    const code = await newCode(p, keys.pub);
+    bridge.setClaim(code.claim);
+    const second = await phone(code.link);
+    await second.agents();
+    const pair = relay.store.pairs.get(p.pair)!;
+    relay.hub.deliver(pair, "device", relay.hub.mcpEnvelope(pair, "mood", { emotion: "happy" }, "mcp"));
+    expect((await second.next((e) => e.type === "mood")).body).toEqual({ emotion: "happy" });
+  });
+});
+
+describe("finding a tool that was installed a moment ago", () => {
+  it("reads the folders a new Windows terminal would get", () => {
+    const out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\.grok\\bin;C:\\Program Files\\nodejs\\;%NOPE%\\x\r\n\r\n";
+    expect(pathFromRegistry(out, { UserProfile: "C:\\Users\\me" })).toEqual(["C:\\Users\\me\\.grok\\bin", "C:\\Program Files\\nodejs\\", "%NOPE%\\x"]);
+    expect(pathFromRegistry("ERROR: The system was unable to find the specified registry key", {})).toEqual([]);
+  });
+  it("adds only what is missing, after what was there", () => {
+    expect(withDirs("C:\\A;C:\\B", ["c:\\b\\", "C:\\C", "C:\\C"], ";", true)).toBe("C:\\A;C:\\B;C:\\C");
+    expect(withDirs("/a:/b", ["/B"], ":", false)).toBe("/a:/b:/B");
+  });
+});

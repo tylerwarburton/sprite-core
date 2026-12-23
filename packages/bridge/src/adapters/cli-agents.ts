@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
+import { copilotAccount } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
 
 /**
@@ -17,11 +18,15 @@ export class CopilotAdapter implements Adapter {
   characterId = "copilot";
   vendor = "copilot";
   auth = "subscription" as const;
-  private sessions = new Map<string, string>();
+  readonly sessions = new Map<string, string>();
   constructor(private o: CliOptions = {}) {}
 
   available() {
     return onPath(this.o.bin ?? "copilot");
+  }
+
+  async usage() {
+    return (await copilotAccount())?.usage;
   }
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {

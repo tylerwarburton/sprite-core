@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Relay, type StatusBody } from "@opencoms/relay";
 import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, parsePairingUrl } from "../src/index.js";
+import { RelayLink } from "../src/link.js";
 
 let relay: Relay;
 const cleanups: (() => void)[] = [];
@@ -18,7 +19,7 @@ async function setup(o: { secure: boolean; adapters?: FakeAdapter[]; startBridge
   const p = await createPair(relay.url, { secure: o.secure, bridgePub: keys.pub });
   const crypto = new BodyCrypto(o.secure, p.pair, keys.priv);
   const agent = new FakeAdapter("fake");
-  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, adapters: o.adapters ?? [agent] });
+  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: o.adapters ?? [agent] });
   cleanups.push(() => bridge.stop());
   if (o.startBridge !== false) await bridge.start();
   const device = await DeviceClient.claim(p.link, "fake phone");
@@ -69,6 +70,67 @@ describe.each([false, true])("fake device <-> relay <-> bridge <-> fake agent (e
 });
 
 describe("bridge behaviour", () => {
+  it("sends whole sentences early, then the complete reply, and logs the timing", async () => {
+    const talker = new FakeAdapter("talker");
+    talker.send = async (turn) => {
+      for (const d of ["<<<hap", "py>>>First one. Sec", "ond one! And the ", "end."]) turn.onText?.(d);
+      return "<<<happy>>>First one. Second one! And the end.";
+    };
+    const { device, bridge } = await setup({ secure: true, adapters: [talker] });
+    const lines: string[] = [];
+    (bridge as any).log = (m: string) => lines.push(m);
+    const got: { type: string; body: any }[] = [];
+    device.onEnvelope((e) => e.type.startsWith("msg.agent") && got.push({ type: e.type, body: e.body }));
+    const reply = await device.chat("hi", "talker");
+    expect(got.map((g) => g.type)).toEqual(["msg.agent.part", "msg.agent.part", "msg.agent"]);
+    expect(got[0]!.body).toEqual({ replyTo: reply.body.replyTo, seq: 0, text: "First one.", emotion: "happy" });
+    expect(got[1]!.body).toEqual({ replyTo: reply.body.replyTo, seq: 1, text: "Second one!", emotion: "happy" });
+    expect(reply.body.text).toBe("First one. Second one! And the end.");
+    await until(() => lines.some((l) => /timing: phone to computer .*first words .*finished .*2 early parts/.test(l)));
+  });
+
+  it("forwards something the agent says on its own", async () => {
+    const { device, agent } = await setup({ secure: false });
+    (agent as any).onMessage({ thread: "t9", text: "<<<happy>>>The build finished." });
+    const m = await device.next<AgentMsgBody>((e) => e.type === "msg.agent");
+    expect(m.thread).toBe("t9");
+    expect(m.body.text).toBe("The build finished.");
+  });
+
+  it("notices a connection that died silently and reconnects", async () => {
+    const { p } = await setup({ secure: false, startBridge: false });
+    const states: string[] = [];
+    const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {}, onState: (s) => states.push(s), pingMs: 50 });
+    cleanups.push(() => link.close());
+    await link.connect();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(states).toEqual(["open"]); // a healthy connection is left alone
+    (link as any).ws._socket.pause(); // nothing arrives any more, and no close either
+    await until(() => states.length >= 3);
+    expect(states.slice(0, 3)).toEqual(["open", "closed", "open"]);
+  });
+
+  it("does not run a message twice when the connection drops while it is being answered", async () => {
+    let release!: () => void;
+    let runs = 0;
+    const slow = new FakeAdapter("slow");
+    slow.send = async () => {
+      runs++;
+      await new Promise<void>((r) => (release = r));
+      return "Done.";
+    };
+    const { device, bridge } = await setup({ secure: false, adapters: [slow] });
+    const chat = device.chat("hi", "slow");
+    await until(() => runs === 1);
+    (bridge.link as any).ws.terminate();
+    await until(() => !bridge.link.open);
+    await until(() => bridge.link.open);
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    expect((await chat).body.text).toBe("Done.");
+    expect(runs).toBe(1);
+  });
+
   it("relay holds messages while the bridge is offline and delivers on connect", async () => {
     const { device, bridge } = await setup({ secure: false, startBridge: false });
     const sent = await device.send("msg.user", { text: "queued hello" }, { agent: "fake" });
@@ -132,6 +194,6 @@ describe("bridge behaviour", () => {
   it("pairing link round-trips", async () => {
     const keys = generateKeyPair();
     const p = await createPair(relay.url, { secure: true, bridgePub: keys.pub });
-    expect(parsePairingUrl(p.link)).toEqual({ relayUrl: relay.url, pair: p.pair, code: p.code, bridgePub: keys.pub, secure: true });
+    expect(parsePairingUrl(p.link)).toEqual({ relayUrl: relay.url, pair: p.pair, code: p.code, bridgePub: keys.pub, secure: true, secret: p.claim!.secret });
   });
 });
