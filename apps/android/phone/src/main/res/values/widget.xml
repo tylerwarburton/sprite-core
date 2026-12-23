@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_description">One AI, one tap away. The ring shows when it\'s thinking, talking or has a new reply.</string>
+    <string name="widget_prev">Previous AI</string>
+    <string name="widget_next">Next AI</string>
+    <string name="widget_idle">Tap to talk</string>
+    <string name="widget_thinking">Thinking…</string>
+    <string name="widget_talking">Talking</string>
+    <string name="widget_new">New reply</string>
+    <string name="widget_setup">Tap to set up</string>
+</resources>
