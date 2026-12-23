@@ -33,8 +33,8 @@ export interface Approval {
 
 export interface ApprovalsState {
   session: string;
-  /** waiting = OpenClaw hasn't accepted this computer yet */
-  access: "off" | "connecting" | "waiting" | "on";
+  /** waiting = OpenClaw hasn't accepted this computer yet; unavailable = there is no OpenClaw */
+  access: "unavailable" | "off" | "connecting" | "waiting" | "on";
   /** what OpenClaw calls the request to join, while waiting */
   request?: string;
   items: Approval[];
