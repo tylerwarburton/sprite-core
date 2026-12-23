@@ -100,6 +100,8 @@ Off by default. Turning on "Approve from this phone" (Settings > OpenClaw in the
 
 Other places that show approvals, such as Telegram, keep working. The first answer counts, and no answer in time means no.
 
+OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
+
 `agents.list.result` tells the phone each agent's `vendor` and `auth`
 (`subscription`, `api-key` or `local`).
 
