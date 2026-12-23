@@ -161,7 +161,7 @@ object ConnectionDetails {
 
     /** Asks the provider about a key saved on this phone. Costs nothing: no message is sent to a model. */
     suspend fun check(c: Connection): KeyCheck {
-        val v = Vendors.byId(c.vendor) ?: return KeyCheck("Unknown AI")
+        val v = Vendors.byId(c.vendor) ?: return KeyCheck("Unknown agent")
         if (v.id == "openrouter") return openRouter(v, c)
         return KeyCheck(DirectBackend.verify(v, c.apiKey).exceptionOrNull()?.let(::plain))
     }

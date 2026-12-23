@@ -99,6 +99,7 @@ class ScreenshotTest {
     @Test fun onboarding() {
         show(); shot("1-welcome")
         tap("Get started")
+        rule.onNodeWithText("Which agents do you use?").assertExists()
         rule.onAllNodesWithText("Your plan").assertCountEquals(4)
         rule.onAllNodesWithText("Free API key").assertCountEquals(1)
         tap("Claude"); tap("ChatGPT"); shot("2-pick")
@@ -106,6 +107,8 @@ class ScreenshotTest {
         tap("Claude"); shot("4-setup")
         tap("Use my Claude plan"); shot("5-command")
         rule.onNodeWithText("npx opencoms").assertExists()
+        // plain npx is a script, which PowerShell blocks by default
+        rule.onNodeWithText("npx.cmd opencoms").assertExists()
         tap("Done"); shot("6-scan")
         // Back walks the setup steps one at a time instead of leaving the setup.
         press("Back"); rule.onNodeWithText("Run this on your computer").assertExists()
@@ -145,6 +148,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Scan a new code").assertExists()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
         rule.onNodeWithText("npx opencoms@latest").assertExists()
+        rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
     }
 
     @Test fun unlinkFromPhone() {
@@ -288,6 +292,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Update computer now").assertDoesNotExist()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("25-old-computer")
         rule.onNodeWithText("npx opencoms@latest").assertExists()
+        rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
     }
 
     @Test fun home() {

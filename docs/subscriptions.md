@@ -47,7 +47,8 @@ What each vendor rules out:
 
 ## How the person links an account
 
-In the phone app. The computer needs one command, once: `npx opencoms`, then a
+In the phone app. The computer needs one command, once: `npx opencoms`
+(`npx.cmd opencoms` on Windows), then a
 scan of its QR. From then on the phone asks the bridge to link or unlink an AI
 (SPEC.md §3, `setup.do`).
 

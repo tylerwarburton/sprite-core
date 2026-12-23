@@ -38,10 +38,11 @@ Manual steps:
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
 ## 4. Connect your computer's agents (optional)
-On the computer, run `npx opencoms` and scan the QR it prints with the phone app. Link your AIs in the app.
+On the computer, run `npx.cmd opencoms` (Windows) or `npx opencoms` (Mac or Linux) and scan the QR it prints with the phone app. Link your agents in the app.
 From a clone instead: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js`.
 
 ## Troubleshooting
+- PowerShell says "running scripts is disabled on this system": type `npx.cmd` instead of `npx`.
 - "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.
 - Replies say "demo reply": the watch couldn't reach the phone app. Open OpenComs on the phone once.
 - No voice: install or enable a text-to-speech engine (Settings > General > Text-to-speech) on the watch.

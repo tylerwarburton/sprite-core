@@ -28,7 +28,7 @@ internal fun ComputerFlow(hub: Hub, v: Vendor, onBack: () -> Unit) {
     if (relay == RelayState.UNPAIRED) {
         if (step == 0) {
             Step(v, Scene.TERMINAL, 0, STEPS, "Run this on your computer", "Just once. The rest happens here.", onBack, bottom = { BigButton("Done") { step = 1 } }) {
-                CommandBox(BRIDGE_COMMAND)
+                BridgeCommand()
             }
         } else {
             ScanStep(hub, v, 1, STEPS) { step = 0 }
@@ -46,10 +46,10 @@ internal fun ComputerFlow(hub: Hub, v: Vendor, onBack: () -> Unit) {
     val s = setup
     when {
         reach == ComputerReach.SILENT -> Step(v, Scene.TERMINAL, 1, STEPS, "Start it on your computer", "Then this continues by itself.", onBack, bottom = {}) {
-            CommandBox(BRIDGE_COMMAND)
+            BridgeCommand()
         }
         reach == ComputerReach.OLD -> Step(v, Scene.TERMINAL, 1, STEPS, "Update your computer", "Close the running command, then run this.", onBack, bottom = {}) {
-            CommandBox("$BRIDGE_COMMAND@latest")
+            BridgeCommand("@latest")
         }
         s == null -> Step(v, Scene.TERMINAL, 1, STEPS, "Finding your computer…", onBack = onBack, bottom = {}) { Spinner(v) }
         s.control != "ok" -> ScanStep(hub, v, 1, STEPS, "Scan a new code", "Once, so this phone can set up your computer.", onBack)
@@ -85,7 +85,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
         onBack()
     }
     if (running && job?.vendor != v.id) {
-        val other = Vendors.byId(job?.vendor)?.name ?: "another AI"
+        val other = Vendors.byId(job?.vendor)?.name ?: "another agent"
         Step(v, Scene.TERMINAL, 2, STEPS, "Finishing $other first", onBack = onBack, bottom = { QuietButton("Cancel $other") { hub.computer.cancel() } }) { Spinner(v) }
         return
     }
