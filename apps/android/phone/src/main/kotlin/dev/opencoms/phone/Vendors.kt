@@ -20,6 +20,9 @@ import kotlinx.serialization.json.put
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** What someone needs to connect an AI, as the few words shown next to its name. */
+enum class Way(val label: String) { PLAN("Your plan"), KEY("API key"), FREE_KEY("Free API key"), COMPUTER("On your computer") }
+
 enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOON }
 
 /**
@@ -45,7 +48,20 @@ data class Vendor(
     val plans: String? = null,
     /** shown when a plan can't be linked, to say why */
     val noPlanNote: String? = null,
-)
+    /** the vendor gives out keys that cost nothing */
+    val freeKey: Boolean = false,
+) {
+    /** Follows from what the setup screens offer, so the two can't disagree. */
+    val ways: List<Way>
+        get() = buildList {
+            if (plans != null) add(Way.PLAN)
+            when (style) {
+                ApiStyle.OPENAI_COMPAT, ApiStyle.ANTHROPIC -> add(if (freeKey) Way.FREE_KEY else Way.KEY)
+                ApiStyle.COMPUTER -> add(Way.COMPUTER)
+                ApiStyle.SUBSCRIPTION_ONLY, ApiStyle.SOON -> {}
+            }
+        }
+}
 
 object Vendors {
     val claude = Vendor(
@@ -74,6 +90,7 @@ object Vendors {
         preferModels = listOf("flash", "pro"),
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
         noPlanNote = "Google doesn't allow other apps to use a Gemini plan, so Gemini connects with a free Google AI Studio key instead.",
+        freeKey = true,
     )
     val grok = Vendor(
         "grok", "Grok", "xAI's Grok", "grok", ApiStyle.OPENAI_COMPAT,

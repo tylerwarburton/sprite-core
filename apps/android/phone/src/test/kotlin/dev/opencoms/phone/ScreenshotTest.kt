@@ -98,7 +98,10 @@ class ScreenshotTest {
 
     @Test fun onboarding() {
         show(); shot("1-welcome")
-        tap("Get started"); tap("Claude"); tap("ChatGPT"); shot("2-pick")
+        tap("Get started")
+        rule.onAllNodesWithText("Your plan").assertCountEquals(4)
+        rule.onAllNodesWithText("Free API key").assertCountEquals(1)
+        tap("Claude"); tap("ChatGPT"); shot("2-pick")
         tap("Continue"); shot("3-first")
         tap("Claude"); shot("4-setup")
         tap("Use my Claude plan"); shot("5-command")

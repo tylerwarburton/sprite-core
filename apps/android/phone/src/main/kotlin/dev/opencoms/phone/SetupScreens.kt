@@ -125,7 +125,17 @@ internal fun PickScreen(hub: Hub, onBack: () -> Unit, onNext: () -> Unit) {
 
 @Composable
 private fun VendorItem(v: Vendor, onClick: () -> Unit, highlight: Color? = null, trailing: @Composable () -> Unit) {
-    ListRow(v.name, onClick = onClick, highlight = highlight, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { trailing() }
+    ListRow(v.name, onClick = onClick, highlight = highlight, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }, below = { WayTags(v) }) { trailing() }
+}
+
+/** How this AI can be connected, before tapping it. */
+@Composable
+internal fun WayTags(v: Vendor) {
+    // Its name already says so.
+    if (v.id == Vendors.computer.id) return
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        v.ways.forEach { Pill(it.label, if (it == Way.PLAN) Brand else Muted) }
+    }
 }
 
 @Composable
@@ -181,7 +191,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
             VendorHeader(v, 112.dp)
             Heading("Connect ${v.name}")
             Spacer(Modifier.height(28.dp))
-            OptionCard("Use my ${v.name} plan", v.plans, recommended = true) { mode = "sub" }
+            OptionCard("Use my ${v.name} plan", "${v.plans}, through your computer", recommended = true) { mode = "sub" }
             if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
                 Spacer(Modifier.height(12.dp))
                 OptionCard("Use an API key", "Billed separately") { mode = "key" }
