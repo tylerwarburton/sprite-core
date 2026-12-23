@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, verify } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { OpenClawApprovals, parseApprovalsDo, type ApprovalsState } from "../src/index.js";
 
@@ -17,11 +18,16 @@ async function until(f: () => boolean, ms = 3000) {
 
 /** Speaks as much of OpenClaw's gateway protocol as approvals need. */
 async function gateway(o: { paired?: boolean } = {}) {
-  const g = { paired: o.paired ?? true, approvals: new Map<string, any>(), resolved: [] as { id: string; decision: string }[], scopes: [] as string[][], evidence: new Map<string, string>(), sockets: new Set<WebSocket>(), url: "" };
-  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
-  cleanups.push(() => (g.sockets.forEach((s) => s.terminate()), wss.close()));
-  await new Promise((r) => wss.once("listening", r));
-  g.url = `http://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+  const g = { paired: o.paired ?? true, approvals: new Map<string, any>(), resolved: [] as { id: string; decision: string }[], scopes: [] as string[][], evidence: new Map<string, string>(), full: new Map<string, object>(), looked: [] as (string | undefined)[], sockets: new Set<WebSocket>(), url: "" };
+  const http = createServer((req, res) => {
+    g.looked.push(req.headers.authorization);
+    const full = g.full.get(new URL(req.url!, "http://x").searchParams.get("call") ?? "");
+    res.writeHead(full ? 200 : 404).end(JSON.stringify(full ?? {}));
+  });
+  const wss = new WebSocketServer({ server: http });
+  cleanups.push(() => (g.sockets.forEach((s) => s.terminate()), wss.close(), http.close()));
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  g.url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   wss.on("connection", (ws) => {
     g.sockets.add(ws);
     const nonce = "n1", ts = Date.now();
@@ -54,7 +60,7 @@ async function gateway(o: { paired?: boolean } = {}) {
       refuse({ message: `missing scope for ${method}` });
     });
   });
-  const tell = (event: string, id: string) => g.sockets.forEach((s) => s.send(JSON.stringify({ type: "event", event, payload: { id } })));
+  const tell = (event: string, id: string) => g.sockets.forEach((s) => s.send(JSON.stringify({ type: "event", event, payload: { id, request: { toolCallId: `call-${id}` } } })));
   const ask = (id: string, extra: object = {}, ms = 60_000) => {
     g.approvals.set(id, {
       id, status: "pending", expiresAtMs: Date.now() + ms,
@@ -157,6 +163,30 @@ describe("OpenClaw approvals", () => {
     expect(item).toMatchObject({ toCount: 12, canAllow: false });
     await h.act("allow", item);
     expect(g.resolved).toEqual([]);
+  });
+
+  it("gets the whole text and every name from the plugin that asked", async () => {
+    const g = await gateway();
+    const h = host(g.url);
+    await h.act("on");
+    await until(() => h.a.state().access === "on");
+    const to = Array.from({ length: 7 }, (_, i) => `p${i}@example.com`);
+    const extra = { detail: undefined, description: "Dear all, …", scope: { kind: "message-send", target: "email", recipientCount: 7, recipients: to.slice(0, 5) } };
+    g.full.set("call-plugin:1", { title: "Send an email", summary: "Dear all, …", text: "Dear all, the whole letter.", to });
+    g.full.set("call-plugin:2", { title: "Send an email", summary: "Something else", text: "Not this one.", to });
+    g.ask("plugin:1", extra);
+    g.ask("plugin:2", extra);
+    g.ask("plugin:3", { detail: undefined, description: "Dear all, …" });
+    await until(() => h.a.state().items.length === 3);
+    const get = (id: string) => h.a.state().items.find((i) => i.id === id)!;
+    expect(get("plugin:1")).toMatchObject({ text: "Dear all, the whole letter.", to, toCount: 7, canAllow: true });
+    // About something else, or not there: only the short version is known, so it can't be allowed.
+    expect(get("plugin:2")).toMatchObject({ canAllow: false, toCount: 7 });
+    expect(get("plugin:2").text).toBeUndefined();
+    expect(get("plugin:3").canAllow).toBe(false);
+    expect(new Set(g.looked)).toEqual(new Set(["Bearer t"]));
+    await h.act("allow", get("plugin:1"));
+    expect(g.resolved).toEqual([{ id: "plugin:1", decision: "allow-once" }]);
   });
 
   it("follows an answer given elsewhere, and time running out", async () => {

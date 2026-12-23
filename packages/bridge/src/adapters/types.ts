@@ -20,6 +20,11 @@ export interface AgentTurn {
   onText?: (delta: string) => void;
 }
 
+/** Something an agent wants to do on this computer. `text` is all of it. */
+export interface ActionRequest { title: string; summary: string; text: string }
+/** nobody: there is no phone that could answer */
+export type ActionAnswer = "allowed" | "denied" | "expired" | "cancelled" | "nobody";
+
 export type AgentAuth = "subscription" | "api-key" | "local";
 
 export interface Adapter {
@@ -43,6 +48,8 @@ export interface Adapter {
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;
   /** set by the bridge: the agent said something nobody was waiting for, e.g. a background job finished */
   onMessage?: (m: { thread: string; text: string }) => void;
+  /** set by the bridge: ask the person before doing something, and wait for the answer */
+  askFirst?: (r: ActionRequest, signal: AbortSignal) => Promise<ActionAnswer>;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */
