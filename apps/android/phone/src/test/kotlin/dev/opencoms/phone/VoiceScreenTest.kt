@@ -1,6 +1,5 @@
 package dev.opencoms.phone
 
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -12,9 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AgentInfo
-import dev.opencoms.protocol.VoiceGetBody
-import dev.opencoms.protocol.VoiceInfo
-import dev.opencoms.protocol.VoiceStateBody
+import dev.opencoms.protocol.Protocol
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,11 +44,7 @@ class VoiceScreenTest {
     @Before fun setUp() {
         rule.mainClock.autoAdvance = false
         FakeKeyStore.install()
-        // There is no computer here: what the phone asks it goes nowhere, and each test gives the answers itself.
-        val nowhere: suspend (VoiceGetBody) -> Boolean = { true }
-        val passes = VoiceCenter.get(app).passes
         VoiceCenter.get(app).tryService = { _, _ -> VoiceCheck(VoiceCheck.Works, VoiceCheck.Works) }
-        passes.javaClass.getDeclaredField("send").apply { isAccessible = true }.set(passes, nowhere)
         force(hub.relay, "_state", RelayState.ONLINE)
         force(hub, "_onboarded", true)
         force(hub, "_agents", listOf(
@@ -64,7 +57,6 @@ class VoiceScreenTest {
     @After fun reset() {
         voices(VoiceSettings())
         force<String?>(VoiceCenter.get(app), "_problem", null)
-        VoiceCenter.get(app).passes.clear()
         force(VoiceCenter.get(app), "_checks", emptyMap<String, VoiceCheck>())
         kokoro(Kokoro.State.Missing)
     }
@@ -105,30 +97,16 @@ class VoiceScreenTest {
         rule.onNodeWithText("ChatGPT: The key was refused. Paste it again in Settings, Voice.").assertExists()
     }
 
-    @Test fun aKeyKeptOnTheServerNeedsOneTap() {
+    @Test fun aSwitchLeftOnFromTheServerDaysAsksForAKey() {
+        // What a phone that used the key on a server still has saved.
+        voices(Protocol.json.decodeFromString(VoiceSettings.serializer(), """{"elevenOn":true,"elevenFromComputer":true,"elevenVoices":[{"id":"v1","name":"Darian"}]}"""))
         val center = VoiceCenter.get(app)
-        center.onVoiceState(VoiceStateBody(ref = "r", available = true, voices = listOf(VoiceInfo("v1", "Darian - Laid-back"))))
-        home()
-        rule.onNodeWithText("ElevenLabs is ready. Turn it on.").assertExists()
-        rule.onNodeWithText("Fix").performClick(); settle()
-        rule.onNodeWithText("Ready, with the key on your server").performScrollTo(); shot("27-voice-elevenlabs-from-server")
-        rule.onNode(isToggleable()).performScrollTo().performClick(); settle()
-        rule.onNodeWithText("On for every agent").assertExists()
-        assertEquals(ElevenSpeech, center.serviceFor("claude"))
-        assertEquals(emptyMap<String, String>(), center.settings.value.keys)
-    }
-
-    @Test fun whenTheServerIsAwayTheBuiltInVoiceTakesOver() {
-        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("v1", "Darian"))))
-        val center = VoiceCenter.get(app)
-        center.onVoiceState(VoiceStateBody(ref = "r", available = true, note = "Your computer couldn't reach the OpenClaw server."))
         assertNull(center.serviceFor("claude"))
-        // The next reply still tries it: by then it may be back.
-        assertEquals(ElevenSpeech, center.serviceToTry("claude"))
-        home(); shot("28-home-server-away")
-        rule.onNodeWithText("ElevenLabs: Your computer couldn't reach the OpenClaw server.").assertExists()
-        center.onVoiceState(VoiceStateBody(ref = "r", available = true, speak = listOf("p"), expiresIn = 900))
-        assertEquals(ElevenSpeech, center.serviceFor("claude"))
+        assertNull(center.listenerFor("claude"))
+        home()
+        rule.onNodeWithText("No voice is linked yet.").assertExists()
+        rule.onNodeWithText("Fix").performClick(); settle()
+        rule.onNodeWithText("Connect").assertExists()
     }
 
     private val three = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "grok" to "Grok")
@@ -137,7 +115,7 @@ class VoiceScreenTest {
     @Test fun eachAiSaysWhetherItsOwnVoiceWorks() {
         force(hub, "_agents", three)
         voices(VoiceSettings(
-            keys = mapOf("grok" to "xai-test"), elevenOn = true, elevenFromComputer = true, choices = mapOf("grok" to "grok"),
+            keys = mapOf("grok" to "xai-test", "elevenlabs" to "sk_test"), elevenOn = true, choices = mapOf("grok" to "grok"),
             elevenVoices = listOf(ElevenVoice("a", "Darian", "Laid-back"), ElevenVoice("b", "Talia", "Warm")),
         ))
         force(VoiceCenter.get(app), "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Works)))
@@ -157,7 +135,7 @@ class VoiceScreenTest {
 
     @Test fun pickingBetweenOwnVoiceAndElevenLabs() {
         force(hub, "_agents", three)
-        voices(VoiceSettings(keys = mapOf("grok" to "xai-test"), elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        voices(VoiceSettings(keys = mapOf("grok" to "xai-test", "elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
         val center = VoiceCenter.get(app)
         val deaf = VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("error 403"))
         center.tryService = { _, _ -> deaf }
@@ -190,14 +168,6 @@ class VoiceScreenTest {
         rule.onNodeWithText("ChatGPT speaks and listens for it.").assertExists()
     }
 
-    @Test fun aServerThatIsAwayNeverAsksForAKey() {
-        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
-        VoiceCenter.get(app).passes.failed("Your computer isn't connected.")
-        open(); tap("Claude"); shot("33-voice-server-away")
-        rule.onNodeWithText("ElevenLabs can't be used right now: Your computer isn't connected.").assertExists()
-        rule.onNodeWithText("Needs a key").assertDoesNotExist()
-    }
-
     @Test fun openClawAgentsBorrowALinkedVoice() {
         voices(VoiceSettings(keys = mapOf("grok" to "xai-test")))
         force(hub, "_agents", listOf(
@@ -223,14 +193,13 @@ class VoiceScreenTest {
         rule.onNodeWithText("Copy the key in ElevenLabs first.").assertExists()
     }
 
-    @Test fun yourOwnKeyIsTestedAndCanReplaceTheServersKey() {
+    @Test fun yourOwnKeyIsTested() {
         val center = VoiceCenter.get(app)
         val voices = listOf(ElevenVoice("a", "Darian"))
-        voices(VoiceSettings(elevenOn = true, elevenFromComputer = true, elevenVoices = voices))
         open(); tap("ElevenLabs")
         rule.onNodeWithText("Make a key").assertExists()
         rule.onNodeWithContentDescription("Back").performClick(); settle()
-        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenFromComputer = true, elevenVoices = voices))
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = voices))
         settle(); tap("ElevenLabs")
         rule.waitUntil(5_000) { center.checks.value["elevenlabs"]?.works == true }
         settle(); shot("35-elevenlabs-works")

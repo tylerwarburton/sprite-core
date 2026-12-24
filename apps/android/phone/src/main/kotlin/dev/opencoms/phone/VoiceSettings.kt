@@ -76,9 +76,8 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
-    val down by center.passes.down.collectAsStateWithLifecycle()
     val checks by center.checks.collectAsStateWithLifecycle()
-    val ready = remember(settings, connections, down) { center.ready() }
+    val ready = remember(settings, connections) { center.ready() }
     LaunchedEffect(Unit) { center.refreshVoices() }
     val ais = remember(connections, agents) { hub.contacts().filter { it.id != Hub.DEMO }.map { center.aiFor(it.id) }.distinct() }
 
@@ -99,7 +98,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                 }
             }
         }
-        val hears = remember(settings, connections, down) { center.listenerToTry("") }
+        val hears = remember(settings, connections) { center.listenerFor("") }
         Label("Listening")
         CardGroup {
             ListRow(
@@ -120,19 +119,15 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
         }
         Label("Extra")
         CardGroup {
-            // The key can be here, or stay on the person's own server and only lend passes.
-            val lent = settings.elevenFromComputer && ElevenSpeech.id !in settings.keys
-            val linked = lent || ElevenSpeech.id in ready
+            val linked = ElevenSpeech.id in ready
             ListRow(
                 "ElevenLabs",
                 when {
                     !linked -> "Connect"
-                    lent && settings.elevenOn && down != null -> down.orEmpty()
                     settings.elevenOn -> {
                         val others = ais.filter { VoicePlan.serviceFor(it, ready, true, settings.choices[it]) != ElevenSpeech }
                         if (others.isEmpty()) "On for every agent" else "On, except for ${others.joinToString { Brands.of(it).name }}"
                     }
-                    lent -> "Ready, with the key on your server"
                     hears == ElevenSpeech -> "Only listens"
                     else -> "Off"
                 },
@@ -159,10 +154,9 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
 private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService) -> Unit, onBack: () -> Unit) {
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
-    val down by center.passes.down.collectAsStateWithLifecycle()
     val checks by center.checks.collectAsStateWithLifecycle()
-    val ready = remember(settings, connections, down) { center.ready() }
-    val used = remember(settings, connections, down) { center.listenerToTry("") }
+    val ready = remember(settings, connections) { center.ready() }
+    val used = remember(settings, connections) { center.listenerFor("") }
     LaunchedEffect(used) { if (used != null && center.checks.value[used.id]?.hears != VoiceCheck.Works) center.check(used, "claude") }
     Page(onBack, title = "Speech to text") {
         Label("Used on your watch and phone")
@@ -349,10 +343,10 @@ private fun doing(speaker: SpeechService, listener: SpeechService?) = when {
 
 /**
  * Does this AI's company offer a voice, and does it work here? While that isn't linked, the same for the service
- * that stands in. [away] = why ElevenLabs, whose key is on the person's server, can't be used right now.
+ * that stands in.
  */
 @Composable
-private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechService?, away: String?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
+private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
     val name = Brands.of(ai).name
     val own = VoicePlan.ownService(ai)
     val about = own?.takeIf { it.id in ready } ?: used ?: own
@@ -371,7 +365,6 @@ private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechServic
         Text(
             when {
                 own != null && about != own -> "$name also has its own voice. It's optional and needs ${article(account(own))} key."
-                away != null && used == null -> "ElevenLabs can't be used right now: $away"
                 own != null && !linked -> "To use it, add a key from ${account(own)}."
                 own != null && used != own && used != null -> "Right now it uses ${used.name} instead."
                 own != null -> "It's in use."
@@ -415,18 +408,16 @@ internal fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
 private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (SpeechService) -> Unit, onBack: () -> Unit) {
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
-    val down by center.passes.down.collectAsStateWithLifecycle()
     val checks by center.checks.collectAsStateWithLifecycle()
     val name = Brands.of(ai).name
-    val ready = remember(settings, connections, down) { center.ready() }
+    val ready = remember(settings, connections) { center.ready() }
     val service = VoicePlan.serviceFor(ai, ready, settings.elevenOn, settings.choices[ai])
-    val listener = remember(settings, connections, down) { center.listenerFor(ai) }
+    val listener = remember(settings, connections) { center.listenerFor(ai) }
     val about = VoicePlan.ownService(ai)?.takeIf { it.id in ready } ?: service
-    val away = down?.takeIf { settings.elevenOn && settings.elevenFromComputer && ElevenSpeech.id !in ready }
     // Also after a failure: the computer or the network may be back by now.
     LaunchedEffect(about) { if (about != null && center.checks.value[about.id]?.works != true) center.check(about, ai) }
     Page(onBack = { hub.tts.stop(); onBack() }, title = "$name's voice") {
-        VoiceBanner(ai, service, listener, away, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
+        VoiceBanner(ai, service, listener, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
         if (service == null) return@Page
         val options = VoicePlan.options(ready, settings.elevenOn)
         if (options.size > 1) {
