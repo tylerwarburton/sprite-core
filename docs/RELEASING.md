@@ -74,17 +74,15 @@ scan, and any typed keys again. Do it once, and give Play the same key.
    ```
    Keep a copy of the file and its password in a password manager. Losing it means
    another reinstall for everyone who uses the GitHub builds.
-2. If `.github/workflows/ci.yml` doesn't mention `OPENCOMS_KEYSTORE_BASE64` yet, copy
-   `ci/workflow.yml` over it.
-3. GitHub > Settings > Secrets and variables > Actions: add `OPENCOMS_KEYSTORE_PASSWORD`
+2. GitHub > Settings > Secrets and variables > Actions: add `OPENCOMS_KEYSTORE_PASSWORD`
    first, then `OPENCOMS_KEYSTORE_BASE64` with the output of `base64 -w0 opencoms.keystore`.
    **The next build uses the new key**, for GitHub and for Play.
-4. That build's GitHub release also has `opencoms-phone-play-*.aab` and
+3. That build's GitHub release also has `opencoms-phone-play-*.aab` and
    `opencoms-watch-play-*.aab`. In Play Console, **before the first upload is rolled
    out**: Protected with Play > Play Store distribution > Play Store protection >
    Manage Play app signing > **Change key**, and provide a copy of this key instead of
    the one Google makes. Otherwise Play and GitHub builds can't replace each other.
-5. Phone file: Test and release > Testing > Internal testing.
+4. Phone file: Test and release > Testing > Internal testing.
    Watch file: Test and release > Advanced settings > Form factors > add Wear OS
    (it wants a watch screenshot), then its own track.
 
