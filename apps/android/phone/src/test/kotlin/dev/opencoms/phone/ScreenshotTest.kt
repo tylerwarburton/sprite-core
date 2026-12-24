@@ -485,9 +485,12 @@ class ScreenshotTest {
         tap("Keep them")
         rule.onNodeWithText("Delete every message?").assertDoesNotExist()
         tap("Delete all chats"); tap("Delete")
-        rule.waitUntil(5_000) { hub.items.value.isEmpty() }
-        settle()
-        rule.onNodeWithText("No chats on this phone").assertExists()
+        // Another thread deletes them, so the screen hears of it in real time, not the test clock's.
+        rule.waitUntil(10_000) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onAllNodesWithText("No chats on this phone").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(hub.items.value.isEmpty())
     }
 
     private var next = 0

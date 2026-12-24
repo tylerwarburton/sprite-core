@@ -36,7 +36,7 @@ class AskTest {
     private fun open(vararg all: Approval) =
         hub.onEnvelope(Envelope.make(Types.APPROVALS_STATE, ApprovalsStateBody("a_1", "unavailable", items = all.toList()), from = Senders.PHONE))
 
-    private fun wait(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    private fun later(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     @Test fun `a request opens itself, and goes away once it is answered anywhere`() {
         open(a)
@@ -50,15 +50,15 @@ class AskTest {
         open(a)
         manager.cancelAll()
         hub.wrist.moved(false)
-        wait(5_000)
+        later(5_000)
         assertNull(shown)
         hub.wrist.moved(true)
-        wait(OnWrist.SETTLE_MS)
+        later(OnWrist.SETTLE_MS)
         assertNotNull(shown)
         // It was on the wrist already: nothing new to say.
         manager.cancelAll()
         hub.wrist.moved(true)
-        wait(5_000)
+        later(5_000)
         assertNull(shown)
     }
 
@@ -67,7 +67,7 @@ class AskTest {
         hub.wrist.moved(false)
         hub.wrist.moved(true)
         open()
-        wait(5_000)
+        later(5_000)
         assertNull(shown)
     }
 
