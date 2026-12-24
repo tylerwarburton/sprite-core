@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -139,18 +141,24 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             sendPushAddress()
         }
 
+    private val pushLock = Mutex()
+
     /** Tell the relay the push address, once for each pairing and address. */
     private fun sendPushAddress() {
-        val address = pushAddress ?: return
-        val url = relayUrl ?: return
-        val p = pair ?: return
-        val known = "$p $address"
-        if (prefs.getString(K_PUSH, null) == known) return
+        if (pushAddress == null) return
         scope.launch(Dispatchers.IO) {
-            val body = buildJsonObject { put("token", address) }.toString()
-            val code = runCatching { http("POST", "$url/v0/pairs/$p/push-token", body, token).first }.getOrDefault(0)
-            // Otherwise the next connection tries again.
-            if (code in 200..299 && pair == p) prefs.edit().putString(K_PUSH, known).apply()
+            // One at a time: a new address and a new connection can both ask at the same moment.
+            pushLock.withLock {
+                val address = pushAddress ?: return@launch
+                val url = relayUrl ?: return@launch
+                val p = pair ?: return@launch
+                val known = "$p $address"
+                if (prefs.getString(K_PUSH, null) == known) return@launch
+                val body = buildJsonObject { put("token", address) }.toString()
+                val code = runCatching { http("POST", "$url/v0/pairs/$p/push-token", body, token).first }.getOrDefault(0)
+                // Otherwise the next connection tries again.
+                if (code in 200..299 && pair == p) prefs.edit().putString(K_PUSH, known).apply()
+            }
         }
     }
 
