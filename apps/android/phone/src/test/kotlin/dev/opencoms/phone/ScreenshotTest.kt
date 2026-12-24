@@ -23,6 +23,10 @@ import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModeInfo
+import dev.opencoms.protocol.AgentModel
+import dev.opencoms.protocol.AgentModels
+import dev.opencoms.protocol.ModelsSetBody
+import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Attachment
@@ -294,6 +298,40 @@ class ScreenshotTest {
         rule.onNodeWithText("Before Codex acts").assertExists()
         rule.onNodeWithText("Its safety check decides risky steps").assertExists()
         hub.approvals.clear()
+    }
+
+    /** Model and thinking for an AI on the computer, and a plain line for one that can't be told. */
+    @Test fun modelAndThinking() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"),
+            AgentInfo("copilot", "GitHub Copilot", "copilot", "copilot", false, "copilot", "subscription"),
+        ))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), SetupVendorInfo("copilot", "linked"))))
+        val levels = listOf("low", "medium", "high")
+        val list = listOf(
+            AgentModel("opus", "Opus 5.6", "Most capable for complex work", levels, isDefault = true),
+            AgentModel("sonnet", "Sonnet 5.6", "Best for everyday tasks", levels, recommended = true),
+            AgentModel("haiku", "Haiku", "Fastest for quick answers"),
+        )
+        fun now(model: String?, effort: String?) { hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("claude-code", model, effort, list)))); settle() }
+        press("Settings"); tap("Claude")
+        rule.onNodeWithText("How Claude answers").assertDoesNotExist() // an older computer never says
+        now(null, null)
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", listOf("ask", "auto", "full"))))); settle(); shot("42-model-card")
+        tap("Model"); shot("43-model-list")
+        tap("Sonnet 5.6")
+        assertTrue(hub.models.choosing.value["claude-code"] == ModelsSetBody("m_1", "claude-code", "sonnet", null))
+        now("sonnet", null)
+        tap("Thinking"); shot("44-thinking")
+        tap("Low")
+        assertTrue(hub.models.choosing.value["claude-code"] == ModelsSetBody("m_1", "claude-code", "sonnet", "low"))
+        now("sonnet", "low"); shot("45-model-chosen")
+        now("haiku", null); rule.onNodeWithText("Thinking").assertDoesNotExist()
+        press("Back"); tap("GitHub Copilot"); shot("46-model-none")
+        rule.onNodeWithText("GitHub Copilot uses the model set on your computer").assertExists()
+        hub.models.clear(); hub.approvals.clear()
     }
 
     /** From a request to the page where the agent can be told to ask less. */

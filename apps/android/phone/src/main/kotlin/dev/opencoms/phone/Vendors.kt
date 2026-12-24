@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import dev.opencoms.protocol.AgentModel
 import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
@@ -42,6 +43,8 @@ data class Vendor(
     val preferModels: List<String> = emptyList(),
     val avoidModels: List<String> = listOf("embed", "tts", "audio", "realtime", "transcribe", "image", "vision", "search", "moderation", "whisper", "dall", "live", "codex"),
     val defaultModel: String? = null,
+    /** which of the provider's models can be chosen; null = none */
+    val chooseModels: Regex? = null,
     /** plans that can be linked through the bridge (setup.do); null = no plan linking */
     val plans: String? = null,
     /** shown when a plan can't be linked, to say why */
@@ -78,6 +81,7 @@ object Vendors {
         keySteps = listOf("Sign in to the Claude Console (API billing is separate from a Claude.ai plan).", "Tap Create Key, name it OpenComs, copy it.", "Come back and paste it below."),
         keyPrefix = "sk-ant-",
         preferModels = listOf("sonnet", "haiku", "opus"),
+        chooseModels = Regex("^claude-"),
         plans = "Pro or Max",
         alsoKnownAs = listOf("claude-code"),
         app = "com.anthropic.claude",
@@ -90,7 +94,9 @@ object Vendors {
         keyUrl = "https://platform.openai.com/api-keys",
         keySteps = listOf("Sign in to the OpenAI platform (API billing is separate from ChatGPT Plus).", "Tap Create new secret key, copy it.", "Come back and paste it below."),
         keyPrefix = "sk-",
-        preferModels = listOf("gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
+        preferModels = listOf("-sol", "gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
+        // without dated copies, and those that don't answer chats
+        chooseModels = Regex("^gpt-(?!.*(instruct|-pro|\\d{4}-\\d\\d-\\d\\d$)).*"),
         plans = "Plus or Pro",
         alsoKnownAs = listOf("codex", "openai"),
         app = "com.openai.chatgpt",
@@ -103,6 +109,7 @@ object Vendors {
         keyUrl = "https://aistudio.google.com/apikey",
         keySteps = listOf("Sign in to Google AI Studio with your Google account (free tier available).", "Tap Create API key, copy it.", "Come back and paste it below."),
         preferModels = listOf("flash", "pro"),
+        chooseModels = Regex("^gemini-"),
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
         noPlanNote = "Google doesn't allow other apps to use a Gemini plan, so Gemini connects with a free Google AI Studio key instead.",
         freeKey = true,
@@ -117,6 +124,7 @@ object Vendors {
         keySteps = listOf("Sign in to the xAI console.", "Open API Keys, create a key, copy it.", "Come back and paste it below."),
         keyPrefix = "xai-",
         preferModels = listOf("fast", "mini", "grok"),
+        chooseModels = Regex("^grok-(?!.*(imagine|video|voice))"),
         plans = "X Subscription, SuperGrok or Cursor",
         alsoKnownAs = listOf("xai"),
         app = "ai.x.grok",
@@ -162,7 +170,13 @@ object Vendors {
 }
 
 @Serializable
-data class Connection(val vendor: String, val apiKey: String = "", val model: String = "")
+data class Connection(
+    val vendor: String,
+    val apiKey: String = "",
+    val model: String = "",
+    /** how long the model thinks; null = the vendor's own standard, as for keys saved before there was a choice */
+    val effort: String? = null,
+)
 
 /** The provider answered, but not with a reply. The message is its own reason, not yet fit to show. */
 class Refused(reason: String) : java.io.IOException(reason)
@@ -177,42 +191,82 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
             "Reply in 1-3 short spoken sentences (under 45 words) unless asked for more. No markdown, lists, URLs or emoji. " +
             "Start sentences with a mood tag when it fits: <<<happy>>>, <<<thinking>>>, <<<focused>>>, <<<sad>>>, <<<surprised>>>. Never explain the tags."
         val turns = history.takeLast(10).map { (if (it.fromUser) "user" else "assistant") to it.text } + ("user" to text)
-        val (code, body) = when (vendor.style) {
-            ApiStyle.ANTHROPIC -> Http.call(
-                "POST", "${vendor.baseUrl}/messages", anthropicHeaders(conn.apiKey),
-                buildJsonObject {
-                    put("model", conn.model)
-                    put("max_tokens", 400)
-                    put("system", system)
-                    put("messages", buildJsonArray { turns.forEach { (r, t) -> add(buildJsonObject { put("role", r); put("content", t) }) } })
-                }.toString(),
-            )
-            else -> Http.call(
-                "POST", "${vendor.baseUrl}/chat/completions", bearer(conn.apiKey),
-                buildJsonObject {
-                    put("model", conn.model)
-                    put("max_tokens", 400)
-                    put("messages", buildJsonArray {
-                        add(buildJsonObject { put("role", "system"); put("content", system) })
-                        turns.forEach { (r, t) -> add(buildJsonObject { put("role", r); put("content", t) }) }
-                    })
-                }.toString(),
-            )
+        fun ask(effort: String?) = when (vendor.style) {
+            ApiStyle.ANTHROPIC -> Http.call("POST", "${vendor.baseUrl}/messages", anthropicHeaders(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())
+            else -> Http.call("POST", "${vendor.baseUrl}/chat/completions", bearer(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())
         }
+        var (code, body) = ask(conn.effort)
+        // Not every model can be told how long to think, and the lists don't say which.
+        if (conn.effort != null && refusesEffort(code, body)) ask(null).let { code = it.first; body = it.second }
         if (code !in 200..299) {
             throw Refused("${vendor.name} returned $code: ${Http.errorMessage(body).take(300)}")
         }
-        val json = Protocol.json.parseToJsonElement(body).jsonObject
-        val out = when (vendor.style) {
-            ApiStyle.ANTHROPIC -> json["content"]?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-            else -> json["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
-        }
-        out?.takeIf { it.isNotBlank() } ?: throw Refused("${vendor.name} returned an empty reply")
+        answer(vendor, body)?.takeIf { it.isNotBlank() } ?: throw Refused("${vendor.name} returned an empty reply")
     }
 
     companion object {
         fun bearer(key: String) = mapOf("Authorization" to "Bearer $key")
         fun anthropicHeaders(key: String) = mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01")
+
+        /** Thinking counts toward this, so there must be room for it; the prompt keeps the answer itself short. */
+        private const val MAX_TOKENS = 4096
+
+        /** These three are what every vendor has; a model that can't is asked again without. */
+        private val EFFORTS = listOf("low", "medium", "high")
+
+        fun model(id: String, name: String = id, recommended: Boolean = false) =
+            AgentModel(id, if (id == "openrouter/auto") "Picked by OpenRouter" else name, efforts = EFFORTS, recommended = true.takeIf { recommended })
+
+        internal fun request(vendor: Vendor, model: String, effort: String?, system: String, turns: List<Pair<String, String>>): JsonObject = buildJsonObject {
+            fun said(role: String, text: String) = buildJsonObject { put("role", role); put("content", text) }
+            put("model", model)
+            // OpenAI's newer models refuse the older name.
+            put(if (vendor.id == "chatgpt") "max_completion_tokens" else "max_tokens", MAX_TOKENS)
+            if (vendor.style == ApiStyle.ANTHROPIC) {
+                put("system", system)
+                if (effort != null) put("output_config", buildJsonObject { put("effort", effort) })
+                put("messages", buildJsonArray { turns.forEach { (r, t) -> add(said(r, t)) } })
+            } else {
+                if (effort != null) {
+                    if (vendor.id == "openrouter") put("reasoning", buildJsonObject { put("effort", effort) }) else put("reasoning_effort", effort)
+                }
+                put("messages", buildJsonArray { add(said("system", system)); turns.forEach { (r, t) -> add(said(r, t)) } })
+            }
+        }
+
+        internal fun refusesEffort(code: Int, body: String): Boolean =
+            (code == 400 || code == 422) && Regex("effort|reasoning|thinking", RegexOption.IGNORE_CASE).containsMatchIn(Http.errorMessage(body))
+
+        /** Claude may put its thinking before the words. */
+        internal fun answer(vendor: Vendor, body: String): String? {
+            val json = Protocol.json.parseToJsonElement(body).jsonObject
+            return when (vendor.style) {
+                ApiStyle.ANTHROPIC -> json["content"]?.jsonArray?.map { it.jsonObject }
+                    ?.filter { it["type"]?.jsonPrimitive?.contentOrNull == "text" }?.joinToString("") { it["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+                else -> json["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+            }
+        }
+
+        /** What this key can use, newest first. Empty when there is nothing to choose. */
+        suspend fun models(vendor: Vendor, key: String): Result<List<AgentModel>> = withContext(Dispatchers.IO) {
+            runCatching {
+                if (vendor.chooseModels == null) return@runCatching emptyList()
+                val (code, body) = Http.call("GET", "${vendor.baseUrl}/models", if (vendor.style == ApiStyle.ANTHROPIC) anthropicHeaders(key) else bearer(key), null)
+                if (code !in 200..299) error("${vendor.name} returned $code")
+                choices(vendor, body)
+            }
+        }
+
+        internal fun choices(vendor: Vendor, body: String): List<AgentModel> {
+            val best = pickModel(vendor, body)
+            val names = Protocol.json.parseToJsonElement(body).jsonObject["data"]?.jsonArray.orEmpty().map { it.jsonObject }
+                .associate { it["id"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") to it["display_name"]?.jsonPrimitive?.contentOrNull }
+            return chatModels(vendor, body).filter { vendor.chooseModels?.containsMatchIn(it.first) == true }
+                .sortedWith(NEWEST).map { (id, _) -> model(id, names[id]?.takeIf { it.isNotBlank() } ?: id, id == best) }
+        }
+
+        /** by created time, then by id (version numbers sort high) */
+        private val NEWEST = compareByDescending<Pair<String, Long>> { it.second }.thenByDescending { it.first }
 
         /**
          * Check the key by listing models, and pick a sensible default model.
@@ -230,20 +284,21 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
             }
         }
 
-        fun pickModel(vendor: Vendor, body: String): String? {
-            val data = Protocol.json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return null
-            val models = data.mapNotNull { el ->
+        private fun chatModels(vendor: Vendor, body: String): List<Pair<String, Long>> {
+            val data = Protocol.json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+            return data.mapNotNull { el ->
                 val o = el.jsonObject
                 val id = o["id"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") ?: return@mapNotNull null
                 val created = o["created"]?.jsonPrimitive?.longOrNull ?: 0L
                 id to created
             }.filter { (id, _) -> vendor.avoidModels.none { id.contains(it, ignoreCase = true) } }
+        }
+
+        fun pickModel(vendor: Vendor, body: String): String? {
+            val models = chatModels(vendor, body)
             for (pref in vendor.preferModels) {
                 val hits = models.filter { it.first.contains(pref, ignoreCase = true) }
-                if (hits.isNotEmpty()) {
-                    // newest first: by created time, then by id (version numbers sort high)
-                    return hits.sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenByDescending { it.first }).first().first
-                }
+                if (hits.isNotEmpty()) return hits.sortedWith(NEWEST).first().first
             }
             return models.firstOrNull()?.first
         }

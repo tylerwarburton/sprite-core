@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentConfig } from "./adapters/index.js";
-import type { AgentMode } from "./adapters/types.js";
+import type { AgentMode, Choice } from "./adapters/types.js";
 import type { Claim } from "./pair-proof.js";
 
 export interface PairState {
@@ -32,6 +32,10 @@ export interface BridgeConfig {
   modes?: Record<string, AgentMode>;
   /** connected (MCP) tools an agent that can't ask may use, by agent id: ["server__tool"]. Left out: none */
   tools?: Record<string, string[]>;
+  /** the model and thinking chosen on the phone for each agent. Left out: as `quick` says */
+  models?: Record<string, Choice>;
+  /** set up with a version that starts out fast: until the person chooses, agents use the recommended model and little thinking */
+  quick?: true;
   /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
   openclawKey?: string;
 }

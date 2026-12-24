@@ -9,6 +9,7 @@ import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Enve
 import { GrokBuildAdapter } from "./adapters/cli-agents.js";
 import { isToolName } from "./adapters/grok-tools.js";
 import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
@@ -127,6 +128,7 @@ async function main() {
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();
+    cfg.quick = true; // only on a computer that is new to OpenComs: nobody's AI changes with an update
     saveConfig(cfg);
   }
 
@@ -370,6 +372,12 @@ async function start(cfg: BridgeConfig) {
     modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
     log,
   });
+  const models = new ModelDesk({
+    allowed: mayDecide,
+    saved: { get: (id) => loadConfig().models?.[id], set: (id, c) => void updateConfig((x) => (x.models = { ...x.models, [id]: c })) },
+    quick: cfg.quick,
+    log,
+  });
   const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
@@ -381,6 +389,7 @@ async function start(cfg: BridgeConfig) {
     log,
     setup,
     approvals,
+    models,
     filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
