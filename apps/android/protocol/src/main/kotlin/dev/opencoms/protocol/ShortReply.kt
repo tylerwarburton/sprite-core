@@ -33,8 +33,10 @@ class ShortReply {
         const val MAX_CHARS = 280
 
         private val END = Regex("""[.!?…]+["'”’)\]]*(?=\s)|\n+""")
-        /** "Dr. Smith", "e.g. this", "1. First": not the end of a sentence. Same list as the bridge's SentenceStream. */
-        private val NOT_END = Regex("""(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|a\.m|p\.m|No|\d+|[A-Z])\.$""")
+        /** "Dr. Smith", "e.g. this": not the end of a sentence. */
+        private val NOT_END = Regex("""(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|a\.m|p\.m|No|[A-Z])\.$""")
+        /** "1. First" starts a point, but "It's at 3." is a whole sentence. */
+        private val POINT = Regex("""^\s*\d{1,3}\.$""")
         private val ADDRESS = Regex("""https?://(?:www\.)?([^\s/<>()?#]+)[^\s<>()]*?(?=[.,;:!?'"]*(?:[\s<>()]|$))""")
 
         fun sentences(text: String): Sequence<String> = sequence {
@@ -42,6 +44,7 @@ class ShortReply {
             for (m in END.findAll(text)) {
                 val end = m.range.last + 1
                 if (NOT_END.containsMatchIn(text.substring(maxOf(from, end - 8), end))) continue
+                if (end - from < 8 && POINT.matches(text.substring(from, end))) continue
                 yield(text.substring(from, end).trim())
                 from = end
             }
