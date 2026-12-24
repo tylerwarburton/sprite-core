@@ -1,4 +1,5 @@
 import type { Adapter, AgentTurn } from "./types.js";
+import { model as entry, recommend } from "../models.js";
 import type { ChatFile } from "../files.js";
 import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 import { chatGptAccessToken, chatGptLinked, RESOURCE } from "../accounts/chatgpt-auth.js";
@@ -24,6 +25,7 @@ export class ChatGptAdapter implements Adapter {
   vendor = "chatgpt";
   auth = "subscription" as const;
   readonly takes = ["image", "file"];
+  choice?: Adapter["choice"];
   private model?: string;
   constructor(private o: ChatGptOptions = {}) {
     this.model = o.model ?? process.env.CHATGPT_MODEL;
@@ -40,20 +42,39 @@ export class ChatGptAdapter implements Adapter {
   /** Pick a model the account can list: prefer fast "mini" ones for the watch. */
   async pickModel(token: string): Promise<string> {
     if (this.model) return this.model;
-    const r = await this.f()(`${RESOURCE}/models`, { headers: { authorization: `Bearer ${token}` } });
-    if (!r.ok) throw new Error(`ChatGPT model list failed (${r.status})`);
-    const j = (await r.json()) as { data?: { id?: string; slug?: string; visibility?: string }[]; models?: { slug?: string; visibility?: string }[] };
-    const all = (j.data ?? j.models ?? []).filter((m) => (m.visibility ?? "list") === "list").map((m) => m.slug ?? (m as { id?: string }).id ?? "").filter(Boolean);
+    const all = (await this.list(token)).map((m) => m.id);
     const pick = all.find((m) => /mini|fast|instant/i.test(m)) ?? all[0];
     if (!pick) throw new Error("No ChatGPT models are available on this plan.");
     this.model = pick;
     return pick;
   }
 
+  async models() {
+    const token = await this.token();
+    const usual = await this.pickModel(token);
+    // OpenAI's middle size for everyday work.
+    return recommend((await this.list(token)).map((m) => (m.id === usual ? { ...m, isDefault: true as const } : m)), /^gpt-[\d.]+-sol$/);
+  }
+
+  private token() {
+    return (this.o.token ?? (() => chatGptAccessToken(this.o.fetchImpl)))();
+  }
+
+  /** What the account may use. Thinking levels only where OpenAI lists them: its page for this sign-in doesn't mention them. */
+  private async list(token: string) {
+    const r = await this.f()(`${RESOURCE}/models`, { headers: { authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`ChatGPT model list failed (${r.status})`);
+    type Listed = { id?: string; slug?: string; visibility?: string; display_name?: string; description?: string; supported_reasoning_levels?: { effort?: string }[] };
+    const j = (await r.json()) as { data?: Listed[]; models?: Listed[] };
+    const levels = (m: Listed) => (Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels.map((l) => l?.effort) : undefined);
+    return (j.data ?? j.models ?? []).filter((m) => (m.visibility ?? "list") === "list").flatMap((m) => entry(m.slug ?? m.id, m.display_name, m.description, levels(m)));
+  }
+
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
     onStatus({ state: "thinking" });
-    const token = await (this.o.token ?? (() => chatGptAccessToken(this.o.fetchImpl)))();
-    const model = await this.pickModel(token);
+    const token = await this.token();
+    const c = this.choice?.() ?? {};
+    const model = c.model ?? await this.pickModel(token);
     const turns = [...turn.history, { role: "user" as const, content: turn.text, files: turn.files }];
     const seen = pictures(turns);
     const isPdf = (f: ChatFile) => f.mime === "application/pdf" && readable(f);
@@ -68,7 +89,7 @@ export class ChatGptAdapter implements Adapter {
       method: "POST",
       signal: turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 900_000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({ model, instructions: turn.system, input, store: false, stream: true }),
+      body: JSON.stringify({ model, ...(c.effort ? { reasoning: { effort: c.effort } } : {}), instructions: turn.system, input, store: false, stream: true }),
     });
     if (!res.ok || !res.body) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);

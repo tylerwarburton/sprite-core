@@ -164,6 +164,13 @@ class Hub(private val context: Context) {
         scope.launch { watchSender.send(agentsForWatch(), null) }
     }
 
+    /** Another model or thinking level for a key on this phone. */
+    fun tune(vendorId: String, model: String, effort: String?) {
+        val list = _connections.value.map { if (it.vendor == vendorId) it.copy(model = model, effort = effort) else it }
+        prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
+        _connections.value = list
+    }
+
     fun disconnect(vendorId: String) {
         val list = _connections.value.filter { it.vendor != vendorId }
         prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
@@ -268,6 +275,9 @@ class Hub(private val context: Context) {
 
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
+
+    /** Which model the computer's agents use, and how long they think. */
+    val models = Models(scope) { type, body -> sendToComputer(type, body) }
     val approvalAlerts = ApprovalAlerts(context, notifier)
 
     private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
@@ -292,6 +302,7 @@ class Hub(private val context: Context) {
                     computer.refresh()
                     requestAgents()
                     approvals.refresh()
+                    models.refresh()
                 }
             }
         }
@@ -320,6 +331,7 @@ class Hub(private val context: Context) {
         relay.unpair()
         computer.clear()
         approvals.clear()
+        models.clear()
         approvalAlerts.onOpen(emptyList())
         scope.launch { tellWatchApprovals() }
         _agents.value = emptyList()
@@ -364,6 +376,7 @@ class Hub(private val context: Context) {
                 approvalAlerts.onOpen(approvals.state.value?.open.orEmpty())
                 scope.launch { tellWatchApprovals() }
             }
+            Types.MODELS_STATE -> models.onState(env.bodyAs())
             Types.UNSUPPORTED -> computer.onHeard()
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()

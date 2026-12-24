@@ -1,5 +1,6 @@
 import type { Adapter, AgentMode, AgentTurn } from "./types.js";
 import { describeCodex, type FileChange } from "./codex-actions.js";
+import { closestEffort, model, recommend } from "../models.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
 import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
@@ -8,7 +9,8 @@ export interface CodexOptions extends CliOptions {
   /**
    * How long Codex thinks. By default briefly for a quick question, and as the
    * person's own Codex settings say for real work. "config" always uses their
-   * setting; low, medium, high... always uses that.
+   * setting; low, medium, high... always uses that. Thinking chosen on the
+   * phone takes its place.
    */
   effort?: string;
   /** how long a conversation rests before a big one is summarized */
@@ -134,6 +136,7 @@ export class CodexAdapter implements Adapter {
   askFirst?: Adapter["askFirst"];
   mode?: Adapter["mode"];
   onModeRefused?: Adapter["onModeRefused"];
+  choice?: Adapter["choice"];
   readonly sessions = new Map<string, string>();
   /** what the person's own Codex settings allow; read when codex starts */
   private own?: AgentMode;
@@ -146,8 +149,10 @@ export class CodexAdapter implements Adapter {
   private loaded = new Set<string>();
   /** the instructions each conversation has been given */
   private told = new Map<string, string>();
+  /** Codex threads that were last told to use a model, or thinking, chosen on the phone */
+  private tuned = { model: new Set<string>(), effort: new Set<string>() };
   /** a Codex thread started ahead of time, not yet used by a conversation */
-  private spare?: { system: string; id: Promise<string> };
+  private spare?: { system: string; told: string; id: Promise<string> };
   /** by Codex thread */
   private running = new Map<string, Running>();
   private queue = new Map<string, Promise<unknown>>();
@@ -188,14 +193,14 @@ export class CodexAdapter implements Adapter {
 
   /** Start codex and a first conversation, so the first message doesn't wait for either. */
   warm(system: string) {
-    if (Date.now() < this.execUntil || (this.spare?.system === system && this.server && !this.server.dead)) return;
+    if (Date.now() < this.execUntil || (this.spare?.told === this.instructions(system) && this.server && !this.server.dead)) return;
     const connected = this.connect();
     // After a bridge restart the person most likely goes on where they were.
     const last = [...this.sessions.values()].at(-1);
     if (last) return void connected.then((s) => this.resume(s, last)).catch(() => {}); // the first message finds out
     const id = connected.then((s) => this.begin(s, system));
     id.catch(() => {});
-    this.spare = { system, id };
+    this.spare = { system, told: this.instructions(system), id };
   }
 
   close() {
@@ -206,23 +211,61 @@ export class CodexAdapter implements Adapter {
     this.spare = undefined;
   }
 
-  private get effort() {
-    return this.o.effort === "config" ? undefined : this.o.effort;
+  /** What waits for a first message was told how messages go, which depends on how long Codex may think. */
+  choiceChanged() {
+    if (this.spare) this.warm(this.spare.system);
+  }
+
+  async models() {
+    if (Date.now() < this.execUntil) return [];
+    const s = await this.connect();
+    const [{ config }, { data }] = await Promise.all([s.request("config/read", { cwd: this.o.cwd, includeLayers: false }), s.request("model/list", {})]);
+    const list = (data as any[]).filter((m) => !m.hidden);
+    // OpenAI's middle size for everyday work.
+    return recommend(list.flatMap((m) => model(m.model, m.displayName, m.description, m.supportedReasoningEfforts?.map((e: any) => e?.reasoningEffort), config.model ? m.model === config.model : !!m.isDefault)), /^gpt-[\d.]+-sol$/);
+  }
+
+  /** The thinking for every message alike. Undefined: little for a quick question, more for real work. */
+  private get always(): string | undefined {
+    const picked = this.choice?.().effort;
+    if (!picked) return this.o.effort;
+    return ["none", "minimal", "low"].includes(picked) ? picked : undefined;
   }
 
   private instructions(system: string) {
-    return [system, DIRECT, ...(this.o.effort ? [] : [ASK_WORK])].join("\n\n");
+    return [system, DIRECT, ...(this.always ? [] : [ASK_WORK])].join("\n\n");
   }
 
   /**
-   * The person's own setting. It has to be named: Codex keeps the effort of the
-   * last message for the next one.
+   * The thinking for real work: as chosen on the phone, or else the person's own
+   * setting. It has to be named: Codex keeps the effort of the last message for
+   * the next one.
    */
   private async ownEffort(s: CodexServer): Promise<string | undefined> {
-    const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
-    if (config.model_reasoning_effort) return config.model_reasoning_effort;
-    const { data } = await s.request("model/list", {});
-    return data.find((m: any) => (config.model ? m.model === config.model : m.isDefault))?.defaultReasoningEffort;
+    const c = this.choice?.() ?? {};
+    if (c.effort) return c.effort;
+    const { config, used } = await this.ownModel(s, c.model);
+    const own = config.model_reasoning_effort;
+    // Another model than the setting was made for may not know that level.
+    if (own) return (c.model && closestEffort(own, used?.supportedReasoningEfforts?.map((e: any) => e.reasoningEffort))) || own;
+    return used?.defaultReasoningEffort;
+  }
+
+  /** `chosen`, or the model of the person's own settings. */
+  private async ownModel(s: CodexServer, chosen?: string) {
+    const [{ config }, { data }] = await Promise.all([s.request("config/read", { cwd: this.o.cwd, includeLayers: false }), s.request("model/list", {})]);
+    const id = chosen ?? config.model;
+    return { config, used: (data as any[]).find((m) => (id ? m.model === id : m.isDefault)) };
+  }
+
+  /** The model to name with a message. After a choice was taken back that is the person's own, since Codex keeps the last one it was told. */
+  private async modelFor(s: CodexServer, thread: string): Promise<string | undefined> {
+    const picked = this.choice?.().model;
+    if (picked) this.tuned.model.add(thread);
+    if (picked || !this.tuned.model.has(thread)) return picked;
+    const { config, used } = await this.ownModel(s);
+    this.tuned.model.delete(thread);
+    return config.model ?? used?.model;
   }
 
   private async answer(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
@@ -245,7 +288,15 @@ export class CodexAdapter implements Adapter {
         if (e instanceof ServerLost && !again) continue;
         throw new Error(`Codex failed: ${(e as Error).message.slice(0, 300)}`);
       }
-      if (this.o.effort) return await this.ask(s, thread, turn, onStatus, turn.text, this.effort);
+      const always = this.always;
+      if (this.choice?.().effort) this.tuned.effort.add(thread);
+      if (always === "config") {
+        // Nothing to name, unless the last message said something else.
+        const own = this.tuned.effort.has(thread) ? await this.ownEffort(s).catch(() => undefined) : undefined;
+        this.tuned.effort.delete(thread);
+        return await this.ask(s, thread, turn, onStatus, turn.text, own);
+      }
+      if (always) return await this.ask(s, thread, turn, onStatus, turn.text, always);
       const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
       if (!quick.includes(WORK)) return quick;
       // Said at once, since the work can take minutes.
@@ -318,10 +369,11 @@ export class CodexAdapter implements Adapter {
   private async open(s: CodexServer, turn: AgentTurn): Promise<string> {
     let thread = this.sessions.get(turn.thread);
     if (!thread) {
-      const spare = this.spare?.system === turn.system ? this.spare : undefined;
+      const told = this.instructions(turn.system);
+      const spare = this.spare?.told === told ? this.spare : undefined;
       if (spare) this.spare = undefined;
       thread = await (spare?.id.catch(() => this.begin(s, turn.system)) ?? this.begin(s, turn.system));
-      this.told.set(turn.thread, turn.system);
+      this.told.set(turn.thread, told);
       this.sessions.set(turn.thread, thread);
       return thread;
     }
@@ -334,12 +386,13 @@ export class CodexAdapter implements Adapter {
 
   private async instruct(s: CodexServer, thread: string, turn: AgentTurn) {
     // Codex ignores new instructions for a thread that exists, so they are added to it as a developer message.
-    if (this.told.get(turn.thread) !== turn.system) {
-      const text = `These instructions from OpenComs replace the earlier ones:\n${this.instructions(turn.system)}`;
+    const told = this.instructions(turn.system);
+    if (this.told.get(turn.thread) !== told) {
+      const text = `These instructions from OpenComs replace the earlier ones:\n${told}`;
       await s.request("thread/inject_items", { threadId: thread, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text }] }] }).catch((e) => {
         if (e instanceof ServerLost) throw e;
       }); // an older codex goes on with the earlier ones
-      this.told.set(turn.thread, turn.system);
+      this.told.set(turn.thread, told);
     }
   }
 
@@ -393,8 +446,9 @@ export class CodexAdapter implements Adapter {
     } else if (method === "turn/completed") this.shrunk(p.threadId);
   }
 
-  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string, work = false): Promise<string> {
-    if (turn.signal?.aborted) return Promise.reject(new Error("cancelled"));
+  private async ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string, work = false): Promise<string> {
+    const model = await this.modelFor(s, thread).catch(() => undefined);
+    if (turn.signal?.aborted) throw new Error("cancelled");
     return new Promise<string>((resolve, reject) => {
       const interrupt = () => r.turnId && this.interrupt(s, thread, r.turnId);
       const stop = (why: string) => {
@@ -424,7 +478,7 @@ export class CodexAdapter implements Adapter {
       this.running.set(thread, r);
       turn.signal?.addEventListener("abort", onAbort);
       const begin = (mode?: AgentMode): Promise<any> =>
-        s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace) : {}) }).catch((e: Error) => {
+        s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace) : {}) }).catch((e: Error) => {
           // An older codex, or a company's rules. Ask instead, never do more than was chosen.
           if (!mode || mode === "ask" || e instanceof ServerLost || !/approv|sandbox|permission|unknown variant/i.test(e.message)) throw e;
           this.onModeRefused?.(mode);
@@ -520,7 +574,10 @@ export class CodexAdapter implements Adapter {
   private async exec(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     const prev = this.sessions.get(turn.thread);
     const args = ["exec", "--json", "--skip-git-repo-check", "-c", `developer_instructions=${JSON.stringify(`${turn.system}\n\n${DIRECT}`)}`];
-    if (this.effort) args.push("-c", `model_reasoning_effort="${this.effort}"`);
+    const c = this.choice?.() ?? {};
+    const effort = c.effort ?? (this.o.effort === "config" ? undefined : this.o.effort);
+    if (c.model) args.push("-c", `model="${c.model}"`);
+    if (effort) args.push("-c", `model_reasoning_effort="${effort}"`);
     // It can't ask this way, so what would need an OK doesn't happen.
     const mode = this.mode?.();
     if (mode) args.push("-c", `sandbox_mode="${SANDBOX[mode]}"`, "-c", 'approval_policy="never"');

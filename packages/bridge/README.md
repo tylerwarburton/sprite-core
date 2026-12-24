@@ -138,6 +138,14 @@ CLI agents run in `~/.opencoms/workspace`. Every agent gets the watch style
 prompt (short, conclusion first, `<<<emotion>>>` markers), plus the character's
 `behavior` when a `characters/<id>/character.json` "fronts" that agent.
 
+## Model and thinking
+
+The phone can choose each agent's model and how long it thinks (Settings, then the agent). The lists come from the vendor's own tool or account on this computer: Claude Code, Codex, ChatGPT, Grok and Copilot. The choice is kept in `models` in `~/.opencoms/config.json` and goes along with each message, so your own settings for these tools stay as they are.
+
+A computer set up for the first time starts with a mid-level model and low thinking, because that is faster (`quick` in the config). One that was already in use keeps what it had until you choose. For Codex without a choice, quick questions get low thinking and real work gets your own setting. With a level above low chosen, real work gets that level. With low, everything does.
+
+The commands that list and set these: `src/adapters/`. Which model counts as mid-level: `recommend` in `src/models.ts`.
+
 ## Commands
 
 ```

@@ -2,6 +2,7 @@ import http from "node:http";
 import https from "node:https";
 import type { Adapter, AgentTurn } from "./types.js";
 import type { ChatFile } from "../files.js";
+import { model } from "../models.js";
 import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 
 export interface OpenAICompatOptions {
@@ -19,6 +20,8 @@ export interface OpenAICompatOptions {
   extra?: (turn: AgentTurn) => Record<string, unknown>;
   /** kinds of attachment the endpoint accepts */
   takes?: string[];
+  /** which of the endpoint's models the person can choose from. Left out: none */
+  choose?: RegExp;
   /** send only the latest user message (agent keeps its own memory) */
   stateful?: boolean;
   fetchImpl?: typeof fetch;
@@ -34,7 +37,10 @@ export class OpenAICompatAdapter implements Adapter {
   vendor?: string;
   auth?: "subscription" | "api-key" | "local";
   takes?: string[];
+  choice?: Adapter["choice"];
+  models?: Adapter["models"];
   constructor(private o: OpenAICompatOptions) {
+    if (o.choose) this.models = () => this.list(o.choose!);
     this.takes = o.takes;
     this.id = o.id;
     this.kind = o.kind;
@@ -46,6 +52,13 @@ export class OpenAICompatAdapter implements Adapter {
 
   async available() {
     return !!this.o.apiKey;
+  }
+
+  private async list(which: RegExp) {
+    const r = await (this.o.fetchImpl ?? fetch)(`${this.o.baseUrl.replace(/\/$/, "")}/models`, { headers: { authorization: `Bearer ${this.o.apiKey}` }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`${this.name} returned ${r.status}`);
+    const { data } = (await r.json()) as { data?: { id?: string }[] };
+    return (data ?? []).filter((m) => which.test(m.id ?? "")).flatMap((m) => model(m.id, undefined, undefined, undefined, m.id === this.o.model));
   }
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
@@ -77,7 +90,7 @@ export class OpenAICompatAdapter implements Adapter {
         ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}),
         ...this.o.headers,
       },
-      body: JSON.stringify({ model: this.o.model, messages, ...(this.o.extra?.(turn) ?? {}) }),
+      body: JSON.stringify({ model: this.choice?.().model ?? this.o.model, messages, ...(this.o.extra?.(turn) ?? {}) }),
     }).catch((e: Error) => {
       throw e.name === "TimeoutError" ? new Error(`${this.name} took too long, so I stopped waiting`) : e;
     });
@@ -139,6 +152,7 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
     baseUrl: process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
     apiKey: o.apiKey ?? process.env.XAI_API_KEY,
     model: o.model ?? process.env.XAI_MODEL ?? "grok-4.7",
+    choose: /^grok-(?!.*(image|imagine|video|voice))/,
     fetchImpl: o.fetchImpl,
   });
 }

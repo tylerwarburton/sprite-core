@@ -36,6 +36,37 @@ class VendorsTest {
         for (v in Vendors.ais) v.app?.let { assertTrue("${v.name}: add $it to <queries>", "<package android:name=\"$it\" />" in manifest) }
     }
 
+    private fun list(vararg ids: String) = ids.withIndex().joinToString(",", "{\"data\":[", "]}") { (i, id) -> "{\"id\":\"$id\",\"created\":${100 - i}}" }
+
+    @Test fun offersOnlyModelsThatChat() {
+        val gpt = DirectBackend.choices(Vendors.chatgpt, list("gpt-5.6-sol", "gpt-5.6-sol-2026-11-02", "gpt-5.6-pro", "gpt-5.6", "gpt-realtime", "gpt-5-mini", "text-embedding-3", "o3"))
+        assertEquals(listOf("gpt-5.6-sol", "gpt-5.6", "gpt-5-mini"), gpt.map { it.id })
+        assertEquals("gpt-5.6-sol", gpt.single { it.recommended == true }.id)
+        val claude = DirectBackend.choices(Vendors.claude, """{"data":[{"id":"claude-opus-5-6","display_name":"Claude Opus 5.6"},{"id":"claude-sonnet-5-6","display_name":"Claude Sonnet 5.6"}]}""")
+        assertEquals(listOf("Claude Sonnet 5.6" to true, "Claude Opus 5.6" to null), claude.map { it.name to it.recommended })
+        assertTrue(DirectBackend.choices(Vendors.openrouter, list("some/model")).isEmpty())
+    }
+
+    /** Each vendor has its own name for it, and a key saved before there was a choice asks as before. */
+    @Test fun asksForLessThinking() {
+        val said = listOf("user" to "Hi")
+        fun ask(v: Vendor, effort: String?) = DirectBackend.request(v, "m", effort, "Be brief", said).toString()
+        assertTrue("\"output_config\":{\"effort\":\"low\"}" in ask(Vendors.claude, "low"))
+        assertTrue("\"reasoning_effort\":\"low\"" in ask(Vendors.chatgpt, "low"))
+        assertTrue("\"max_completion_tokens\"" in ask(Vendors.chatgpt, "low"))
+        assertTrue("\"max_tokens\"" in ask(Vendors.grok, "low"))
+        assertTrue("\"reasoning\":{\"effort\":\"low\"}" in ask(Vendors.openrouter, "low"))
+        for (v in listOf(Vendors.claude, Vendors.chatgpt, Vendors.gemini, Vendors.openrouter)) assertTrue("effort" !in ask(v, null))
+        assertEquals(null, ConnectionsCodec.decode("""[{"vendor":"claude","apiKey":"k","model":"m"}]""").single().effort)
+        assertTrue(DirectBackend.refusesEffort(400, """{"error":{"message":"This model does not support the effort parameter."}}"""))
+        assertTrue(!DirectBackend.refusesEffort(429, """{"error":{"message":"Lower your effort"}}"""))
+    }
+
+    @Test fun findsTheWordsAfterTheThinking() {
+        assertEquals("Hello.", DirectBackend.answer(Vendors.claude, """{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Hello."}]}"""))
+        assertEquals("Hello.", DirectBackend.answer(Vendors.chatgpt, """{"choices":[{"message":{"content":"Hello."}}]}"""))
+    }
+
     /** Only these sites may be opened to sign a computer in. */
     @Test fun signInSites() {
         assertEquals(
