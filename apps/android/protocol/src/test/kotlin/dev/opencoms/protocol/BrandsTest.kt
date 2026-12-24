@@ -26,7 +26,7 @@ class BrandsTest {
     @Test
     fun onlyPublishedRulesCountAsCleared() {
         val cleared = BrandMarks.byBrand.values.filter { it.cleared }.map { it.id }.toSet()
-        assertEquals(setOf("github", "openrouter"), cleared)
+        assertEquals(setOf("openrouter"), cleared)
     }
 
     @Test
