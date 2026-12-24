@@ -1,4 +1,4 @@
-import { claimCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
+import { claimCode, refreshCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -299,7 +299,7 @@ describe("pairings nobody uses", () => {
     const s = new Store();
     const unused = s.createPair({ secure: false });
     const waiting = s.createPair({ secure: false });
-    s.newCode(waiting.id);
+    refreshCode(waiting);
     expect(gone(s, UNUSED_TTL_MS)).toEqual([unused.id]);
     expect(gone(s, WAITING_TTL_MS, true)).toEqual([]);
     expect(gone(s, WAITING_TTL_MS)).toEqual([]);
@@ -312,9 +312,9 @@ describe("pairings nobody uses", () => {
     const [paired, left, old] = [s.createPair({ secure: false }), s.createPair({ secure: false }), s.createPair({ secure: false })];
     for (const p of [paired, left]) claimCode(p, p.code!, { name: "phone" });
     removeDevice(left, left.devices[0]!);
-    s.newCode(left.id);
+    refreshCode(left);
     delete old.unclaimedUntil;
-    s.newCode(old.id);
+    refreshCode(old);
     expect(gone(s, 1000 * WAITING_TTL_MS)).toEqual([]);
   });
 

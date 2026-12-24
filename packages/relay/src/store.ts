@@ -144,22 +144,6 @@ export class Store {
     return p;
   }
 
-  newCode(pairId: string): PairRecord | undefined {
-    const p = this.pairs.get(pairId);
-    if (!p) return undefined;
-    refreshCode(p);
-    this.touch();
-    return p;
-  }
-
-  claim(pairId: string, code: string, device: { name: string; devicePub?: string }): DeviceRecord | "bad-pair" | "bad-code" {
-    const p = this.pairs.get(pairId);
-    if (!p) return "bad-pair";
-    const r = claimCode(p, code, device);
-    if (typeof r !== "string") this.touch();
-    return r;
-  }
-
   /** Resolve a bearer token to its pair and side. */
   auth(token: string | undefined): { pair: PairRecord; side: Side; device?: DeviceRecord } | null {
     if (!token) return null;

@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
-import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import { Gate, network } from "./gate.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
 import { MemoryPusher, type Pusher } from "./push.js";
-import { keepWaiting, NEW_PAIRS_PER_MINUTE, removeDevice, sameSecret, Store, TOO_MANY_PAIRS } from "./store.js";
+import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "./routes.js";
+import { keepWaiting, NEW_PAIRS_PER_MINUTE, sameSecret, Store, TOO_MANY_PAIRS, type PairRecord } from "./store.js";
 
 export interface RelayOptions {
   port?: number;
@@ -46,6 +46,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   const newPairs = new Gate(opts.newPairsPerMinute ?? NEW_PAIRS_PER_MINUTE, 60_000);
   const allowInsecure = opts.allowInsecure ?? false;
   let publicUrl = opts.publicUrl ?? "";
+  const mcpUrl = (p: PairRecord) => `${publicUrl}/mcp/${p.id}/${p.mcpSecret}`;
 
   const server = createServer((req, res) => {
     route(req, res).catch((e) => {
@@ -79,133 +80,28 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
 
     // POST /v0/pairs  -> bridge creates a pairing
     if (req.method === "POST" && parts.length === 2 && parts[1] === "pairs") {
-      const b = (await readJson(req)) as { bridgePub?: string; secure?: boolean };
-      const secure = b?.secure !== false;
-      if (!secure && !allowInsecure) return send(res, 400, { error: "this relay requires end-to-end encrypted pairs" });
-      if (secure && !b?.bridgePub) return send(res, 400, { error: "bridgePub required for secure pairs" });
+      const want = newPairOptions(await readJson(req), allowInsecure);
+      if ("status" in want) return send(res, want.status, want.body);
       const from = req.socket.remoteAddress ?? "";
       if ((opts.newPairsPerMinute !== undefined || !LOOPBACK.test(from)) && !newPairs.allow(network(from))) return send(res, 429, { error: TOO_MANY_PAIRS });
-      const p = store.createPair({ secure, bridgePub: b?.bridgePub });
-      log(`pair created ${p.id} (${secure ? "e2e" : "plaintext/dev"})`);
-      return send(res, 201, {
-        pair: p.id,
-        bridgeToken: p.bridgeToken,
-        code: p.code,
-        codeExpiresAt: p.codeExpiresAt,
-        mcpUrl: `${publicUrl}/mcp/${p.id}/${p.mcpSecret}`,
-        secure,
-      });
+      const p = store.createPair(want);
+      log(`pair created ${p.id} (${p.secure ? "e2e" : "plaintext/dev"})`);
+      const made = newPairAnswer(p, mcpUrl(p));
+      return send(res, made.status, made.body);
     }
 
     if (parts[1] !== "pairs" || !parts[2]) return send(res, 404, { error: "not found" });
-    const pairId = parts[2];
+    const pair = store.pairs.get(parts[2]);
     const action = parts[3];
-
-    // POST /v0/pairs/:pair/claim -> phone claims with one-time code (no auth)
-    if (req.method === "POST" && action === "claim") {
-      const b = (await readJson(req)) as { code?: string; devicePub?: string; deviceName?: string };
-      const pair = store.pairs.get(pairId);
-      if (pair?.secure && !b?.devicePub) return send(res, 400, { error: "devicePub required for secure pairs" });
-      const r = store.claim(pairId, String(b?.code ?? ""), { name: String(b?.deviceName ?? "phone").slice(0, 80), devicePub: b?.devicePub });
-      if (r === "bad-pair") return send(res, 404, { error: "unknown pairing" });
-      if (r === "bad-code") return send(res, 403, { error: "pairing code is wrong, used, or expired; show a new QR" });
-      log(`device "${r.name}" joined ${pairId}`);
-      // Tell the bridge (cleartext pair.done from "relay"; contains only the device public key).
-      const p = store.pairs.get(pairId)!;
-      hub.deliver(p, "bridge", makeEnvelope({ pair: pairId, from: "relay", type: "pair.done", body: { deviceName: r.name, devicePub: r.devicePub ?? null } }));
-      return send(res, 200, { deviceToken: r.token, pair: pairId, secure: p.secure, bridgePub: p.bridgePub ?? null });
-    }
-
-    const auth = store.auth(bearer(req));
-    if (!auth || auth.pair.id !== pairId) return send(res, 401, { error: "bad token" });
-    const { pair, side } = auth;
-
-    // POST /v0/pairs/:pair/envelopes
-    if (req.method === "POST" && action === "envelopes") {
-      const b = await readJson(req);
-      const list = (Array.isArray(b) ? b : [b]) as Envelope[];
-      const accepted: string[] = [];
-      const rejected: { id?: string; error: string }[] = [];
-      for (const env of list) {
-        const err = validateEnvelope(env) ?? hub.accept(pair, side, env);
-        if (err) rejected.push({ id: (env as Envelope)?.id, error: err });
-        else accepted.push(env.id);
-      }
-      const otherOnline = hub.isOnline(pair.id, side === "device" ? "bridge" : "device");
-      return send(res, rejected.length && !accepted.length ? 400 : 200, {
-        accepted, rejected, [side === "device" ? "bridgeOnline" : "deviceOnline"]: otherOnline,
-      });
-    }
-
-    // GET /v0/pairs/:pair/envelopes?wait=25  (long poll)
-    if (req.method === "GET" && action === "envelopes") {
-      const waitS = Math.min(Number(url.searchParams.get("wait") ?? 0) || 0, 55);
-      let pending = store.pending(pair.id, side);
-      if (!pending.length && waitS > 0) {
-        pending = await new Promise<Envelope[]>((resolve) => {
-          const deadline = Date.now() + waitS * 1000;
-          const iv = setInterval(() => {
-            const p = store.pending(pair.id, side);
-            if (p.length || Date.now() >= deadline || res.destroyed) {
-              clearInterval(iv);
-              resolve(p);
-            }
-          }, 100);
-        });
-      }
-      return send(res, 200, { envelopes: pending, [side === "device" ? "bridgeOnline" : "deviceOnline"]: hub.isOnline(pair.id, side === "device" ? "bridge" : "device") });
-    }
-
-    // POST /v0/pairs/:pair/ack {ids}
-    if (req.method === "POST" && action === "ack") {
-      const b = (await readJson(req)) as { ids?: string[] };
-      hub.ack(pair.id, side, Array.isArray(b?.ids) ? b.ids.map(String) : []);
-      return send(res, 200, { ok: true });
-    }
-
-    // POST /v0/pairs/:pair/push-token {token}
-    if (req.method === "POST" && action === "push-token" && side === "device") {
-      const b = (await readJson(req)) as { token?: string };
-      if (!b?.token) return send(res, 400, { error: "token required" });
-      if (!pair.pushTokens.includes(b.token)) pair.pushTokens = [...pair.pushTokens.slice(-4), b.token];
-      store.touch();
-      return send(res, 200, { ok: true });
-    }
-
-    // POST /v0/pairs/:pair/code -> bridge asks for a fresh one-time code (re-show QR)
-    if (req.method === "POST" && action === "code" && side === "bridge") {
-      const p = store.newCode(pair.id)!;
-      return send(res, 200, { code: p.code, codeExpiresAt: p.codeExpiresAt });
-    }
-
-    // GET /v0/pairs/:pair -> status
-    if (req.method === "GET" && !action) {
-      return send(res, 200, {
-        pair: pair.id, secure: pair.secure, devices: pair.devices.map((d) => ({ name: d.name, hasKey: !!d.devicePub })),
-        bridgeOnline: hub.isOnline(pair.id, "bridge"), deviceOnline: hub.isOnline(pair.id, "device"),
-        mcpUrl: side === "bridge" ? `${publicUrl}/mcp/${pair.id}/${pair.mcpSecret}` : undefined,
-      });
-    }
-
-    // POST /v0/pairs/:pair/leave {pushToken?} -> this phone unlinked itself
-    if (req.method === "POST" && action === "leave" && auth.device) {
-      const b = (await readJson(req)) as { pushToken?: string } | undefined;
-      if (removeDevice(pair, auth.device, b?.pushToken)) {
-        store.clear(pair.id, "device");
-        hub.drainMcpInbox(pair.id);
-      }
-      store.touch();
-      return send(res, 200, { ok: true });
-    }
-
-    // DELETE /v0/pairs/:pair -> unlink (either side) revokes everything
-    if (req.method === "DELETE" && !action) {
-      store.deletePair(pair.id);
-      log(`pair ${pair.id} unlinked`);
-      return send(res, 200, { ok: true });
-    }
-
-    return send(res, 404, { error: "not found" });
+    if (!pair) return action === "claim" ? send(res, 404, { error: "unknown pairing" }) : send(res, 401, { error: "bad token" });
+    const host: PairHost = {
+      hub, mcpUrl, log,
+      save: () => store.touch(),
+      forget: () => store.deletePair(pair.id),
+      gone: () => res.destroyed || !store.pairs.has(pair.id),
+    };
+    const r = await routePair(host, pair, { method: req.method ?? "GET", action, token: bearer(req), wait: url.searchParams.get("wait"), json: () => readJson(req) });
+    return send(res, r.status, r.body);
   }
 
   // ---- WebSocket: /v0/ws?token=...  (Authorization header also accepted) ----
@@ -231,19 +127,10 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     }, 25_000);
     ws.on("close", () => clearInterval(ping));
     ws.on("message", (data) => {
-      let msg: unknown;
-      try {
-        msg = JSON.parse(String(data));
-      } catch {
-        return ws.send(JSON.stringify({ ctl: "error", error: "invalid JSON" }));
-      }
       const pair = store.pairs.get(pairId);
       if (!pair) return ws.close(4001, "unlinked");
-      const m = msg as { ctl?: string; ids?: string[] };
-      if (m.ctl === "ack") return hub.ack(pairId, side, Array.isArray(m.ids) ? m.ids.map(String) : []);
-      if (m.ctl === "ping") return ws.send(JSON.stringify({ ctl: "pong", otherOnline: hub.isOnline(pairId, side === "device" ? "bridge" : "device") }));
-      const err = validateEnvelope(msg) ?? hub.accept(pair, side, msg as Envelope);
-      ws.send(JSON.stringify(err ? { ctl: "nack", id: (msg as Envelope)?.id, error: err } : { ctl: "accepted", id: (msg as Envelope).id }));
+      const back = onFrame(hub, pair, side, String(data));
+      if (back) ws.send(JSON.stringify(back));
     });
     hub.attach(pairId, side, ws);
     if (side === "bridge" && keepWaiting(store.pairs.get(pairId)!)) store.touch();
