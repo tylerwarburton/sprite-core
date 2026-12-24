@@ -263,14 +263,19 @@ export class SetupHost {
       return;
     }
     const step = a.deviceLogin ?? a.login!;
-    let shown = false;
-    const r = await this.run(step, signal, 15 * MINUTES, (all) => {
+    let shown = ""; // what the person was given to sign in with
+    const limit = 15 * MINUTES;
+    const from = Date.now();
+    const r = await this.run(step, signal, limit, (all) => {
       if (shown || !a.deviceLogin) return;
       const d = findDeviceCode(all, a.deviceLogin.hosts, a.deviceLogin.linkHosts);
       if (!d) return;
-      shown = true;
+      shown = d.code ? "code" : "sign-in page";
       this.step({ vendor, step: "sign_in", ...d });
     });
+    // Copilot: "Device code expired before authorization completed"
+    if (r.code !== 0 && shown && (/\bexpired\b/i.test(r.output) || Date.now() - from >= limit))
+      throw failed(`The ${shown} ran out. Try again for a new one.`);
     if (r.code !== 0) throw failed(`${a.name}'s sign-in didn't finish.`);
   }
 
