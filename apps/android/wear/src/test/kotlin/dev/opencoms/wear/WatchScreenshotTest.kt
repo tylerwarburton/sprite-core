@@ -31,6 +31,7 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.OpenRequest
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
@@ -143,6 +144,9 @@ class WatchScreenshotTest {
         show()
         force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
         sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals("1", hub.opener.state.value?.request?.ask)
+        hub.opener.close(); settle(); sees("Ronnie needs your OK")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
         sees("Deny"); sees("Allow"); shot("approval2-end")
         rule.onNodeWithText("Later").performClick(); settle()
@@ -170,7 +174,37 @@ class WatchScreenshotTest {
         more(); sees("Two good ones"); shot("8-formatted")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
         sees("compare.md"); assertEquals(emptyList<String>(), events); shot("9-table-and-file")
-        rule.onNodeWithText("Open on phone").assertExists()
+        rule.onNodeWithText("Open on phone", useUnmergedTree = true).performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals("a finger on a button isn't talking", emptyList<String>(), events)
+        touch { up() }; settle()
+        assertEquals("pc:claude", hub.opener.state.value?.request?.chat)
+        hub.opener.close()
+    }
+
+    private fun onPhone(phase: OnPhone.Phase, app: String? = null, request: OpenRequest = OpenRequest("1", chat = "pc:claude")) {
+        force<OnPhone?>("_state", OnPhone(request, phase, app), hub.opener); settle()
+    }
+
+    @Test fun opensOnPhone() {
+        show()
+        claude(AgentState(last = r)); shot("19-reply-phone-button")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals("pc:claude", hub.opener.state.value?.request?.chat); assertEquals(emptyList<String>(), events)
+        onPhone(OnPhone.Phase.OPENING); sees("Opening…")
+        onPhone(OnPhone.Phase.LOCKED, "Claude"); sees("Unlock your phone"); shot("20-phone-locked")
+        onPhone(OnPhone.Phase.OPEN, "Claude"); sees("On your phone"); shot("21-on-phone")
+        rule.onNodeWithText("Claude app").performClick(); settle()
+        assertEquals(true, hub.opener.state.value?.request?.app)
+        onPhone(OnPhone.Phase.SILENT); sees("Your phone didn't answer"); shot("22-phone-silent")
+        rule.mainClock.advanceTimeBy(5_000); settle()
+        rule.onNodeWithText("Your phone didn't answer").assertDoesNotExist(); page("Claude")
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun opensOnPhoneFromSmallWatch() {
+        show(); onPhone(OnPhone.Phase.LOCKED, "ChatGPT", OpenRequest("1", chat = "pc:chatgpt")); sees("Unlock your phone"); sees("ChatGPT app"); shot("small-20-phone-locked")
+        hub.opener.close()
     }
 
     private fun more() { rule.onNodeWithText("More").performClick(); settle() }
@@ -187,7 +221,7 @@ class WatchScreenshotTest {
         assertEquals(3, hub.states.value["pc:claude"]!!.last!!.segments.size)
         sees(short); shot("15-short")
         // the button takes the touch: no talking, however long it's held
-        touch { down(Offset(width * 0.55f, height * 0.85f)) }
+        touch { down(Offset(width * 0.4f, height * 0.85f)) }
         rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
         assertEquals(emptyList<String>(), events)
         sees(long); rule.onNodeWithText("More").assertDoesNotExist(); shot("16-more")

@@ -11,6 +11,12 @@
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <!-- The agents' own apps, which the watch can open here (AgentApps). -->
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="ai.x.grok" />
+        <package android:name="com.github.android" />
     </queries>
 
     <application
@@ -38,6 +44,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="opencoms" android:host="pair" />
+            </intent-filter>
+            <!-- What the watch opens here: opencoms://open?chat=.. or ?ask=.. (OpenWire) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="opencoms" android:host="open" />
             </intent-filter>
         </activity>
 

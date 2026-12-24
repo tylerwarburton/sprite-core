@@ -120,6 +120,7 @@ internal fun actionLabel(action: String, b: WatchButton): String = when (action)
     ButtonActions.REPLAY -> "Play or stop the answer"
     ButtonActions.NEXT -> "Next agent"
     ButtonActions.PREVIOUS -> "Previous agent"
+    ButtonActions.PHONE -> "Open chat on phone"
     else -> b.normal
 }
 

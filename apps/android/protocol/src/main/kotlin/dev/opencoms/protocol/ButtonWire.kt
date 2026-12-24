@@ -23,10 +23,12 @@ object ButtonActions {
     const val REPLAY = "replay"
     const val NEXT = "next"
     const val PREVIOUS = "previous"
+    /** this chat on the phone */
+    const val PHONE = "phone"
     /** what the button does in every other app */
     const val NORMAL = "normal"
 
-    val all = listOf(TALK, REPLAY, NEXT, PREVIOUS, NORMAL)
+    val all = listOf(TALK, REPLAY, NEXT, PREVIOUS, PHONE, NORMAL)
 }
 
 /** [at] = where it sits on the case in degrees: 0 is 3 o'clock, 90 is 6 o'clock. Null when the watch doesn't say. */

@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
  * the buttons are below them, so nothing is allowed before it has gone by.
  */
 @Composable
-internal fun ApprovalPage(a: Approval, note: String?, onAnswer: (Boolean) -> Unit, onLater: () -> Unit) {
+internal fun ApprovalPage(a: Approval, note: String?, onAnswer: (Boolean) -> Unit, onPhone: () -> Unit, onLater: () -> Unit) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
@@ -65,7 +65,8 @@ internal fun ApprovalPage(a: Approval, note: String?, onAnswer: (Boolean) -> Uni
             Spacer(Modifier.height(6.dp))
             Text("To: " + a.to.joinToString(", ") + if (more > 0) " and $more more" else "", color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
-        Spacer(Modifier.height(8.dp))
+        // Up here, so a long request can go to the bigger screen before it's read.
+        PhoneButton(onPhone)
         if (a.text?.contains(a.summary) == false) {
             Text(a.summary, color = Muted, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
