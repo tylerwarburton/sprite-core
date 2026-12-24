@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Problems
 import kotlinx.coroutines.launch
 
 private sealed interface VoicePage {
@@ -279,7 +280,7 @@ private fun VoiceLink(center: VoiceCenter, service: SpeechService, onLinked: () 
             busy = true
             error = null
             scope.launch {
-                center.link(service, key).onSuccess { onLinked(); onBack() }.onFailure { error = it.message ?: "That didn't work." }
+                center.link(service, key).onSuccess { onLinked(); onBack() }.onFailure { error = Problems.voice(it.message) }
                 busy = false
             }
         }

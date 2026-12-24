@@ -132,7 +132,7 @@ class InboxTest {
         hub.sendFromPhone("pc:claude", "", listOf(Attachment("image", id = "01JFAAAAAAAAAAAAAAAAAAAAG0", name = "a.jpg", size = 3)))
         val chat = withTimeout(20_000) { hub.items.first { list -> list.any { it.agent == "pc:claude" && !it.fromUser } } }.filter { it.agent == "pc:claude" }
         assertEquals("a.jpg", chat.first().attachments.single().name)
-        assertEquals("Can't reach your computer. Is it on?", chat.last().text)
+        assertTrue(chat.last().text, chat.last().text.startsWith("**Your computer isn't answering.**"))
     }
 
     @Test fun `a question from the watch asks for a short answer first`() {

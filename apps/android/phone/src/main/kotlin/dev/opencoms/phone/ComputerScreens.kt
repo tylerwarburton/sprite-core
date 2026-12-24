@@ -1,7 +1,13 @@
 package dev.opencoms.phone
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,7 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.SetupJob
 import kotlinx.coroutines.delay
 
@@ -121,12 +129,30 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
                     QuietButton("Try again") { again() }
                 }) { Spacer(Modifier.height(1.dp)) }
             } else {
-                Step(v, Scene.TERMINAL, 2, STEPS, if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped", mine.note, onBack, bottom = {
+                val note = mine.note?.takeIf { mine.step == "failed" }
+                val problem = note?.let { Problems.of(v.id, v.name, it, linking = true) }?.takeIf { it.known }
+                val title = problem?.title?.removeSuffix(".") ?: if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped"
+                Step(v, Scene.TERMINAL, 2, STEPS, title, if (problem == null) note?.let(Problems::tidy) else null, onBack, bottom = {
                     BigButton("Try again") { again() }
-                }) { Spacer(Modifier.height(1.dp)) }
+                }) { if (problem != null) FixSteps(problem.steps) else Spacer(Modifier.height(1.dp)) }
             }
         }
         else -> Step(v, Scene.TERMINAL, 2, STEPS, "Checking $computer…", onBack = onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
+    }
+}
+
+/** What the person can do about it, one thing at a time. */
+@Composable
+private fun FixSteps(steps: List<String>) {
+    CardGroup {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            steps.forEachIndexed { i, s ->
+                Row {
+                    if (steps.size > 1) Text("${i + 1}.", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.width(24.dp))
+                    Text(s, color = Ink, fontSize = 16.sp, lineHeight = 22.sp)
+                }
+            }
+        }
     }
 }
 

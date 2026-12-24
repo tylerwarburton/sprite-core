@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SpeechSource
 import dev.opencoms.protocol.VoiceFlags
@@ -300,7 +301,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             } catch (e: IOException) {
                 Log.w(TAG, "no sample of ${service.id}: ${e.message}")
                 samplePlayer.stop()
-                _sampling.value = mine.copy(problem = e.message ?: "It didn't work.")
+                _sampling.value = mine.copy(problem = Problems.voice(e.message))
             }
         }
     }
@@ -423,7 +424,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         return open(service, onPartial, done, failed)
     }
 
-    private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${why?.takeIf { it.isNotBlank() } ?: "no answer"}"
+    private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${Problems.voice(why)}"
 
     /** Leaves a note the watch can read at any time: is the phone set up for speech? */
     fun tellWatch() {

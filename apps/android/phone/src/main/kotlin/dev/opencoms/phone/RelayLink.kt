@@ -106,7 +106,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
     suspend fun claim(link: PairingLink): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val keys = if (link.secure) X1.generateKeyPair() else null
-            if (link.secure && link.bridgePub.isNullOrBlank()) error("This pairing code is missing the computer's key (k=). Show a new QR.")
+            if (link.secure && link.bridgePub.isNullOrBlank()) error("This code isn't complete. Type qr on the computer and scan the new one.")
             val body = buildJsonObject {
                 put("code", link.code)
                 put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -120,7 +120,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             }
             val resp = runCatching { Protocol.json.decodeFromString(ClaimResp.serializer(), text) }.getOrNull()
             val tok = resp?.deviceToken
-            if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
+            if (code !in 200..299 || tok == null) error(refusedPairing(code))
             if (keys != null && link.secret != null) prove(link, keys, tok)
             prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, Secrets.wrap(tok))
                 .putBoolean(K_SECURE, link.secure).putString(K_PRIV, Secrets.wrap(keys?.priv)).putString(K_PEER, link.bridgePub).commit()
@@ -183,17 +183,24 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         error("The connection dropped while pairing. Type qr on the computer and scan the new code.")
     }
 
+    /** The relay's own words are for programmers. */
+    private fun refusedPairing(code: Int) = when (code) {
+        403, 404 -> "This code was already used or ran out. Type qr on the computer and scan the new one."
+        in 500..599 -> "Pairing isn't working right now. Try again in a few minutes."
+        else -> "Pairing didn't work. Type qr on the computer and scan the new code."
+    }
+
     /** Plain-words reason the phone couldn't reach the computer. */
     private fun unreachable(url: String, e: Exception): String {
         val host = runCatching { URL(url).let { "${it.host}:${it.port}" } }.getOrDefault(url)
         val lan = Regex("^http://(10\\.|192\\.168\\.|172\\.)").containsMatchIn(url)
         return when {
-            !lan -> "Can't reach $host (${e.javaClass.simpleName}). Is the command still running?"
+            !lan -> "Can't connect. Check your phone's internet, then try again."
             e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException ->
                 "Can't reach your computer at $host. Put both on the same Wi-Fi, and on Windows allow Node.js through the firewall (Private networks)."
             e is java.net.ConnectException ->
                 "Your computer at $host refused the connection. Is the command still running? If it shows a different address, scan the new code."
-            else -> "Can't reach your computer at $host: ${e.message ?: e.javaClass.simpleName}"
+            else -> "Can't reach your computer at $host. Put both on the same Wi-Fi, then try again."
         }
     }
 
@@ -259,7 +266,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 val r = runSocket(url)
                 when (r) {
                     SocketEnd.FORGOTTEN -> {
-                        _error.value = "The relay forgot this phone. Pair again."
+                        _error.value = UNPAIRED_THERE
                         _state.value = RelayState.OFFLINE
                         pause(15_000)
                     }
@@ -289,7 +296,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 val wait = if (_state.value == RelayState.ONLINE) 25 else 0
                 val (code, text) = http("GET", "$url/v0/pairs/$p/envelopes?wait=$wait", null, token, readTimeoutMs = 40_000)
                 if (code == 401 || code == 403 || code == 404) {
-                    _error.value = "The relay forgot this phone (HTTP $code). Pair again."
+                    _error.value = UNPAIRED_THERE
                     _state.value = RelayState.OFFLINE
                     delay(15_000)
                     continue
@@ -303,7 +310,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 if (!scope.isActive) return
                 Log.i(TAG, "poll failed: ${e.message}")
                 _state.value = RelayState.OFFLINE
-                _error.value = "Can't reach ${relayUrl}. Is the bridge running?"
+                _error.value = if (url.startsWith("https://")) "Can't connect. Check your phone's internet." else "Can't reach your computer. Is OpenComs running there?"
                 pause(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
@@ -463,6 +470,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     companion object {
         private const val TAG = "OpenComsRelay"
+        private const val UNPAIRED_THERE = "This phone isn't paired any more. Unlink the computer, then scan a new code."
         /** how long the relay has to answer before a connection counts as dead */
         internal const val PONG_MS = 5_000L
         /** Google gives an app about 20 seconds for a push */

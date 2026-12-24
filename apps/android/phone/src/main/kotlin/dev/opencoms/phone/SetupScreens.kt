@@ -405,7 +405,7 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
             scope.launch {
                 val res = DirectBackend.verify(v, key)
                 res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked })) }
-                res.onFailure { error = it.message ?: "Couldn't connect" }
+                res.onFailure { error = if (it is java.io.IOException) "Couldn't reach ${v.name}. Check your phone's internet." else it.message ?: "Couldn't connect" }
                 busy = false
             }
         }
@@ -559,7 +559,7 @@ private fun scanQr(context: Context, onResult: (String) -> Unit, onError: (Strin
         .build()
     com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
         .addOnSuccessListener { b -> b.rawValue?.let(onResult) ?: onError("Couldn't read that QR code.") }
-        .addOnFailureListener { e -> onError("Scanner unavailable: ${e.message}") }
+        .addOnFailureListener { e -> onError("The scanner didn't open. Try again, or paste the link instead.") }
 }
 
 internal fun readClipboard(context: Context): String? {

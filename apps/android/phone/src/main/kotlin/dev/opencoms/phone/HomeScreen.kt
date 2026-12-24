@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -382,6 +383,7 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
                 if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
+                item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
                 if (speaks) {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Glyph.PLAY, accent, 12.dp)
@@ -400,6 +402,17 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             }
         }
     }
+}
+
+/** The error in the words of whoever sent it. Closed at first: it's for finding a cause, not for reading. */
+@Composable
+private fun Details(text: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Text(
+        if (open) "Hide details" else "Details", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(top = 6.dp).clip(CircleShape).clickable { open = !open }.padding(vertical = 8.dp),
+    )
+    if (open) SelectionContainer { Text(text, color = Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 4.dp)) }
 }
 
 @Composable

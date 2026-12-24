@@ -5,6 +5,7 @@ import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.opencoms.protocol.HeardEvent
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SpeechRequest
 import dev.opencoms.protocol.VoiceWire
@@ -77,7 +78,7 @@ class VoiceChannelService : WearableListenerService() {
             val heard = press.finish()
             Log.i(TAG, "heard ${press.millis} ms of speech as ${heard.getOrNull()?.length ?: 0} characters")
             heard.onSuccess { tell(HeardEvent(final = it)) }
-                .onFailure { Log.w(TAG, "speech to text failed: ${it.message}"); tell(HeardEvent(error = voice.problem.value ?: it.message ?: "No answer.")) }
+                .onFailure { Log.w(TAG, "speech to text failed: ${it.message}"); tell(HeardEvent(error = voice.problem.value ?: Problems.voice(it.message))) }
         } finally {
             press.cancel()
         }

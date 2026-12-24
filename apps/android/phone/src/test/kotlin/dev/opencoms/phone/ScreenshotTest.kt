@@ -29,12 +29,16 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonSetup
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
 import dev.opencoms.protocol.WatchButton
@@ -155,6 +159,8 @@ class ScreenshotTest {
         computer(SetupJob("copilot", "failed", note = "Copilot failed (exit 1): Error: Access denied by policy settings")); shot("15-blocked")
         rule.onNodeWithText("Open Copilot settings").assertExists()
         rule.onNodeWithText("Try again").assertExists()
+        computer(SetupJob("copilot", "failed", note = "Copilot failed (exit 1): Error: No authentication information found.")); shot("15-failed-with-steps")
+        rule.onNodeWithText("Tap Try again and sign in.").assertExists()
         computer(control = "rescan"); shot("16-rescan")
         rule.onNodeWithText("Scan a new code").assertExists()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
@@ -376,6 +382,25 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    /** The computer's raw error becomes a cause and steps; its own words stay behind "Details". */
+    @Test fun errorSaysWhatToDo() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("grok-build", "Grok", "grok", "grok", true, "grok", "subscription")))
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:grok-build", true, "Any news about the launch?", "phone")))
+        show()
+        val raw = "Grok failed (exit 1): Hooks loaded with 6 errors. See /hooks or grok inspect.\nError: You've hit your usage limit: Premium gives you more Agent usage, plus Grok Bot, Grok, and X."
+        val arrive = Hub::class.java.getDeclaredMethod("onRelayEnvelope", Envelope::class.java).apply { isAccessible = true }
+        arrive(hub, Envelope.make(Types.STATUS, StatusBody("error", raw, ref = "a"), from = Senders.BRIDGE, agent = "grok-build"))
+        arrive(hub, Envelope.make(Types.MSG_AGENT, Emotions.reply("<<<sad>>>I couldn't do that. $raw", replyTo = "a"), from = Senders.BRIDGE, agent = "grok-build"))
+        settle(); shot("46-error")
+        rule.onNodeWithText("Grok says you've hit your usage limit.").assertExists()
+        rule.onNodeWithText("Check that Grok is linked with the account that has your plan.").assertExists()
+        rule.onAllNodesWithText("Hooks loaded", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Premium gives you", substring = true).assertCountEquals(0)
+        tap("Details"); shot("47-error-details")
+        rule.onNodeWithText("You've hit your usage limit: Premium gives you more", substring = true).assertExists()
     }
 
     private var next = 0
