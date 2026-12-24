@@ -89,6 +89,7 @@ class WatchActivity : ComponentActivity() {
 
     /** Which agent the UI should jump to (from a notification tap). */
     private val requested = mutableStateOf<Pair<String, Long>?>(null)
+    private val wanted = mutableStateOf<Pair<String, Long>?>(null)
     private val listening = mutableStateOf(false)
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
@@ -156,6 +157,7 @@ class WatchActivity : ComponentActivity() {
                 WatchScreen(
                     hub = hub,
                     requested = requested.value,
+                    wanted = wanted.value,
                     listening = listening.value,
                     heard = heard.value,
                     level = level.value,
@@ -180,6 +182,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ASK)?.let { wanted.value = it to System.currentTimeMillis() }
         intent?.getStringExtra(EXTRA_ASK_ON_PHONE)?.let { hub.opener.ask(it) }
         intent?.getStringExtra(EXTRA_CHAT_ON_PHONE)?.let { hub.opener.chat(it) }
         val agent = intent?.getStringExtra(EXTRA_AGENT) ?: return
@@ -326,6 +329,8 @@ class WatchActivity : ComponentActivity() {
         private const val MAX_TALK_MS = 60_000L
         const val ACTION_ON_PHONE = "dev.opencoms.wear.ON_PHONE"
         const val EXTRA_CHAT_ON_PHONE = "chat_on_phone"
+        /** a request to show, even one put off with "Later" */
+        const val EXTRA_ASK = "ask"
         const val EXTRA_ASK_ON_PHONE = "ask_on_phone"
     }
 }
@@ -344,6 +349,7 @@ fun WatchScreen(
     turns: Flow<Int> = emptyFlow(),
     onAsking: (Boolean) -> Unit = {},
     onSettings: () -> Unit = {},
+    wanted: Pair<String, Long>? = null,
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
@@ -353,8 +359,9 @@ fun WatchScreen(
     val approvals by hub.approvals.collectAsStateWithLifecycle()
     val answers by hub.answers.collectAsStateWithLifecycle()
     var later by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(wanted) { wanted?.let { later = later - it.first } }
     // An open request comes before everything else, except while you're talking.
-    val ask = approvals.open.firstOrNull { it.id !in later && !listening }
+    val ask = approvals.open.filter { it.id !in later && !listening }.let { all -> all.firstOrNull { it.id == wanted?.first } ?: all.firstOrNull() }
     val pictures by hub.pictures.collectAsStateWithLifecycle()
     val onPhone by hub.opener.state.collectAsStateWithLifecycle()
     // one page per AI, then settings
@@ -563,7 +570,10 @@ fun WatchScreen(
             val others = listOf(1, -1).map { contacts[(pager.currentPage + it).mod(contacts.size)] }.filter { it.id != shown.id }.distinct()
             SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }
-        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onPhone = { hub.opener.ask(ask.id) }, onLater = { later = later + ask.id })
+        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onPhone = { hub.opener.ask(ask.id) }, onLater = {
+            later = later + ask.id
+            hub.later(ask)
+        })
         onPhone?.let { now ->
             val brand = contacts.firstOrNull { it.id == now.request.chat }?.let { Brands.of(it.kind, it.name) }
             OnPhonePage(now, brand, onApp = { now.request.chat?.let { hub.opener.chat(it, app = true) } }, onClose = hub.opener::close)

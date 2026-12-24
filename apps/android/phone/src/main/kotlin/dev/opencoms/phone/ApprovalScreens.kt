@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalActions
@@ -64,7 +65,7 @@ private fun now(): Long {
 
 /** In the agent's chat: who asks, for whom, and what. Long ones are read on their own page before they can be allowed. */
 @Composable
-internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onAnswer: (Boolean) -> Unit) {
+internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onLess: (() -> Unit)? = null, onAnswer: (Boolean) -> Unit) {
     if (!a.isOpen) {
         Text("${a.title}: ${outcome(a)}", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         return
@@ -84,6 +85,7 @@ internal fun ApprovalCard(a: Approval, sending: String?, onRead: () -> Unit, onA
         Text(a.text ?: a.summary, color = Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
         if (whole) Answers(a, sending, ready = true, onAnswer) else PlainButton("Read all", Ink, Hairline, Modifier.fillMaxWidth(), onClick = onRead)
+        if (onLess != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Ask me less", onClick = onLess) }
     }
 }
 
@@ -202,21 +204,61 @@ internal fun ModeCard(hub: Hub, agent: String, name: String) {
         Spacer(Modifier.height(12.dp))
         if (!confirm) {
             Text(
-                when (mode) {
-                    AgentModes.AUTO -> "You decide risky steps"
-                    AgentModes.FULL -> "Nothing is checked"
-                    else -> "You decide each time"
-                },
+                if (mode == AgentModes.FULL) "Nothing is checked" else modeLine(agent, name, mode),
                 color = if (mode == AgentModes.FULL) Warn else Muted, fontSize = 14.sp,
             )
         } else {
-            Text("Nothing is checked. A bad email or web page could make $name delete or send your files.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp)
+            Text(modeLine(agent, name, AgentModes.FULL), color = Warn, fontSize = 14.sp, lineHeight = 19.sp)
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PlainButton("Cancel", Ink, Hairline, Modifier.weight(1f)) { confirm = false }
                 PlainButton("Turn on", Bg, Warn, Modifier.weight(1f)) {
                     confirm = false
                     hub.approvals.choose(agent, AgentModes.FULL)
+                }
+            }
+        }
+    }
+}
+
+/** Who decides. Codex's own check has the last word; Claude's leaves what it stops to the person. */
+internal fun modeLine(agent: String, name: String, mode: String) = when (mode) {
+    AgentModes.AUTO -> if (agent == "codex") "Its safety check decides risky steps" else "You decide only what its safety check stops"
+    AgentModes.FULL -> "Nothing is checked. A bad email or web page could make $name delete or send your files."
+    else -> "You decide each time"
+}
+
+/** The last step of linking an agent. Nothing changes until the person continues. */
+@Composable
+internal fun ModeStep(hub: Hub, v: Vendor, info: AgentModeInfo, name: String, onBack: () -> Unit, onDone: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val offers = listOf(AgentModes.AUTO to "Auto", AgentModes.ASK to "Ask every time", AgentModes.FULL to "Full auto").filter { it.first in info.offers }
+    var pick by rememberSaveable(info.agent) { mutableStateOf(if (info.mode == AgentModes.ASK) offers.first().first else info.mode) }
+    Page(onBack, bottom = {
+        BigButton("Use ${offers.first { it.first == pick }.second}") {
+            if (pick != info.mode) hub.approvals.choose(info.agent, pick)
+            onDone()
+        }
+    }) {
+        VendorHeader(v, 64.dp)
+        Heading("What may $name do by itself?", "You can change this any time")
+        Spacer(Modifier.height(24.dp))
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((id, label) in offers) {
+                val on = id == pick
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape).background(Card).border(1.dp, if (on) Brand else Color.Transparent, shape)
+                        .selectable(on, role = Role.RadioButton) { pick = id }.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (id == AgentModes.AUTO) Pill("Recommended", Brand)
+                        Text(label, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                        Text(modeLine(info.agent, name, id), color = if (id == AgentModes.FULL) Warn else Muted, fontSize = 14.sp, lineHeight = 19.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Tick(on)
                 }
             }
         }

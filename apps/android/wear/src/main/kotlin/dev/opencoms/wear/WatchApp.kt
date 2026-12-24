@@ -201,8 +201,26 @@ class WatchHub(private val context: Context) {
         (before - open).forEach { nm.cancel(it.hashCode()) }
         s.open.filter { it.id !in before }.forEach {
             buzz()
-            // The lock screen says only that someone asks, not what or for whom.
-            if (!foreground) post(it.id.hashCode(), "${it.agentName} needs your OK", "Open to read it", "Open to read it", null, Intent(context, WatchActivity::class.java), Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK_ON_PHONE, it.id))
+            if (!foreground) notifyAsk(it)
+        }
+        wrist.watch(open.isNotEmpty())
+    }
+
+    /** The lock screen says only that someone asks, not what or for whom. */
+    private fun notifyAsk(a: Approval, silent: Boolean = false) = post(
+        a.id.hashCode(), "${a.agentName} needs your OK", "Tap to allow or deny", "Tap to allow or deny", null,
+        Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK, a.id), Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK_ON_PHONE, a.id), ASKS, silent,
+    )
+
+    /** "Later" on a request: a notification keeps the way back to it. */
+    fun later(a: Approval) = notifyAsk(a, silent = true)
+
+    /** Wear OS keeps a watch that nobody wears silent, for example on its charger. So it says it again on the wrist. */
+    internal val wrist = OnWrist(context) {
+        val open = _approvals.value.open
+        if (!foreground && open.isNotEmpty()) {
+            open.forEach { notifyAsk(it) }
+            buzz()
         }
     }
 
@@ -443,10 +461,10 @@ class WatchHub(private val context: Context) {
     private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent) {
+    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent, channel: String = CHANNEL, silent: Boolean = false) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Agent replies", NotificationManager.IMPORTANCE_HIGH))
+        if (nm.getNotificationChannel(channel) == null) {
+            nm.createNotificationChannel(NotificationChannel(channel, if (channel == ASKS) "Needs your OK" else "Agent replies", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
         }
         if (!mayNotify()) return
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -454,7 +472,8 @@ class WatchHub(private val context: Context) {
         // Its own action, or Android takes it for the same intent as the one above.
         onPhone.setAction(WatchActivity.ACTION_ON_PHONE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val phone = PendingIntent.getActivity(context, id, onPhone, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val n = NotificationCompat.Builder(context, channel)
+            .setSilent(silent)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -492,6 +511,7 @@ class WatchHub(private val context: Context) {
         const val TAG = "OpenComsWatch"
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
+        const val ASKS = "approvals"
         internal const val URGENT = "urgent"
         internal const val URGENT_ID = 1
         const val ACTION_ANSWER = "dev.opencoms.ANSWER"

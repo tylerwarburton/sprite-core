@@ -1,8 +1,8 @@
 /**
  * Protocol v0 envelope (SPEC.md §3).
  *
- * TEMPORARY: lives here until packages/protocol (W0) lands, then these
- * types are re-exported from @opencoms/protocol instead.
+ * The relay's own copy of the types it needs. packages/protocol is the source of truth, so
+ * change that first; packages/bridge/test/protocol-parity.test.ts checks what is sent against its schema.
  */
 import { randomBytes } from "node:crypto";
 

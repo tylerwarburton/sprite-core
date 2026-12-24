@@ -33,9 +33,6 @@ enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOO
 data class Vendor(
     val id: String,
     val name: String,
-    val blurb: String,
-    /** character face used for this connection */
-    val characterId: String,
     val style: ApiStyle,
     val baseUrl: String = "",
     val keyUrl: String = "",
@@ -66,7 +63,7 @@ data class Vendor(
 
 object Vendors {
     val claude = Vendor(
-        "claude", "Claude", "Anthropic's Claude", "claude", ApiStyle.ANTHROPIC,
+        "claude", "Claude", ApiStyle.ANTHROPIC,
         baseUrl = "https://api.anthropic.com/v1",
         keyUrl = "https://console.anthropic.com/settings/keys",
         keySteps = listOf("Sign in to the Claude Console (API billing is separate from a Claude.ai plan).", "Tap Create Key, name it OpenComs, copy it.", "Come back and paste it below."),
@@ -75,7 +72,7 @@ object Vendors {
         plans = "Pro or Max",
     )
     val chatgpt = Vendor(
-        "chatgpt", "ChatGPT", "OpenAI models", "chatgpt", ApiStyle.OPENAI_COMPAT,
+        "chatgpt", "ChatGPT", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://api.openai.com/v1",
         keyUrl = "https://platform.openai.com/api-keys",
         keySteps = listOf("Sign in to the OpenAI platform (API billing is separate from ChatGPT Plus).", "Tap Create new secret key, copy it.", "Come back and paste it below."),
@@ -84,7 +81,7 @@ object Vendors {
         plans = "Plus or Pro",
     )
     val gemini = Vendor(
-        "gemini", "Gemini", "Google's Gemini", "gemini", ApiStyle.OPENAI_COMPAT,
+        "gemini", "Gemini", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
         keyUrl = "https://aistudio.google.com/apikey",
         keySteps = listOf("Sign in to Google AI Studio with your Google account (free tier available).", "Tap Create API key, copy it.", "Come back and paste it below."),
@@ -94,7 +91,7 @@ object Vendors {
         freeKey = true,
     )
     val grok = Vendor(
-        "grok", "Grok", "xAI's Grok", "grok", ApiStyle.OPENAI_COMPAT,
+        "grok", "Grok", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://api.x.ai/v1",
         keyUrl = "https://console.x.ai",
         keySteps = listOf("Sign in to the xAI console.", "Open API Keys, create a key, copy it.", "Come back and paste it below."),
@@ -103,7 +100,7 @@ object Vendors {
         plans = "X Subscription, SuperGrok or Cursor",
     )
     val openrouter = Vendor(
-        "openrouter", "OpenRouter", "Hundreds of models with one key", "openrouter", ApiStyle.OPENAI_COMPAT,
+        "openrouter", "OpenRouter", ApiStyle.OPENAI_COMPAT,
         baseUrl = "https://openrouter.ai/api/v1",
         keyUrl = "https://openrouter.ai/keys",
         keySteps = listOf("Sign in to OpenRouter.", "Tap Create Key, copy it.", "Come back and paste it below."),
@@ -111,16 +108,16 @@ object Vendors {
         defaultModel = "openrouter/auto",
     )
     val computer = Vendor(
-        "computer", "Other agents on my computer", "Anything the OpenComs bridge can run", "agent", ApiStyle.COMPUTER,
+        "computer", "Other agents on my computer", ApiStyle.COMPUTER,
     )
     val githubCopilot = Vendor(
-        "copilot", "GitHub Copilot", "Your Copilot plan", "copilot", ApiStyle.SUBSCRIPTION_ONLY,
+        "copilot", "GitHub Copilot", ApiStyle.SUBSCRIPTION_ONLY,
         plans = "Free, Pro or Pro+",
     )
-    val openclaw = Vendor("openclaw", "OpenClaw", "Your OpenClaw gateway", "openclaw", ApiStyle.COMPUTER)
-    val hermes = Vendor("hermes", "Hermes Agent", "Runs on your computer", "hermes", ApiStyle.COMPUTER)
+    val openclaw = Vendor("openclaw", "OpenClaw", ApiStyle.COMPUTER)
+    val hermes = Vendor("hermes", "Hermes Agent", ApiStyle.COMPUTER)
     val msCopilot = Vendor(
-        "ms-copilot", "Microsoft Copilot", "Not available", "copilot", ApiStyle.SOON,
+        "ms-copilot", "Microsoft Copilot", ApiStyle.SOON,
         noPlanNote = "Microsoft doesn't let other apps use Microsoft Copilot. GitHub Copilot works.",
     )
 

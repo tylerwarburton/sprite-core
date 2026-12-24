@@ -45,12 +45,11 @@ A pager / walkie-talkie for your AI agents, on your watch.
 
 | Component | Path | Tech | Job |
 |---|---|---|---|
-| protocol | `packages/protocol` | TypeScript + JSON Schema (Kotlin types generated) | The envelope and message types below. Single source of truth. |
+| protocol | `packages/protocol` | TypeScript + JSON Schema (`apps/android/protocol` is the Kotlin copy, kept in step by hand and tested with the same fixtures) | The envelope and message types below. Single source of truth. |
 | relay | `packages/relay` | TypeScript (Node, deployable to Fly/Cloudflare; self-hostable via Docker) | Mailbox per paired user, end-to-end encrypted envelopes, FCM push, remote MCP endpoint. Never sees plaintext or provider credentials. |
 | bridge | `packages/bridge` | TypeScript, published as `npx opencoms` | Runs next to your agents. Connects out to the relay (no open ports). Adapters per agent. Local MCP server. Pairing QR. |
 | android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the package name `dev.opencoms` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
-| characters | `characters/` | JSON + PNG sprite sheets | Starter cast and the character format (§5). |
-| e2e | `tests/e2e` | TypeScript | Fake agent + fake device driving the real relay and bridge. |
+| characters | `characters/` | JSON + PNG sprite sheets | One badge per supported agent and the character format (§5). |
 
 ### Why this shape
 - The phone can't hold a background connection reliably, and a sleeping watch can only be woken by push, so a small always-on **relay** is required. It is dumb on purpose: encrypted mailbox + push.
@@ -114,7 +113,7 @@ Rules
 - `unlink` makes OpenComs stop using that account. It deletes sign-ins OpenComs made itself (ChatGPT) and leaves the person's own CLI sign-ins alone.
 - `update` asks the bridge to update itself now. It carries no version, address or command: the bridge finds the newest release and verifies it itself. The same checks as for `link` apply, and it waits for a running job. The bridge sends `setup.state` with `update.state: "updating"` before it restarts. A bridge that can't update itself leaves `update` out, and the phone then offers none.
 - `approvals.*` lets the person allow or deny what an agent wants to do. For OpenClaw it's off until they turn it on, and OpenClaw must accept the computer as well. Claude on the computer asks this way too, as its `mode` says; `access` is only about OpenClaw, so requests can be there while it's `off` or `unavailable`. The same checks as for `setup.do` apply; the watch answers through the phone.
-- `mode` is how much an agent may do on the computer by itself: `ask` (the default) asks the person each time, `auto` leaves it to the agent's own safety check, and `full` checks nothing. The computer keeps it and applies it to everything asked from phone or watch. Only the phone can change it, with the same checks as for `setup.do`, and the phone says what `full` means before it sends it. `offers` lists what this agent and computer can do; without a proven pairing `modes` is left out. A bridge that can't apply the chosen mode falls back to `ask`, never to a freer one.
+- `mode` is how much an agent may do on the computer by itself: `ask` (the default) asks the person each time, `auto` leaves it to the agent's own safety check, and `full` checks nothing. The computer keeps it and applies it to everything asked from phone or watch. An agent that the person's own settings on this computer already let do everything without asking starts at `full` instead, until they choose. Only the phone can change it, with the same checks as for `setup.do`, and the phone says what `full` means before it sends it. `offers` lists what this agent and computer can do; without a proven pairing `modes` is left out. A bridge that can't apply the chosen mode falls back to `ask`, never to a freer one.
 - An answer names the request and repeats its `seen`, which stands for exactly what was shown. The bridge refuses it if the request changed, was answered, or ran out. A request whose text or recipients can't all be shown has `canAllow: false`. No answer means no. The device shows who it goes to and the full `text` before Allow can be pressed, and when `canAllow` is false offers only Deny.
 - Versions that don't match must be visible, never silent. A message type a device or bridge doesn't know gets one `unsupported` back (none for `unsupported` itself). A watch that doesn't answer `about` is too old, and so is a bridge that answers other messages but not `setup.get`.
 - A newer version may add message types and optional fields, and must keep understanding everything older ones send.
@@ -161,17 +160,17 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
 
 ```jsonc
 {
-  "id": "spark", "name": "Spark", "version": 1,
-  "fronts": "openai",                      // default agent kind
-  "bio": "Quick, upbeat, loves a plan.",
+  "id": "claude", "name": "Claude", "version": 2,
+  "fronts": "claude",                      // default agent kind
+  "bio": "Anthropic's Claude.",
   "behavior": "Reply in 1-3 short sentences for the watch... Use <<<happy>>> when ...",
-  "voice": { "engine": "android-tts", "voiceId": "en-us-x-sfg", "rate": 1.05, "pitch": 1.1,
+  "voice": { "engine": "android-tts", "voiceId": "en-gb-x-gba-local", "rate": 0.97, "pitch": 1.0,
              "cloud": { "engine": "elevenlabs|cartesia|openai", "voiceId": "..." } },
   "emotions": ["idle","listening","thinking","talking","happy","sad","surprised","focused"],
-  "sprites": { "sheet": "sprites.png", "frame": [64,64], "fps": 8,
+  "sprites": { "sheet": "sprites.png", "frame": [128,128], "fps": 8,
                "states": { "idle": {"row":0,"frames":6}, "thinking": {"row":1,"frames":4} } },
   "headshot": "headshot.png",
-  "accent": "#4FD1C5"
+  "accent": "#D97757"
 }
 ```
 

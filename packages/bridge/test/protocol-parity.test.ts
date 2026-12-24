@@ -6,7 +6,7 @@ import { generateKeyPair, startRelay, type Envelope, type Relay } from "@opencom
 import { BodyCrypto, Bridge, createPair, DeviceClient, FakeAdapter } from "../src/index.js";
 
 // Every envelope the bridge and relay emit on the device link must satisfy
-// packages/protocol/schema/envelope.schema.json (the W0 contract).
+// packages/protocol/schema/envelope.schema.json.
 const schema = JSON.parse(readFileSync(fileURLToPath(new URL("../../protocol/schema/envelope.schema.json", import.meta.url)), "utf8"));
 const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(schema);
 

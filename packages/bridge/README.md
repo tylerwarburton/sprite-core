@@ -91,7 +91,7 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 |---|---|---|---|
 | Claude Code | `claude-code` | your plan | `claude` on PATH and signed in. Headless `claude -p`, one session per thread, kept running between messages (up to 3; all but the latest close after 30 quiet minutes) and started before the first message. Replies are sent sentence by sentence. |
 | ChatGPT | `chatgpt` | your plan | `npx opencoms link chatgpt`. Responses API, `store:false`, history sent each turn. `CHATGPT_MODEL` to pin a model. |
-| Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. What it may do on this computer comes from your own Codex settings; it can't stop to ask you. `codex app-server` stays open between messages, so replies are quick and streamed (`codex exec --json` if that can't start). Quick questions get brief thinking (`low`); when Codex says a message is real work, it does the job with your own Codex setting. `"codex": { "effort": "config" }` in the config always uses your setting, `"high"` and so on always that. |
+| Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. What it may do on this computer is chosen on the phone, see [Allow or deny from the phone](#modes). `codex app-server` stays open between messages, so replies are quick and streamed (`codex exec --json` if that can't start). Quick questions get brief thinking (`low`); when Codex says a message is real work, it does the job with your own Codex setting. `"codex": { "effort": "config" }` in the config always uses your setting, `"high"` and so on always that. |
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |
 | Copilot | `copilot` | your plan | `copilot` on PATH and signed in. One Copilot session per thread (`--session-id`). |
 | OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names and the main agent come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. With [the voice plugin](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl/integrations/openclaw-voice), the phone can also use an ElevenLabs key kept on that server |
@@ -107,11 +107,19 @@ Other places that show approvals, such as Telegram, keep working. The first answ
 
 Claude Code asks on the phone each time before it does something it needs permission for, and waits up to an hour; no answer means no. Reading files in its workspace and harmless commands such as `ls` need no permission. Rules saved in Claude Code's own settings on this computer (`permissions.allow`) still apply.
 
-On Claude's page the phone can choose another mode, for everything asked from phone and watch. The choice is `modes` in `~/.opencoms/config.json`, and pairing another phone goes back to Ask.
+<a id="modes"></a>On Claude's page the phone can choose another mode, for everything asked from phone and watch. The choice is `modes` in `~/.opencoms/config.json`, and pairing another phone goes back to Ask.
 
 - **Ask**: as above.
 - **Auto**: Claude Code's own [auto mode](https://code.claude.com/docs/en/permission-modes). Anthropic's safety check looks at each risky step. A step it stops goes to the phone as Allow or Deny, while Claude goes on with the rest. Allow tells Claude that you allow exactly that step, once; the check looks again and can still refuse a few things. After three stops in a row Claude waits for your answer. If the check isn't available, the bridge goes back to Ask.
 - **Full auto**: Claude Code's `bypassPermissions`. Nothing is checked, so text in an email or on a web page can make Claude do things. Claude Code still asks before it deletes a home folder or a whole disk, and it doesn't offer this mode to root.
+
+Codex has the same three. They replace its own sandbox and approval settings for what is asked from phone and watch, and a new choice counts from the next message.
+
+- **Ask**: Codex looks around in its read-only sandbox. Changing a file, going online or using a tool that acts goes to the phone.
+- **Auto**: Codex works in its folder by itself, with the extra folders and network access your config gives it. Anything beyond that goes to OpenAI's [automatic review](https://developers.openai.com/codex/agent-approvals-security), which allows or refuses it.
+- **Full auto**: no sandbox and no questions. This is where Codex starts if your own config already says `sandbox_mode = "danger-full-access"` and `approval_policy = "never"`; otherwise it starts at Ask.
+
+If `codex app-server` can't start, Codex can't ask: it keeps the sandbox of the chosen mode, and what would need an OK doesn't happen. Grok and Copilot can't ask from here yet, so they have no choice on the phone.
 
 OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
 
