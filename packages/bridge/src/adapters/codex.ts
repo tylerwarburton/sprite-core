@@ -1,11 +1,81 @@
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
+import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
+
+export interface CodexOptions extends CliOptions {
+  /**
+   * How long Codex thinks. By default briefly for a quick question, and as the
+   * person's own Codex settings say for real work. "config" always uses their
+   * setting; low, medium, high... always uses that.
+   */
+  effort?: string;
+}
+
+type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
 /**
- * OpenAI Codex CLI (`codex exec --json`), using the person's own ChatGPT login.
- * One Codex thread per OpenComs thread (`codex exec resume <id>`). Default
- * read-only sandbox.
+ * Codex is told to look things up and to use its skills whenever one fits, so
+ * by itself it reads OpenAI's docs to answer "who are you?".
+ */
+const DIRECT = [
+  "Answer right away from what you already know whenever you can: small talk, questions about you, general knowledge, follow-ups.",
+  "Don't run commands, open skills or search the web for those, and don't announce what you are about to do.",
+  "When the answer depends on this computer or on current information, or the person asks you to do something, use all your tools and do the whole job.",
+].join(" ");
+
+/** Codex's sign that a message is real work, which deserves the person's own setting. */
+const WORK = "<<<work>>>";
+const ASK_WORK = [
+  "Each message starts with little time to think.",
+  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with only ${WORK}.`,
+  "That reply is the one exception to the rules above about how to reply.",
+  "You are then told to go ahead, with full time to think.",
+  `A quick look at something needs no ${WORK}.`,
+].join(" ");
+const GO = `Go ahead and do the whole job now. Don't reply ${WORK} again.`;
+
+/** What the phone shows while Codex is busy with something. */
+const DOING: Record<string, string> = {
+  commandExecution: "running a command",
+  fileChange: "changing files",
+  webSearch: "searching the web",
+  mcpToolCall: "using a tool",
+};
+
+/** After app-server failed to start, how long to use `codex exec` before trying it again. */
+const EXEC_MS = 10 * 60_000;
+
+/** Every open Codex thread keeps its own MCP servers running, so only the latest few stay open. */
+const KEEP_OPEN = 3;
+
+/** A message being answered. */
+interface Running {
+  turn: AgentTurn;
+  onStatus: OnStatus;
+  turnId?: string;
+  /** what it said last, and whether that was its answer */
+  text: string;
+  final: boolean;
+  /** the start of what it is saying, kept back while it could still be the sign for real work */
+  held?: string;
+  /** some text already went to the person */
+  spoke: boolean;
+  error?: string;
+  /** why it was stopped from here */
+  stopped?: string;
+  resolve: (t: string) => void;
+  reject: (e: Error) => void;
+}
+
+/**
+ * OpenAI Codex CLI, using the person's own ChatGPT login and their own Codex
+ * settings for what it may do on this computer. One Codex thread per OpenComs
+ * thread.
+ *
+ * `codex app-server` stays open between messages, so its MCP servers load once
+ * and replies are streamed. If this codex can't do that, each message runs
+ * `codex exec` instead.
  */
 export class CodexAdapter implements Adapter {
   id = "codex";
@@ -14,21 +84,270 @@ export class CodexAdapter implements Adapter {
   characterId = "codex";
   vendor = "chatgpt";
   auth = "subscription" as const;
+  onMessage?: (m: { thread: string; text: string }) => void;
   readonly sessions = new Map<string, string>();
-  constructor(private o: CliOptions = {}) {}
+  private server?: CodexServer;
+  /** this codex's app-server didn't start: use `codex exec` until then, and always with a test runner */
+  private execUntil = 0;
+  /** Codex threads the running server has open */
+  private loaded = new Set<string>();
+  /** the instructions each conversation has been given */
+  private told = new Map<string, string>();
+  /** a Codex thread started ahead of time, not yet used by a conversation */
+  private spare?: { system: string; id: Promise<string> };
+  /** by Codex thread */
+  private running = new Map<string, Running>();
+  private queue = new Map<string, Promise<unknown>>();
+  constructor(private o: CodexOptions = {}) {
+    if (o.runner) this.execUntil = Infinity;
+  }
 
   available() {
     return onPath(this.o.bin ?? "codex");
   }
 
-  async send(turn: AgentTurn, onStatus: (s: { state: "thinking" | "working"; note?: string }) => void) {
+  /** Messages in one conversation are answered one at a time. */
+  send(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     onStatus({ state: "thinking" });
+    const before = this.queue.get(turn.thread) ?? Promise.resolve();
+    const mine = before.catch(() => {}).then(() => this.answer(turn, onStatus));
+    this.queue.set(turn.thread, mine);
+    const forget = () => {
+      if (this.queue.get(turn.thread) === mine) this.queue.delete(turn.thread);
+    };
+    mine.then(forget, forget);
+    return mine;
+  }
+
+  /** Start codex and a first conversation, so the first message doesn't wait for either. */
+  warm(system: string) {
+    if (Date.now() < this.execUntil || (this.spare?.system === system && this.server && !this.server.dead)) return;
+    const connected = this.connect();
+    // After a bridge restart the person most likely goes on where they were.
+    const last = [...this.sessions.values()].at(-1);
+    if (last) return void connected.then((s) => this.resume(s, last)).catch(() => {}); // the first message finds out
+    const id = connected.then((s) => this.begin(s, system));
+    id.catch(() => {});
+    this.spare = { system, id };
+  }
+
+  close() {
+    this.server?.close();
+    this.server = undefined;
+    this.spare = undefined;
+  }
+
+  private get effort() {
+    return this.o.effort === "config" ? undefined : this.o.effort;
+  }
+
+  private instructions(system: string) {
+    return [system, DIRECT, ...(this.o.effort ? [] : [ASK_WORK])].join("\n\n");
+  }
+
+  /**
+   * The person's own setting. It has to be named: Codex keeps the effort of the
+   * last message for the next one.
+   */
+  private async ownEffort(s: CodexServer): Promise<string | undefined> {
+    const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
+    if (config.model_reasoning_effort) return config.model_reasoning_effort;
+    const { data } = await s.request("model/list", {});
+    return data.find((m: any) => (config.model ? m.model === config.model : m.isDefault))?.defaultReasoningEffort;
+  }
+
+  private async answer(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
+    if (turn.signal?.aborted) throw new Error("cancelled");
+    for (let again = false; Date.now() >= this.execUntil; again = true) {
+      let s: CodexServer;
+      try {
+        s = await this.connect();
+      } catch {
+        this.execUntil = Date.now() + EXEC_MS;
+        break;
+      }
+      let thread: string;
+      try {
+        thread = await this.open(s, turn);
+      } catch (e) {
+        // It died while it was idle, before it saw this message: once more with a new one.
+        if (e instanceof ServerLost && !again) continue;
+        throw new Error(`Codex failed: ${(e as Error).message.slice(0, 300)}`);
+      }
+      if (this.o.effort) return await this.ask(s, thread, turn, onStatus, turn.text, this.effort);
+      const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
+      if (!quick.includes(WORK)) return quick;
+      const own = await this.ownEffort(s).catch(() => undefined);
+      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium")).replaceAll(WORK, "").trim();
+    }
+    return this.exec(turn, onStatus);
+  }
+
+  private async connect(): Promise<CodexServer> {
+    if (!this.server || this.server.dead) {
+      this.loaded.clear();
+      this.spare = undefined;
+      const s: CodexServer = new CodexServer(
+        this.o.bin ?? "codex",
+        this.o.cwd,
+        (e) => this.server === s && this.onEvent(e),
+        (e) => {
+          if (this.server !== s && this.server) return;
+          for (const r of [...this.running.values()]) r.reject(e);
+        },
+      );
+      this.server = s;
+    }
+    const s = this.server;
+    await s.ready;
+    return s;
+  }
+
+  /** A new Codex thread. What it may do comes from the person's own settings; it can't stop to ask. */
+  private async begin(s: CodexServer, system: string): Promise<string> {
+    const r = await s.request("thread/start", { cwd: this.o.cwd, approvalPolicy: "never", developerInstructions: this.instructions(system) });
+    this.opened(s, r.thread.id);
+    return r.thread.id;
+  }
+
+  private async resume(s: CodexServer, thread: string) {
+    await s.request("thread/resume", { threadId: thread, cwd: this.o.cwd, approvalPolicy: "never", excludeTurns: true });
+    this.opened(s, thread);
+  }
+
+  /** Remember an open thread, and let go of the one that was used longest ago. */
+  private opened(s: CodexServer, thread: string) {
+    this.loaded.delete(thread);
+    this.loaded.add(thread);
+    const idle = [...this.loaded].filter((t) => !this.running.has(t) && t !== thread);
+    while (this.loaded.size > KEEP_OPEN && idle.length) {
+      const old = idle.shift()!;
+      this.loaded.delete(old);
+      void s.request("thread/unsubscribe", { threadId: old }).catch(() => {});
+    }
+  }
+
+  /** The Codex thread for this conversation, ready for a message. */
+  private async open(s: CodexServer, turn: AgentTurn): Promise<string> {
+    let thread = this.sessions.get(turn.thread);
+    if (!thread) {
+      const spare = this.spare?.system === turn.system ? this.spare : undefined;
+      if (spare) this.spare = undefined;
+      thread = await (spare?.id.catch(() => this.begin(s, turn.system)) ?? this.begin(s, turn.system));
+      this.told.set(turn.thread, turn.system);
+      this.sessions.set(turn.thread, thread);
+      return thread;
+    }
+    if (!this.loaded.has(thread)) {
+      await this.resume(s, thread);
+    }
+    else this.opened(s, thread);
+    // Codex ignores new instructions for a thread that exists, so they are added to it as a developer message.
+    if (this.told.get(turn.thread) !== turn.system) {
+      const text = `These instructions from OpenComs replace the earlier ones:\n${this.instructions(turn.system)}`;
+      await s.request("thread/inject_items", { threadId: thread, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text }] }] }).catch((e) => {
+        if (e instanceof ServerLost) throw e;
+      }); // an older codex goes on with the earlier ones
+      this.told.set(turn.thread, turn.system);
+    }
+    return thread;
+  }
+
+  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string): Promise<string> {
+    if (turn.signal?.aborted) return Promise.reject(new Error("cancelled"));
+    return new Promise<string>((resolve, reject) => {
+      const interrupt = () => void s.request("turn/interrupt", { threadId: thread, turnId: r.turnId }).catch(() => {});
+      const stop = (why: string) => {
+        if (r.stopped) return;
+        r.stopped = why;
+        // The next message waits until Codex has really stopped, but not forever.
+        if (r.turnId) interrupt();
+        setTimeout(() => r.reject(new Error(why)), 3000).unref();
+      };
+      const ms = this.o.timeoutMs ?? 3_600_000;
+      const timer = setTimeout(() => stop(`Codex took longer than ${Math.round(ms / 1000)}s`), ms);
+      const onAbort = () => stop("cancelled");
+      const done = () => {
+        clearTimeout(timer);
+        turn.signal?.removeEventListener("abort", onAbort);
+        if (this.running.get(thread) === r) this.running.delete(thread);
+      };
+      const r: Running = {
+        turn, onStatus, text: "", final: false, spoke: false,
+        resolve: (t) => (done(), resolve(t)),
+        reject: (e) => (done(), reject(e)),
+      };
+      this.running.set(thread, r);
+      turn.signal?.addEventListener("abort", onAbort);
+      s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(effort ? { effort } : {}) }).then(
+        (x) => {
+          const early = !!r.stopped && !r.turnId;
+          r.turnId ??= x?.turn?.id;
+          if (early) interrupt();
+        },
+        (e: Error) => r.reject(e instanceof ServerLost ? e : new Error(`Codex failed: ${e.message.slice(0, 300)}`)),
+      );
+    });
+  }
+
+  private onEvent({ method, params: p }: ServerEvent) {
+    const r = p?.threadId && this.running.get(p.threadId);
+    if (method === "turn/started" && r) r.turnId ??= p.turn?.id;
+    const turnId = p?.turnId ?? p?.turn?.id;
+    if (!r || (r.turnId && turnId && turnId !== r.turnId)) return this.unasked(method, p);
+    const item = p.item;
+    if (method === "item/agentMessage/delta") {
+      if (r.held === undefined) return this.say(r, p.delta);
+      r.held += p.delta;
+      if (!WORK.startsWith(r.held.trim().slice(0, WORK.length))) this.release(r);
+    } else if (method === "item/started") {
+      // A new message is a new paragraph, not more of the last sentence.
+      if (item?.type === "agentMessage") {
+        if (r.spoke) r.turn.onText?.("\n");
+        r.held = "";
+      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });
+    } else if (method === "item/completed") {
+      if (item?.type === "agentMessage" && !item.text?.includes(WORK)) this.release(r);
+      if (item?.type === "agentMessage" && item.text && (!r.final || item.phase === "final_answer")) {
+        r.text = item.text;
+        r.final = item.phase === "final_answer";
+      } else if (DOING[item?.type]) r.onStatus({ state: "thinking" });
+    } else if (method === "error") r.error = p.error?.message;
+    else if (method === "turn/completed") {
+      if (r.stopped) return r.reject(new Error(r.stopped));
+      const error = p.turn?.error?.message ?? r.error;
+      if (p.turn?.status === "completed" && r.text) return r.resolve(r.text);
+      r.reject(new Error(`Codex failed: ${String(error ?? p.turn?.status ?? "no answer").slice(0, 300)}`));
+      // A new sign-in or a fixed setting is only read at the start.
+      if (!this.running.size) this.close();
+    }
+  }
+
+  private say(r: Running, text: string) {
+    r.spoke = true;
+    r.turn.onText?.(text);
+  }
+
+  private release(r: Running) {
+    if (r.held) this.say(r, r.held);
+    r.held = undefined;
+  }
+
+  /** Codex went on by itself, e.g. when something it was waiting for finished. */
+  private unasked(method: string, p: any) {
+    if (method !== "item/completed" || p.item?.type !== "agentMessage" || p.item.phase !== "final_answer" || !p.item.text) return;
+    const thread = [...this.sessions].find(([, id]) => id === p.threadId)?.[0];
+    if (thread) this.onMessage?.({ thread, text: p.item.text });
+  }
+
+  /** One message with `codex exec --json`, which starts codex anew each time. It thinks as long as the person's settings say. */
+  private async exec(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     const prev = this.sessions.get(turn.thread);
-    const prompt = prev ? turn.text : `${turn.system}\n\n---\n\n${turn.text}`;
-    const args = ["exec", "--json", "--skip-git-repo-check"];
+    const args = ["exec", "--json", "--skip-git-repo-check", "-c", `developer_instructions=${JSON.stringify(`${turn.system}\n\n${DIRECT}`)}`];
+    if (this.effort) args.push("-c", `model_reasoning_effort="${this.effort}"`);
     if (this.o.cwd) args.push("-C", this.o.cwd);
     if (prev) args.push("resume", prev);
-    args.push(prompt);
+    args.push("--", turn.text);
     let last = "";
     let error = "";
     const r = await (this.o.runner ?? run)(this.o.bin ?? "codex", args, {
@@ -44,11 +363,14 @@ export class CodexAdapter implements Adapter {
         }
         if (ev.type === "thread.started" && ev.thread_id) this.sessions.set(turn.thread, ev.thread_id);
         if (ev.type === "item.started" && ev.item?.type === "command_execution") onStatus({ state: "working", note: "running a command" });
+        if (ev.type === "item.completed" && ev.item?.type === "command_execution") onStatus({ state: "thinking" });
         if (ev.type === "item.completed" && ev.item?.type === "agent_message" && ev.item.text) last = ev.item.text;
         if (ev.type === "turn.failed" || ev.type === "error") error = ev.error?.message ?? ev.message ?? "failed";
       },
     });
     if (!last) throw new Error(`Codex failed (exit ${r.code}): ${(error || r.stderr).slice(0, 300)}`);
+    // A conversation from before the fallback still knows the sign.
+    if (last.trim() === WORK && turn.text !== GO) return this.exec({ ...turn, text: GO }, onStatus);
     return last;
   }
 }
