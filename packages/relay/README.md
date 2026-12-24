@@ -116,9 +116,4 @@ The agent on the other end sees that text anyway.
 `Authorization: Bearer <secret>` on `/mcp/<pair>` also works. Each pairing has a
 daily reach-out budget (default 10) shared by `notify_me` and `ask_me`.
 
-### Additions to propose for packages/protocol
-
-These are used here and should move into the protocol package with W0:
-`mood {emotion}` (from `set_mood`), the sealed body variant `x1s`, and an
-`agent` field on `thread.new.result`. Everything else follows packages/protocol
-(`status.ref` and `msg.agent.replyTo` = id of the `msg.user` being answered).
+`status.ref` and `msg.agent.replyTo` hold the id of the `msg.user` being answered.
