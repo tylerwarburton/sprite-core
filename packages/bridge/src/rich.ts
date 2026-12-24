@@ -1,6 +1,6 @@
 import { summarize, type AgentMsgBody, type Attachment } from "@opencoms/relay";
 import { localFile, MAX_ATTACHMENTS, type ChatFile, type FileBox } from "./files.js";
-import { parseEmotions, SentenceStream, type ReplyPart } from "./emotion.js";
+import { ON_THE_WATCH, parseEmotions, SentenceStream, type ReplyPart } from "./emotion.js";
 
 const MARKER = /<<<\s*[a-zA-Z][\w-]*?\s*>>>[ \t]*/g;
 /** A line that starts something to look at instead of listen to. */
@@ -134,9 +134,11 @@ export class OpeningStream {
 export function richPrompt(shows: string[], canSendFiles: boolean): string {
   const files = canSendFiles && shows.some((s) => s === "image" || s === "file");
   return [
-    "You are talking with the user through OpenComs, on their phone and smartwatch.",
-    "Start with the answer in 1 to 3 short spoken sentences of plain text. Only this opening is read aloud and shown first on the watch.",
-    "Often that is the whole reply. When details help, add them below it in markdown: short headings, lists, tables of up to 3 columns, code blocks and links all show properly. Keep them compact, because the screen is small.",
+    ...ON_THE_WATCH,
+    "Start with the result in 1 to 3 short spoken sentences of plain text, about 40 words at most. Only this opening is read aloud and shown first on the watch.",
+    "If they have to decide or do something, end the opening with that one thing, as a question they can answer in a few spoken words.",
+    "Often the opening is the whole reply. When details help, add them below it in markdown: short headings, lists, tables of up to 3 columns, code blocks and links all show properly. Keep them to about one phone screen.",
+    "Sum up long work: what you did, whether it worked, and what is left. Don't paste whole files, logs or diffs; say where they are, and give more when they ask.",
     files
       ? "You can send pictures, videos, PDFs and any other file from this computer, up to 25 MB each: write ![short name](<full path>) on its own line. When the user would rather see or keep something, send it instead of describing it."
       : "You can't send files or pictures yourself. When a picture or page on the web helps, link to it.",

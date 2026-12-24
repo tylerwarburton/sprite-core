@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
@@ -136,13 +136,21 @@ describe("CLI subscription agents", () => {
     return { code: 0, stdout: out + "\n", stderr: "" } as RunResult;
   }) as any;
 
-  it("Copilot keeps one session per thread and sends the style prompt once", async () => {
+  it("Copilot keeps one session per thread and gets the instructions beside the message", async () => {
     const calls: string[][] = [];
-    const a = new CopilotAdapter({ runner: runner(calls) });
+    const envs: Record<string, string>[] = [];
+    const run = runner(calls);
+    const dir = mkdtempSync(join(tmpdir(), "copilot-"));
+    vi.stubEnv("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", "/their/own");
+    const a = new CopilotAdapter({ instructionsDir: dir, runner: ((c: string, args: string[], o: any) => (envs.push(o.env), run(c, args, o))) as any });
+    const file = () => readFileSync(join(dir, ".github", "instructions", "opencoms.instructions.md"), "utf8");
     expect(await a.send(turn(), () => {})).toBe("Done.");
-    await a.send(turn({ text: "again" }), () => {});
-    expect(calls[0]![0]).toBe("-p");
-    expect(calls[0]![1]).toContain("SYS");
+    expect(file()).toBe('---\napplyTo: "**"\n---\nSYS\n');
+    await a.send(turn({ text: "again", system: "NEW" }), () => {});
+    vi.unstubAllEnvs();
+    expect(file()).toContain("NEW");
+    expect(envs.map((e) => e.COPILOT_CUSTOM_INSTRUCTIONS_DIRS)).toEqual([`/their/own,${dir}`, `/their/own,${dir}`]);
+    expect(calls[0]!.slice(0, 2)).toEqual(["-p", turn().text]);
     expect(calls[1]![1]).toBe("again");
     const sid = (c: string[]) => c[c.indexOf("--session-id") + 1];
     expect(sid(calls[0]!)).toMatch(/^[0-9a-f-]{36}$/);
@@ -153,7 +161,7 @@ describe("CLI subscription agents", () => {
   it("Copilot says why GitHub refuses, not the first line of its error", async () => {
     // Copilot CLI 1.0.129 on Windows, Dec 24 2026
     const stderr = "Error: Access denied by policy settings\n\nYour Copilot CLI policy setting may be preventing access. This can happen when:\n  • Your organization has restricted Copilot access\n";
-    const refuse = (e: string) => new CopilotAdapter({ runner: (async () => ({ code: 1, stdout: "", stderr: e })) as any }).send(turn(), () => {});
+    const refuse = (e: string) => new CopilotAdapter({ instructionsDir: mkdtempSync(join(tmpdir(), "copilot-")), runner: (async () => ({ code: 1, stdout: "", stderr: e })) as any }).send(turn(), () => {});
     await expect(refuse(stderr)).rejects.toThrow(COPILOT_BLOCKED);
     await expect(refuse("403 unauthorized: not authorized to use this Copilot feature")).rejects.toThrow(COPILOT_BLOCKED);
     await expect(refuse("no network")).rejects.toThrow("Copilot failed (exit 1): no network");
@@ -172,6 +180,8 @@ describe("CLI subscription agents", () => {
     expect(calls[0]![0]).toBe("-p");
     expect(calls[0]![1]).toContain("User: earlier");
     expect(calls[0]![1]).toContain("User: hi");
+    expect(calls[0]![1]).not.toContain("SYS");
+    expect(calls[0]!.slice(2, 4)).toEqual(["--rules", "SYS"]);
   });
 });
 
