@@ -254,7 +254,8 @@ class WatchScreenshotTest {
         rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
         assertEquals(listOf("phone"), pressed); assertEquals(emptyList<String>(), events)
         more()
-        // still there under the whole answer
+        // still there at the end of the whole answer
+        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
         rule.onNodeWithContentDescription("Open on phone").assertIsDisplayed()
     }
 
@@ -277,6 +278,56 @@ class WatchScreenshotTest {
         // a tap brings it back, though there is nothing to play
         rule.onRoot().performTouchInput { down(center); up() }; settle()
         rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+    }
+
+    private fun photo(w: Int, h: Int): String {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFF6FA8DC.toInt())
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(w * 0.8f, h * 0.3f, h * 0.12f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(w * 0.3f, h * 1.2f, h * 0.7f, p)
+        val out = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        return java.util.Base64.getEncoder().encodeToString(out)
+    }
+
+    /** The dial scrolls an open answer and zooms a picture; the agent stays the same. */
+    @Test fun picturesComeCloser() {
+        show()
+        val ids = listOf(ID, ID.dropLast(1) + "1")
+        claude(AgentState(last = MsgAgentBody("Two from the garden.", listOf(Segment("Two from the garden.")), ids.map { Attachment("image", id = it, name = "a.jpg", size = 5000) }, "Two from the garden.")))
+        ids.forEachIndexed { i, id -> hub.onEnvelope(Envelope.make(Types.FILE_PART, FilePartBody(id, 0, 1, photo(450, if (i == 0) 338 else 450)), from = Senders.PHONE)) }
+        settle(); rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+        touch { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture, larger").assertIsDisplayed(); shot("17-picture-whole")
+        turn(4); settle(); shot("18-picture-zoomed")
+        page("Claude"); assertEquals(5, loud)
+        touch { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture, larger").assertDoesNotExist()
+        turn(8); settle()
+        rule.onNodeWithContentDescription("Picture 2").assertIsDisplayed(); page("Claude")
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test fun linksAndNumbers() {
+        show()
+        val md = "Sales are up.\n\n| Day | Sales |\n|---|---|\n| Monday | \$420 |\n| Tuesday | \$630 |\n| Wednesday | \$1,002 |\n\n[How we counted](https://www.example.com/a/b?c=1)"
+        claude(AgentState(last = MsgAgentBody(md, listOf(Segment("Sales are up.")), null, "Sales are up.")))
+        more(); sees("Wednesday"); shot("23-numbers")
+        turn(10); settle(); page("Claude"); shot("24-link")
+        rule.onNodeWithContentDescription("How we counted. example.com. Open on phone").assertIsDisplayed().performClick(); settle()
+        assertEquals("https://www.example.com/a/b?c=1", hub.opener.state.value?.request?.url)
+        hub.opener.close(); settle()
+        // a tap goes back to the short answer
+        touch { down(Offset(width * 0.5f, height * 0.1f)); up() }; settle()
+        sees("More"); assertEquals(emptyList<String>(), events)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun linkAloneOnSmallWatch() {
+        show()
+        claude(AgentState(last = MsgAgentBody("[Best budget earbuds of the year](https://www.rtings.com/a)", listOf(Segment("Best budget earbuds of the year")), null, "x")))
+        more(); shot("small-24-link")
     }
 
     private val ID = "01JFAAAAAAAAAAAAAAAAAAAAG0"

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -59,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
-import dev.opencoms.protocol.hasMore
+import dev.opencoms.protocol.hasCards
 import kotlinx.coroutines.delay
 
 internal val Muted = Color(0xFF8B95A5)
@@ -112,20 +114,40 @@ internal fun TalkPage(
     // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
     val answer: Any? = if (st.thinking) null else st.last ?: st.status
     // What is said out loud comes first, in large type. "More" opens all of it.
-    val more = remember(st.last) { st.last?.let { it.hasMore || it.others.isNotEmpty() } == true }
+    val more = remember(st.last) { st.last?.let { it.hasCards || it.others.isNotEmpty() } == true }
     var open by remember(answer) { mutableStateOf(false) }
-    val text = if (st.thinking) "" else st.last?.let { (if (open) it.text else it.spoken).ifBlank { it.summary } } ?: st.status.orEmpty()
+    val viewer = remember(answer) { ViewerState() }
+    val spoken = if (st.thinking) "" else st.last?.let { it.spoken.ifBlank { it.summary } } ?: st.status.orEmpty()
+    val text = if (open) st.last?.text?.ifBlank { null } ?: spoken else spoken
     // A tap brings the answer back, also one that has nothing to say out loud.
     var taps by remember { mutableIntStateOf(0) }
-    val tap = {
-        if (playing == null && !listening) taps++
-        onTap()
+    var viewing by remember { mutableStateOf(false) }
+    var height by remember { mutableIntStateOf(0) }
+    val tap: () -> Unit = {
+        val picture = if (height > 0) (viewer.scroll.value + height / 2) / height else 0
+        when {
+            // talking with a side button: a tap sends, whatever is on screen
+            listening -> onTap()
+            // a picture comes closer, and goes back
+            viewing && viewer.zoomed != null -> viewer.look(null)
+            viewing && picture < pictures.size -> viewer.look(picture)
+            // back to the short answer
+            viewing && open && pictures.isEmpty() -> {
+                open = false
+            }
+            else -> {
+                if (playing == null) taps++
+                onTap()
+            }
+        }
     }
     // A picture comes a moment after its message.
     val now = Triple(answer, pictures.size, taps)
     var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now) }
     var showing by remember { mutableStateOf(false) }
-    LaunchedEffect(now, playing != null, open) {
+    val moved by remember(viewer) { derivedStateOf { Triple(viewer.scroll.value / 40, viewer.zoomed, viewer.zoom) } }
+    // Still scrolling or looking closer means still reading.
+    LaunchedEffect(now, playing != null, open, moved) {
         if (answer == null) {
             showing = false
             seen = null
@@ -156,10 +178,11 @@ internal fun TalkPage(
     LaunchedEffect(stage == Stage.LOGO) { onFace(stage == Stage.LOGO) }
     val ink = faceInk(brand)
 
-    val picture = stage == Stage.REPLY && pictures.isNotEmpty()
+    val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
+    viewing = body != null
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().holdToTalk(onPressStart, onPressEnd, tap).semantics(mergeDescendants = false) {
+        Modifier.fillMaxSize().onSizeChanged { height = it.height }.holdToTalk(onPressStart, onPressEnd, tap).semantics(mergeDescendants = false) {
             contentDescription = "${contact.name}. Press and hold to talk"
             onClick("Play the last answer") { tap(); true }
             // screen readers can't hold: one long press starts, the next one sends
@@ -186,17 +209,15 @@ internal fun TalkPage(
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
-                        val body = st.last
                         Box(Modifier.fillMaxSize().padding(bottom = if (more || onPhone != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
-                            if (open && body != null) Reply(body, accent, d, follow = null)
-                            else Words(AnnotatedString(text), Color.White, d, follow = at?.coerceIn(0f, 1f))
+                            Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f))
                         }
                     }
                 }
             }
         }
         val showMore = more && !open
-        val actions = stage == Stage.REPLY && st.last != null && (showMore || onPhone != null) && !(playing != null && ownVoice)
+        val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null) && !(playing != null && ownVoice)
         if (actions) {
             ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone)
         } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
@@ -214,8 +235,8 @@ internal fun TalkPage(
                 }
             }
         }
-        AnimatedVisibility(picture, enter = fadeIn(tween(300)), exit = fadeOut(tween(260))) {
-            st.last?.let { PictureReply(pictures, it, accent, d) }
+        AnimatedVisibility(body != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(260))) {
+            st.last?.let { Viewer(viewer, pictures, it, accent, d, onPhone, onBack = if (open) ({ open = false }) else null) }
         }
     }
 }
