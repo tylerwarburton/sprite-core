@@ -201,6 +201,7 @@ class WatchActivity : ComponentActivity() {
         Log.i(SideButtons.TAG, "key ${event.keyCode} action ${event.action} flags ${event.flags} device ${event.deviceId} scan ${event.scanCode} -> $id")
         if (id == null || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0) return false
         val down = event.action == KeyEvent.ACTION_DOWN
+        if (id == KnownWatches.QUICK) buttons.quickIsKey = true
         // A press belongs to whoever got its start.
         if (down && event.repeatCount == 0) taken = if (asking || buttons.action(id) == ButtonActions.NORMAL) null else id
         if (taken != id) return false

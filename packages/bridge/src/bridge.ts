@@ -78,6 +78,7 @@ export class Bridge {
     if (o.filesDir) this.files = new FileBox(o.filesDir, { request: (id, part) => this.send("file.get", { id, part }) });
     this.claim = o.claim;
     if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
+    if (o.approvals) o.approvals.agents = () => this.adapters;
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
     if (o.approvals) o.approvals.onChange = (state) => void (o.crypto.secure && o.crypto.ready ? this.send("approvals.state", state) : Promise.resolve()).catch(() => {});
@@ -95,7 +96,11 @@ export class Bridge {
   /** Messages the agent sends without being asked. */
   private listen(a: Adapter) {
     const desk = this.o.approvals;
-    if (desk) a.askFirst = (r, signal) => desk.ask({ id: a.id, name: brandName(a) }, r, signal);
+    if (desk) {
+      a.askFirst = (r, signal) => desk.ask({ id: a.id, name: brandName(a) }, r, signal);
+      a.mode = () => desk.mode(a);
+      a.onModeRefused = (mode) => desk.refused(a, mode);
+    }
     for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
     a.onMessage = ({ thread, text }) => void this.send("msg.agent", this.reply(a, text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentConfig } from "./adapters/index.js";
+import type { AgentMode } from "./adapters/types.js";
 import type { Claim } from "./pair-proof.js";
 
 export interface PairState {
@@ -27,6 +28,8 @@ export interface BridgeConfig {
   defaultAgent?: string;
   /** AI accounts the person linked ("on") or told OpenComs not to use ("off") */
   accounts?: Record<string, "on" | "off">;
+  /** how much each agent may do by itself, as chosen on the paired phone. Left out: it asks */
+  modes?: Record<string, AgentMode>;
   /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
   openclawKey?: string;
 }

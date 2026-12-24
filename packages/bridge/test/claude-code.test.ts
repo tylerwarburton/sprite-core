@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SentenceStream } from "../src/emotion.js";
 import { ClaudeCodeAdapter } from "../src/index.js";
-import type { AgentTurn } from "../src/index.js";
+import type { AgentMode, AgentTurn } from "../src/index.js";
 
 // Stands in for the real `claude` binary and speaks its stream-json format.
 const FAKE = `#!/usr/bin/env node
@@ -18,6 +18,12 @@ const text = (t, extra) => ev({ type: "content_block_delta", delta: { type: "tex
 let n = 0;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
+  if (m.type === "control_request") {
+    const mode = m.request.mode;
+    fs.appendFileSync(__dirname + "/modes.txt", mode + "\\n");
+    const no = process.env.FAKE_NO_AUTO && mode === "auto";
+    return out({ type: "control_response", response: no ? { subtype: "error", request_id: m.request_id, error: "unknown mode" } : { subtype: "success", request_id: m.request_id, response: { mode } } });
+  }
   if (m.type === "control_response") return out({ type: "result", result: JSON.stringify(m.response) });
   const said = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content);
   if (said === "die unseen") process.exit(3);
@@ -26,7 +32,21 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
   if (said === "hang") return;
+  if (said === "started as") return out({ type: "result", result: process.argv[process.argv.indexOf("--permission-mode") + 1] });
   const want = (tool_name, input) => process.stdout.write(JSON.stringify({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name, input } }) + "\\n");
+  if (said === "unchecked") {
+    out({ type: "system", subtype: "permission_denied", decision_reason_code: "auto_mode_no_check_in_session" });
+    return out({ type: "result", result: "Couldn't." });
+  }
+  if (said.startsWith("blocked")) {
+    for (const id of said === "blocked twice" ? ["toolu_1", "toolu_2"] : ["toolu_1"]) {
+      out({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "git push" } }] } });
+      out({ type: "system", subtype: "permission_denied", tool_name: "Bash", tool_use_id: id, decision_reason_type: "classifier" });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "Blocked" }] } });
+    }
+    if (said === "blocked, then die") return setTimeout(() => process.exit(2), 200);
+    return out({ type: "result", result: "It was blocked." });
+  }
   if (said === "act") return want("Bash", { command: "touch b.txt", description: "Make a file" });
   if (said === "act, then die") return want("Bash", { command: "ls" }), setTimeout(() => process.exit(2), 200);
   if (said === "act, then drop it") return want("Bash", { command: "ls" }), setTimeout(() => (process.stdout.write(JSON.stringify({ type: "control_cancel_request", request_id: "r1" }) + "\\n"), out({ type: "result", result: "Moved on." })), 200);
@@ -60,7 +80,8 @@ function make(o: ConstructorParameters<typeof ClaudeCodeAdapter>[0] = {}) {
   const a = new ClaudeCodeAdapter({ bin, ...o });
   open.push(a);
   const starts = () => readFileSync(join(dir, "starts.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
-  return { a, starts };
+  const modes = () => { try { return readFileSync(join(dir, "modes.txt"), "utf8").trim().split("\n"); } catch { return []; } };
+  return { a, starts, modes };
 }
 const none = () => {};
 
@@ -289,5 +310,116 @@ describe("asking the person before claude acts", () => {
     const { a, starts } = make();
     await a.send(turn("hi"), none);
     expect(starts()[0]!.join(" ")).not.toContain("--permission");
+  });
+});
+
+describe("how much claude may do by itself", () => {
+  const withMode = (mode: AgentMode) => {
+    const m = make();
+    const now = { mode };
+    const refused: AgentMode[] = [];
+    m.a.askFirst = async () => "denied";
+    m.a.mode = () => now.mode;
+    m.a.onModeRefused = (x) => (refused.push(x), (now.mode = "ask"));
+    const choose = (x: AgentMode) => ((now.mode = x), m.a.modeChanged());
+    const started = (i: number) => m.starts()[i]![m.starts()[i]!.indexOf("--permission-mode") + 1];
+    return { ...m, choose, refused, started };
+  };
+
+  it("uses claude's own auto mode, set after the start", async () => {
+    const { a, modes, started } = withMode("auto");
+    await a.send(turn("hi"), none);
+    expect(started(0)).toBe("default");
+    expect(modes()).toEqual(["auto"]);
+  });
+
+  it("changes a running conversation at once", async () => {
+    const { a, modes, starts, choose } = withMode("ask");
+    await a.send(turn("hi"), none);
+    const slow = a.send(turn("long task"), none);
+    choose("auto");
+    choose("ask");
+    await slow;
+    expect(modes()).toEqual(["auto", "default"]);
+    expect(starts()).toHaveLength(1);
+  });
+
+  it("starts claude again for full auto, and again to leave it, in the same conversation", async () => {
+    const { a, modes, starts, choose, started } = withMode("ask");
+    await a.send(turn("hi"), none);
+    choose("full");
+    await a.send(turn("hi"), none);
+    choose("ask");
+    await a.send(turn("hi"), none);
+    expect([started(0), started(1), started(2)]).toEqual(["default", "bypassPermissions", "default"]);
+    expect(starts()[1]).toContain("--resume");
+    // Until the next message, the running one goes as far as it can: auto, and straight back to asking.
+    expect(modes()).toEqual(["auto", "default"]);
+  });
+
+  it("has the claude that waits ready in the new mode", async () => {
+    const { a, starts, choose } = withMode("ask");
+    a.warm("SYS");
+    choose("full");
+    // Both start at the same time, so the one that answers says which it is.
+    expect(await a.send(turn("started as"), none)).toBe("bypassPermissions");
+    expect(starts().length).toBeLessThanOrEqual(2);
+  });
+
+  it("goes back to asking when claude doesn't know auto, or can't check anything", async () => {
+    process.env.FAKE_NO_AUTO = "1";
+    try {
+      const { a, modes, refused } = withMode("auto");
+      await a.send(turn("hi"), none);
+      await a.send(turn("hi"), none);
+      expect(refused).toEqual(["auto"]);
+      expect(modes()).toEqual(["auto", "default"]);
+    } finally {
+      delete process.env.FAKE_NO_AUTO;
+    }
+    const { a, modes, refused } = withMode("auto");
+    await a.send(turn("unchecked"), none);
+    await a.send(turn("hi"), none);
+    expect(refused).toEqual(["auto"]);
+    expect(modes()).toEqual(["auto", "default"]);
+  });
+
+  describe("when its safety check stops something", () => {
+    const blocked = (answer: (s: AbortSignal) => Promise<"allowed" | "denied">) => {
+      const m = withMode("auto");
+      const seen: unknown[] = [];
+      const said: string[] = [];
+      m.a.askFirst = (r, s) => (seen.push(r), answer(s));
+      m.a.onMessage = (x) => said.push(x.text);
+      return { ...m, seen, said };
+    };
+
+    it("asks the person, and tells claude exactly what they allowed", async () => {
+      let yes!: () => void;
+      const { a, seen, said } = blocked(() => new Promise((r) => (yes = () => r("allowed"))));
+      // The reply doesn't wait for the person.
+      expect(await a.send(turn("blocked"), none)).toBe("It was blocked.");
+      expect(seen).toEqual([{ title: "Run a command", summary: "git push", text: "git push" }]);
+      expect(said).toEqual([]);
+      yes();
+      await expect.poll(() => said.length).toBe(1);
+      expect(said[0]).toContain('I allow it once, exactly as it is here and nothing else: {"tool":"Bash","input":{"command":"git push"}}\n');
+    });
+
+    it("says nothing after a no, and doesn't ask about the same thing again", async () => {
+      const { a, seen, said } = blocked(async () => "denied");
+      await a.send(turn("blocked twice"), none);
+      await a.send(turn("blocked"), none);
+      expect(await a.send(turn("hi"), none)).toContain("to hi");
+      expect(seen).toHaveLength(1);
+      expect(said).toEqual([]);
+    });
+
+    it("takes the question back when claude stops", async () => {
+      let signal!: AbortSignal;
+      const { a } = blocked((s) => ((signal = s), new Promise((r) => s.addEventListener("abort", () => r("denied")))));
+      await a.send(turn("blocked, then die"), none).catch(() => {});
+      expect(signal.aborted).toBe(true);
+    });
   });
 });

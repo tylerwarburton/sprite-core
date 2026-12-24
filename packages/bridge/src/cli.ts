@@ -334,7 +334,12 @@ async function start(cfg: BridgeConfig) {
     version: BRIDGE_VERSION,
     log,
   }) : undefined;
-  const approvals = new ApprovalDesk({ allowed: mayDecide, openclaw, log });
+  const approvals = new ApprovalDesk({
+    allowed: mayDecide,
+    openclaw,
+    modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
+    log,
+  });
   const bridge: Bridge = new Bridge({
     relayUrl,
     pair: pairing.pair,
@@ -412,6 +417,8 @@ function pairingHooks(cfg: BridgeConfig, p: PairState, onPaired: (name: string) 
         if (!c.pairing) return;
         c.pairing.deviceName = deviceName;
         c.pairing.verified = verified;
+        // What one phone allowed doesn't carry over to another.
+        if (devicePub !== c.pairing.devicePub) delete c.modes;
         if (devicePub) c.pairing.devicePub = devicePub;
         delete c.pairing.claim;
       });
