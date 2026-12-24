@@ -1,11 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
-import { parseApprovalsDo, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
+import { parseApprovalsDo, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
 
 /** Same limit as for OpenClaw's requests. */
 const MAX_TEXT = 20_000;
 /** The relay takes at most 256 KB, and encryption makes a message a third longer. */
 const MAX_BYTES = 150_000;
+const MAX_TOOL_BYTES = 60_000;
 const MAX_ITEMS = 8;
 const KEEP_CLOSED_MS = 10 * 60_000;
 
@@ -18,6 +19,8 @@ export interface ApprovalDeskOptions {
   waitMs?: number;
   /** what the person chose for each agent */
   modes?: { get: (agent: string) => AgentMode | undefined; set: (agent: string, mode: AgentMode) => void };
+  /** connected tools the person switched on, for agents that can't ask */
+  tools?: { get: (agent: string) => string[]; set: (agent: string, tools: string[]) => void };
   log?: (m: string) => void;
 }
 
@@ -33,6 +36,7 @@ export class ApprovalDesk {
   /** the agents in use now; set by the bridge */
   agents: () => Adapter[] = () => [];
   private items = new Map<string, Approval & { closedAt?: number; done: (a: ActionAnswer) => void }>();
+  private lookups = new Map<string, Pick<AgentTools, "state" | "blocked"> & { names: string[] }>();
   private log: (m: string) => void;
 
   constructor(private o: ApprovalDeskOptions) {
@@ -79,22 +83,65 @@ export class ApprovalDesk {
     a.modeChanged?.();
   }
 
+  /** Ask the agent's own app which connected tools it has. That starts its servers, so only when the phone asks. */
+  private async lookUp(a: Adapter) {
+    const before = this.lookups.get(a.id);
+    if (before?.state === "looking") return;
+    this.lookups.set(a.id, { names: before?.names ?? [], blocked: before?.blocked, state: "looking" });
+    const names = await a.listTools!().catch((e: Error) => void this.log(`${a.name}: couldn't list its connected tools: ${e.message}`));
+    this.lookups.set(a.id, { names: names ?? before?.names ?? [], state: names ? "ready" : "failed", blocked: await this.blocked(a) });
+    this.onChange(this.state());
+  }
+
+  private blocked = async (a: Adapter) => a.toolsBlocked?.().catch(() => "version" as const);
+
+  private async switchTool(a: Adapter, tool: string, on: boolean) {
+    const now = this.o.tools!.get(a.id);
+    const seen = this.lookups.get(a.id);
+    if (on && !seen?.names.includes(tool)) return this.log("ignored a tool that wasn't on the list");
+    if (now.includes(tool) === on) return;
+    this.o.tools!.set(a.id, on ? [...now, tool].sort() : now.filter((t) => t !== tool));
+    this.log(`${a.name}: the phone turned ${tool} ${on ? "on" : "off"}`);
+    const blocked = await this.blocked(a);
+    const latest = this.lookups.get(a.id);
+    this.lookups.set(a.id, { names: latest?.names ?? [], state: latest?.state ?? "idle", blocked });
+  }
+
+  private tools(): AgentTools[] {
+    if (!this.o.tools || !this.o.allowed()) return [];
+    let left = MAX_TOOL_BYTES;
+    return this.agents().filter((a) => a.listTools).map((a) => {
+      const { names = [], state = "idle", blocked } = this.lookups.get(a.id) ?? {};
+      const on = new Set(this.o.tools!.get(a.id));
+      // The ones that are on come first, so a list that's too long never hides one.
+      const all = [...on, ...names.filter((n) => !on.has(n))].map((name) => ({ name, on: on.has(name) }));
+      const tools = all.slice(0, 1000).filter((t) => (left -= Buffer.byteLength(JSON.stringify(t)) + 1) >= 0).sort((x, y) => (x.name < y.name ? -1 : 1));
+      return { agent: a.id, state, tools, ...(blocked ? { blocked } : {}) };
+    });
+  }
+
   state(): ApprovalsState {
     const claw = this.o.openclaw?.state();
     const own = !this.o.allowed() ? [] : [...this.items.values()]
       .filter((i) => !i.closedAt || Date.now() - i.closedAt < KEEP_CLOSED_MS)
       .map(({ closedAt: _, done: __, ...i }) => i);
     const all = [...own, ...(claw?.items ?? [])].sort((a, b) => Number(a.state !== "open") - Number(b.state !== "open") || a.expiresAt - b.expiresAt);
-    let left = MAX_BYTES;
+    const tools = this.tools();
+    let left = MAX_BYTES - (tools.length ? Buffer.byteLength(JSON.stringify(tools)) : 0);
     const items = all.slice(0, MAX_ITEMS).filter((i, n) => (left -= Buffer.byteLength(JSON.stringify(i))) >= 0 || n === 0);
     const modes = !this.o.modes || !this.o.allowed() ? [] : this.agents().filter((a) => a.offers).map((a) => ({ agent: a.id, mode: this.mode(a), offers: a.offers!() }));
-    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items, ...(modes.length ? { modes } : {}) };
+    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items, ...(modes.length ? { modes } : {}), ...(tools.length ? { tools } : {}) };
   }
 
   async do(body: unknown): Promise<ApprovalsState> {
     const d = parseApprovalsDo(body);
     const item = d?.action === "allow" || d?.action === "deny" ? this.items.get(d.id) : undefined;
-    if (d && (item || d.action === "mode")) {
+    if (d?.action === "tools" || d?.action === "tool") {
+      const a = this.agents().find((x) => x.id === d.agent && x.listTools);
+      if (d.session !== this.session || !this.o.allowed() || !this.o.tools || !a) this.log("ignored an approvals request that wasn't valid");
+      else if (d.action === "tools") void this.lookUp(a);
+      else await this.switchTool(a, d.tool, d.to === "on");
+    } else if (d && (item || d.action === "mode")) {
       if (d.session !== this.session || !this.o.allowed()) this.log("ignored an approvals request that wasn't valid");
       else if (d.action === "mode") this.choose(d.agent, d.mode);
       else if (!item || !("seen" in d)) return this.state();

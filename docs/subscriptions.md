@@ -93,7 +93,9 @@ Checked December 23, 2026.
 - Connected (MCP) tools: `grok -p` uses them without asking (seen with one that
   reads, so assume it of all). It loads servers from the Claude and Cursor
   settings and from the account. So OpenComs refuses all of them except the ones
-  the person allowed by exact name (`npx opencoms tools allow server__tool`).
+  the person allowed by exact name: on Grok's page in the phone app, or with
+  `npx opencoms tools allow server__tool`. The phone lists what `grok inspect` and
+  `grok mcp list-tools` name; servers from the account are in neither.
   `--permission-mode dontAsk` doesn't hold them back, and a refusal beats every
   `--allow` (tried with grok 2.0.25, December 24, 2026). From grok 2.1 on, nothing
   is opened until its patterns were checked. The person's own Grok sessions are

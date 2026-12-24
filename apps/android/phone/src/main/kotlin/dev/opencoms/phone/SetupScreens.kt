@@ -217,6 +217,8 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                 tuning = null
             }
             if (mode == "mode" && first != null) return ModeStep(hub, v, first.first, first.second, onBack = { mode = "sub" }, onDone = onDone)
+            val tools = if (one) agents.filter { it.vendor == v.id }.firstNotNullOfOrNull { a -> approvals?.tools?.firstOrNull { it.agent == a.id } } else null
+            if (mode == "tools" && tools != null) return ToolsScreen(hub, tools, v.name) { mode = "sub" }
             // Just linked: how much it may do by itself is the last step.
             val fresh = mode == "sub" && first != null
             Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
@@ -227,6 +229,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                     }
                     modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
                 }
+                if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
             }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
