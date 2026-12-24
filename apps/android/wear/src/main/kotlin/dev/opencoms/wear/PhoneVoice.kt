@@ -74,7 +74,7 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
         output.flush()
         channels.getInputStream(ch).await().use { input ->
             if (input.read() != VoiceWire.TTS_OK) error(input.readBytes().decodeToString().ifBlank { "the phone gave no reason" })
-            Log.i(TAG, "talking with the phone's voice after ${SystemClock.elapsedRealtime() - began} ms")
+            Log.i(TAG, "talking for $agent with the phone's voice after ${SystemClock.elapsedRealtime() - began} ms")
             val buf = ByteArray(4_800)
             while (true) {
                 val n = input.read(buf)

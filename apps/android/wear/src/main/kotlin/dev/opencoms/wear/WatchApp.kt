@@ -140,6 +140,14 @@ class WatchHub(private val context: Context) {
 
     val speaker = Speaker(context)
 
+    /** Body, contact id, append, how many segments came before. Tests listen in here. */
+    internal var say: (MsgAgentBody, String, Boolean, Int) -> Unit =
+        { body, agent, append, first -> speaker.speak(body, Cast.byId(agent), append, agent, first) }
+
+    internal val waiting = Waiting(scope, StayAwake(context, "answer", Waiting.WAIT_MS + 5_000)::set) {
+        phoneNode()?.let { send(Envelope.make(Types.PING, EmptyBody(), from = Senders.WATCH), it) }
+    }
+
     val updates = WatchUpdates(context, scope)
 
     /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */
@@ -215,6 +223,7 @@ class WatchHub(private val context: Context) {
         }
         val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
         setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true) }
+        waiting.asked(env.id)
         scope.launch {
             val node = phoneNode()
             if (node == null) {
@@ -229,12 +238,14 @@ class WatchHub(private val context: Context) {
             if (!send(env, node)) {
                 timeouts.remove(env.id)?.cancel()
                 localReply(agentId, clean, env.id, "Couldn't reach phone, demo reply")
+                return@launch
             }
         }
     }
 
     /** Demo answers itself on the watch; a real AI never gets a made-up reply, only an honest error. */
     private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
+        waiting.over(replyTo)
         if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo != true) {
             val why = if (note.startsWith("Phone didn't answer")) "Phone didn't answer. Open OpenComs on your phone and try again."
             else NO_PHONE
@@ -255,6 +266,7 @@ class WatchHub(private val context: Context) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 s.about?.let { timeouts.remove(it)?.cancel() }
+                if (s.state == StatusStates.ERROR) waiting.over(s.about)
                 if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
@@ -280,12 +292,12 @@ class WatchHub(private val context: Context) {
                 val upd = parts.onPart(part) ?: return
                 setState(agent) { it.copy(last = Emotions.reply(upd.shown).bySentence(), status = null, thinking = false, mood = part.emotion) }
                 if (part.seq == 0) buzz()
-                if (foreground) {
+                if (foreground || waiting.isFor(part.replyTo)) {
                     if (part.seq == 0) _replies.tryEmit(agent)
                     var first = upd.before
                     upd.speak.forEach { sp ->
                         val piece = Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking").bySentence()
-                        speaker.speak(piece, Cast.byId(agent), append = sp.seq > 0, agent = agent, first = first)
+                        say(piece, agent, sp.seq > 0, first)
                         first += piece.segments.size
                     }
                 }
@@ -295,6 +307,7 @@ class WatchHub(private val context: Context) {
                 val body = env.bodyAs<MsgAgentBody>().short()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
                 deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
+                waiting.over(body.replyTo)
                 body.urgent?.let { ring(agent, it) }
             }
             Types.AGENTS_LIST_RESULT -> {
@@ -331,19 +344,20 @@ class WatchHub(private val context: Context) {
         val streamed = tail != null && tail != body.spoken
         setState(agent) { it.copy(last = body, status = note, thinking = false, mood = null) }
         if (!streamed) buzz()
-        if (foreground) {
+        val waited = waiting.isFor(body.replyTo)
+        Log.i(TAG, "answer from $agent, screen ${if (foreground) "on" else "off"}, ${if (waited) "waited for" else "not waited for"}")
+        if (foreground || waited) {
             if (!streamed) _replies.tryEmit(agent)
             when {
                 body.spoken.isBlank() -> {}
-                !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
+                !streamed -> say(body, agent, false, 0)
                 tail!!.isNotEmpty() -> {
                     val rest = Emotions.reply(tail).bySentence()
-                    speaker.speak(rest, Cast.byId(agent), append = true, agent = agent, first = (body.segments.size - rest.segments.size).coerceAtLeast(0))
+                    say(rest, agent, true, (body.segments.size - rest.segments.size).coerceAtLeast(0))
                 }
             }
-        } else {
-            notify(agent, body)
         }
+        if (!foreground) notify(agent, body)
     }
 
     private val parts = dev.opencoms.protocol.PartTracker(short = true)

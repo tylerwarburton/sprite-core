@@ -416,9 +416,17 @@ fun WatchScreen(
         if (ask == null) focus.requestFocus()
     }
     LaunchedEffect(turns, contacts) { turns.collect { goTo(pager.targetPage + it) } }
-    // Nothing touches the screen while a side button is talking.
-    DisposableEffect(listening && byButton) {
-        view.keepScreenOn = listening && byButton
+    // Nothing touches the screen while a side button is talking, or while you wait for an answer and hear it.
+    val thinking = shown != null && states[shown.id]?.thinking == true
+    var patient by remember { mutableStateOf(false) }
+    LaunchedEffect(thinking) {
+        patient = thinking
+        if (thinking) delay(SCREEN_WAIT_MS)
+        patient = false
+    }
+    val stayOn = (listening && byButton) || patient || playing != null
+    DisposableEffect(stayOn) {
+        view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
     }
 
@@ -556,6 +564,9 @@ fun WatchScreen(
     }
 }
 
+/** A slower answer still comes, with the screen off ([Waiting]). */
+private const val SCREEN_WAIT_MS = 60_000L
+
 private const val ROTARY_STEP = 48f
 
 /** Dragging this much of the screen's height goes from silent to loudest. */
@@ -573,8 +584,8 @@ private fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpda
     val view = LocalView.current
     // A watch that goes to sleep would stop the download.
     DisposableEffect(busy) {
-        view.keepScreenOn = busy
-        onDispose { view.keepScreenOn = false }
+        if (busy) view.keepScreenOn = true
+        onDispose { if (busy) view.keepScreenOn = false }
     }
     val (label, color) = when (phone) {
         PhoneLink.CONNECTED -> "Phone connected" to Color(0xFF68D391)

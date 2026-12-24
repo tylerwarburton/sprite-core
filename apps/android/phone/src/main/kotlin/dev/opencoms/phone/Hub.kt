@@ -472,6 +472,8 @@ class Hub(private val context: Context) {
             }
             Types.APPROVALS_DO -> approvals.fromWatch(env.bodyAs())
             Types.PING -> scope.launch {
+                // The watch waits for an answer, and this app may have slept since the question.
+                relay.nudge()
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
             Types.URGENT_STOP -> urgent.stop(tellWatch = false)

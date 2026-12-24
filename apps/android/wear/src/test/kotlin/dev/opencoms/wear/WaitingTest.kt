@@ -1,0 +1,88 @@
+package dev.opencoms.wear
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.StatusStates
+import dev.opencoms.protocol.Types
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WaitingTest {
+    private var awake = false
+    private var nudges = 0
+    private fun TestScope.waiting() = Waiting(backgroundScope, { awake = it }, { nudges++ })
+    private fun TestScope.after(ms: Long) { advanceTimeBy(ms); runCurrent() }
+
+    @Test fun `stays awake and nudges the phone until the answer comes`() = runTest {
+        val w = waiting()
+        w.asked("q1")
+        after(34_000)
+        assertTrue(awake)
+        assertEquals(4, nudges)
+        assertTrue(w.isFor("q1"))
+        w.over("q1")
+        assertFalse(awake)
+        after(60_000)
+        assertEquals(4, nudges)
+        assertFalse(w.isFor("q1"))
+    }
+
+    @Test fun `sleeps only when every question is answered`() = runTest {
+        val w = waiting()
+        w.asked("q1"); w.asked("q2")
+        w.over("q1"); w.over("q1"); w.over(null)
+        assertTrue(awake)
+        w.over("q2")
+        assertFalse(awake)
+    }
+
+    @Test fun `gives up in the end`() = runTest {
+        val w = waiting()
+        w.asked("q1")
+        after(Waiting.WAIT_MS)
+        assertFalse(awake)
+        assertFalse(w.isFor("q1"))
+    }
+
+    private val spoken = mutableListOf<String>()
+    private val hub = WatchHub(ApplicationProvider.getApplicationContext<Application>()).also { h -> h.say = { body, _, _, _ -> spoken += body.spoken } }
+    private fun answer(replyTo: String?) =
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("It rains.", replyTo = replyTo), from = Senders.PHONE, agent = "pc:chatgpt"))
+
+    @Test fun `a slow answer is spoken although the screen went off`() {
+        hub.foreground = false
+        hub.waiting.asked("q1")
+        answer("q1")
+        assertEquals(listOf("It rains."), spoken)
+        // Once. The same id again is nothing anyone waits for.
+        answer("q1")
+        assertEquals(1, spoken.size)
+    }
+
+    @Test fun `with the screen off nothing else is spoken`() {
+        hub.foreground = false
+        answer(null)
+        answer("asked on the phone")
+        hub.waiting.asked("q1")
+        hub.onEnvelope(Envelope.make(Types.STATUS, StatusBody(StatusStates.ERROR, ref = "q1"), from = Senders.PHONE, agent = "pc:chatgpt"))
+        answer("q1")
+        assertEquals(emptyList<String>(), spoken)
+    }
+}
