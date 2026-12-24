@@ -289,6 +289,11 @@ class ScreenshotTest {
         rule.onNodeWithText("It isn't near this phone.", substring = true).assertExists()
         watches(watch(WatchLink.SILENT)); settle(); shot("35-watch-silent")
         rule.onNodeWithText("Galaxy Watch7 isn't answering").assertExists()
+        watches(watch(WatchLink.LOST)); settle(); shot("36-watch-lost")
+        rule.onNodeWithText("Reconnect").assertExists()
+        watches(watch(), watch(WatchLink.LOST, name = "Galaxy Watch8 Classic")); settle(); shot("37-one-watch-lost")
+        rule.onNodeWithText("Galaxy Watch7 connected").assertExists()
+        rule.onNodeWithText("Reconnect").assertExists()
         watches(); settle()
         rule.onNodeWithText("Connect your watch").assertExists()
     }

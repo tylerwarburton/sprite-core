@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -104,6 +105,8 @@ class Hub(private val context: Context) {
     val watches = Watches(
         scope, ::lookForWatches,
         ask = { sendToNode(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), it) },
+        known = prefs.getString(KEY_WATCHES, null)?.let { runCatching { Protocol.json.decodeFromString(ListSerializer(KnownWatch.serializer()), it) }.getOrNull() }.orEmpty(),
+        keep = { prefs.edit().putString(KEY_WATCHES, Protocol.json.encodeToString(ListSerializer(KnownWatch.serializer()), it)).apply() },
     )
 
     /** What the buttons on the side of each watch do. */
@@ -612,6 +615,7 @@ class Hub(private val context: Context) {
         const val DEMO = "demo"
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
+        private const val KEY_WATCHES = "known_watches"
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"
     }

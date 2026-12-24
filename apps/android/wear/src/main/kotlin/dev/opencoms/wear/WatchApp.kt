@@ -110,6 +110,7 @@ class WatchHub(private val context: Context) {
     internal val finder = PhoneFinder(
         scope, listed = ::listedPhone, nearby = { Wearable.getNodeClient(context).connectedNodes.await().filter { it.isNearby }.map { it.id } },
         ask = { send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), it) },
+        wifi = WifiHold(context)::set,
     )
     val phone: StateFlow<PhoneLink> = finder.link
 
@@ -435,10 +436,10 @@ class WatchHub(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
-    private suspend fun listedPhone(): String? = try {
+    private suspend fun listedPhone(): PhoneFinder.Listed? = try {
         val nodes = Wearable.getCapabilityClient(context)
             .getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-        (nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull())?.id
+        (nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull())?.let { PhoneFinder.Listed(it.id, it.isNearby) }
     } catch (e: Exception) {
         Log.w(TAG, "capability lookup failed", e)
         null

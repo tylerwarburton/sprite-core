@@ -20,6 +20,10 @@
         <package android:name="com.google.android.apps.bard" />
         <package android:name="ai.x.grok" />
         <package android:name="com.github.android" />
+        <!-- The watch's own app, which reconnects it (WATCH_APPS). -->
+        <package android:name="com.samsung.android.app.watchmanager" />
+        <package android:name="com.google.android.apps.wear.companion" />
+        <package android:name="com.google.android.wearable.app" />
     </queries>
 
     <application

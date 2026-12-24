@@ -38,6 +38,7 @@ class UpdatesTest {
         assertEquals(PartState.GOOD, s(WatchVersion.Is(AboutBody("0.1.120", 120))))
         assertEquals(PartState.PROBLEM, s(WatchVersion.Is(AboutBody("0.1.121", 121))))
         assertEquals(PartState.UNKNOWN, s(WatchVersion.Asking, WatchLink.NO_APP))
+        assertEquals("Not connected", watchStatus(Watch("w", "Watch", WatchLink.LOST, WatchVersion.NoAnswer), "0.1.120", 120).detail)
         // Silence doesn't make it an old version.
         assertEquals(PartState.UNKNOWN, s(WatchVersion.NoAnswer, WatchLink.SILENT))
     }
