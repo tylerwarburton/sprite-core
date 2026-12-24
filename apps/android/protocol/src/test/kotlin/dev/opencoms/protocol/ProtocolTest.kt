@@ -35,9 +35,14 @@ class ProtocolTest {
                 }
                 Types.APPROVALS_DO -> assertEquals("a_1", env.bodyAs<ApprovalsDoBody>().session)
                 Types.APPROVALS_STATE -> {
-                    val a = env.bodyAs<ApprovalsStateBody>().open.single()
-                    assertEquals(listOf("sam@example.com"), a.to)
-                    assertTrue(a.canAllow)
+                    val s = env.bodyAs<ApprovalsStateBody>()
+                    if (s.modes.isEmpty()) {
+                        val a = s.open.single()
+                        assertEquals(listOf("sam@example.com"), a.to)
+                        assertTrue(a.canAllow)
+                    } else {
+                        assertEquals(listOf(AgentModeInfo("claude-code", AgentModes.ASK, listOf(AgentModes.ASK, AgentModes.AUTO, AgentModes.FULL))), s.modes)
+                    }
                 }
                 Types.ABOUT -> assertEquals(AboutBody("0.1.120", 120), env.bodyAs())
                 Types.UNSUPPORTED -> assertEquals("setup.get", env.bodyAs<UnsupportedBody>().type)

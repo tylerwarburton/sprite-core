@@ -39,6 +39,9 @@
         "relay"
       ]
     },
+    "wake": {
+      "const": true
+    },
     "type": {
       "enum": [
         "agents.list",
@@ -1390,7 +1393,8 @@
             "on",
             "off",
             "allow",
-            "deny"
+            "deny",
+            "mode"
           ]
         },
         "id": {
@@ -1402,6 +1406,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "enum": [
+            "ask",
+            "auto",
+            "full"
+          ]
         }
       },
       "allOf": [
@@ -1426,6 +1442,27 @@
             "properties": {
               "id": false,
               "seen": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "mode"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "agent",
+              "mode"
+            ]
+          },
+          "else": {
+            "properties": {
+              "agent": false,
+              "mode": false
             }
           }
         }
@@ -1531,6 +1568,41 @@
                   "expired",
                   "cancelled"
                 ]
+              }
+            }
+          }
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "agent",
+              "mode",
+              "offers"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "mode": {
+                "enum": [
+                  "ask",
+                  "auto",
+                  "full"
+                ]
+              },
+              "offers": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "ask",
+                    "auto",
+                    "full"
+                  ]
+                }
               }
             }
           }

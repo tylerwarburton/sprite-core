@@ -312,14 +312,24 @@ export interface SetupStateBody {
   update?: SetupUpdate;
 }
 
-/** Turn deciding from the phone on or off, or answer one request. */
+/**
+ * How much an agent may do on the computer by itself. ask: the person decides each time.
+ * auto: the agent's own safety check decides. full: nothing is checked.
+ */
+export const AGENT_MODES = ["ask", "auto", "full"] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
+/** Turn deciding from the phone on or off, answer one request, or choose an agent's mode. */
 export interface ApprovalsDoBody {
   /** `session` from the latest approvals.state; the bridge refuses any other */
   session: string;
-  action: "on" | "off" | "allow" | "deny";
+  action: "on" | "off" | "allow" | "deny" | "mode";
   /** allow and deny: which request, and its `seen` exactly as shown */
   id?: string;
   seen?: string;
+  /** mode: which agent, and what it may do from now on */
+  agent?: string;
+  mode?: AgentMode;
 }
 
 /** Something an agent wants to do that needs the person's OK. */
@@ -355,6 +365,8 @@ export interface ApprovalsStateBody {
   /** the pending request to join, while waiting */
   request?: string;
   items: Approval[];
+  /** agents whose mode the person can choose, and which ones each offers. Absent: none */
+  modes?: { agent: string; mode: AgentMode; offers: AgentMode[] }[];
 }
 
 /**
@@ -479,6 +491,8 @@ export interface Envelope<T extends MessageType = MessageType> {
   type: T;
   agent?: string;
   thread?: string;
+  /** the person should be told now: the relay wakes a phone that isn't listening. Not encrypted. */
+  wake?: true;
   body: BodyByType[T];
 }
 

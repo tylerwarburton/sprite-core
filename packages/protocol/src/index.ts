@@ -35,6 +35,7 @@ export interface EnvelopeOpts {
   from: Sender;
   agent?: string;
   thread?: string;
+  wake?: true;
   id?: string;
   ts?: number;
 }
@@ -55,6 +56,7 @@ export function makeEnvelope<T extends MessageType>(
   };
   if (opts.agent !== undefined) env.agent = opts.agent;
   if (opts.thread !== undefined) env.thread = opts.thread;
+  if (opts.wake) env.wake = true;
   return env;
 }
 

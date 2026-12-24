@@ -239,11 +239,26 @@ object ApprovalActions {
     const val OFF = "off"
     const val ALLOW = "allow"
     const val DENY = "deny"
+    const val MODE = "mode"
 }
 
-/** Turn deciding from the phone on or off, or answer one request. [seen] stands for exactly what was shown. */
+/** How much an agent may do on the computer by itself. */
+object AgentModes {
+    const val ASK = "ask"
+    const val AUTO = "auto"
+    const val FULL = "full"
+}
+
+/** Turn deciding from the phone on or off, answer one request, or choose an agent's mode. [seen] stands for exactly what was shown. */
 @Serializable
-data class ApprovalsDoBody(val session: String, val action: String, val id: String? = null, val seen: String? = null)
+data class ApprovalsDoBody(
+    val session: String,
+    val action: String,
+    val id: String? = null,
+    val seen: String? = null,
+    val agent: String? = null,
+    val mode: String? = null,
+)
 
 /** Something an agent wants to do that needs the person's OK. */
 @Serializable
@@ -269,6 +284,10 @@ data class Approval(
     val isOpen: Boolean get() = state == "open"
 }
 
+/** An agent whose mode the person can choose, and which ones it offers. */
+@Serializable
+data class AgentModeInfo(val agent: String, val mode: String, val offers: List<String> = emptyList())
+
 @Serializable
 data class ApprovalsStateBody(
     val session: String,
@@ -276,6 +295,7 @@ data class ApprovalsStateBody(
     val access: String,
     val request: String? = null,
     val items: List<Approval> = emptyList(),
+    val modes: List<AgentModeInfo> = emptyList(),
 ) {
     val open: List<Approval> get() = items.filter { it.isOpen }
 }
