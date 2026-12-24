@@ -57,7 +57,8 @@ object KnownWatches {
 
     /** The button a key press came from, or null when it isn't one of [all]. */
     fun idOf(keyCode: Int, all: List<WatchButton>): String? = when (keyCode) {
-        KeyEvent.KEYCODE_STEM_1 -> "stem1"
+        // The Watch 8 Classic's Quick button is wired as this key. Whether Samsung passes it on isn't known.
+        KeyEvent.KEYCODE_STEM_1 -> if (all.any { it.id == QUICK }) QUICK else "stem1"
         KeyEvent.KEYCODE_STEM_2 -> "stem2"
         KeyEvent.KEYCODE_STEM_3 -> "stem3"
         // Galaxy watches report the bottom button as either one.
@@ -81,6 +82,9 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
 
     /** Set while the app is on screen: gets a Quick button's id, then true when it goes down or false when it's let go. */
     @Volatile var onQuick: ((Boolean) -> Unit)? = null
+
+    /** The Quick button came in as a key, so its event through [QuickButtonService] is the same press again. */
+    @Volatile var quickIsKey = false
 
     fun action(id: String): String = all.firstOrNull { it.id == id }?.let(choices::of) ?: ButtonActions.NORMAL
 
@@ -281,7 +285,7 @@ class QuickButtonService : Service() {
         val buttons = WatchApp.instance.buttons
         val press = buttons.onQuick
         // Not on screen, so it wasn't given back when the app stopped, e.g. after a crash.
-        if (press == null) buttons.giveQuickBack() else presses.event(kind)
+        if (press == null) buttons.giveQuickBack() else if (!buttons.quickIsKey) presses.event(kind)
         stopSelf(startId)
         return START_NOT_STICKY
     }
