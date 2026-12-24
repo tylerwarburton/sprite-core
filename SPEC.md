@@ -70,6 +70,7 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
   "type": "msg.user",        // see below
   "agent": "claude",         // character/agent id, when relevant
   "thread": "t_...",         // conversation id, optional
+  "wake": true,              // optional: the person should be told now, see Rules
   "body": { }                // encrypted in transit
 }
 ```
@@ -91,8 +92,8 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 | `voice.get` | phone → bridge | `{listen?, speak?, voices?}`: how many speech passes, and whether to send the voice list |
 | `voice.state` | bridge → phone | `{ref, available, listen?: string[], speak?: string[], expiresIn?, voices?: [{id, name}], note?}` |
 | `approvals.get` | phone → bridge | `{}` → returns `approvals.state` |
-| `approvals.do` | phone → bridge, watch → phone | `{session, action: "on"|"off"|"allow"|"deny", id?, seen?}` |
-| `approvals.state` | bridge → phone → watch | `{session, access: "unavailable"|"off"|"connecting"|"waiting"|"on", request?, items: [{id, seen, agent?, agentName, title, summary, to?, toCount?, text?, expiresAt, canAllow, state}]}`. Sent as an answer and whenever something changes. |
+| `approvals.do` | phone → bridge, watch → phone | `{session, action: "on"|"off"|"allow"|"deny"|"mode", id?, seen?, agent?, mode?}` |
+| `approvals.state` | bridge → phone → watch | `{session, access: "unavailable"|"off"|"connecting"|"waiting"|"on", request?, items: [{id, seen, agent?, agentName, title, summary, to?, toCount?, text?, expiresAt, canAllow, state}], modes?: [{agent, mode, offers}]}`. Sent as an answer and whenever something changes. |
 | `file.get` | receiver → whoever offered the file | `{id, part}` |
 | `file.part` | back | `{id, part, parts, b64}` or `{id, part, error}` |
 | `about` | phone ↔ watch | `{version, build?}`. The phone sends its own, the watch answers with its own. |
@@ -101,6 +102,7 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 
 Rules
 - Every `msg.user` gets a `status: received` within 1 s or the device shows "agent offline" and keeps it queued.
+- `wake: true` asks the relay to wake a phone that isn't listening. The bridge sets it only on something the person should see now (a finished answer, a question, a new request for their OK), because Google slows down an app whose urgent pushes show nothing. The push itself says only that there is mail. `wake` isn't encrypted or authenticated, so it must never decide anything but whether to push. The relay also wakes for `msg.agent` and `ask` without it, for older bridges.
 - `msg.agent.part` is optional and only makes a reply feel faster. `seq` counts 0, 1, 2... per `replyTo`, and `text` is whole sentences without markers. The complete `msg.agent` always follows and replaces the parts, so a device may ignore parts, must drop any that arrive after the final, and does not speak again what it already spoke. No push notification is sent for parts.
 - The watch never asks for files. After a `msg.agent` with pictures the phone sends it a small JPEG of each (450 px, 60 KB at most, one message holds about 100 KB) as `file.part` with `part: 0, parts: 1`, and the watch opens every other kind of file on the phone.
 - `setup.*` lets the phone run setup on the paired computer. The request names an action and a vendor from fixed lists and nothing else: the bridge maps them to commands it ships with, and must never run text that arrived in a message.
@@ -108,7 +110,8 @@ Rules
 - `link` never installs software on its own. If the vendor's CLI is missing, the job stops at `confirm_install` with the exact command, and continues only on a second `link` with `install: true`. Only one job runs at a time.
 - `unlink` makes OpenComs stop using that account. It deletes sign-ins OpenComs made itself (ChatGPT) and leaves the person's own CLI sign-ins alone.
 - `update` asks the bridge to update itself now. It carries no version, address or command: the bridge finds the newest release and verifies it itself. The same checks as for `link` apply, and it waits for a running job. The bridge sends `setup.state` with `update.state: "updating"` before it restarts. A bridge that can't update itself leaves `update` out, and the phone then offers none.
-- `approvals.*` lets the person allow or deny what an agent wants to do. For OpenClaw it's off until they turn it on, and OpenClaw must accept the computer as well. Claude on the computer always asks this way; `access` is only about OpenClaw, so requests can be there while it's `off` or `unavailable`. The same checks as for `setup.do` apply; the watch answers through the phone.
+- `approvals.*` lets the person allow or deny what an agent wants to do. For OpenClaw it's off until they turn it on, and OpenClaw must accept the computer as well. Claude on the computer asks this way too, as its `mode` says; `access` is only about OpenClaw, so requests can be there while it's `off` or `unavailable`. The same checks as for `setup.do` apply; the watch answers through the phone.
+- `mode` is how much an agent may do on the computer by itself: `ask` (the default) asks the person each time, `auto` leaves it to the agent's own safety check, and `full` checks nothing. The computer keeps it and applies it to everything asked from phone or watch. Only the phone can change it, with the same checks as for `setup.do`, and the phone says what `full` means before it sends it. `offers` lists what this agent and computer can do; without a proven pairing `modes` is left out. A bridge that can't apply the chosen mode falls back to `ask`, never to a freer one.
 - An answer names the request and repeats its `seen`, which stands for exactly what was shown. The bridge refuses it if the request changed, was answered, or ran out. A request whose text or recipients can't all be shown has `canAllow: false`. No answer means no. The device shows who it goes to and the full `text` before Allow can be pressed, and when `canAllow` is false offers only Deny.
 - Versions that don't match must be visible, never silent. A message type a device or bridge doesn't know gets one `unsupported` back (none for `unsupported` itself). A watch that doesn't answer `about` is too old, and so is a bridge that answers other messages but not `setup.get`.
 - A newer version may add message types and optional fields, and must keep understanding everything older ones send.
