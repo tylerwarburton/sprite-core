@@ -7,8 +7,8 @@ import dev.opencoms.protocol.MockAgent
 data class Turn(val fromUser: Boolean, val text: String)
 
 /**
- * Where a character's messages go. Today: the offline mock, or OpenRouter
- * straight from the phone. The relay/bridge backend (W1/W2) slots in here.
+ * An AI the phone answers for by itself: the offline demo, or a service reached
+ * with the person's own key. Agents on the computer go through the relay instead (Hub.kt).
  */
 interface AgentBackend {
     /** short label shown in the UI, e.g. "demo", "OpenRouter" */

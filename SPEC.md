@@ -45,12 +45,11 @@ A pager / walkie-talkie for your AI agents, on your watch.
 
 | Component | Path | Tech | Job |
 |---|---|---|---|
-| protocol | `packages/protocol` | TypeScript + JSON Schema (Kotlin types generated) | The envelope and message types below. Single source of truth. |
+| protocol | `packages/protocol` | TypeScript + JSON Schema (`apps/android/protocol` is the Kotlin copy, kept in step by hand and tested with the same fixtures) | The envelope and message types below. Single source of truth. |
 | relay | `packages/relay` | TypeScript (Node, deployable to Fly/Cloudflare; self-hostable via Docker) | Mailbox per paired user, end-to-end encrypted envelopes, FCM push, remote MCP endpoint. Never sees plaintext or provider credentials. |
 | bridge | `packages/bridge` | TypeScript, published as `npx opencoms` | Runs next to your agents. Connects out to the relay (no open ports). Adapters per agent. Local MCP server. Pairing QR. |
 | android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the package name `dev.opencoms` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
-| characters | `characters/` | JSON + PNG sprite sheets | Starter cast and the character format (§5). |
-| e2e | `tests/e2e` | TypeScript | Fake agent + fake device driving the real relay and bridge. |
+| characters | `characters/` | JSON + PNG sprite sheets | One badge per supported agent and the character format (§5). |
 
 ### Why this shape
 - The phone can't hold a background connection reliably, and a sleeping watch can only be woken by push, so a small always-on **relay** is required. It is dumb on purpose: encrypted mailbox + push.
@@ -161,17 +160,17 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
 
 ```jsonc
 {
-  "id": "spark", "name": "Spark", "version": 1,
-  "fronts": "openai",                      // default agent kind
-  "bio": "Quick, upbeat, loves a plan.",
+  "id": "claude", "name": "Claude", "version": 2,
+  "fronts": "claude",                      // default agent kind
+  "bio": "Anthropic's Claude.",
   "behavior": "Reply in 1-3 short sentences for the watch... Use <<<happy>>> when ...",
-  "voice": { "engine": "android-tts", "voiceId": "en-us-x-sfg", "rate": 1.05, "pitch": 1.1,
+  "voice": { "engine": "android-tts", "voiceId": "en-gb-x-gba-local", "rate": 0.97, "pitch": 1.0,
              "cloud": { "engine": "elevenlabs|cartesia|openai", "voiceId": "..." } },
   "emotions": ["idle","listening","thinking","talking","happy","sad","surprised","focused"],
-  "sprites": { "sheet": "sprites.png", "frame": [64,64], "fps": 8,
+  "sprites": { "sheet": "sprites.png", "frame": [128,128], "fps": 8,
                "states": { "idle": {"row":0,"frames":6}, "thinking": {"row":1,"frames":4} } },
   "headshot": "headshot.png",
-  "accent": "#4FD1C5"
+  "accent": "#D97757"
 }
 ```
 

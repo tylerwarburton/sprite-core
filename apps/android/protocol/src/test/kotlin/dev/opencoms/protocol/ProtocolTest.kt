@@ -109,31 +109,18 @@ class ProtocolTest {
     }
 
     @Test
-    fun mockAgentRepliesWithMarkersForEveryCharacter() {
-        for (c in Cast.all) {
-            val raw = MockAgent.reply(c, "what time is it", LocalTime.of(9, 5))
-            assertTrue("9:05" in raw, raw)
-            val body = Emotions.reply(raw)
-            assertTrue(body.segments.isNotEmpty())
-            assertTrue("<<<" !in body.text)
-        }
+    fun demoRepliesUseKnownEmotions() {
+        val raw = MockAgent.reply(Cast.default, "what time is it", LocalTime.of(9, 5))
+        assertTrue("9:05" in raw, raw)
+        val body = Emotions.reply(raw)
+        assertTrue(body.segments.isNotEmpty())
+        assertTrue("<<<" !in body.text)
+        assertTrue(Emotions.parse(MockAgent.DEMO_GREETING).all { it.emotion in CORE_EMOTIONS })
         assertTrue(MockAgent.reply(Cast.default, "build me a rocket").contains("rocket"))
     }
 
     @Test
-    fun installsCastFromCharactersDir() {
-        val dir = File(System.getProperty("characters.dir") ?: "../../../characters")
-        Cast.install { path -> File(dir, path).takeIf { it.isFile }?.readText() }
-        val ids = Cast.all.map { it.id }
-        for (id in listOf("claude", "chatgpt", "gemini", "grok", "openrouter", "openclaw", "agent")) assertTrue(id in ids, id)
-        assertEquals("agent", Cast.default.id)
-        assertEquals("claude", Cast.forKind("claude-code").id)
-        assertEquals(0xFFD97757L, Cast.byId("claude").accent)
-    }
-
-    @Test
-    fun castIdsUniqueAndGreetingsParse() {
-        assertEquals(Cast.all.size, Cast.all.map { it.id }.toSet().size)
-        for (c in Cast.all) assertTrue(Emotions.parse(c.greeting).all { it.emotion in CORE_EMOTIONS }, c.id)
+    fun everyAiIsSpokenAsTheNeutralCharacter() {
+        for (id in listOf("claude", "pc:codex", null)) assertEquals("agent", Cast.byId(id).id)
     }
 }

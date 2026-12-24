@@ -131,14 +131,14 @@ describe("CLI adapters (fake runner)", () => {
 });
 
 describe("character assignment", () => {
-  it("maps adapters to the starter cast by fronts, with aliases and a default", async () => {
+  it("maps adapters to characters by fronts, with aliases and a default", async () => {
     const { assignCharacters, FakeAdapter } = await import("../src/index.js");
     const adapters = [openRouter({ apiKey: "k" }), new ClaudeCodeAdapter(), new CodexAdapter(), grok({ apiKey: "k" }), openClaw(), new FakeAdapter("echo")];
     const chars = new Map(
-      [["atlas", "openrouter"], ["sage", "claude"], ["spark", "openai"], ["jinx", "grok"], ["pinch", "openclaw"], ["pip", "any"]].map(([id, fronts]) => [id!, { id: id!, name: id!, fronts }]),
+      [["c-router", "openrouter"], ["c-claude", "claude"], ["c-openai", "openai"], ["c-grok", "grok"], ["c-claw", "openclaw"], ["c-any", "any"]].map(([id, fronts]) => [id!, { id: id!, name: id!, fronts }]),
     );
     assignCharacters(adapters, chars);
-    expect(adapters.map((a) => a.characterId)).toEqual(["atlas", "sage", "spark", "jinx", "pinch", "pip"]);
+    expect(adapters.map((a) => a.characterId)).toEqual(["c-router", "c-claude", "c-openai", "c-grok", "c-claw", "c-any"]);
   });
 });
 
