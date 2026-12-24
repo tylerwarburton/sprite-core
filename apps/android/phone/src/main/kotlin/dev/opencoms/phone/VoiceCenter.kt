@@ -1,6 +1,8 @@
 package dev.opencoms.phone
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -14,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +29,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 
 /** What the user chose on the Voice screen. Keys are stored with it, wrapped by [Secrets]. */
 @Serializable
@@ -247,22 +252,62 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     private var sample: Job? = null
     private val samplePlayer by lazy { PcmPlayer() }
 
+    /** A sample that was asked for. Until [sounding], the voice is still being made. */
+    data class Sample(val voice: String, val sounding: Boolean = false, val muted: Boolean = false, val problem: String? = null)
+
+    private val _sampling = MutableStateFlow<Sample?>(null)
+    val sampling: StateFlow<Sample?> = _sampling.asStateFlow()
+
     /** Plays one voice, whoever uses it. */
+    @Synchronized
     fun play(service: SpeechService, voice: String) {
+        // A second tap while it's getting ready must not start it all over.
+        if (sample?.isActive == true && _sampling.value?.voice == voice && _sampling.value?.sounding == false) return
+        val before = sample
         stopPlaying()
+        val mine = Sample(voice, muted = volume() == 0)
+        _sampling.value = mine
         sample = scope.launch {
+            before?.join()
             try {
-                say(service, voice, "Hi, this is how I sound. Your meeting moved to three, and Alex asked you to bring the new drawings.") { samplePlayer.write(it) }
+                // The next sentence is made while this one plays.
+                val made = Channel<ByteArray>(Channel.UNLIMITED)
+                coroutineScope {
+                    launch {
+                        try { say(service, voice, SAMPLE) { made.trySend(it) } } finally { made.close() }
+                    }
+                    for (pcm in made) {
+                        _sampling.compareAndSet(mine, mine.copy(sounding = true))
+                        samplePlayer.write(pcm)
+                    }
+                }
                 samplePlayer.drain()
+                _sampling.compareAndSet(mine.copy(sounding = true), null)
             } catch (e: IOException) {
                 Log.w(TAG, "no sample of ${service.id}: ${e.message}")
+                samplePlayer.stop()
+                _sampling.value = mine.copy(problem = e.message ?: "It didn't work.")
             }
         }
     }
 
+    /** For a phone where Kokoro is slow: what was tried and how it went. */
+    fun kokoroDetails(): String = buildString {
+        append("${Build.MANUFACTURER} ${Build.MODEL}")
+        if (Build.VERSION.SDK_INT >= 31) append(", ${Build.SOC_MODEL}")
+        append(", Android ${Build.VERSION.RELEASE}, OpenComs ${BuildConfig.VERSION_NAME}, ${Kokoro.fastCores()} of ${Runtime.getRuntime().availableProcessors()} cores fast\n")
+        kokoro.tuning.value?.results?.forEach { (s, r) -> append("${s.name}: ${"%.2f".format(Locale.US, r)}\n") }
+        kokoro.pace.value?.let { append("last: first sound ${it.firstMs} ms, ${"%.2f".format(Locale.US, it.ratio)}\n") }
+        append("media volume ${volume()}")
+    }
+
+    private fun volume() = context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    @Synchronized
     fun stopPlaying() {
         sample?.cancel()
         samplePlayer.stop()
+        _sampling.value = null
     }
 
     /** Checks the key with the service before saving it. */
@@ -386,6 +431,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     companion object {
         private const val TAG = "OpenComsVoice"
         private const val KEY = "voice_settings"
+        private const val SAMPLE = "Hi, this is how I sound. Your meeting moved to three, and Alex asked you to bring the new drawings."
 
         @Volatile private var instance: VoiceCenter? = null
         fun get(context: Context): VoiceCenter = instance ?: synchronized(this) {

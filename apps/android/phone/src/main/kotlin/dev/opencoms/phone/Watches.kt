@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** A watch as Wear OS lists it. It lists watches it reaches over the internet too, and those can be anywhere. */
+/** A watch as Wear OS lists it. It lists watches it reaches over the internet too, and those can be anywhere. The list can also be out of date. */
 data class SeenWatch(val id: String, val name: String, val nearby: Boolean, val hasApp: Boolean)
 
 /** How the phone reaches one watch, best last. */
@@ -21,6 +21,7 @@ enum class WatchLink {
     CHECKING,
     /** answered, but not over Bluetooth */
     ONLINE,
+    /** answered, over Bluetooth */
     NEARBY;
 
     val connected get() = this >= ONLINE
@@ -97,9 +98,8 @@ class Watches(
             val old = talks[w.id]
             when {
                 old == null -> Talk(now(), w.nearby).also { talks[w.id] = it; send(w.id, it) }
-                // It moved, or being listed is all we know: that list can lag behind, so make sure.
-                old.nearby != w.nearby || old.askedAt == Long.MIN_VALUE ||
-                    ((!w.nearby || old.version == WatchVersion.NoAnswer) && now() - old.askedAt >= ASK_MS) -> {
+                // The list can lag behind, so make sure now and then that it still answers.
+                old.nearby != w.nearby || old.askedAt == Long.MIN_VALUE || now() - old.askedAt >= ASK_MS -> {
                     if (old.nearby && !w.nearby) old.version = WatchVersion.Asking
                     old.nearby = w.nearby
                     old.askedAt = now()
@@ -155,9 +155,9 @@ class Watches(
 
         private fun link(w: SeenWatch, version: WatchVersion): WatchLink = when {
             !w.hasApp -> WatchLink.NO_APP
-            w.nearby -> WatchLink.NEARBY
             version == WatchVersion.Asking -> WatchLink.CHECKING
             version == WatchVersion.NoAnswer -> WatchLink.SILENT
+            w.nearby -> WatchLink.NEARBY
             else -> WatchLink.ONLINE
         }
 
@@ -185,5 +185,5 @@ internal fun watchLabel(all: List<Watch>?): String = when {
     else -> watchLabel(all.first().link)
 }
 
-/** "Watch" is enough for one. */
-internal fun watchName(w: Watch, all: List<Watch>) = if (all.size > 1) w.name else "Watch"
+/** Always by name: with two watches and one out of reach, "Watch" would seem to mean the one on your wrist. */
+internal fun watchName(w: Watch?) = w?.name?.ifBlank { null } ?: "Watch"

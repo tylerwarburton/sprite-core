@@ -62,6 +62,7 @@ class KokoroTest {
                     // Like the real host: it knows the checksum, and another server has the bytes.
                     "/hub/onnx/model.onnx" -> return MockResponse().setResponseCode(302).setHeader("Location", "/files/model").setHeader("X-Linked-Etag", "\"$sum\"")
                     "/files/model" -> model
+                    "/hub/onnx/model_quantized.onnx" -> model
                     else -> return MockResponse().setResponseCode(404)
                 }
                 val rest = body.copyOfRange(range ?: 0, body.size)
@@ -80,8 +81,12 @@ class KokoroTest {
     }
 
     private val dir get() = File(folder.root, "kokoro")
+    private var setups = listOf(Kokoro.Setup(Kokoro.MODEL, 2), Kokoro.Setup(Kokoro.MODEL, 4, shortWaits = true), Kokoro.Setup(Kokoro.SMALL, 2))
+
+    private fun Kokoro.tuned() = runBlocking { withTimeout(20_000) { tuning.first { it?.running == false }!! } }
+
     private fun kokoro() = Kokoro(
-        dir, scope, { File("src/main/assets/kokoro/us.txt").readBytes() }, OkHttpClient(), server.url("/hub").toString(), listOf("a", "b"), { ready += it },
+        dir, scope, { File("src/main/assets/kokoro/us.txt").readBytes() }, OkHttpClient(), server.url("/hub").toString(), listOf("a", "b"), setups, { ready += it },
     )
 
     private fun Kokoro.settled() = runBlocking { withTimeout(10_000) { state.first { it !is Kokoro.State.Downloading } } }
@@ -92,8 +97,39 @@ class KokoroTest {
         k.get()
         assertEquals(Kokoro.State.Ready, k.settled())
         assertEquals(listOf("/hub/voices/a.bin", "/hub/voices/b.bin", "/hub/onnx/model.onnx", "/files/model"), asked.toList())
-        assertEquals(setOf("a.bin", "b.bin", "model.onnx"), dir.list()!!.toSet())
+        k.tuned()
+        assertEquals(setOf("a.bin", "b.bin", "model.onnx", "speeds.txt"), dir.list()!!.toSet())
         assertEquals(Kokoro.State.Ready, kokoro().state.value)
+    }
+
+    @Test fun `tries every setup once and remembers the fastest`() {
+        val k = kokoro().also { it.get(); it.settled() }
+        val t = k.tuned()
+        // The full model is quick here, so the small one isn't even downloaded.
+        assertEquals(setups.take(2), t.results.map { it.first })
+        assertFalse(asked.any { "quantized" in it })
+        assertEquals(t.best!!.first, kokoro().tuning.value!!.best!!.first)
+        runBlocking { k.speak("b", "Hello there.") {} }
+        k.tune()
+        assertFalse(k.tuning.value!!.running)
+        k.tune(again = true)
+        assertTrue(k.tuning.value!!.running)
+        k.tuned()
+    }
+
+    @Test fun `the small model is tried when there is nothing faster`() {
+        setups = listOf(Kokoro.Setup(Kokoro.SMALL, 2))
+        val k = kokoro().also { it.get(); it.settled() }
+        assertEquals(setups, k.tuned().results.map { it.first })
+        runBlocking { k.speak("b", "Hello there.") {} }
+    }
+
+    @Test fun `counts the fast cores`() {
+        val root = folder.newFolder("cpu")
+        val n = Runtime.getRuntime().availableProcessors()
+        for (i in 0 until n) File(root, "cpu$i/cpufreq").apply { mkdirs() }.resolve("cpuinfo_max_freq").writeText(if (i == 0) "2016000\n" else "2803200\n")
+        assertEquals(if (n > 1) n - 1 else 4, Kokoro.fastCores(root))
+        assertEquals(4, Kokoro.fastCores(File(root, "nothing")))
     }
 
     @Test fun `a broken download goes on where it stopped`() {
@@ -150,6 +186,8 @@ class KokoroTest {
     @Test fun `removing frees the space`() {
         val k = kokoro().also { it.get(); it.settled() }
         runBlocking { k.speak("a", "Hello there.") {} }
+        // Also while it's still trying setups.
+        k.tune(again = true)
         k.remove()
         runBlocking { withTimeout(5_000) { k.state.first { it == Kokoro.State.Missing } } }
         assertFalse(dir.exists())
