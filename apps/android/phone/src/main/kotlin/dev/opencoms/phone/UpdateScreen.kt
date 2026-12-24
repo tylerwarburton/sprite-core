@@ -50,7 +50,7 @@ internal fun rememberParts(hub: Hub): Parts {
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     return Parts(
         phoneStatus(versionLabel, BuildConfig.BUILD, release),
-        watches.orEmpty().let { all -> all.map { watchName(it, all) to watchStatus(it, versionLabel, BuildConfig.BUILD) } },
+        watches.orEmpty().let { all -> all.map { watchName(it) to watchStatus(it, versionLabel, BuildConfig.BUILD) } },
         computerStatus(relay, reach, setup),
     )
 }
