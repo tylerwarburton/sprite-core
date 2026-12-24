@@ -1,0 +1,7 @@
+# What Graphify leaves out of the code map: pictures, vendor files, word lists, generated and lock files.
+characters/logos/vendor-kits/
+apps/android/phone/src/main/assets/
+packages/protocol/fixtures/
+pnpm-lock.yaml
+gradlew
+gradlew.bat
