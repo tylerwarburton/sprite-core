@@ -214,7 +214,7 @@ class ScreenshotTest {
         assertTrue(hub.approvals.choosing.value.isEmpty())
         tap("Cancel"); rule.onNodeWithText("You decide each time").assertExists()
         mode("auto"); shot("38-mode-auto")
-        rule.onNodeWithText("Risky steps are stopped").assertExists()
+        rule.onNodeWithText("You decide risky steps").assertExists()
         // Without a proven pairing there is nothing to choose.
         hub.computer.onState(SetupStateBody("s_1", "rescan")); settle()
         rule.onNodeWithText("Full auto").assertDoesNotExist()

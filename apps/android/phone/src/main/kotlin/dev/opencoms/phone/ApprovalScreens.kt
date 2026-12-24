@@ -203,7 +203,7 @@ internal fun ModeCard(hub: Hub, agent: String, name: String) {
         if (!confirm) {
             Text(
                 when (mode) {
-                    AgentModes.AUTO -> "Risky steps are stopped"
+                    AgentModes.AUTO -> "You decide risky steps"
                     AgentModes.FULL -> "Nothing is checked"
                     else -> "You decide each time"
                 },

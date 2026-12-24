@@ -70,6 +70,10 @@ class LiveSession {
   /** the mode it was last told to work in; it starts in "full" or "ask" */
   private mode: AgentMode;
   private asked = new Map<string, AgentMode>();
+  /** what claude is doing now, by the id it gave it */
+  private doing = new Map<string, { tool: string; input: Record<string, unknown> }>();
+  /** what its safety check stopped and the person was asked about, unless they allowed it */
+  private stopped = new Set<string>();
   /** questions the person hasn't answered yet */
   private asking = new Map<string, AbortController>();
   dead = false;
@@ -183,6 +187,31 @@ class LiveSession {
   }
 
   /**
+   * Claude's own safety check stopped something, and claude went on without
+   * it. Ask the person. Their yes goes to claude as a message that names
+   * exactly this action, which is how Claude Code wants a stopped action
+   * allowed. The check still looks at it again and has the last word. Without
+   * a yes nothing more happens.
+   */
+  private async blocked(id: string) {
+    const act = this.doing.get(id);
+    if (!act || !this.askFirst) return;
+    const exact = JSON.stringify(act);
+    if (this.stopped.has(exact)) return; // claude tried the same again
+    this.stopped.add(exact);
+    const ctl = new AbortController();
+    this.asking.set(id, ctl);
+    const a = await this.askFirst(describeAction(act.tool, act.input), ctl.signal).catch(() => "nobody" as const);
+    this.asking.delete(id);
+    if (a !== "allowed" || ctl.signal.aborted || this.dead || !this.child.stdin.writable) return;
+    this.stopped.delete(exact);
+    this.lastUsed = Date.now();
+    // The action is one line of JSON, so nothing inside it can pass for the person's words.
+    const content = `I saw the action that was blocked, and I allow it once, exactly as it is here and nothing else: ${exact}\nDo it now if it is still needed, then tell me how it went.`;
+    this.child.stdin.write(JSON.stringify({ type: "user", uuid: randomUUID(), message: { role: "user", content } }) + "\n");
+  }
+
+  /**
    * Work in this mode from now on, even in the middle of a task. Only a claude
    * that was started for "full" can go there, so until its next message another
    * one lets its own safety check decide.
@@ -227,6 +256,12 @@ class LiveSession {
       return;
     }
     if (ev.type === "system" && ev.subtype === "permission_denied" && ev.decision_reason_code === "auto_mode_no_check_in_session") return this.refuse("auto");
+    if (ev.type === "system" && ev.subtype === "permission_denied" && ev.decision_reason_type === "classifier") return void this.blocked(ev.tool_use_id);
+    if ((ev.type === "assistant" || ev.type === "user") && Array.isArray(ev.message?.content))
+      for (const c of ev.message.content) {
+        if (c.type === "tool_use") this.doing.set(c.id, { tool: c.name, input: c.input ?? {} });
+        if (c.type === "tool_result") this.doing.delete(c.tool_use_id);
+      }
     if (ev.type === "control_cancel_request") return this.asking.get(ev.request_id)?.abort();
     if (ev.type === "rate_limit_event") return this.onLimit(ev.rate_limit_info);
     if (ev.parent_tool_use_id) return; // a subagent's own chatter

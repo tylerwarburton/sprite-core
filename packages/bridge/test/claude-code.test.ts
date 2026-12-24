@@ -37,6 +37,15 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     out({ type: "system", subtype: "permission_denied", decision_reason_code: "auto_mode_no_check_in_session" });
     return out({ type: "result", result: "Couldn't." });
   }
+  if (said.startsWith("blocked")) {
+    for (const id of said === "blocked twice" ? ["toolu_1", "toolu_2"] : ["toolu_1"]) {
+      out({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "git push" } }] } });
+      out({ type: "system", subtype: "permission_denied", tool_name: "Bash", tool_use_id: id, decision_reason_type: "classifier" });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "Blocked" }] } });
+    }
+    if (said === "blocked, then die") return setTimeout(() => process.exit(2), 200);
+    return out({ type: "result", result: "It was blocked." });
+  }
   if (said === "act") return want("Bash", { command: "touch b.txt", description: "Make a file" });
   if (said === "act, then die") return want("Bash", { command: "ls" }), setTimeout(() => process.exit(2), 200);
   if (said === "act, then drop it") return want("Bash", { command: "ls" }), setTimeout(() => (process.stdout.write(JSON.stringify({ type: "control_cancel_request", request_id: "r1" }) + "\\n"), out({ type: "result", result: "Moved on." })), 200);
@@ -372,5 +381,44 @@ describe("how much claude may do by itself", () => {
     await a.send(turn("hi"), none);
     expect(refused).toEqual(["auto"]);
     expect(modes()).toEqual(["auto", "default"]);
+  });
+
+  describe("when its safety check stops something", () => {
+    const blocked = (answer: (s: AbortSignal) => Promise<"allowed" | "denied">) => {
+      const m = withMode("auto");
+      const seen: unknown[] = [];
+      const said: string[] = [];
+      m.a.askFirst = (r, s) => (seen.push(r), answer(s));
+      m.a.onMessage = (x) => said.push(x.text);
+      return { ...m, seen, said };
+    };
+
+    it("asks the person, and tells claude exactly what they allowed", async () => {
+      let yes!: () => void;
+      const { a, seen, said } = blocked(() => new Promise((r) => (yes = () => r("allowed"))));
+      // The reply doesn't wait for the person.
+      expect(await a.send(turn("blocked"), none)).toBe("It was blocked.");
+      expect(seen).toEqual([{ title: "Run a command", summary: "git push", text: "git push" }]);
+      expect(said).toEqual([]);
+      yes();
+      await expect.poll(() => said.length).toBe(1);
+      expect(said[0]).toContain('I allow it once, exactly as it is here and nothing else: {"tool":"Bash","input":{"command":"git push"}}\n');
+    });
+
+    it("says nothing after a no, and doesn't ask about the same thing again", async () => {
+      const { a, seen, said } = blocked(async () => "denied");
+      await a.send(turn("blocked twice"), none);
+      await a.send(turn("blocked"), none);
+      expect(await a.send(turn("hi"), none)).toContain("to hi");
+      expect(seen).toHaveLength(1);
+      expect(said).toEqual([]);
+    });
+
+    it("takes the question back when claude stops", async () => {
+      let signal!: AbortSignal;
+      const { a } = blocked((s) => ((signal = s), new Promise((r) => s.addEventListener("abort", () => r("denied")))));
+      await a.send(turn("blocked, then die"), none).catch(() => {});
+      expect(signal.aborted).toBe(true);
+    });
   });
 });
