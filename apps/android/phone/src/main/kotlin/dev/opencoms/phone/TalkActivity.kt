@@ -189,7 +189,7 @@ class TalkActivity : ComponentActivity() {
         val done = CompletableDeferred<Unit>()
         released = done
         val center = VoiceCenter.get(this)
-        if (center.listenerToTry(center.aiFor(contact)) == null) {
+        if (center.listenerFor(center.aiFor(contact)) == null) {
             problem.value = "Speech to text isn't set up yet. Open OpenComs, Settings, Voice."
             return
         }

@@ -11,7 +11,6 @@ import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { addInstallDirs, SetupHost } from "./setup.js";
-import { VoiceHost } from "./voice.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
@@ -335,7 +334,6 @@ async function start(cfg: BridgeConfig) {
     version: BRIDGE_VERSION,
     log,
   });
-  const voice = new VoiceHost({ allowed: () => secure && !!loadConfig().pairing?.verified, openclaw: cfg.agents?.openclaw });
   const claw = openClawGateway(cfg.agents?.openclaw);
   const mayDecide = () => secure && !!loadConfig().pairing?.verified;
   const openclaw = claw && secure ? new OpenClawApprovals({
@@ -363,7 +361,6 @@ async function start(cfg: BridgeConfig) {
     characterPrompt: (id) => chars.get(id)?.behavior,
     log,
     setup,
-    voice,
     approvals,
     filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],

@@ -4,6 +4,7 @@ import dev.opencoms.protocol.Protocol
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,19 +118,10 @@ class SpeechServicesTest {
         assertNull(GeminiSpeech.audioIn("data: [DONE]"))
     }
 
-    @Test fun `ElevenLabs passes go where a key would, and never as one`() {
-        val listen = ElevenSpeech.listen(withPass = true).request("pass_1")
-        assertEquals("pass_1", listen.url.queryParameter("token"))
-        assertNull(listen.header("xi-api-key"))
-        val withKey = ElevenSpeech.listen().request("sk_1")
-        assertEquals("sk_1", withKey.header("xi-api-key"))
-        assertNull(withKey.url.queryParameter("token"))
-        val speak = ElevenSpeech.speakRequest("pass_2", "v1")
-        assertEquals("pass_2", speak.url.queryParameter("single_use_token"))
-        assertEquals("/v1/text-to-speech/v1/stream-input", speak.url.encodedPath)
-        assertEquals(listOf(" ", "Say \"hi\" ", ""), ElevenSpeech.script("Say \"hi\"").map { Protocol.json.parseToJsonElement(it).jsonObject.str("text") })
-        assertTrue(ElevenSpeech.isLast(Protocol.json.parseToJsonElement("""{"isFinal":true}""").jsonObject))
-        assertTrue(!ElevenSpeech.isLast(Protocol.json.parseToJsonElement("""{"audio":"AQI=","isFinal":null}""").jsonObject))
+    @Test fun `the ElevenLabs key goes in a header, never in the address`() {
+        val listen = ElevenSpeech.listen().request("sk_1")
+        assertEquals("sk_1", listen.header("xi-api-key"))
+        assertFalse("sk_1" in listen.url.toString())
     }
 
     @Test fun `ElevenLabs voices and key problems`() {

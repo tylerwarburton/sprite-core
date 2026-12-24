@@ -27,7 +27,6 @@ import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
-import dev.opencoms.protocol.VoiceGetBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -258,10 +257,6 @@ class Hub(private val context: Context) {
         return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
     }
 
-    /** False when it never left the phone. */
-    suspend fun askForVoice(body: VoiceGetBody): Boolean =
-        relay.state.value != RelayState.UNPAIRED && sendToComputer(Types.VOICE_GET, Protocol.json.encodeToJsonElement(VoiceGetBody.serializer(), body).jsonObject)
-
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
     /** Pictures and files that go with messages. */
@@ -279,7 +274,6 @@ class Hub(private val context: Context) {
                     computer.refresh()
                     requestAgents()
                     approvals.refresh()
-                    voice.onComputer()
                 }
             }
         }
@@ -310,7 +304,6 @@ class Hub(private val context: Context) {
         approvals.clear()
         approvalAlerts.onOpen(emptyList())
         scope.launch { tellWatchApprovals() }
-        voice.forgetComputer()
         _agents.value = emptyList()
         prefs.edit().remove(KEY_AGENTS).apply()
     }
@@ -353,11 +346,7 @@ class Hub(private val context: Context) {
                 approvalAlerts.onOpen(approvals.state.value?.open.orEmpty())
                 scope.launch { tellWatchApprovals() }
             }
-            Types.VOICE_STATE -> voice.onVoiceState(env.bodyAs())
-            Types.UNSUPPORTED -> {
-                computer.onHeard()
-                if (env.bodyAs<UnsupportedBody>().type == Types.VOICE_GET) voice.forgetComputer()
-            }
+            Types.UNSUPPORTED -> computer.onHeard()
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
@@ -400,7 +389,6 @@ class Hub(private val context: Context) {
                 val body = if (problem == null) answer else explain(pending[answer.replyTo]?.character ?: characterForAgent(env.agent), problem).reply(answer.replyTo)
                 val content = if (problem == null) env.body else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
                 body.replyTo?.let { Timing.mark(it, "final") }
-                voice.computerIsBack()
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }

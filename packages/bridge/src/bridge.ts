@@ -7,7 +7,6 @@ import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { ApprovalDesk } from "./approvals.js";
 import type { SetupHost } from "./setup.js";
-import type { VoiceHost } from "./voice.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -27,8 +26,6 @@ export interface BridgeOptions {
   claim?: Claim;
   /** lets a verified phone link and unlink AIs on this computer */
   setup?: SetupHost;
-  /** gets the phone passes for a speech service whose key lives elsewhere */
-  voice?: VoiceHost;
   /** lets a verified phone allow or deny what an agent wants to do */
   approvals?: ApprovalDesk;
   /** how long a phone has to prove itself before we say so in the log */
@@ -262,14 +259,6 @@ export class Bridge {
         await this.send("setup.state", state);
         return;
       }
-      case "voice.get": {
-        // The passes travel in the answer, so never over a pairing that isn't encrypted.
-        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
-        const state = (await this.o.voice?.get(env.id, env.body)) ?? { ref: env.id, available: false };
-        if (state.note) this.log(`voice: ${state.note}`);
-        await this.send("voice.state", state);
-        return;
-      }
       case "approvals.get":
       case "approvals.do": {
         if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
@@ -314,6 +303,11 @@ export class Bridge {
         return;
       case "unsupported":
         return this.log(`the phone app is too old for ${(env.body as { type?: string })?.type ?? "a message"}. Update it.`);
+      case "voice.get":
+        // Speech keys live in the phone app now. An older app asks here, and stops when it hears this.
+        this.log("the phone app is too old: it looks for a speech key on this computer. Update it.");
+        await this.send("unsupported", { type: env.type, ref: env.id });
+        return;
       default:
         // Say so, or the other side waits for an answer that never comes.
         this.log(`"${env.type}" needs a newer version of OpenComs on this computer`);
