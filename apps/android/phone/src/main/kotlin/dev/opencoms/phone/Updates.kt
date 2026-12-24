@@ -64,6 +64,7 @@ internal fun phoneStatus(version: String, build: Int, release: AppRelease?): Par
 
 /** The watch should run what the phone runs. */
 internal fun watchStatus(watch: Watch, phoneVersion: String, phoneBuild: Int): PartStatus {
+    if (watch.link == WatchLink.LOST) return PartStatus(PartState.UNKNOWN, "Not connected")
     if (watch.link == WatchLink.NO_APP) return PartStatus(PartState.UNKNOWN, "App not installed")
     val old = PartStatus(PartState.UPDATE, "Old version", "Update it to match this phone")
     return when (val v = watch.version) {

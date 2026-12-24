@@ -76,7 +76,7 @@ import dev.opencoms.protocol.FileShelf
 
 private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
     WatchLink.NEARBY, WatchLink.ONLINE -> Good
-    WatchLink.NO_APP -> Warn
+    WatchLink.NO_APP, WatchLink.LOST -> Warn
     WatchLink.SILENT, WatchLink.CHECKING, null -> Muted
 }
 

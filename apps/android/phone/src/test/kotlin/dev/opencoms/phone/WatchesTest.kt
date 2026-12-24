@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -48,7 +49,7 @@ class WatchesTest {
         assertEquals(mapOf("w7" to WatchLink.CHECKING), w.links())
         assertEquals(listOf("w7", "w7"), asked)
         list = emptyList(); after(Watches.LOOK_MS)
-        assertEquals(emptyMap<String, WatchLink>(), w.links())
+        assertEquals(mapOf("w7" to WatchLink.LOST), w.links())
     }
 
     @Test fun nothingIsKeptOnceTheAppCloses() = runTest {
@@ -86,6 +87,39 @@ class WatchesTest {
         assertEquals(mapOf("w7" to WatchVersion.NoAnswer, "w8" to is8), w.all.value!!.associate { it.id to it.version })
     }
 
+    @Test fun aWatchThatWasThereIsLostAndComesBack() = runTest {
+        var kept = listOf<KnownWatch>()
+        var today = 1_000L * Watches.FORGET_MS
+        fun open(known: List<KnownWatch>) = Watches(backgroundScope, { look() }, { asked += it }, { currentTime }, known, { kept = it }, { today })
+        val w = open(emptyList())
+        list = listOf(seen("w8")); w.open(); runCurrent(); w.onAnswer("w8", is8)
+        assertEquals(listOf("w8"), kept.map { it.id })
+        list = emptyList(); after(Watches.LOOK_MS)
+        assertEquals(mapOf("w8" to WatchLink.LOST), w.links())
+        assertEquals("Not connected", watchLabel(w.all.value))
+        list = listOf(seen("w8")); after(Watches.LOOK_MS); w.onAnswer("w8", is8)
+        assertEquals(mapOf("w8" to WatchLink.NEARBY), w.links())
+        w.close()
+
+        // the next time the app opens, beside another watch that is there
+        list = listOf(seen("w7"))
+        val later = open(kept); later.open(); runCurrent(); later.onAnswer("w7", is7)
+        assertEquals(listOf("w7" to WatchLink.NEARBY, "w8" to WatchLink.LOST), later.all.value!!.map { it.id to it.link })
+        later.close()
+
+        // not used for a month
+        today += Watches.FORGET_MS
+        val muchLater = open(kept); list = emptyList(); muchLater.open(); runCurrent()
+        assertEquals(emptyMap<String, WatchLink>(), muchLater.links())
+    }
+
+    @Test fun aWatchThatNeverAnsweredIsNotLost() = runTest {
+        val w = watches()
+        list = listOf(seen("other", hasApp = false)); w.open(); runCurrent()
+        list = emptyList(); after(Watches.LOOK_MS)
+        assertEquals(emptyMap<String, WatchLink>(), w.links())
+    }
+
     /** Seen on a real phone: the watch had lost its link, and the phone still said it was connected. */
     @Test fun aListedWatchThatDoesNotAnswerIsNotConnected() = runTest {
         val w = watches()
@@ -99,6 +133,12 @@ class WatchesTest {
         assertEquals(mapOf("w8" to WatchLink.NEARBY), w.links())
         after(Watches.ASK_MS + Watches.LOOK_MS + Watches.ANSWER_MS)
         assertEquals(mapOf("w8" to WatchLink.SILENT), w.links())
+    }
+
+    /** Otherwise Android hides the app and Reconnect would open the store. */
+    @Test fun reconnectCanSeeTheWatchApps() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        WATCH_APPS.forEach { assertTrue(it, "<package android:name=\"$it\" />" in manifest) }
     }
 
     @Test fun aSingleWatchGoesByItsName() {
