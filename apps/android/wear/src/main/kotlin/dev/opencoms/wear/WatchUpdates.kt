@@ -104,12 +104,12 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
         }
     }
 
-    /** Android asks once whether OpenComs may install apps. Some watches have no screen for it. */
+    /** Android asks once whether OpenComs may install apps. Some watches have no screen for it, and Samsung's opens its general settings. */
     private fun askPermission() {
         val ask = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         _step.value = try {
             context.startActivity(ask)
-            UpdateStep.Failed("Allow OpenComs to install apps, then try again.")
+            UpdateStep.Failed("Allow OpenComs to install apps. No switch for it? See the install guide.")
         } catch (e: RuntimeException) {
             Log.w(TAG, "no screen to allow installs", e)
             UpdateStep.Failed("A computer has to allow this once. See the install guide.")
