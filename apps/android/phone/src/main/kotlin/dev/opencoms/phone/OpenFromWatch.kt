@@ -10,24 +10,16 @@ import dev.opencoms.protocol.OpenWire
 
 /** The agents' own Android apps. Each opens where the person left it: none can show a chat that was held here. */
 internal object AgentApps {
-    /** by [Hub.Contact.kind]; the same names are in the manifest's queries */
-    val packages = mapOf(
-        "claude" to "com.anthropic.claude",
-        "chatgpt" to "com.openai.chatgpt",
-        "gemini" to "com.google.android.apps.bard",
-        "grok" to "ai.x.grok",
-        // GitHub Copilot lives in the GitHub app.
-        "copilot" to "com.github.android",
-    )
+    private fun app(kind: String?): String? = Vendors.byId(kind)?.app
 
     fun open(context: Context, kind: String?): Intent? =
-        packages[kind]?.let { context.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        app(kind)?.let { context.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** As the phone's home screen calls it, or null if it isn't there. */
     fun name(context: Context, kind: String?): String? {
         if (open(context, kind) == null) return null
         val pm = context.packageManager
-        return runCatching { pm.getApplicationLabel(pm.getApplicationInfo(packages.getValue(kind!!), 0)).toString() }.getOrNull()
+        return runCatching { pm.getApplicationLabel(pm.getApplicationInfo(app(kind)!!, 0)).toString() }.getOrNull()
     }
 }
 

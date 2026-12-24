@@ -11,4 +11,5 @@ export { loadCharacters, assignCharacters, type CharacterLite } from "./characte
 export * from "./openclaw-approvals.js";
 export { FileBox, type ChatFile } from "./files.js";
 export { toRichMsg } from "./rich.js";
+export { ModelDesk, type ModelDeskOptions } from "./models.js";
 export { ApprovalDesk, type ApprovalDeskOptions } from "./approvals.js";

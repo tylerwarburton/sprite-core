@@ -57,6 +57,9 @@ object Types {
     const val SETUP_GET = "setup.get"
     const val SETUP_DO = "setup.do"
     const val SETUP_STATE = "setup.state"
+    const val MODELS_GET = "models.get"
+    const val MODELS_SET = "models.set"
+    const val MODELS_STATE = "models.state"
     const val VOICE_GET = "voice.get"
     const val VOICE_STATE = "voice.state"
     const val APPROVALS_GET = "approvals.get"
@@ -249,6 +252,8 @@ object ApprovalActions {
     const val ALLOW = "allow"
     const val DENY = "deny"
     const val MODE = "mode"
+    const val TOOLS = "tools"
+    const val TOOL = "tool"
 }
 
 /** How much an agent may do on the computer by itself. */
@@ -258,7 +263,7 @@ object AgentModes {
     const val FULL = "full"
 }
 
-/** Turn deciding from the phone on or off, answer one request, or choose an agent's mode. [seen] stands for exactly what was shown. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, or look up and switch its connected tools. [seen] stands for exactly what was shown. */
 @Serializable
 data class ApprovalsDoBody(
     val session: String,
@@ -267,6 +272,9 @@ data class ApprovalsDoBody(
     val seen: String? = null,
     val agent: String? = null,
     val mode: String? = null,
+    /** a name from the agent's [AgentTools], and on or off */
+    val tool: String? = null,
+    val to: String? = null,
 )
 
 /** Something an agent wants to do that needs the person's OK. */
@@ -297,6 +305,21 @@ data class Approval(
 @Serializable
 data class AgentModeInfo(val agent: String, val mode: String, val offers: List<String> = emptyList())
 
+/** One connected (MCP) tool, by the agent's own exact name (server and tool). */
+@Serializable
+data class AgentTool(val name: String, val on: Boolean)
+
+/** The connected tools of an agent that can't stop to ask. It may use only the ones that are on. */
+@Serializable
+data class AgentTools(
+    val agent: String,
+    /** idle (not looked up yet), looking, ready or failed */
+    val state: String,
+    val tools: List<AgentTool> = emptyList(),
+    /** none can be used now: version (this version wasn't checked yet) or many (too many are on) */
+    val blocked: String? = null,
+)
+
 @Serializable
 data class ApprovalsStateBody(
     val session: String,
@@ -305,9 +328,36 @@ data class ApprovalsStateBody(
     val request: String? = null,
     val items: List<Approval> = emptyList(),
     val modes: List<AgentModeInfo> = emptyList(),
+    val tools: List<AgentTools> = emptyList(),
 ) {
     val open: List<Approval> get() = items.filter { it.isOpen }
 }
+
+/** One model an agent can use, as its own tool names it. */
+@Serializable
+data class AgentModel(
+    val id: String,
+    val name: String,
+    /** what it's good for, in the vendor's words */
+    val about: String? = null,
+    /** how long it can be told to think, least first; empty = it can't be told */
+    val efforts: List<String> = emptyList(),
+    /** used while no model is chosen */
+    val isDefault: Boolean? = null,
+    /** a good balance of speed and quality for short questions */
+    val recommended: Boolean? = null,
+)
+
+/** An agent whose model or thinking can be chosen. Null [model] or [effort]: the computer's own settings count. */
+@Serializable
+data class AgentModels(val agent: String, val model: String? = null, val effort: String? = null, val models: List<AgentModel> = emptyList())
+
+/** Both are replaced: null goes back to the computer's own settings. */
+@Serializable
+data class ModelsSetBody(val session: String, val agent: String, val model: String? = null, val effort: String? = null)
+
+@Serializable
+data class ModelsStateBody(val session: String, val agents: List<AgentModels> = emptyList())
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

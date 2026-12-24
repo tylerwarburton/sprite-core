@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.AgentModel
+import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.Brands
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
@@ -170,6 +172,9 @@ internal fun FirstScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit
 
 // ---------------------------------------------------------------- setting up one AI
 
+/** While nothing is chosen, the computer's own settings count. */
+private const val USUAL = "Same as on your computer"
+
 @Composable
 internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
     if (v.style == ApiStyle.COMPUTER) return ComputerSetup(hub, v, onBack, onDone)
@@ -183,6 +188,8 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
     val sub = remember(agents, relayState, setup) { hub.subscriptionAgent(v.id) }
     val keyConn = conns.firstOrNull { it.vendor == v.id }
     val job = setup?.job
+    // the agent whose model or thinking is being chosen
+    var tuning by remember(v.id) { mutableStateOf<Pair<String, Tune>?>(null) }
     when {
         mode == "ask-switch" -> SwitchStep(v, setup?.computer ?: "your computer", onBack = { mode = "choose" }) {
             hub.computer.switchAccount(v.id)
@@ -199,18 +206,48 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
             LaunchedEffect(sub.id) { hub.approvals.refresh() }
             val modes = if (one) agents.filter { it.vendor == v.id }.mapNotNull { a -> approvals?.modes?.firstOrNull { it.agent == a.id }?.let { it to if (a.id == sub.id) v.name else a.name } } else emptyList()
             val first = modes.firstOrNull()
+            val models by hub.models.state.collectAsStateWithLifecycle()
+            val choosing by hub.models.choosing.collectAsStateWithLifecycle()
+            LaunchedEffect(sub.id) { hub.models.refresh() }
+            val mine = if (one) agents.filter { it.vendor == v.id }.map { a -> (if (a.id == sub.id) v.name else a.name) to a.id } else emptyList()
+            fun modelsOf(agent: String) = models?.agents?.firstOrNull { it.agent == agent }?.let { m -> choosing[agent]?.let { m.copy(model = it.model, effort = it.effort) } ?: m }
+            val open = tuning?.let { t -> mine.firstOrNull { it.second == t.first }?.let { (name, id) -> modelsOf(id)?.let { Triple(name, it, t.second) } } }
+            if (open != null) return TunePage(open.first, open.second, open.third, USUAL, onBack = { tuning = null }) { model, effort ->
+                hub.models.choose(open.second.agent, model, effort)
+                tuning = null
+            }
             if (mode == "mode" && first != null) return ModeStep(hub, v, first.first, first.second, onBack = { mode = "sub" }, onDone = onDone)
+            val tools = if (one) agents.filter { it.vendor == v.id }.firstNotNullOfOrNull { a -> approvals?.tools?.firstOrNull { it.agent == a.id } } else null
+            if (mode == "tools" && tools != null) return ToolsScreen(hub, tools, v.name) { mode = "sub" }
             // Just linked: how much it may do by itself is the last step.
             val fresh = mode == "sub" && first != null
             Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
-                if (!fresh) modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
+                if (!fresh) {
+                    if (models != null) mine.forEach { (name, id) ->
+                        val info = modelsOf(id)
+                        if (info != null) ModelCard(name, info, USUAL) { tuning = id to it } else ModelNote("$name uses the model set on your computer")
+                    }
+                    modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
+                }
+                if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
             }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
                 mode = "choose"
             }
         }
-        keyConn != null && mode != "sub" -> Connected(v, "API key", "Disconnect", onBack, onDone) { hub.disconnect(v.id) }
+        keyConn != null && mode != "sub" -> {
+            var found by remember(keyConn.apiKey) { mutableStateOf<List<AgentModel>>(emptyList()) }
+            LaunchedEffect(keyConn.apiKey) { DirectBackend.models(v, keyConn.apiKey).onSuccess { found = it } }
+            val info = AgentModels(v.id, keyConn.model, keyConn.effort, found.ifEmpty { listOf(DirectBackend.model(keyConn.model)) })
+            // Connected before there was a choice: the vendor's own level counts until one is made.
+            val open = tuning
+            if (open != null) return TunePage(v.name, info, open.second, "Standard".takeIf { open.second == Tune.THINKING }, onBack = { tuning = null }) { model, effort ->
+                hub.tune(v.id, model ?: keyConn.model, effort)
+                tuning = null
+            }
+            Connected(v, "API key", "Disconnect", onBack, onDone, extra = { ModelCard(v.name, info, "Standard") { tuning = v.id to it } }) { hub.disconnect(v.id) }
+        }
         mode == "choose" -> Page(onBack, bottom = { QuietButton("Skip for now", onClick = onDone) }) {
             VendorHeader(v, 112.dp)
             Heading("Connect ${v.name}")
@@ -428,7 +465,7 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
             error = null
             scope.launch {
                 val res = DirectBackend.verify(v, key)
-                res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked })) }
+                res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked }, effort = "low")) }
                 res.onFailure { error = if (it is java.io.IOException) "Couldn't reach ${v.name}. Check your phone's internet." else it.message ?: "Couldn't connect" }
                 busy = false
             }
@@ -468,7 +505,12 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = { if (v.id == Vendors.openclaw.id) ApprovalSwitch(hub) }) { hub.unpair() }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
+                if (v.id == Vendors.openclaw.id) {
+                    ApprovalSwitch(hub)
+                    ModelNote("Its agents use the models set in OpenClaw")
+                }
+            }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
             v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",
             onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
@@ -510,7 +552,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 }
             }
             WatchLink.NO_APP -> {
-                BigButton("How to install it") { openUrl(context, INSTALL_DOC) }
+                BigButton(if (BuildConfig.PLAY) "Open Google Play" else "How to install it") { openUrl(context, watchAppPage()) }
                 QuietButton("Later", onClick = onFinish)
             }
             WatchLink.LOST, WatchLink.SILENT, WatchLink.CHECKING, null -> {
@@ -551,7 +593,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                     val install = w.link == WatchLink.NO_APP
                     ListRow(
                         w.name, watchLabel(w.link) + ((w.version as? WatchVersion.Is)?.let { " · ${it.about.version}" } ?: ""),
-                        onClick = { if (install) openUrl(context, INSTALL_DOC) else buttonsOf = w.id },
+                        onClick = { if (install) openUrl(context, watchAppPage()) else buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
                     ) {
                         when {
@@ -570,7 +612,11 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     }
 }
 
-internal const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
+/** Where the watch app comes from. Google Play doesn't allow its apps to send people to downloads elsewhere. */
+internal fun watchAppPage(play: Boolean = BuildConfig.PLAY): String =
+    if (play) "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}" else INSTALL_DOC
+
+private const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
 
 internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

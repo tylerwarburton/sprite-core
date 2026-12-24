@@ -14,10 +14,10 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Allow or deny requests | `packages/bridge/src/approvals.ts`, `openclaw-approvals.ts`; phone `Approvals.kt`; watch `ApprovalPage.kt` |
 | Commands of `npx opencoms`, self-update | `packages/bridge/src/cli.ts`, `src/update/` |
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
-| Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `Voice*.kt` and `Speech*.kt` the voices |
+| Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `WatchSender.kt` reaches the watches, `Voice*.kt`, `Speech*.kt` and `*Speech.kt` the voices |
 | Watch app | `apps/android/wear/src/main/kotlin/dev/opencoms/wear/`: `WatchActivity.kt`, `WatchApp.kt`, `TalkPage.kt`, `ReplyView.kt`, `Viewer.kt` |
 | iPhone and Apple Watch (just started, no app yet) | `apps/apple/` |
-| Drawn the same on phone and watch (`AiBadge`) | `apps/android/ui/` |
+| The same on phone and watch: the badge (`AiBadge.kt`), playing replies (`VoiceAudio.kt`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |
 | CI and releases | `ci/build.sh`, `docs/RELEASING.md` |
 
@@ -72,4 +72,4 @@ Installed apps and computers update themselves from this repo. Don't rename or m
 
 Every push to the base branch publishes new test builds to everyone's phone. Only the owner merges there and publishes to npm.
 
-To add an agent: an adapter in `packages/bridge/src/adapters/` listed in `index.ts`, tests with a fake CLI or server, its badge ("Adding an agent" in `characters/README.md`), and its row in the bridge README. If it uses a plan, add it to `accounts/` and `docs/subscriptions.md` too.
+To add an agent: an adapter in `packages/bridge/src/adapters/` listed in `index.ts`, tests with a fake CLI or server, its badge ("Adding an agent" in `characters/README.md`), its entry in the phone's `Vendors.kt` (app, links, key steps, sign-in sites), and its row in the bridge README. If it uses a plan, add it to `accounts/` and `docs/subscriptions.md` too.

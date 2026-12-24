@@ -6,7 +6,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
 
+    <!-- Samsung's Quick button needs this, and Google may question it. So the Play build goes without the button (KnownWatches). -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:node="remove" />
+
     <application>
+        <service android:name=".QuickButtonService" tools:node="remove" />
         <receiver android:name=".InstallResultReceiver" tools:node="remove" />
     </application>
 </manifest>

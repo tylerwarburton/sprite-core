@@ -183,7 +183,7 @@ public struct AgentsListResultBody: Codable, Equatable, Sendable {
     public var agents: [AgentInfo]
 }
 
-/// For the types that carry nothing: agents.list, setup.get, approvals.get, ping, urgent.stop.
+/// For the types that carry nothing: agents.list, setup.get, approvals.get, models.get, ping, urgent.stop.
 public struct EmptyBody: Codable, Equatable, Sendable {
     public init() {}
 }
@@ -310,10 +310,10 @@ public struct SetupStateBody: Codable, Equatable, Sendable {
 
 // MARK: Approvals
 
-/// Turn deciding from the phone on or off, answer one request, or choose an agent's mode.
-/// `seen` stands for exactly what was shown.
+/// Turn deciding from the phone on or off, answer one request, choose an agent's mode, or look up and switch
+/// its connected tools. `seen` stands for exactly what was shown.
 public struct ApprovalsDoBody: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case on, off, allow, deny, mode }
+    public enum Action: String, Codable, Sendable { case on, off, allow, deny, mode, tools, tool }
     /// How much an agent may do on the computer by itself.
     public enum Mode: String, Codable, Sendable { case ask, auto, full }
 
@@ -323,9 +323,14 @@ public struct ApprovalsDoBody: Codable, Equatable, Sendable {
     public var seen: String?
     public var agent: String?
     public var mode: Mode?
+    /// a name from the agent's `AgentTools`
+    public var tool: String?
+    /// on or off
+    public var to: String?
 
     public init(
-        session: String, action: Action, id: String? = nil, seen: String? = nil, agent: String? = nil, mode: Mode? = nil
+        session: String, action: Action, id: String? = nil, seen: String? = nil, agent: String? = nil, mode: Mode? = nil,
+        tool: String? = nil, to: String? = nil
     ) {
         self.session = session
         self.action = action
@@ -333,6 +338,8 @@ public struct ApprovalsDoBody: Codable, Equatable, Sendable {
         self.seen = seen
         self.agent = agent
         self.mode = mode
+        self.tool = tool
+        self.to = to
     }
 }
 
@@ -364,6 +371,22 @@ public struct AgentModeInfo: Codable, Equatable, Sendable {
     @EmptyIfMissing public var offers: [String]
 }
 
+/// One connected (MCP) tool, by the agent's own exact name.
+public struct AgentTool: Codable, Equatable, Sendable {
+    public var name: String
+    public var on: Bool
+}
+
+/// The connected tools of an agent that can't stop to ask. It may use only the ones that are on.
+public struct AgentTools: Codable, Equatable, Sendable {
+    public var agent: String
+    /// idle (not looked up yet), looking, ready or failed
+    public var state: String
+    @EmptyIfMissing public var tools: [AgentTool]
+    /// none can be used now: version (this version wasn't checked yet) or many (too many are on)
+    public var blocked: String?
+}
+
 public struct ApprovalsStateBody: Codable, Equatable, Sendable {
     public var session: String
     /// unavailable, off, connecting, waiting or on
@@ -371,8 +394,51 @@ public struct ApprovalsStateBody: Codable, Equatable, Sendable {
     public var request: String?
     @EmptyIfMissing public var items: [Approval]
     @EmptyIfMissing public var modes: [AgentModeInfo]
+    @EmptyIfMissing public var tools: [AgentTools]
 
     public var open: [Approval] { items.filter(\.isOpen) }
+}
+
+// MARK: Models
+
+/// One model an agent can use, as its own tool names it.
+public struct AgentModel: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var about: String?
+    /// how long it can be told to think, least first; empty means it can't be told
+    @EmptyIfMissing public var efforts: [String]
+    /// used while no model is chosen
+    public var isDefault: Bool?
+    public var recommended: Bool?
+}
+
+/// An agent whose model or thinking can be chosen. Without `model` or `effort` the computer's own settings count.
+public struct AgentModels: Codable, Equatable, Sendable {
+    public var agent: String
+    public var model: String?
+    public var effort: String?
+    @EmptyIfMissing public var models: [AgentModel]
+}
+
+/// Both are replaced: nil goes back to the computer's own settings.
+public struct ModelsSetBody: Codable, Equatable, Sendable {
+    public var session: String
+    public var agent: String
+    public var model: String?
+    public var effort: String?
+
+    public init(session: String, agent: String, model: String? = nil, effort: String? = nil) {
+        self.session = session
+        self.agent = agent
+        self.model = model
+        self.effort = effort
+    }
+}
+
+public struct ModelsStateBody: Codable, Equatable, Sendable {
+    public var session: String
+    @EmptyIfMissing public var agents: [AgentModels]
 }
 
 // MARK: Versions

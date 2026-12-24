@@ -107,9 +107,9 @@ export function forgetAccounts() {
 }
 
 /** Talks to `copilot --headless --stdio` the way GitHub's own SDK does: JSON-RPC with Content-Length headers. */
-export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs = 15_000): Promise<ToolAccount | undefined> {
+async function withCopilot<T>(bin: string, timeoutMs: number, use: (call: (method: string) => Promise<any>) => Promise<T>): Promise<T | undefined> {
   if (!(await onPath(bin))) return undefined;
-  const child = start(bin, [...args, "--headless", "--no-auto-update", "--log-level", "error", "--stdio"]);
+  const child = start(bin, ["--headless", "--no-auto-update", "--log-level", "error", "--stdio"]);
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   const stop = (why: string) => {
     for (const w of waiting.values()) w.reject(new Error(why));
@@ -152,11 +152,7 @@ export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs
       child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
     });
   try {
-    const auth = await call("auth.getStatus");
-    if (typeof auth?.isAuthenticated !== "boolean") return undefined;
-    if (!auth.isAuthenticated) return { signedIn: false };
-    const limits = copilotLimits(await call("account.getQuota").catch(() => undefined));
-    return { signedIn: true, ...text("account", auth.login, 200), ...(limits.length ? { usage: { at: Date.now(), limits } } : {}) };
+    return await use(call);
   } finally {
     clearTimeout(timer);
     child.stdin.end();
@@ -164,15 +160,30 @@ export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs
   }
 }
 
+export const askCopilot = (bin = "copilot", timeoutMs = 15_000): Promise<ToolAccount | undefined> =>
+  withCopilot(bin, timeoutMs, async (call) => {
+    const auth = await call("auth.getStatus");
+    if (typeof auth?.isAuthenticated !== "boolean") return undefined;
+    if (!auth.isAuthenticated) return { signedIn: false };
+    const limits = copilotLimits(await call("account.getQuota").catch(() => undefined));
+    return { signedIn: true, ...text("account", auth.login, 200), ...(limits.length ? { usage: { at: Date.now(), limits } } : {}) };
+  });
+
+/** What GitHub's SDK calls `models.list`: the models this account's plan allows. */
+export const askCopilotModels = (bin = "copilot", timeoutMs = 15_000) => withCopilot(bin, timeoutMs, async (call) => (await call("models.list"))?.models as unknown);
+
 /** One short line, or nothing: these end up on the phone's screen. */
 const text = (key: "account" | "plan", x: unknown, max: number) => (typeof x === "string" && x.trim() ? { [key]: x.trim().slice(0, max) } : {});
 
 /**
  * Don't load the person's Claude Code instructions, skills and hooks into Grok for OpenComs' own calls: they make every
  * message slower and bigger. Their own Grok sessions keep them. https://docs.grok.com/build/settings/reference
- * MCP servers stay on: they are tools the person counts on, and without one Grok spent three minutes looking for it.
+ * MCP servers aren't among them: see adapters/grok-tools.ts for which of their tools work.
  */
 export const GROK_ENV: Record<string, string> = Object.fromEntries(["SKILLS", "RULES", "AGENTS", "HOOKS"].map((x) => [`GROK_CLAUDE_${x}_ENABLED`, "false"]));
+
+/** With no connected tool allowed, don't start the servers either. They take time and thousands of tokens. */
+export const GROK_NO_MCP: Record<string, string> = { GROK_CLAUDE_MCPS_ENABLED: "false", GROK_CURSOR_MCPS_ENABLED: "false" };
 
 /** grok 2: `whoami` and `about` answer in JSON, `usage` only in text. Undefined for grok 1, which has no `whoami`. */
 export async function askGrok(bin = "grok", ask = run): Promise<ToolAccount | undefined> {

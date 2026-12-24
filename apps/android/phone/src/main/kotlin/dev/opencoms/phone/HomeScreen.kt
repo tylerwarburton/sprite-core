@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +79,8 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.FileShelf
+import dev.opencoms.protocol.withWait
+import kotlinx.coroutines.delay
 import dev.opencoms.ui.AiBadge
 
 private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
@@ -183,7 +187,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
 
         val thread = items.filter { it.agent == contact.id }
         // the reply shows itself growing, so dots only until its first words arrive
-        val waiting = contact.id in busy && thread.lastOrNull()?.fromUser != false
+        val doing by hub.doing.collectAsStateWithLifecycle()
+        val waiting = contact.id in busy && (thread.lastOrNull()?.fromUser != false || contact.id in doing)
         if (thread.isEmpty() && here.isEmpty() && !waiting) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -219,7 +224,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                     Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
-                if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
+                if (waiting) item(key = "typing") { TypingDots(accent, contact.name, doing[contact.id]) }
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
@@ -435,19 +440,29 @@ private fun ReportLink(onClick: () -> Unit) {
 }
 
 @Composable
-private fun TypingDots(accent: Color, name: String) {
+internal fun TypingDots(accent: Color, name: String, doing: Hub.Doing? = null) {
+    val words = doing?.let {
+        val waited by produceState(System.currentTimeMillis() - it.asked, it) {
+            while (true) {
+                delay(1_000)
+                value = System.currentTimeMillis() - it.asked
+            }
+        }
+        withWait(it.what, waited)
+    }
     val t = rememberInfiniteTransition(label = "dots")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "p")
     Row(
         Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)).background(Card).padding(horizontal = 18.dp, vertical = 16.dp)
-            .semantics { contentDescription = "$name is thinking" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .semantics { contentDescription = "$name: ${words ?: "Thinking"}" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         for (i in 0..2) {
             val d = ((p - i * 0.18f + 1f) % 1f)
             val a = if (d < 0.5f) 1f - kotlin.math.abs(d - 0.25f) * 2.8f else 0.3f
             Box(Modifier.size(8.dp).clip(CircleShape).background(accent.copy(alpha = a.coerceIn(0.3f, 1f))))
         }
+        if (words != null) Text(words, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
     }
 }
 

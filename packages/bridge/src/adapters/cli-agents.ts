@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configDir } from "../config.js";
+import { askGrokModels, copilotModels } from "../model-lists.js";
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
-import { copilotAccount, grokAccount, GROK_ENV } from "../usage.js";
+import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
+import { grokVersion, listGrokTools, toolNote, toolRules } from "./grok-tools.js";
 
 /**
  * GitHub's answer when the account may not use Copilot CLI: no plan, the CLI
@@ -43,6 +45,7 @@ export class CopilotAdapter implements Adapter {
   auth = "subscription" as const;
   readonly sessions = new Map<string, string>();
   private told?: string;
+  choice?: Adapter["choice"];
   constructor(private o: CliOptions & { instructionsDir?: string } = {}) {}
 
   private instructions(system: string): Record<string, string> {
@@ -65,6 +68,10 @@ export class CopilotAdapter implements Adapter {
     return (await copilotAccount())?.usage;
   }
 
+  models() {
+    return copilotModels(this.o.bin);
+  }
+
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
     onStatus({ state: "thinking" });
     let sid = this.sessions.get(turn.thread);
@@ -73,7 +80,9 @@ export class CopilotAdapter implements Adapter {
       sid = randomUUID();
       this.sessions.set(turn.thread, sid);
     }
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", ["-p", turn.text, "-s", "--no-color", "--session-id", sid], { cwd: this.o.cwd, env: this.instructions(turn.system), timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    const c = this.choice?.() ?? {};
+    const args = ["-p", turn.text, "-s", "--no-color", "--session-id", sid, ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--reasoning-effort", c.effort] : [])];
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", args, { cwd: this.o.cwd, env: this.instructions(turn.system), timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       if (first) this.sessions.delete(turn.thread);
@@ -96,7 +105,10 @@ export class GrokBuildAdapter implements Adapter {
   characterId = "grok";
   vendor = "grok";
   auth = "subscription" as const;
-  constructor(private o: CliOptions & { model?: string } = {}) {}
+  allowedTools?: () => string[];
+  private said?: string;
+  choice?: Adapter["choice"];
+  constructor(private o: CliOptions & { model?: string; version?: () => Promise<string | undefined>; log?: (m: string) => void } = {}) {}
 
   available() {
     return onPath(this.o.bin ?? "grok");
@@ -106,14 +118,35 @@ export class GrokBuildAdapter implements Adapter {
     return (await grokAccount())?.usage;
   }
 
+  models() {
+    return askGrokModels(this.o.bin);
+  }
+
+  private async rules() {
+    const allowed = this.allowedTools?.() ?? [];
+    return toolRules(allowed, allowed.length ? await (this.o.version ?? (() => grokVersion(this.o.bin)))() : undefined);
+  }
+
+  listTools() {
+    return listGrokTools((args) => (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: 40_000 }), this.o.log ?? console.log);
+  }
+
+  async toolsBlocked() {
+    return (await this.rules()).blocked;
+  }
+
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
     onStatus({ state: "thinking" });
     const recent = turn.history.slice(-8).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.content}`).join("\n");
     const prompt = `${recent ? `Conversation so far:\n${recent}\n\n` : ""}User: ${turn.text}`;
-    const args = ["-p", prompt, "--rules", turn.system];
-    const model = this.o.model ?? process.env.GROK_BUILD_MODEL;
+    const tools = await this.rules();
+    if (tools.closed && tools.closed !== this.said) (this.o.log ?? console.log)((this.said = tools.closed));
+    const args = ["-p", prompt, "--rules", `${turn.system}\n\n${toolNote(tools)}`, ...tools.args];
+    const c = this.choice?.() ?? {};
+    const model = c.model ?? this.o.model ?? process.env.GROK_BUILD_MODEL;
     if (model) args.push("-m", model);
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    if (c.effort) args.push("--reasoning-effort", c.effort);
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: tools.open.length ? GROK_ENV : { ...GROK_ENV, ...GROK_NO_MCP }, timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       const why = cliReason(r.stderr || out).slice(0, 300);

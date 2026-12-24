@@ -2,6 +2,8 @@ package dev.opencoms.phone
 
 import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
+import dev.opencoms.protocol.AgentTool
+import dev.opencoms.protocol.AgentTools
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsDoBody
 import dev.opencoms.protocol.ApprovalsStateBody
@@ -72,6 +74,36 @@ class ApprovalsTest {
         // The watch can answer requests, never change the mode.
         a.fromWatch(ApprovalsDoBody("a_1", "mode", agent = "claude-code", mode = "auto"))
         assertEquals(2, answers().size)
+    }
+
+    @Test fun switchesOnlyListedToolsAndWaitsForEach() = runBlocking {
+        val a = link(waitMs = 50)
+        fun tools(get: Boolean, drop: Boolean) = state().copy(tools = listOf(AgentTools("grok-build", "ready", listOf(AgentTool("kb__get", get), AgentTool("kb__drop", drop)))))
+        a.onState(tools(false, false))
+        a.switchTool("grok-build", "kb__other", true)
+        a.switchTool("chatgpt", "kb__get", true)
+        a.lookUpTools("chatgpt")
+        assertEquals(emptyList<ApprovalsDoBody>(), answers())
+        a.lookUpTools("grok-build")
+        a.switchTool("grok-build", "kb__get", true)
+        a.switchTool("grok-build", "kb__drop", true)
+        assertEquals(
+            listOf(
+                ApprovalsDoBody("a_1", "tools", agent = "grok-build"),
+                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__get", to = "on"),
+                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__drop", to = "on"),
+            ),
+            answers(),
+        )
+        // The answer to the first doesn't switch the second back.
+        a.onState(tools(true, false))
+        assertEquals(mapOf(("grok-build" to "kb__drop") to true), a.switching.value)
+        withTimeout(5_000) { a.switching.first { it.isEmpty() } }
+        assertEquals(Types.APPROVALS_GET, sent.last().first)
+        // The watch neither sees the list nor switches anything.
+        assertTrue(Approvals.forWatch(tools(true, true)).tools.isEmpty())
+        a.fromWatch(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__get", to = "on"))
+        assertEquals(3, answers().size)
     }
 
     @Test fun offersTheButtonsAgainWhenTheComputerStaysSilent() = runBlocking {

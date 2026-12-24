@@ -1,8 +1,9 @@
-package dev.opencoms.phone
+package dev.opencoms.ui
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -20,16 +21,21 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
+/** How replies sound: as media, the volume people know. The watch adds a lift of its own on a fixed [session]. */
+open class ReplySound(val session: Int = AudioManager.AUDIO_SESSION_ID_GENERATE) {
+    val attributes: AudioAttributes =
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+}
+
 /** Plays 24 kHz mono PCM16 as it arrives. */
-class PcmPlayer : AudioOut {
+class PcmPlayer(private val sound: ReplySound = ReplySound()) : AudioOut {
     private var track: AudioTrack? = null
     private var written = 0
 
     @Synchronized
     private fun open(): AudioTrack = track ?: AudioTrack.Builder()
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-        )
+        .setAudioAttributes(sound.attributes)
+        .setSessionId(sound.session)
         .setAudioFormat(
             AudioFormat.Builder().setSampleRate(VoiceWire.VOICE_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
@@ -88,7 +94,7 @@ class PcmPlayer : AudioOut {
 }
 
 /** Android's own voice. Only used when no speech service is linked or it fails. */
-class BuiltInVoice(context: Context) {
+class BuiltInVoice(context: Context, private val sound: ReplySound = ReplySound()) {
     private val ready = CompletableDeferred<Boolean>()
     private val speaking = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     @Volatile var available = true
@@ -120,7 +126,11 @@ class BuiltInVoice(context: Context) {
         speaking[id] = done
         tts.language = Locale.getDefault()
         tts.setSpeechRate(1.05f)
-        if (tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) end(id)
+        tts.setAudioAttributes(sound.attributes)
+        val params = Bundle().apply {
+            if (sound.session != AudioManager.AUDIO_SESSION_ID_GENERATE) putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sound.session)
+        }
+        if (tts.speak(text, TextToSpeech.QUEUE_ADD, params, id) != TextToSpeech.SUCCESS) end(id)
         done.await()
     }
 

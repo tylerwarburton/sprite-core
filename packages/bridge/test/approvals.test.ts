@@ -154,6 +154,63 @@ describe("an agent's mode", () => {
   });
 });
 
+describe("connected tools of an agent that can't ask", () => {
+  const make = (names: string[] | Error = ["kb__get", "kb__drop"]) => {
+    const saved: Record<string, string[]> = {};
+    const who = { allowed: true };
+    const a = { id: "grok-build", name: "Grok", listTools: async () => { if (names instanceof Error) throw names; return names; }, toolsBlocked: async () => (saved["grok-build"]?.length ? "version" : undefined) } as unknown as Adapter;
+    const d = new ApprovalDesk({ allowed: () => who.allowed, tools: { get: (id) => saved[id] ?? [], set: (id, t) => void (saved[id] = t) } });
+    d.agents = () => [a, { id: "chatgpt", name: "ChatGPT" } as unknown as Adapter];
+    const look = () => new Promise<ApprovalsState>((r) => { d.onChange = r; void d.do({ session: d.session, action: "tools", agent: "grok-build" }); });
+    const turn = (tool: string, to: string, extra: object = {}) => d.do({ session: d.session, action: "tool", agent: "grok-build", tool, to, ...extra });
+    return { d, saved, who, look, turn };
+  };
+
+  it("looks them up only when asked, and starts with all off", async () => {
+    const { d, look } = make();
+    expect(d.state().tools).toEqual([{ agent: "grok-build", state: "idle", tools: [] }]);
+    const done = look();
+    expect(d.state().tools![0]!.state).toBe("looking");
+    expect((await done).tools).toEqual([{ agent: "grok-build", state: "ready", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: false }] }]);
+  });
+
+  it("turns on only what it listed, and anything off", async () => {
+    const { d, saved, look, turn } = make();
+    await turn("kb__get", "on");
+    expect(saved).toEqual({});
+    await look();
+    await turn("kb__*", "on");
+    await turn("kb__get", "yes");
+    await turn("kb__get", "on", { session: "old" });
+    await turn("kb__get", "on", { agent: "chatgpt" });
+    expect(saved).toEqual({});
+    const s = await turn("kb__get", "on");
+    expect(saved).toEqual({ "grok-build": ["kb__get"] });
+    expect(s.tools![0]).toMatchObject({ blocked: "version", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: true }] });
+    saved["grok-build"] = ["gone__x"];
+    expect((await turn("gone__x", "off")).tools![0]!.blocked).toBeUndefined();
+    expect(saved).toEqual({ "grok-build": [] });
+  });
+
+  it("keeps quiet without a proven phone, and says when the list fails", async () => {
+    const { d, saved, who, look, turn } = make(new Error("no"));
+    expect((await look()).tools![0]!.state).toBe("failed");
+    who.allowed = false;
+    expect(d.state().tools).toBeUndefined();
+    await turn("kb__get", "on");
+    expect(saved).toEqual({});
+  });
+
+  it("never hides one that's on, however long the list is", async () => {
+    const { d, saved, look } = make(Array.from({ length: 3000 }, (_, i) => `server__a_tool_with_a_long_name_${i}`));
+    saved["grok-build"] = ["zz__last"];
+    const t = (await look()).tools![0]!.tools;
+    expect(t.length).toBeLessThanOrEqual(1000);
+    expect(t).toContainEqual({ name: "zz__last", on: true });
+    expect(JSON.stringify(d.state()).length).toBeLessThan(70_000);
+  });
+});
+
 describe("what Claude's request says", () => {
   it("leaves nothing out", () => {
     expect(describeAction("Bash", { command: "rm -r x", description: "Tidy up", dangerouslyDisableSandbox: true }).text).toBe("rm -r x\ndangerouslyDisableSandbox: true");

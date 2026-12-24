@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
+import { isToolName } from "./adapters/grok-tools.js";
 import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
@@ -38,6 +40,8 @@ Without the phone
   npx opencoms unlink <account> Stop using that subscription
   npx opencoms setup            Show a new pairing code, then run
   npx opencoms agents           Show which agents were found on this machine
+  npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
+                                \`tools\` alone lists them, \`tools refuse\` takes one back
   npx opencoms say "text"       Send a message to your wrist
   npx opencoms ask "question" [--options "Yes,No"]
   npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
@@ -123,6 +127,7 @@ async function main() {
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();
+    cfg.quick = true; // only on a computer that is new to OpenComs: nobody's AI changes with an update
     saveConfig(cfg);
   }
 
@@ -166,6 +171,20 @@ async function main() {
       for (const { adapter, ok } of all)
         console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(15)} ${adapter.id.padEnd(11)} ${adapter.auth === "subscription" ? "your plan" : adapter.auth ?? ""}${ok ? "" : "  (not found)"}`);
       return;
+    }
+    case "tools": {
+      const [, act, ...names] = positionals;
+      if (act === "allow" || act === "refuse") {
+        const bad = names.filter((n) => !isToolName(n));
+        if (!names.length || bad.length) return console.log(`Name each tool exactly, as server__tool${bad.length ? `. Not a tool name: ${bad.join(", ")}` : ""}`);
+        updateConfig((c) => {
+          const now = new Set(c.tools?.["grok-build"] ?? []);
+          for (const n of names) if (act === "allow") now.add(n); else now.delete(n);
+          c.tools = { ...c.tools, "grok-build": [...now].sort() };
+        });
+      }
+      const open = loadConfig().tools?.["grok-build"] ?? [];
+      return console.log(open.length ? `Connected tools Grok may use through OpenComs, without asking:\n  ${open.join("\n  ")}` : "Grok may not use any connected tool through OpenComs.");
     }
     case "say":
     case "ask":
@@ -311,6 +330,8 @@ async function start(cfg: BridgeConfig) {
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
+  const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isToolName);
+  for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     const adapters = await linkedAdapters(every, loadConfig().accounts);
@@ -349,6 +370,13 @@ async function start(cfg: BridgeConfig) {
     allowed: mayDecide,
     openclaw,
     modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
+    tools: { get: allowedTools, set: (id, tools) => void updateConfig((c) => (c.tools = { ...c.tools, [id]: tools })) },
+    log,
+  });
+  const models = new ModelDesk({
+    allowed: mayDecide,
+    saved: { get: (id) => loadConfig().models?.[id], set: (id, c) => void updateConfig((x) => (x.models = { ...x.models, [id]: c })) },
+    quick: cfg.quick,
     log,
   });
   const bridge: Bridge = new Bridge({
@@ -362,6 +390,7 @@ async function start(cfg: BridgeConfig) {
     log,
     setup,
     approvals,
+    models,
     filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
@@ -429,7 +458,7 @@ function pairingHooks(cfg: BridgeConfig, p: PairState, onPaired: (name: string) 
         c.pairing.deviceName = deviceName;
         c.pairing.verified = verified;
         // What one phone allowed doesn't carry over to another.
-        if (devicePub !== c.pairing.devicePub) delete c.modes;
+        if (devicePub !== c.pairing.devicePub) (delete c.modes, delete c.tools);
         if (devicePub) c.pairing.devicePub = devicePub;
         delete c.pairing.claim;
       });

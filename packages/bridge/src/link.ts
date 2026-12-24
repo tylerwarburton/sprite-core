@@ -54,6 +54,9 @@ export interface LinkOptions {
   log?: (m: string) => void;
 }
 
+/** How long a message is worth sending again. */
+const RESEND_MS = 60 * 60_000;
+
 /**
  * Outbound WebSocket to the relay with automatic reconnect. Envelopes are
  * acked only after the handler finishes, so nothing is lost on a crash.
@@ -65,6 +68,8 @@ export class RelayLink {
   private backoff = 500;
   private seen = new Set<string>();
   private handling = new Set<string>();
+  /** Sent, but the relay hasn't said it has them. A dead connection swallows messages without an error. */
+  private unconfirmed = new Map<string, { text: string; ws: WebSocket; at: number }>();
   constructor(private o: LinkOptions) {}
 
   setOnState(fn: (s: "open" | "closed") => void) {
@@ -89,11 +94,12 @@ export class RelayLink {
         if (!alive) return ws.terminate();
         alive = false;
         ws.ping();
-      }, this.o.pingMs ?? 30_000);
+      }, this.o.pingMs ?? 10_000);
       ws.on("pong", () => (alive = true));
       ws.on("open", () => {
         opened = true;
         this.backoff = 500;
+        this.resend(ws);
         this.o.onState?.("open");
         resolve();
       });
@@ -119,6 +125,7 @@ export class RelayLink {
       return;
     }
     if (m.ctl) {
+      if (m.ctl === "accepted" || m.ctl === "nack") this.unconfirmed.delete(m.id);
       if (m.ctl === "nack") this.o.log?.(`relay rejected ${m.id}: ${m.error}`);
       return;
     }
@@ -140,13 +147,26 @@ export class RelayLink {
     this.ack([env.id]);
   }
 
+  /** Send again what an earlier connection may have lost. The phone drops a repeated id. */
+  private resend(ws: WebSocket) {
+    for (const [id, m] of this.unconfirmed) {
+      if (Date.now() - m.at > RESEND_MS) this.unconfirmed.delete(id);
+      else if (m.ws !== ws) {
+        m.ws = ws;
+        ws.send(m.text);
+      }
+    }
+  }
+
   private ack(ids: string[]) {
     if (this.open) this.ws!.send(JSON.stringify({ ctl: "ack", ids }));
   }
 
   async send(env: Envelope) {
     if (this.open) {
-      this.ws!.send(JSON.stringify(env));
+      const text = JSON.stringify(env);
+      this.unconfirmed.set(env.id, { text, ws: this.ws!, at: Date.now() });
+      this.ws!.send(text);
       return;
     }
     const r = await fetch(`${this.o.relayUrl}/v0/pairs/${this.o.pair}/envelopes`, {

@@ -23,6 +23,12 @@ import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModeInfo
+import dev.opencoms.protocol.AgentModel
+import dev.opencoms.protocol.AgentModels
+import dev.opencoms.protocol.AgentTool
+import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.ModelsSetBody
+import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Attachment
@@ -105,6 +111,14 @@ class ScreenshotTest {
             ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),
         ))
         force(hub, "_busy", setOf("pc:claude"))
+    }
+
+    /** A long wait says what the AI is doing, and for how long already. */
+    @Test fun longWait() {
+        chatting()
+        force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("searching the web", System.currentTimeMillis() - 83_000)))
+        show()
+        rule.onNodeWithContentDescription("Claude: Searching the web 1:2", substring = true).assertExists(); shot("long-wait")
     }
 
     @Test fun onboarding() {
@@ -252,6 +266,33 @@ class ScreenshotTest {
         hub.approvals.clear()
     }
 
+    /** Grok can't ask first, so its connected tools are switched on one by one. */
+    @Test fun connectedTools() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("grok-build", "Grok", "grok", "grok", true, "grok", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("grok", "linked"))))
+        press("Settings"); tap("Grok")
+        rule.onNodeWithText("Connected tools").assertDoesNotExist()
+        fun tools(state: String, on: Set<String> = emptySet(), blocked: String? = null) {
+            val names = if (state == "idle") on.toList() else listOf("notes__delete_note", "notes__get_note", "notes__search_notes", "shop__cancel_order", "shop__list_orders")
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", state, names.map { AgentTool(it, it in on) }, blocked)))); settle()
+        }
+        tools("idle"); shot("42-tools-card")
+        rule.onNodeWithText("All blocked").assertExists()
+        tap("Connected tools"); shot("43-tools-looking")
+        rule.onNodeWithText("Looking for tools…").assertExists()
+        tools("ready"); tap("notes"); tap("search_notes")
+        assertTrue(hub.approvals.switching.value == mapOf(("grok-build" to "notes__search_notes") to true))
+        tools("ready", setOf("notes__search_notes")); shot("44-tools-list")
+        rule.onNodeWithText("1 of 3 on").assertExists()
+        tools("ready", setOf("notes__search_notes"), "version"); shot("45-tools-blocked")
+        rule.onNodeWithText("Off until OpenComs supports this version of Grok").assertExists()
+        tools("failed"); shot("46-tools-failed")
+        rule.onNodeWithText("Try again").assertExists()
+        hub.approvals.clear()
+    }
+
     /** How much it may do is the last step of linking, and nothing changes before the person continues. */
     @Test fun modeInSetup() {
         paired()
@@ -286,6 +327,40 @@ class ScreenshotTest {
         rule.onNodeWithText("Before Codex acts").assertExists()
         rule.onNodeWithText("Its safety check decides risky steps").assertExists()
         hub.approvals.clear()
+    }
+
+    /** Model and thinking for an AI on the computer, and a plain line for one that can't be told. */
+    @Test fun modelAndThinking() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"),
+            AgentInfo("copilot", "GitHub Copilot", "copilot", "copilot", false, "copilot", "subscription"),
+        ))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), SetupVendorInfo("copilot", "linked"))))
+        val levels = listOf("low", "medium", "high")
+        val list = listOf(
+            AgentModel("opus", "Opus 5.6", "Most capable for complex work", levels, isDefault = true),
+            AgentModel("sonnet", "Sonnet 5.6", "Best for everyday tasks", levels, recommended = true),
+            AgentModel("haiku", "Haiku", "Fastest for quick answers"),
+        )
+        fun now(model: String?, effort: String?) { hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("claude-code", model, effort, list)))); settle() }
+        press("Settings"); tap("Claude")
+        rule.onNodeWithText("How Claude answers").assertDoesNotExist() // an older computer never says
+        now(null, null)
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", listOf("ask", "auto", "full"))))); settle(); shot("42-model-card")
+        tap("Model"); shot("43-model-list")
+        tap("Sonnet 5.6")
+        assertTrue(hub.models.choosing.value["claude-code"] == ModelsSetBody("m_1", "claude-code", "sonnet", null))
+        now("sonnet", null)
+        tap("Thinking"); shot("44-thinking")
+        tap("Low")
+        assertTrue(hub.models.choosing.value["claude-code"] == ModelsSetBody("m_1", "claude-code", "sonnet", "low"))
+        now("sonnet", "low"); shot("45-model-chosen")
+        now("haiku", null); rule.onNodeWithText("Thinking").assertDoesNotExist()
+        press("Back"); tap("GitHub Copilot"); shot("46-model-none")
+        rule.onNodeWithText("GitHub Copilot uses the model set on your computer").assertExists()
+        hub.models.clear(); hub.approvals.clear()
     }
 
     /** From a request to the page where the agent can be told to ask less. */

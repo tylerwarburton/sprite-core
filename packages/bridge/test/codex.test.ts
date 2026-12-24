@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeCodex } from "../src/adapters/codex-actions.js";
 import { CodexAdapter } from "../src/index.js";
-import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
+import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn, Choice } from "../src/index.js";
 
 // Stands in for the real `codex` binary: `app-server` over JSON lines, and `exec --json`.
 const FAKE = `#!/usr/bin/env node
@@ -30,12 +30,19 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "thread/resume") return p.threadId === "gone" ? out({ id: m.id, error: { code: -32600, message: "no rollout found" } }) : ok({ thread: { id: p.threadId } });
   if (m.method === "thread/inject_items") return ok({});
   if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null, ...(fs.existsSync(__dirname + "/config.json") ? JSON.parse(fs.readFileSync(__dirname + "/config.json", "utf8")) : {}) } });
-  if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", isDefault: true, defaultReasoningEffort: "medium" }] });
+  if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", displayName: "Main", isDefault: true, defaultReasoningEffort: "medium" }, { model: "secret", hidden: true }, ...["gpt-6.1-sol", "gpt-6.2-sol"].map((model) => ({ model, defaultReasoningEffort: "medium", supportedReasoningEfforts: ["low", "medium", "high", "persistent"].map((reasoningEffort) => ({ reasoningEffort })) }))] });
   if (m.method === "thread/unsubscribe") return ok({ status: "unsubscribed" });
   const threadId = p?.threadId ?? asked?.threadId, turnId = p?.turnId ?? (m.method ? "u" + ++turns : asked?.turnId);
   const ev = (method, x) => out({ method, params: { threadId, turnId, ...x } });
-  const say = (text, phase) => { ev("item/started", { item: { type: "agentMessage" } }); for (const w of text.split(/(?<= )/)) ev("item/agentMessage/delta", { delta: w }); ev("item/completed", { item: { type: "agentMessage", text, phase } }); };
+  const say = (text, phase) => { ev("item/started", { item: { type: "agentMessage", phase } }); for (const w of text.split(/(?<= )/)) ev("item/agentMessage/delta", { delta: w }); ev("item/completed", { item: { type: "agentMessage", text, phase } }); };
   const end = (status = "completed", error = null) => ev("turn/completed", { turn: { id: turnId, status, error } });
+  if (m.method === "thread/compact/start") {
+    ok({});
+    ev("turn/started", { turn: { id: turnId } });
+    if (fs.existsSync(__dirname + "/slow")) return;
+    ev("item/completed", { item: { type: "contextCompaction", id: "k1" } });
+    return end();
+  }
   if (m.method === "turn/interrupt") return ok({}), setTimeout(() => end("interrupted"), 50);
   if (!m.method) return say("Told: " + JSON.stringify(m.result), "final_answer"), end();
   if (m.method !== "turn/start") return;
@@ -43,10 +50,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const said = p.input[0].text;
   ok({ turn: { id: turnId } });
   ev("turn/started", { turn: { id: turnId } });
+  if (said.startsWith("big")) ev("thread/tokenUsage/updated", { tokenUsage: { last: { totalTokens: 195000 }, total: { totalTokens: 900000 } } });
+  if (said.startsWith("Go ahead")) say("Halfway there.", "commentary");
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "hang") return;
   if (said === "login") return ev("error", { error: { message: "401 Unauthorized" }, willRetry: false }), end("failed", { message: "401 Unauthorized" });
-  if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>>"]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>>", phase: "final_answer" } }); return end(); }
+  if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>> I'll", " build it."]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>> I'll build it.", phase: "final_answer" } }); return end(); }
   if (said === "feel") return say("<<<happy>>>Hi.", "final_answer"), end();
   if (said === "change") {
     asked = { threadId, turnId };
@@ -54,6 +63,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     return out({ id: 901, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId: "f1", reason: null } });
   }
   if (said === "run it") { asked = { threadId, turnId }; return out({ id: 902, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId, turnId, itemId: "c1", command: "rm -r old", cwd: "/w", reason: "Clean up?" } }); }
+  if (said === "which one") { asked = { threadId, turnId }; return out({ id: 904, method: "item/tool/requestUserInput", params: { threadId, turnId, itemId: "i1", questions: [{ id: "q1", header: "Color", question: "Which?" }] } }); }
   if (said === "never mind") { out({ id: 903, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "c2", command: "ls" } }); return setTimeout(() => { ev("serverRequest/resolved", { requestId: 903 }); say("Went on.", "final_answer"); end(); }, 50); }
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
   if (said === "work") {
@@ -70,7 +80,7 @@ const turn = (t: Partial<AgentTurn> = {}): AgentTurn => ({ text: "hi", thread: "
 const open: CodexAdapter[] = [];
 const quiet = () => {};
 
-function setup(o: { effort?: string; timeoutMs?: number } = {}) {
+function setup(o: { effort?: string; timeoutMs?: number; restMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "codex-"));
   const bin = join(dir, "codex.cjs");
   writeFileSync(bin, FAKE);
@@ -84,6 +94,84 @@ function setup(o: { effort?: string; timeoutMs?: number } = {}) {
 
 afterEach(() => {
   for (const a of open.splice(0)) a.close();
+});
+
+describe.skipIf(process.platform === "win32")("Codex, with a model and thinking chosen on the phone", () => {
+  const told = (p: any) => [p.input[0].text.slice(0, 8), p.model, p.effort];
+  it("lists its models, and says which it uses now", async () => {
+    const { a, dir } = setup();
+    const sol = (id: string) => ({ id, name: id, efforts: ["low", "medium", "high"] });
+    const list = [{ id: "other", name: "other" }, { id: "main", name: "Main" }, sol("gpt-6.1-sol"), { ...sol("gpt-6.2-sol"), recommended: true }];
+    expect(await a.models()).toEqual(list.map((m) => (m.id === "main" ? { ...m, isDefault: true } : m)));
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ model: "other" }));
+    expect((await a.models()).filter((m) => m.isDefault).map((m) => m.id)).toEqual(["other"]);
+  });
+
+  it("thinks as long as chosen for real work, and names the person's own settings once the choice is gone", async () => {
+    const { a, calls, dir } = setup();
+    writeFileSync(join(dir, "xhigh"), "");
+    let c: Choice = { model: "gpt-6.2-sol", effort: "high" };
+    a.choice = () => c;
+    await a.send(turn({ text: "build it" }), quiet);
+    c = { model: "gpt-6.2-sol" };
+    await a.send(turn({ text: "build it" }), quiet); // its own level is one this model doesn't have
+    c = {};
+    await a.send(turn({ text: "build it" }), quiet);
+    await a.send(turn(), quiet);
+    expect(calls("turn/start").map(told)).toEqual([
+      ["build it", "gpt-6.2-sol", "low"], ["Go ahead", "gpt-6.2-sol", "high"],
+      ["build it", "gpt-6.2-sol", "low"], ["Go ahead", "gpt-6.2-sol", "high"],
+      ["build it", "main", "low"], ["Go ahead", undefined, "xhigh"],
+      ["hi", undefined, "low"],
+    ]);
+  });
+
+  it("does everything in one go when little thinking is chosen, and says so to a running conversation", async () => {
+    const { a, calls } = setup();
+    let c: Choice = {};
+    a.choice = () => c;
+    await a.send(turn(), quiet);
+    c = { effort: "low" };
+    await a.send(turn({ text: "next" }), quiet);
+    await a.send(turn({ text: "again" }), quiet);
+    expect(calls("thread/start")[0].developerInstructions).toContain("<<<work>>>");
+    expect(calls("thread/inject_items").map((p) => p.items[0].content[0].text)).toEqual([expect.not.stringContaining("<<<work>>>")]);
+    expect(calls("turn/start").map(told)).toEqual([["hi", undefined, "low"], ["next", undefined, "low"], ["again", undefined, "low"]]);
+  });
+
+  it("goes before the computer's config, which counts again afterwards", async () => {
+    const { a, calls } = setup({ effort: "config" });
+    let c: Choice = { effort: "low" };
+    a.choice = () => c;
+    await a.send(turn(), quiet);
+    c = {};
+    await a.send(turn(), quiet);
+    await a.send(turn(), quiet);
+    expect(calls("turn/start").map((p) => p.effort)).toEqual(["low", "medium", undefined]);
+  });
+
+  it("starts the waiting conversation again when the choice changes what it was told", async () => {
+    const { a, calls } = setup();
+    let c: Choice = {};
+    a.choice = () => c;
+    a.warm("SYS");
+    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1));
+    c = { model: "gpt-6.2-sol" };
+    a.choiceChanged();
+    c = { effort: "low" };
+    a.choiceChanged();
+    await a.send(turn(), quiet);
+    expect(calls("thread/start")).toHaveLength(2);
+    expect(calls("thread/start")[1].developerInstructions).not.toContain("<<<work>>>");
+  });
+
+  it("goes along with codex exec, too", async () => {
+    const { a, dir, log } = setup();
+    writeFileSync(join(dir, "no-server"), "");
+    a.choice = () => ({ model: "gpt-6.2-sol", effort: "high" });
+    await a.send(turn(), quiet);
+    expect(log().at(-1).args).toEqual(expect.arrayContaining(['model="gpt-6.2-sol"', 'model_reasoning_effort="high"']));
+  });
 });
 
 describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
@@ -135,10 +223,11 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
   it("does real work with the person's own thinking setting, and quick questions with little", async () => {
     const { a, dir, calls } = setup();
     writeFileSync(join(dir, "xhigh"), "");
-    let heard = "";
-    const onText = (d: string) => (heard += d);
-    expect(await a.send(turn({ text: "build it", onText }), quiet)).toBe("Answer u2.");
-    expect(heard).toBe("Answer u2.");
+    const seen: string[] = [];
+    const onText = (d: string) => seen.push(d);
+    expect(await a.send(turn({ text: "build it", onText }), (s) => seen.push(`[${s.note ?? s.state}]`))).toBe("Answer u2.");
+    // It says what it is going to do before it starts, and then nothing until it's done.
+    expect(seen).toEqual(["[thinking]", "I'll build it.", "[working on it]", "Answer ", "u2."]);
     await a.send(turn({ text: "next" }), quiet);
     expect(calls("turn/start").map((p) => [p.input[0].text, p.effort])).toEqual([["build it", "low"], [expect.stringMatching(/^Go ahead/), "xhigh"], ["next", "low"]]);
     expect(calls("thread/start")[0].developerInstructions).toContain("<<<work>>>");
@@ -290,6 +379,42 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     writeFileSync(join(dir, "no-server"), "");
     await a.send(turn(), quiet);
     expect(log().at(-1).args).toContain('sandbox_mode="read-only"');
+  });
+
+  it("isn't held up by a question in the middle of its work", async () => {
+    const { a } = setup();
+    expect(await a.send(turn({ text: "which one" }), quiet)).toMatch(/^Told: \{"answers":\{"q1":\{"answers":\["The person can't answer in the middle/);
+  });
+
+  it("summarizes a big conversation while nobody waits, then gives its instructions again", async () => {
+    const { a, calls } = setup({ restMs: 20 });
+    await a.send(turn(), quiet);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(calls("thread/compact/start")).toEqual([]); // small
+    await a.send(turn({ text: "big" }), quiet);
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1));
+    expect(await a.send(turn({ text: "next" }), quiet)).toMatch(/^Answer/);
+    expect(calls("thread/inject_items")).toHaveLength(1);
+    expect(calls("turn/interrupt")).toEqual([]);
+  });
+
+  it("a new message doesn't wait for the summary", async () => {
+    const { a, dir, calls } = setup({ restMs: 20 });
+    writeFileSync(join(dir, "slow"), "");
+    await a.send(turn({ text: "big" }), quiet);
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1));
+    const before = Date.now();
+    expect(await a.send(turn({ text: "next" }), quiet)).toMatch(/^Answer/);
+    expect(Date.now() - before).toBeLessThan(1500);
+    expect(calls("turn/interrupt")).toHaveLength(1);
+    // It isn't tried again at the next short rest, which would only use up the plan.
+    await new Promise((r) => setTimeout(r, 120));
+    expect(calls("thread/compact/start")).toHaveLength(1);
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(2));
+    // Someone who keeps writing isn't interrupted by it either.
+    const busy = setup({ restMs: 300 });
+    for (let i = 0; i < 3; i++) await busy.a.send(turn({ text: "big " + i }), quiet);
+    expect(busy.calls("thread/compact/start")).toEqual([]);
   });
 
   it("passes on what it says later by itself", async () => {

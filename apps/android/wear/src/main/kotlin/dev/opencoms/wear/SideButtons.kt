@@ -45,10 +45,13 @@ object KnownWatches {
     /** Watch 8 Classic, Ultra and Ultra 2 have the round Quick button in the middle. */
     private val withQuick = listOf("SM-L50", "SM-L70", "SM-L71")
 
-    /** [reported] = the free buttons Wear OS knows (KEYCODE_STEM_1 to 3), [hasQuick] = the watch has a setting for a Quick button. */
-    fun buttons(maker: String, model: String, reported: List<WatchButton>, hasQuick: Boolean, canTakeQuick: Boolean): List<WatchButton> =
+    /**
+     * [reported] = the free buttons Wear OS knows (KEYCODE_STEM_1 to 3), [hasQuick] = the watch has a setting for a Quick button.
+     * The [play] build doesn't ask for the permission that button needs, so it leaves the button out.
+     */
+    fun buttons(maker: String, model: String, reported: List<WatchButton>, hasQuick: Boolean, canTakeQuick: Boolean, play: Boolean = BuildConfig.PLAY): List<WatchButton> =
         if (maker.equals("samsung", ignoreCase = true)) {
-            val q = quick.copy(locked = !canTakeQuick).takeIf { hasQuick || withQuick.any { model.startsWith(it, ignoreCase = true) } }
+            val q = quick.copy(locked = !canTakeQuick).takeIf { !play && (hasQuick || withQuick.any { model.startsWith(it, ignoreCase = true) }) }
             listOfNotNull(home, q, back)
         } else {
             // The first button always belongs to the watch.

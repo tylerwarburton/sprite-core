@@ -147,6 +147,8 @@ class WatchScreenshotTest {
     @Test fun logoStates() {
         show()
         claude(AgentState(status = "Thinking…", thinking = true)); sees("Thinking…"); shot("15-logo-thinking")
+        claude(AgentState(status = "searching the web", thinking = true, asked = SystemClock.elapsedRealtime() - 83_000))
+        rule.onNodeWithText("Searching the web 1:2", substring = true).assertIsDisplayed(); shot("15-logo-long-wait")
         claude(AgentState()); listening = true; settle(); sees("Let go to send"); shot("16-logo-listening")
     }
 
