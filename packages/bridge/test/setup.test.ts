@@ -1,3 +1,4 @@
+import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
@@ -228,6 +229,15 @@ describe("sign-in codes", () => {
     await go({ action: "link", vendor: "grok" });
     await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("failed"));
     expect(seen.find((s) => s.job!.url)!.job).toEqual({ vendor: "grok", step: "sign_in", url: "https://cursor.com/api/auth/login?x=1" });
+  });
+
+  it("doesn't ask for a new sign-in when GitHub blocks the account, and the reason fits", async () => {
+    const { h, world, steps, go, ended } = host({ test: async () => COPILOT_BLOCKED });
+    world.copilot = { linked: false, installed: true, detail: "" };
+    await go({ action: "link", vendor: "copilot" });
+    await ended();
+    expect(steps).not.toContain("sign_in");
+    expect((await h.state()).job).toEqual({ vendor: "copilot", step: "failed", note: COPILOT_BLOCKED });
   });
 
   it("says when a code ran out, and trying again gives a new one", async () => {

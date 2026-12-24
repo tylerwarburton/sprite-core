@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { ChatGptAdapter, CopilotAdapter, GrokBuildAdapter, readResponseStream, allAdapters } from "../src/adapters/index.js";
 import { buildAuthorizeUrl, chatGptAccessToken, chatGptLinked, loadStore, signInWithChatGpt } from "../src/accounts/chatgpt-auth.js";
 import { ACCOUNTS, accountById } from "../src/accounts/index.js";
@@ -149,6 +150,15 @@ describe("CLI subscription agents", () => {
     expect(a.auth).toBe("subscription");
   });
 
+  it("Copilot says why GitHub refuses, not the first line of its error", async () => {
+    // Copilot CLI 1.0.129 on Windows, Dec 24 2026
+    const stderr = "Error: Access denied by policy settings\n\nYour Copilot CLI policy setting may be preventing access. This can happen when:\n  • Your organization has restricted Copilot access\n";
+    const refuse = (e: string) => new CopilotAdapter({ runner: (async () => ({ code: 1, stdout: "", stderr: e })) as any }).send(turn(), () => {});
+    await expect(refuse(stderr)).rejects.toThrow(COPILOT_BLOCKED);
+    await expect(refuse("403 unauthorized: not authorized to use this Copilot feature")).rejects.toThrow(COPILOT_BLOCKED);
+    await expect(refuse("no network")).rejects.toThrow("Copilot failed (exit 1): no network");
+  });
+
   it("Grok Build puts recent turns in a headless prompt", async () => {
     const calls: string[][] = [];
     const a = new GrokBuildAdapter({ runner: runner(calls, "Sure.") });
@@ -156,6 +166,16 @@ describe("CLI subscription agents", () => {
     expect(calls[0]![0]).toBe("-p");
     expect(calls[0]![1]).toContain("User: earlier");
     expect(calls[0]![1]).toContain("User: hi");
+  });
+});
+
+describe("why a CLI failed", () => {
+  it("Grok's own reason comes without its startup lines", async () => {
+    // Grok 2.0.25 on Windows, Dec 24 2026
+    const stderr = "grok: still waiting for Grok's background service to start (5s)\r\nHooks loaded with 6 errors. See /hooks or grok inspect.\r\nError: You've hit your usage limit: Premium gives you more\r\n";
+    const refuse = (e: string) => new GrokBuildAdapter({ runner: (async () => ({ code: 1, stdout: "", stderr: e })) as any }).send(turn(), () => {});
+    await expect(refuse(stderr)).rejects.toThrow(/^Grok says: You've hit your usage limit: Premium gives you more$/);
+    await expect(refuse("Hooks loaded\nno network")).rejects.toThrow("Grok failed (exit 1): Hooks loaded\nno network");
   });
 });
 
