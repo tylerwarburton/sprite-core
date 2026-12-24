@@ -27,7 +27,7 @@ internal class Waiting(private val scope: CoroutineScope, private val awake: (Bo
         }
     }
 
-    fun isFor(replyTo: String?) = replyTo != null && replyTo in questions
+    fun isFor(replyTo: String?) = replyTo != null && questions.containsKey(replyTo)
 
     /** Answered, failed, or given up on. */
     fun over(replyTo: String?) {
