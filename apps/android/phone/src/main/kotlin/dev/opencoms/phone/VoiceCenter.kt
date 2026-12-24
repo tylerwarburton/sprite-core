@@ -118,7 +118,9 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     /** Replaced in tests, which have no accounts. */
     internal var tryService: suspend (SpeechService, String) -> VoiceCheck = { service, voice ->
-        val listen: (((String) -> Unit, (String) -> Unit) -> Listening)? = if (service.listens) { done, failed -> open(service, {}, done, failed) } else null
+        val key = keyFor(service)
+        val listen: (((String) -> Unit, (String) -> Unit) -> Listening)? =
+            if (service.listens && key != null) { done, failed -> SttSession(service.listen(), key, {}, done, failed) } else null
         tryOut(say = { text, onAudio -> say(service, voice, text, onAudio) }, open = listen)
     }
 
