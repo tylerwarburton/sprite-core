@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAAZ5","from":"bridge","type":"approvals.state","body":{"session":"a_1","access":"unavailable","items":[],"tools":[{"agent":"grok-build","state":"ready","tools":[{"name":"notes__search","on":true},{"name":"notes__delete","on":false}]}]}}
