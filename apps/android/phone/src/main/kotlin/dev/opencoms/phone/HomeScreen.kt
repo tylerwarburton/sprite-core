@@ -234,8 +234,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
     val settings by center.settings.collectAsStateWithLifecycle()
     val problem by center.problem.collectAsStateWithLifecycle()
     // conns: a key an AI is connected with also gives it a voice
-    val down by center.passes.down.collectAsStateWithLifecycle()
-    val linked = remember(contactId, settings, conns, down) { center.serviceFor(center.aiFor(contactId)) != null }
+    val linked = remember(contactId, settings, conns) { center.serviceFor(center.aiFor(contactId)) != null }
     if (linked && problem == null) return
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Card)
@@ -247,8 +246,6 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
             Text(
                 when {
                     linked -> problem.orEmpty()
-                    settings.elevenFromComputer && !settings.elevenOn -> "ElevenLabs is ready. Turn it on."
-                    settings.elevenFromComputer && down != null -> "ElevenLabs: $down"
                     else -> "No voice is linked yet."
                 },
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,

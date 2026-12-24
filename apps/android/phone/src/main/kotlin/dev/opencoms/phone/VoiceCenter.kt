@@ -3,7 +3,6 @@ package dev.opencoms.phone
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
-import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -11,7 +10,6 @@ import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SpeechSource
 import dev.opencoms.protocol.VoiceFlags
-import dev.opencoms.protocol.VoiceStateBody
 import dev.opencoms.protocol.VoiceWire
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,8 +40,6 @@ data class VoiceSettings(
     /** "service/ai" → voice id */
     val voices: Map<String, String> = emptyMap(),
     val elevenVoices: List<ElevenVoice> = emptyList(),
-    /** The paired computer can get ElevenLabs passes, so no key is needed here. */
-    val elevenFromComputer: Boolean = false,
     /** Kokoro has been downloaded to this phone. */
     val kokoro: Boolean = false,
     /** AI → service picked for it instead of the usual one. Never ElevenLabs, which has its own switch. */
@@ -142,49 +138,11 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     private val hub get() = OpenComsApp.instance.hub
 
-    /** Passes from the paired computer, when the ElevenLabs key is kept there and not here. */
-    val passes = VoicePasses(scope, SystemClock::elapsedRealtime) { hub.askForVoice(it) }
-
-    private fun usesPasses(service: SpeechService) = service == ElevenSpeech && keyFor(service) == null
-
-    /** The computer is connected: ask what it has. */
-    fun onComputer() = passes.refresh(spares = _settings.value.elevenOn && usesPasses(ElevenSpeech))
-
-    fun onVoiceState(s: VoiceStateBody) {
-        val old = _settings.value
-        val voices = s.voices?.takeIf { old.keys[ElevenSpeech.id] == null }?.map { v -> ElevenSpeech.option(v.id, v.name).let { ElevenVoice(it.id, it.name, it.note) } }
-        // A failed try says nothing new about whether it's set up there.
-        val lent = if (s.note != null && s.available) old.elevenFromComputer else s.available
-        if (lent != old.elevenFromComputer || (voices != null && voices != old.elevenVoices)) {
-            change { it.copy(elevenFromComputer = lent, elevenVoices = voices ?: it.elevenVoices) }
-        }
-        passes.onState(s)
-    }
-
-    /** The computer just answered someone, so it's worth another try if passes had stopped. */
-    fun computerIsBack() {
-        val s = _settings.value
-        if (s.elevenOn && s.elevenFromComputer && usesPasses(ElevenSpeech)) passes.retry()
-    }
-
-    /** Unpaired, or a computer too old for this. */
-    fun forgetComputer() {
-        passes.clear()
-        if (_settings.value.elevenFromComputer) change { it.copy(elevenFromComputer = false) }
-    }
-
-    fun turnEleven(on: Boolean) {
-        change { it.copy(elevenOn = on) }
-        if (on && usesPasses(ElevenSpeech)) passes.refresh(spares = true)
-    }
+    fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on) }
 
     /** ElevenLabs replaces its standard voices now and then, so the list is read again when it's shown. */
     suspend fun refreshVoices() {
-        val key = keyFor(ElevenSpeech)
-        if (key == null) {
-            if (_settings.value.elevenFromComputer) onComputer()
-            return
-        }
+        val key = keyFor(ElevenSpeech) ?: return
         val now = runCatching { ElevenSpeech.loadVoices(key) }.getOrNull()?.map { ElevenVoice(it.id, it.name, it.note) } ?: return
         if (now.isNotEmpty() && now != _settings.value.elevenVoices) change { it.copy(elevenVoices = now) }
     }
@@ -202,7 +160,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         (_settings.value.keys[service.id] ?: hub.connections.value.firstOrNull { it.vendor == service.id }?.apiKey)?.takeIf { it.isNotBlank() }
 
     fun ready(): Set<String> =
-        SpeechService.all.filter { keyFor(it) != null || (it == KokoroSpeech && _settings.value.kokoro) || (it == ElevenSpeech && _settings.value.elevenFromComputer && passes.down.value == null) }.map { it.id }.toSet()
+        SpeechService.all.filter { keyFor(it) != null || (it == KokoroSpeech && _settings.value.kokoro) }.map { it.id }.toSet()
 
     /** "claude" for contact ids like "claude" and "pc:claude". */
     fun aiFor(contactId: String): String {
@@ -213,21 +171,10 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
 
-    /** What to ask when someone talks. ElevenLabs may be back by now, so it's tried even after it had no passes. */
-    fun serviceToTry(ai: String): SpeechService? =
-        serviceFor(ai)?.takeIf { it != KokoroSpeech } ?: _settings.value.let { VoicePlan.serviceFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
-
-    fun listenerFor(ai: String): SpeechService? = listenerFor(ai, ready())
-
-    private fun listenerFor(ai: String, among: Set<String>): SpeechService? =
-        _settings.value.let { VoicePlan.listenerFor(ai, among, it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
-
-    fun listenerToTry(ai: String): SpeechService? = listenerFor(ai) ?: listenerFor(ai, setUp())
+    fun listenerFor(ai: String): SpeechService? =
+        _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
 
     fun chooseListener(service: SpeechService) = change { it.copy(listener = service.id) }
-
-    /** Like [ready], but a problem of the moment doesn't count. */
-    private fun setUp(): Set<String> = ready() + listOfNotNull(ElevenSpeech.id.takeIf { _settings.value.elevenFromComputer })
 
     /** Picking ElevenLabs means going back to what its switch does for everyone. */
     fun chooseService(ai: String, service: SpeechService) =
@@ -347,11 +294,11 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             choices = s.choices.filterValues { it != service.id },
             listener = s.listener.takeIf { it != service.id },
         )
-    }.also { forgetCheck(service) }.also { if (service == ElevenSpeech && _settings.value.elevenFromComputer) onComputer() }
+    }.also { forgetCheck(service) }
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
         val ai = aiFor(agent)
-        val service = serviceToTry(ai) ?: error("no speech service linked")
+        val service = serviceFor(ai) ?: error("no speech service linked")
         val voice = voiceFor(service, ai) ?: error("no voice for $ai")
         val started = System.currentTimeMillis()
         var first = true
@@ -374,7 +321,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
                 if (!first || listenerGone) throw e
-                // Nothing was said yet, so a dropped connection or a used-up pass costs one more try.
+                // Nothing was said yet, so a dropped connection costs one more try.
                 Log.i(TAG, "${service.id} failed after ${System.currentTimeMillis() - started} ms, trying again: ${e.message}")
                 say(service, voice, text, play)
             }
@@ -396,21 +343,14 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     }
 
     private suspend fun say(service: SpeechService, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
-        val key = if (service == KokoroSpeech) "" else keyFor(service)
-        if (key != null) service.speak(key, voice, text, onAudio) else ElevenSpeech.speakWithPass(passes.take(Pass.SPEAK), voice, text, onAudio)
-    }
-
-    private fun open(service: SpeechService, onPartial: (String) -> Unit, done: (String) -> Unit, failed: (String) -> Unit): Listening {
-        val key = keyFor(service) ?: return LateListening(scope, failed) {
-            SttSession(ElevenSpeech.listen(withPass = true), passes.take(Pass.LISTEN), onPartial, done, failed)
-        }
-        return SttSession(service.listen(), key, onPartial, done, failed)
+        val key = if (service == KokoroSpeech) "" else keyFor(service) ?: error("no key for ${service.name}")
+        service.speak(key, voice, text, onAudio)
     }
 
     fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
         val ai = aiFor(agent)
-        if (serviceToTry(ai) == KokoroSpeech) kokoro.warm()
-        val service = listenerToTry(ai) ?: return null
+        if (serviceFor(ai) == KokoroSpeech) kokoro.warm()
+        val service = listenerFor(ai) ?: return null
         val done: (String) -> Unit = {
             _problem.value = null
             if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
@@ -421,7 +361,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             note(service) { c -> c.copy(hears = VoiceCheck.failed(it)) }
             onError(it)
         }
-        return open(service, onPartial, done, failed)
+        return SttSession(service.listen(), keyFor(service) ?: return null, onPartial, done, failed)
     }
 
     private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${Problems.voice(why)}"
@@ -432,8 +372,8 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             try {
                 val elevenOn = _settings.value.elevenOn
                 val flags = VoiceFlags(
-                    stt = listenerFor("", setUp()) != null,
-                    tts = VoicePlan.serviceFor("", setUp(), elevenOn) != null,
+                    stt = listenerFor("") != null,
+                    tts = VoicePlan.serviceFor("", ready(), elevenOn) != null,
                 )
                 val req = PutDataMapRequest.create(VoiceWire.PATH_CONFIG)
                 req.dataMap.putString(VoiceWire.CONFIG_KEY, Protocol.json.encodeToString(VoiceFlags.serializer(), flags))

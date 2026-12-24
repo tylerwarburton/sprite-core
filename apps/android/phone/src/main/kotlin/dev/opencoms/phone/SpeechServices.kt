@@ -430,61 +430,14 @@ object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenl
         postStreaming(req, ::problem) { rawAudio(it, onAudio) }
     }
 
-    /** Like [speak], with a single-use pass instead of a key. Passes only open the WebSocket version. */
-    suspend fun speakWithPass(pass: String, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
-        val events = Channel<JsonObject>(Channel.UNLIMITED)
-        val ws = speechHttp.newWebSocket(speakRequest(pass, voice), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                script(text).forEach { webSocket.send(it) }
-            }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                runCatching { Protocol.json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { events.trySend(it) }
-            }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                events.close(IOException(response?.let { "error ${it.code}" } ?: t.message))
-            }
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(1000, null)
-                if (code == 1000) events.close() else events.close(IOException(reason.ifBlank { "closed with $code" }))
-            }
-        })
-        var heard = false
-        try {
-            for (ev in events) {
-                ev.str("audio")?.takeIf { it.isNotEmpty() }?.let { heard = true; onAudio(unb64(it)) }
-                ev.str("error")?.let { throw IOException(ev.str("message") ?: it) }
-                if (isLast(ev)) break
-            }
-            if (!heard) throw IOException("no sound came back")
-        } finally {
-            ws.close(1000, null)
-        }
-    }
-
-    internal fun speakRequest(pass: String, voice: String) = Request.Builder().url(
-        "https://api.elevenlabs.io/v1/text-to-speech".toHttpUrl().newBuilder().addPathSegment(voice).addPathSegment("stream-input")
-            .addQueryParameter("model_id", "eleven_flash_v2_5").addQueryParameter("output_format", "pcm_24000")
-            .addQueryParameter("single_use_token", pass).build(),
-    ).build()
-
-    /** Opening, the text, and the empty text that means "that was all". */
-    internal fun script(text: String): List<String> =
-        listOf(" ", "$text ", "").map { buildJsonObject { put("text", it) }.toString() }
-
-    internal fun isLast(ev: JsonObject) = listOf("isFinal", "is_final").any { (ev[it] as? JsonPrimitive)?.booleanOrNull == true }
-
-    override fun listen(): SttDialect = listen(withPass = false)
-
-    /** [withPass]: what [SttDialect.request] gets is a single-use pass, not a key. */
-    internal fun listen(withPass: Boolean): SttDialect = object : SttDialect {
+    override fun listen(): SttDialect = object : SttDialect {
         override fun request(key: String): Request {
             val url = "https://api.elevenlabs.io/v1/speech-to-text/realtime".toHttpUrl().newBuilder()
                 .addQueryParameter("model_id", "scribe_v3_live").addQueryParameter("audio_format", "pcm_16000")
                 .addQueryParameter("commit_strategy", "manual")
             // Left to guess, it can take a very short message for another language.
             Locale.getDefault().language.takeIf { it.length == 2 }?.let { url.addQueryParameter("language_code", it) }
-            if (withPass) url.addQueryParameter("token", key)
-            return Request.Builder().url(url.build()).apply { if (!withPass) header("xi-api-key", key) }.build()
+            return Request.Builder().url(url.build()).header("xi-api-key", key).build()
         }
         override val readyType = "session_started"
         override fun audioFrame(pcm: ByteArray) = """{"message_type":"input_audio_chunk","audio_base_64":"${b64(pcm)}"}"""

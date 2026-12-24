@@ -28,8 +28,6 @@ export const MESSAGE_TYPES = [
   "setup.get",
   "setup.do",
   "setup.state",
-  "voice.get",
-  "voice.state",
   "approvals.get",
   "approvals.do",
   "approvals.state",
@@ -381,39 +379,6 @@ export interface ApprovalsStateBody {
 }
 
 /**
- * Phone -> bridge: the ElevenLabs key lives on a computer or server, so ask it for
- * passes. A pass opens one connection to ElevenLabs and dies within minutes.
- */
-export interface VoiceGetBody {
-  /** passes for listening, 0 to 3 */
-  listen?: number;
-  /** passes for speaking, 0 to 6 */
-  speak?: number;
-  /** also send the list of voices */
-  voices?: boolean;
-}
-
-export interface VoiceInfo {
-  id: string;
-  name: string;
-}
-
-/** Answer to voice.get. The key itself never travels. */
-export interface VoiceStateBody {
-  /** id of the voice.get this answers */
-  ref: string;
-  /** false: no speech service is set up behind this bridge */
-  available: boolean;
-  listen?: string[];
-  speak?: string[];
-  /** seconds these passes stay good, counted from arrival, since clocks differ */
-  expiresIn?: number;
-  voices?: VoiceInfo[];
-  /** available, but it didn't work this time: why, in plain words */
-  note?: string;
-}
-
-/**
  * Which build this is. The phone sends its own to the watch, and the watch answers
  * with its own, so the phone can say when the two don't match.
  */
@@ -483,8 +448,6 @@ export interface BodyByType {
   "setup.get": Record<string, never>;
   "setup.do": SetupDoBody;
   "setup.state": SetupStateBody;
-  "voice.get": VoiceGetBody;
-  "voice.state": VoiceStateBody;
   "approvals.get": Record<string, never>;
   "approvals.do": ApprovalsDoBody;
   "approvals.state": ApprovalsStateBody;
