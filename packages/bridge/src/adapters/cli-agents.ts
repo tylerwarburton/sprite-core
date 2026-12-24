@@ -5,6 +5,14 @@ import { copilotAccount } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
 
 /**
+ * GitHub's answer when the account may not use Copilot CLI: no plan, the CLI
+ * switched off, or an organization's rule. It doesn't say which. The person is
+ * signed in, so signing in again doesn't help.
+ */
+export const COPILOT_BLOCKED = "GitHub doesn't let this account use Copilot CLI. Check the plan and Copilot CLI in your Copilot settings: https://github.com/settings/copilot";
+const blocked = (output: string) => /denied by (copilot )?policy|not authorized to use this copilot feature/i.test(output);
+
+/**
  * GitHub Copilot CLI (`copilot -p`), signed in with the person's own GitHub
  * Copilot plan (`copilot login`). One Copilot session per OpenComs thread via
  * `--session-id <uuid>` (new UUID starts a session, same UUID resumes it).
@@ -42,6 +50,7 @@ export class CopilotAdapter implements Adapter {
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       if (first) this.sessions.delete(turn.thread);
+      if (blocked(r.stderr + out)) throw new Error(COPILOT_BLOCKED);
       throw new Error(`Copilot failed (exit ${r.code}): ${(r.stderr || out).slice(0, 300)}`);
     }
     return out;

@@ -7,6 +7,7 @@ import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./account
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 import type { VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
+import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
 import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
 
 /**
@@ -239,9 +240,10 @@ export class SetupHost {
     if (!s.linked) {
       // Some CLIs can't say whether someone is signed in: a test message can.
       const maybe = s.installed && !s.signedOut;
-      const already = maybe && (await this.o.test(vendor, signal)) === null;
-      if (!already) await this.signIn(a, vendor, signal);
-      else return this.finish(vendor);
+      const problem = maybe ? await this.o.test(vendor, signal) : "";
+      if (problem === null) return this.finish(vendor);
+      if (problem === COPILOT_BLOCKED) throw failed(problem); // signed in already
+      await this.signIn(a, vendor, signal);
     }
     signal.throwIfAborted();
     this.step({ vendor, step: "testing" });
