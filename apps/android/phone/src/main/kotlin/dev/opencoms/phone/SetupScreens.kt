@@ -467,6 +467,12 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     val agents by hub.agents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sent by remember { mutableStateOf(false) }
+    val buttons by hub.watchButtons.all.collectAsStateWithLifecycle()
+    var buttonsOf by rememberSaveable { mutableStateOf<String?>(null) }
+    watches.firstOrNull { it.id == buttonsOf }?.let { w ->
+        WatchButtonsScreen(hub.watchButtons, w) { buttonsOf = null }
+        return
+    }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
     Page(onBack, bottom = {
         val finish = if (onboarding) "Finish" else "Done"
@@ -498,16 +504,32 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
             WatchLink.NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
         }
+        val only = watches.singleOrNull()
+        val has = only?.let { buttons[it.id] }?.buttons.orEmpty()
+        if (only != null && has.isNotEmpty()) {
+            Spacer(Modifier.height(24.dp))
+            CardGroup {
+                ListRow("Buttons", "${has.size} on this watch", onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) }) { Icon(Glyph.NEXT, Muted, 18.dp) }
+            }
+        }
         if (watches.size > 1) {
             Spacer(Modifier.height(24.dp))
             CardGroup {
                 watches.forEachIndexed { i, w ->
                     if (i > 0) RowDivider()
                     val install = w.link == WatchLink.NO_APP
+                    val n = buttons[w.id]?.buttons?.size ?: 0
                     ListRow(
-                        w.name, watchLabel(w.link), onClick = { if (install) openUrl(context, INSTALL_DOC) },
+                        w.name, watchLabel(w.link) + if (n > 0) " · $n buttons" else "",
+                        onClick = { if (install) openUrl(context, INSTALL_DOC) else if (n > 0) buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
-                    ) { if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true) }
+                    ) {
+                        if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true)
+                        if (!install && n > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Glyph.NEXT, Muted, 18.dp)
+                        }
+                    }
                 }
             }
         }

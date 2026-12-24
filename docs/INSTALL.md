@@ -33,6 +33,9 @@ Manual steps:
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
+- Watch: the side buttons can do things in OpenComs. Choose them in the phone app: tap the watch, then **Buttons**. Samsung keeps the
+  round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
+  `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
 - Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.

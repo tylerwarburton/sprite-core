@@ -73,11 +73,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         (application as OpenComsApp).hub.watches.open()
+        (application as OpenComsApp).hub.watchButtons.open()
     }
 
     override fun onStop() {
         super.onStop()
         (application as OpenComsApp).hub.watches.close()
+        (application as OpenComsApp).hub.watchButtons.close()
     }
 
     override fun onResume() {

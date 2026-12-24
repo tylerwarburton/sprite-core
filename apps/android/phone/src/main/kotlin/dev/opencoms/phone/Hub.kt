@@ -101,6 +101,9 @@ class Hub(private val context: Context) {
         ask = { sendToNode(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), it) },
     )
 
+    /** What the buttons on the side of each watch do. */
+    val watchButtons = ButtonCenter(context, scope)
+
     val updates = Updates(context, scope)
 
     private val voice get() = VoiceCenter.get(context)
