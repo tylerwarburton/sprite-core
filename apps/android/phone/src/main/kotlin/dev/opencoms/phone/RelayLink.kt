@@ -18,9 +18,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -125,7 +128,39 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             _state.value = RelayState.CONNECTING
             poller?.cancel()
             poller = scope.launch(Dispatchers.IO) { pollLoop() }
+            sendPushAddress()
         }
+    }
+
+    /** Where Google delivers a wake-up for this phone. Null until Google gives one, or when this build has no push. */
+    @Volatile var pushAddress: String? = null
+        set(value) {
+            field = value
+            sendPushAddress()
+        }
+
+    /** Tell the relay the push address, once for each pairing and address. */
+    private fun sendPushAddress() {
+        val address = pushAddress ?: return
+        val url = relayUrl ?: return
+        val p = pair ?: return
+        val known = "$p $address"
+        if (prefs.getString(K_PUSH, null) == known) return
+        scope.launch(Dispatchers.IO) {
+            val body = buildJsonObject { put("token", address) }.toString()
+            val code = runCatching { http("POST", "$url/v0/pairs/$p/push-token", body, token).first }.getOrDefault(0)
+            // Otherwise the next connection tries again.
+            if (code in 200..299 && pair == p) prefs.edit().putString(K_PUSH, known).apply()
+        }
+    }
+
+    /** ids of the latest messages that arrived */
+    private val arrived = MutableStateFlow<List<String>>(emptyList())
+
+    /** A push said that message [id] waits at the relay: connect, and return once it is here. False if it didn't come in time. */
+    suspend fun fetch(id: String?, withinMs: Long = FETCH_MS): Boolean {
+        nudge()
+        return withTimeoutOrNull(withinMs) { arrived.first { id != null && id in it } } != null
     }
 
     /** Show the computer that this phone's key belongs to whoever read its QR. Older bridges don't ask for it (no `s`). */
@@ -330,6 +365,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                 _error.value = null
                 resend(webSocket)
                 _state.value = RelayState.ONLINE
+                sendPushAddress()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -385,6 +421,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         } catch (e: Exception) {
             Log.w(TAG, "handler failed for ${env.type}", e)
         }
+        arrived.update { (it + raw.id).takeLast(50) }
         return raw.id
     }
 
@@ -419,6 +456,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         private const val TAG = "OpenComsRelay"
         /** how long the relay has to answer before a connection counts as dead */
         internal const val PONG_MS = 5_000L
+        /** Google gives an app about 20 seconds for a push */
+        private const val FETCH_MS = 15_000L
         private const val RESEND_MS = 5 * 60_000L
         private const val K_URL = "url"
         private const val K_PAIR = "pair"
@@ -426,5 +465,6 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         private const val K_SECURE = "secure"
         private const val K_PRIV = "priv"
         private const val K_PEER = "peer"
+        private const val K_PUSH = "push"
     }
 }

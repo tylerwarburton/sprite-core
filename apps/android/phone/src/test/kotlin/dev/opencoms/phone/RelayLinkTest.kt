@@ -9,6 +9,7 @@ import dev.opencoms.protocol.Types
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -42,6 +43,7 @@ class RelayLinkTest {
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private val received = CopyOnWriteArrayList<Pair<WebSocket, String>>()
     private val polls = CopyOnWriteArrayList<String>()
+    private val addresses = CopyOnWriteArrayList<String>()
     private var acceptSockets = true
     private var answerPings = true
 
@@ -54,6 +56,10 @@ class RelayLinkTest {
                     request.method == "GET" -> {
                         polls += path
                         if (path.endsWith("wait=0")) MockResponse().setBody("""{"envelopes":[]}""") else MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+                    }
+                    path.endsWith("/push-token") -> {
+                        addresses += request.body.readUtf8()
+                        MockResponse().setBody("{}")
                     }
                     else -> {
                         Thread.sleep(1_500) // a request caught in a network change: hangs, then fails
@@ -144,5 +150,33 @@ class RelayLinkTest {
         val link = link()
         link.awaitOnline()
         assertEquals("/v0/pairs/p_1/envelopes?wait=0", polls.first())
+    }
+
+    @Test fun aPushWaitsForItsMessage() = runBlocking {
+        val link = link()
+        link.awaitOnline()
+        until { sockets.size == 1 }
+        val env = Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.BRIDGE, pair = "p_1")
+        val push = async { Push.arrived(link, mapOf("pair" to "p_1", "id" to env.id)) }
+        delay(200)
+        assertFalse(push.isCompleted)
+        sockets[0].send(env.encode())
+        assertTrue(push.await())
+        assertFalse(link.fetch("another", withinMs = 200))
+        // Left over from an earlier pairing.
+        assertFalse(Push.arrived(link, mapOf("pair" to "p_0", "id" to env.id)))
+    }
+
+    @Test fun theRelayGetsThePushAddressOnce() = runBlocking {
+        val link = link()
+        link.pushAddress = "a1"
+        until { addresses.size == 1 }
+        assertEquals("""{"token":"a1"}""", addresses[0])
+        delay(300)
+        link.pushAddress = "a1"
+        link.pushAddress = "a2"
+        until { addresses.size == 2 }
+        delay(300)
+        assertEquals(listOf("""{"token":"a1"}""", """{"token":"a2"}"""), addresses.toList())
     }
 }

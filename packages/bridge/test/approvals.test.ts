@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeAction } from "../src/adapters/claude-actions.js";
-import { ApprovalDesk, parseApprovalsDo, type Adapter, type AgentMode, type ApprovalsState } from "../src/index.js";
+import { ApprovalDesk, Bridge, parseApprovalsDo, type Adapter, type AgentMode, type ApprovalsState } from "../src/index.js";
 
 const claude = { id: "claude-code", name: "Claude" };
 const run = { title: "Run a command", summary: "Make a file", text: "touch b.txt" };
@@ -150,5 +150,20 @@ describe("what Claude's request says", () => {
     expect(describeAction("Edit", { file_path: "/a", old_string: "1", new_string: "2", replace_all: true }).text).toBe("/a\n\nOld:\n1\n\nNew:\n2\nreplace_all: true");
     expect(describeAction("Write", { file_path: "/a", content: "hi" })).toEqual({ title: "Write a file", summary: "/a", text: "/a\n\nhi" });
     expect(describeAction("mcp__my_mail__send_email", { to: "sam" })).toEqual({ title: "Use send email (my mail)", summary: "send email (my mail)", text: "to: sam" });
+  });
+});
+
+describe("telling a sleeping phone", () => {
+  it("wakes it once for each new request, not for an answer", async () => {
+    const { d, act } = desk();
+    const crypto = { secure: true, ready: true, seal: (e: unknown) => e, open: (e: unknown) => e };
+    const bridge = new Bridge({ relayUrl: "http://127.0.0.1:1", pair: "p_1", token: "t", adapters: [], crypto: crypto as never, approvals: d });
+    const wakes: unknown[] = [];
+    bridge.send = (async (_type: string, _body: unknown, extra: { wake?: true } = {}) => void wakes.push(extra.wake)) as never;
+    void d.ask(claude, run);
+    void d.ask(claude, { ...run, text: "ls" });
+    await act("deny");
+    d.stop();
+    expect(wakes).toEqual([true, true, undefined, undefined]);
   });
 });

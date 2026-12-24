@@ -55,13 +55,28 @@ then add the repository secrets `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID`. The workflow tests and redeploys the relay whenever
 `packages/relay` changes on the base branch.
 
-### Push notifications (later)
+### Push notifications
 
-To wake the phone when the app is closed, create a free Firebase project,
-download a service-account key, and run
-`npx wrangler secret put FCM_SERVICE_ACCOUNT --config worker/wrangler.toml`
-with the JSON. Without it, the phone picks up messages whenever the app is
-open.
+To wake the phone when Android has put the app to sleep:
+
+1. Create a free Firebase project and add an Android app named `dev.opencoms`.
+2. Put four values from its `google-services.json` in
+   `apps/android/firebase.properties` and build the app. They are part of every
+   app that uses Firebase, so they aren't secret:
+
+   ```
+   project=<project_id>
+   app=<mobilesdk_app_id>
+   key=<current_key>
+   sender=<project_number>
+   ```
+3. Create a service-account key. This one is secret: it goes only into the
+   relay, never into the repo. Run
+   `npx wrangler secret put FCM_SERVICE_ACCOUNT --config worker/wrangler.toml`
+   and paste the JSON, then redeploy the relay.
+
+A push says which message to fetch, never what is in it. Without these steps
+messages arrive while the app is connected, and otherwise when it is opened.
 
 ## Local testing
 

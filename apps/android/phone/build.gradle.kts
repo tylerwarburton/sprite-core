@@ -1,4 +1,5 @@
 import java.util.Base64
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -10,6 +11,10 @@ plugins {
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 // The private key, once there is one (docs/RELEASING.md). Until then everything uses the public key in this repo.
 val privateKey: String? = System.getenv("OPENCOMS_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }
+// Which Firebase project wakes the phone (docs/HOSTED_RELAY.md). Google puts these four in every app, so they aren't secret.
+val firebase = Properties().apply {
+    rootProject.file("firebase.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
 
 android {
     namespace = "dev.opencoms.phone"
@@ -24,6 +29,8 @@ android {
         versionCode = (buildNumber ?: 1) * 10
         versionName = "0.1.${buildNumber ?: 0}"
         buildConfigField("int", "BUILD", "${buildNumber ?: 1}")
+        for (k in listOf("project", "app", "key", "sender"))
+            buildConfigField("String", "FIREBASE_${k.uppercase()}", "\"${firebase.getProperty(k, "")}\"")
     }
 
     signingConfigs {
@@ -104,6 +111,7 @@ dependencies {
     implementation("androidx.core:core-remoteviews:1.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")

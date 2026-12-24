@@ -99,6 +99,15 @@
             </intent-filter>
         </service>
 
+        <!-- Wakes the app for a message that waits at the relay (Push.kt). -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- Speech for the watch: it records and plays, the phone does the rest. -->
         <service
             android:name=".VoiceChannelService"

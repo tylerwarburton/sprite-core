@@ -71,6 +71,9 @@ export class Bridge {
   /** what the phone last said it can show; the current app shows all of it */
   private shows = ["markdown", "image", "video", "audio", "file"];
 
+  /** requests waiting for the person's OK, as last sent */
+  private waiting = new Set<string>();
+
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
     this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
@@ -81,7 +84,13 @@ export class Bridge {
     if (o.approvals) o.approvals.agents = () => this.adapters;
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
-    if (o.approvals) o.approvals.onChange = (state) => void (o.crypto.secure && o.crypto.ready ? this.send("approvals.state", state) : Promise.resolve()).catch(() => {});
+    if (o.approvals) o.approvals.onChange = (state) => {
+      const open = state.items.filter((i) => i.state === "open").map((i) => i.id);
+      // Only a request the person hasn't been told about wakes the phone.
+      const wake = open.some((id) => !this.waiting.has(id)) || undefined;
+      this.waiting = new Set(open);
+      if (o.crypto.secure && o.crypto.ready) void this.send("approvals.state", state, { wake }).catch(() => {});
+    };
   }
 
   /** Someone is waiting for an answer, on either side. */
