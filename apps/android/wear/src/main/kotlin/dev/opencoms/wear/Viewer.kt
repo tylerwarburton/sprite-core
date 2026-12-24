@@ -120,7 +120,7 @@ internal fun Viewer(state: ViewerState, pictures: List<ImageBitmap>, body: MsgAg
             Column(
                 // One short thing sits in the middle of the round screen; more starts below its top edge.
                 Modifier.fillMaxWidth().heightIn(min = if (pictures.isEmpty()) d else 0.dp)
-                    .padding(start = d * 0.12f, end = d * 0.12f, top = d * (if (pictures.isEmpty()) 0.17f else 0.06f), bottom = d * 0.09f),
+                    .padding(start = d * 0.12f, end = d * 0.12f, top = d * (if (pictures.isEmpty()) 0.2f else 0.06f), bottom = d * 0.09f),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
                 if (words) {
