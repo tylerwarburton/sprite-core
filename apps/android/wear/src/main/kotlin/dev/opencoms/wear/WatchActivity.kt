@@ -83,6 +83,8 @@ class WatchActivity : ComponentActivity() {
     /** Pages to go forward (or back) because a side button was pressed. */
     private val turns = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     private val byButton = mutableStateOf(false)
+    /** The button is up, and the phone is still working out the last words. */
+    private val released = mutableStateOf(false)
     /** A request for an OK covers the screen, so the side buttons do what they always do. */
     private var asking = false
     private var tooLong: Job? = null
@@ -98,7 +100,7 @@ class WatchActivity : ComponentActivity() {
             tooLong?.cancel()
             tooLong = lifecycleScope.launch {
                 delay(MAX_TALK_MS)
-                if (listening.value) voice.stop()
+                if (listening.value) finishTalking()
             }
         },
         send = { stopTalking(currentAgent) },
@@ -149,6 +151,7 @@ class WatchActivity : ComponentActivity() {
                     onPressStart = ::touchTalking,
                     onPressEnd = ::stopTalking,
                     byButton = byButton.value,
+                    released = released.value,
                     turns = turns,
                     onAsking = { asking = it },
                     onSettings = { hub.updates.check(now = true) },
@@ -236,9 +239,8 @@ class WatchActivity : ComponentActivity() {
         buttons.onQuick = null
         buttons.giveQuickBack()
         tooLong?.cancel()
-        if (listening.value) voice.cancel()
-        listening.value = false
-        hub.micOpen = false
+        // The screen went off, or another app came up: what was said until now still counts.
+        if (listening.value) finishTalking()
         super.onPause()
     }
 
@@ -273,6 +275,7 @@ class WatchActivity : ComponentActivity() {
         heard.value = null
         notHeard = null
         listening.value = true
+        released.value = false
         hub.micOpen = true
         voice.start()
     }
@@ -293,6 +296,11 @@ class WatchActivity : ComponentActivity() {
             hub.hint(agent, "Keep holding while you talk")
             return
         }
+        finishTalking()
+    }
+
+    private fun finishTalking() {
+        released.value = true
         voice.stop()
     }
 
@@ -330,6 +338,7 @@ fun WatchScreen(
     onPressStart: (String) -> Unit,
     onPressEnd: (String) -> Unit,
     byButton: Boolean = false,
+    released: Boolean = false,
     turns: Flow<Int> = emptyFlow(),
     onAsking: (Boolean) -> Unit = {},
     onSettings: () -> Unit = {},
@@ -414,7 +423,8 @@ fun WatchScreen(
         if (ask == null) focus.requestFocus()
     }
     LaunchedEffect(turns, contacts) { turns.collect { goTo(pager.targetPage + it) } }
-    // Nothing touches the screen while a side button is talking, or while you wait for an answer and hear it.
+    // Neither a finger that holds still nor a side button keeps the screen on, and nothing does while you wait for
+    // an answer and hear it.
     val thinking = shown != null && states[shown.id]?.thinking == true
     var patient by remember { mutableStateOf(false) }
     LaunchedEffect(thinking) {
@@ -422,7 +432,7 @@ fun WatchScreen(
         if (thinking) delay(SCREEN_WAIT_MS)
         patient = false
     }
-    val stayOn = (listening && byButton) || patient || playing != null
+    val stayOn = listening || patient || playing != null
     DisposableEffect(stayOn) {
         view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
@@ -539,6 +549,7 @@ fun WatchScreen(
                         }
                     },
                     byButton = byButton,
+                    released = released,
                     onFace = { faces[contact.id] = it },
                     onPhone = openChat,
                 )

@@ -35,12 +35,12 @@ class WaitingTest {
         w.asked("q1")
         after(34_000)
         assertTrue(awake)
-        assertEquals(4, nudges)
+        assertEquals(8, nudges)
         assertTrue(w.isFor("q1"))
         w.over("q1")
         assertFalse(awake)
         after(60_000)
-        assertEquals(4, nudges)
+        assertEquals(8, nudges)
         assertFalse(w.isFor("q1"))
     }
 

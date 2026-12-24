@@ -22,10 +22,11 @@ class SpeechPressTest {
         var bytes = 0
         var finished = false
         override fun audio(pcm: ByteArray) { bytes += pcm.size }
-        override fun finish() { finished = true; onFinal("heard $bytes") }
+        override fun finish() { finished = true; if (deaf) onError("z") else onFinal("heard $bytes") }
         override fun cancel() {}
     }
 
+    private var deaf = false
     private val opened = mutableListOf<Fake>()
     private val shown = mutableListOf<String>()
     private fun press() = SpeechPress({ p, f, e -> Fake(p, f, e).also { opened += it } }, { shown += it }, timeoutMs = 200, events = Now)
@@ -46,7 +47,18 @@ class SpeechPressTest {
         p.audio(ByteArray(3_200))
         opened[0].onPartial("first words")
         opened[0].onError("x"); opened[1].onError("y")
+        deaf = true
         assertEquals("first words", p.finish().getOrThrow())
+    }
+
+    @Test fun `after two failures the end hears everything, also what was said since`() = runBlocking {
+        val p = press()
+        p.audio(ByteArray(3_200))
+        opened[0].onPartial("first words")
+        opened[0].onError("x"); opened[1].onError("y")
+        p.audio(ByteArray(3_200))
+        assertEquals("heard 6400", p.finish().getOrThrow())
+        assertEquals(3, opened.size)
     }
 
     @Test fun `says so when nothing is linked`() = runBlocking {

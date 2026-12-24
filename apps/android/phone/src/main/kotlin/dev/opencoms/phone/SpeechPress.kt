@@ -37,6 +37,8 @@ class SpeechPress(
     private var tries = 0
     private var finishing = false
     private var best = ""
+    /** Both connections broke while the person still talks: one more hears everything at the end. */
+    private var broken = false
 
     val millis: Int get() = sound.size() / 32
 
@@ -74,7 +76,9 @@ class SpeechPress(
     @Synchronized
     private fun dropped(from: Int, why: String) {
         if (from != tries || result.isCompleted) return
-        if (tries < 2) connect() else result.complete(if (best.isEmpty()) Result.failure(IOException(why)) else Result.success(best))
+        if (tries < 2) connect()
+        else if (!finishing) broken = true
+        else result.complete(if (best.isEmpty()) Result.failure(IOException(why)) else Result.success(best))
     }
 
     @Synchronized
@@ -86,7 +90,7 @@ class SpeechPress(
     suspend fun finish(): Result<String> {
         synchronized(this) {
             finishing = true
-            live?.finish()
+            if (broken) connect() else live?.finish()
         }
         return withTimeoutOrNull(timeoutMs) { result.await() }
             ?: synchronized(this) { if (best.isEmpty()) Result.failure(IOException("the speech service didn't answer")) else Result.success(best) }
