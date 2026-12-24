@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+/** No phone in reach, over Bluetooth or the internet. */
+class PhoneAway : java.io.IOException("phone not reachable")
+
 /** The phone's speech, as seen from the watch: the watch holds no keys and makes no choices. */
 class PhoneVoice private constructor(private val context: Context) : SpeechSource {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -54,7 +57,7 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
     }
 
     suspend fun open(path: String): ChannelClient.Channel {
-        val node = WatchApp.instance.hub.phoneNode() ?: error("phone not reachable")
+        val node = WatchApp.instance.hub.phoneNode() ?: throw PhoneAway()
         return channels.openChannel(node, path).await()
     }
 

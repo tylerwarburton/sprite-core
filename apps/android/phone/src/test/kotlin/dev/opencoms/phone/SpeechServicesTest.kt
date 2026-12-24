@@ -53,6 +53,19 @@ class SpeechServicesTest {
         assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready, elevenOn = true, choice = "kokoro"))
     }
 
+    @Test fun `speech to text has its own choice`() {
+        val ready = setOf("grok", "elevenlabs", "kokoro")
+        // Picked for all listening, whoever speaks.
+        assertEquals(GrokSpeech, VoicePlan.listenerFor("claude", ready, elevenOn = true, listener = "grok"))
+        assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready, elevenOn = false, listener = "elevenlabs"))
+        // Unlinked since: back to the usual one.
+        assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready - "grok", elevenOn = true, listener = "grok"))
+        // Switched off for speaking, ElevenLabs still listens when nothing else can, but only with a key on this phone.
+        assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready - "grok", elevenOn = false, elevenKey = true))
+        assertNull(VoicePlan.listenerFor("claude", ready - "grok", elevenOn = false))
+        assertEquals(listOf(GrokSpeech, ElevenSpeech), VoicePlan.listeners(ready))
+    }
+
     @Test fun `who has a voice of their own`() {
         assertEquals(listOf("chatgpt", "gemini", "grok"), VoicePlan.AIS.filter { VoicePlan.ownService(it) != null })
         assertNull(VoicePlan.ownService("elevenlabs"))

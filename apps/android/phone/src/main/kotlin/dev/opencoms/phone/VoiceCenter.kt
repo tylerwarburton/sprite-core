@@ -47,6 +47,8 @@ data class VoiceSettings(
     val kokoro: Boolean = false,
     /** AI → service picked for it instead of the usual one. Never ElevenLabs, which has its own switch. */
     val choices: Map<String, String> = emptyMap(),
+    /** Service picked for speech to text, for every AI. Null = the usual one. */
+    val listener: String? = null,
 )
 
 @Serializable
@@ -79,9 +81,17 @@ object VoicePlan {
     fun serviceFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? =
         pick(ai, options(ready, elevenOn), choice)
 
-    /** The same for listening, which not every service can do. */
-    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? =
-        pick(ai, options(ready, elevenOn).filter { it.listens }, choice)
+    /**
+     * The same for listening, which not every service can do. [listener] was picked for all of it. The ElevenLabs
+     * switch is about voices: with a key on this phone ([elevenKey]) it still listens when nothing else can.
+     */
+    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null, listener: String? = null, elevenKey: Boolean = false): SpeechService? =
+        listeners(ready).firstOrNull { it.id == listener }
+            ?: pick(ai, options(ready, elevenOn).filter { it.listens }, choice)
+            ?: ElevenSpeech.takeIf { elevenKey && it.id in ready }
+
+    /** Everything linked that can do speech to text. */
+    fun listeners(ready: Set<String>): List<SpeechService> = SpeechService.all.filter { it.listens && it.id in ready }
 
     private fun pick(ai: String, options: List<SpeechService>, choice: String?): SpeechService? {
         options.firstOrNull { it.id == choice }?.let { return it }
@@ -206,10 +216,14 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     fun serviceToTry(ai: String): SpeechService? =
         serviceFor(ai)?.takeIf { it != KokoroSpeech } ?: _settings.value.let { VoicePlan.serviceFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
 
-    fun listenerFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai]) }
+    fun listenerFor(ai: String): SpeechService? = listenerFor(ai, ready())
 
-    private fun listenerToTry(ai: String): SpeechService? =
-        listenerFor(ai) ?: _settings.value.let { VoicePlan.listenerFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
+    private fun listenerFor(ai: String, among: Set<String>): SpeechService? =
+        _settings.value.let { VoicePlan.listenerFor(ai, among, it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
+
+    fun listenerToTry(ai: String): SpeechService? = listenerFor(ai) ?: listenerFor(ai, setUp())
+
+    fun chooseListener(service: SpeechService) = change { it.copy(listener = service.id) }
 
     /** Like [ready], but a problem of the moment doesn't count. */
     private fun setUp(): Set<String> = ready() + listOfNotNull(ElevenSpeech.id.takeIf { _settings.value.elevenFromComputer })
@@ -330,6 +344,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             elevenOn = if (service == ElevenSpeech) false else s.elevenOn,
             elevenVoices = if (service == ElevenSpeech) emptyList() else s.elevenVoices,
             choices = s.choices.filterValues { it != service.id },
+            listener = s.listener.takeIf { it != service.id },
         )
     }.also { forgetCheck(service) }.also { if (service == ElevenSpeech && _settings.value.elevenFromComputer) onComputer() }
 
@@ -416,7 +431,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             try {
                 val elevenOn = _settings.value.elevenOn
                 val flags = VoiceFlags(
-                    stt = VoicePlan.listenerFor("", setUp(), elevenOn) != null,
+                    stt = listenerFor("", setUp()) != null,
                     tts = VoicePlan.serviceFor("", setUp(), elevenOn) != null,
                 )
                 val req = PutDataMapRequest.create(VoiceWire.PATH_CONFIG)
