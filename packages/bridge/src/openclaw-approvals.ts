@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import WebSocket from "ws";
+import { AGENT_MODES, type AgentMode } from "./adapters/types.js";
 
 /**
  * Allow or deny what an OpenClaw agent wants to do, from the phone (SPEC.md §3, `approvals.*`).
@@ -38,20 +39,26 @@ export interface ApprovalsState {
   /** what OpenClaw calls the request to join, while waiting */
   request?: string;
   items: Approval[];
+  /** agents whose mode the person can choose */
+  modes?: { agent: string; mode: AgentMode; offers: AgentMode[] }[];
 }
 
-export interface ApprovalsDo { session: string; action: "on" | "off" | "allow" | "deny"; id?: string; seen?: string }
+export type ApprovalsDo =
+  | { session: string; action: "on" | "off" }
+  | { session: string; action: "allow" | "deny"; id: string; seen: string }
+  | { session: string; action: "mode"; agent: string; mode: AgentMode };
 
-const DO_KEYS = ["session", "action", "id", "seen"];
+const DO_KEYS: Record<string, string[]> = { on: [], off: [], allow: ["id", "seen"], deny: ["id", "seen"], mode: ["agent", "mode"] };
 
 /** Strict on purpose, like setup.do: anything unexpected means the request is dropped. */
 export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
-  if (Object.keys(b).some((k) => !DO_KEYS.includes(k)) || typeof b.session !== "string") return null;
-  if (b.action === "on" || b.action === "off") return b.id === undefined && b.seen === undefined ? (b as unknown as ApprovalsDo) : null;
-  if (b.action !== "allow" && b.action !== "deny") return null;
-  return typeof b.id === "string" && typeof b.seen === "string" ? (b as unknown as ApprovalsDo) : null;
+  if (typeof b.session !== "string" || typeof b.action !== "string" || !Object.hasOwn(DO_KEYS, b.action)) return null;
+  const needs = DO_KEYS[b.action]!;
+  if (Object.keys(b).some((k) => k !== "session" && k !== "action" && !needs.includes(k)) || needs.some((k) => typeof b[k] !== "string")) return null;
+  if (b.action === "mode" && !AGENT_MODES.includes(b.mode as AgentMode)) return null;
+  return b as unknown as ApprovalsDo;
 }
 
 export interface OpenClawApprovalsOptions {
@@ -161,8 +168,8 @@ export class OpenClawApprovals {
       this.asked.clear();
       // Without the key nobody can use this device again, whatever OpenClaw remembers of it.
       this.o.saveKey(undefined);
-    } else {
-      await this.decide(d.id!, d.seen!, d.action);
+    } else if (d.action === "allow" || d.action === "deny") {
+      await this.decide(d.id, d.seen, d.action);
     }
     return this.state();
   }

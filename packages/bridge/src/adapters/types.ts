@@ -25,6 +25,10 @@ export interface ActionRequest { title: string; summary: string; text: string }
 /** nobody: there is no phone that could answer */
 export type ActionAnswer = "allowed" | "denied" | "expired" | "cancelled" | "nobody";
 
+/** How much an agent may do by itself (SPEC.md §3). ask: the person decides. auto: its own safety check decides. full: nothing is checked. */
+export const AGENT_MODES = ["ask", "auto", "full"] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
 export type AgentAuth = "subscription" | "api-key" | "local";
 
 export interface Adapter {
@@ -50,6 +54,14 @@ export interface Adapter {
   onMessage?: (m: { thread: string; text: string }) => void;
   /** set by the bridge: ask the person before doing something, and wait for the answer */
   askFirst?: (r: ActionRequest, signal: AbortSignal) => Promise<ActionAnswer>;
+  /** the modes it can work in on this computer. Left out: the person can't choose */
+  offers?(): AgentMode[];
+  /** set by the bridge: the mode to work in right now */
+  mode?: () => AgentMode;
+  /** the person chose another mode: use it for what is running, too */
+  modeChanged?(): void;
+  /** set by the bridge: this mode turned out not to work here */
+  onModeRefused?: (mode: AgentMode) => void;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */

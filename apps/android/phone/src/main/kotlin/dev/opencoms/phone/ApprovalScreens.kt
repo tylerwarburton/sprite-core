@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,18 +30,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalActions
 import kotlinx.coroutines.delay
@@ -165,6 +171,59 @@ private fun PlainButton(text: String, ink: Color, fill: Color, modifier: Modifie
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (enabled) ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
 }
+
+/** On an agent's page: how much it may do on the computer by itself. Hidden when the computer doesn't offer it. */
+@Composable
+internal fun ModeCard(hub: Hub, agent: String, name: String) {
+    val state by hub.approvals.state.collectAsStateWithLifecycle()
+    val choosing by hub.approvals.choosing.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { hub.approvals.refresh() }
+    val info = state?.modes?.firstOrNull { it.agent == agent } ?: return
+    val mode = choosing[agent] ?: info.mode
+    var confirm by rememberSaveable(agent) { mutableStateOf(false) }
+    Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
+        Text("Before $name acts", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Hairline).padding(4.dp).selectableGroup()) {
+            for ((id, label) in MODES) {
+                if (id !in info.offers) continue
+                val on = id == mode
+                Box(
+                    Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(if (on) Brand else Color.Transparent)
+                        .selectable(on, role = Role.RadioButton) {
+                            confirm = id == AgentModes.FULL && !on
+                            if (!on && !confirm) hub.approvals.choose(agent, id)
+                        }.padding(horizontal = 4.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = if (on) Bg else Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (!confirm) {
+            Text(
+                when (mode) {
+                    AgentModes.AUTO -> "You decide risky steps"
+                    AgentModes.FULL -> "Nothing is checked"
+                    else -> "You decide each time"
+                },
+                color = if (mode == AgentModes.FULL) Warn else Muted, fontSize = 14.sp,
+            )
+        } else {
+            Text("Nothing is checked. A bad email or web page could make $name delete or send your files.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlainButton("Cancel", Ink, Hairline, Modifier.weight(1f)) { confirm = false }
+                PlainButton("Turn on", Bg, Warn, Modifier.weight(1f)) {
+                    confirm = false
+                    hub.approvals.choose(agent, AgentModes.FULL)
+                }
+            }
+        }
+    }
+}
+
+private val MODES = listOf(AgentModes.ASK to "Ask", AgentModes.AUTO to "Auto", AgentModes.FULL to "Full auto")
 
 /** On OpenClaw's page. Nothing to show when the computer has no OpenClaw, or is too old for this. */
 @Composable

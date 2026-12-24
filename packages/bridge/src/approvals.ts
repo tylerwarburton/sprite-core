@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { ActionRequest, ActionAnswer } from "./adapters/types.js";
+import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
 import { parseApprovalsDo, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
 
 /** Same limit as for OpenClaw's requests. */
@@ -16,6 +16,8 @@ export interface ApprovalDeskOptions {
   openclaw?: OpenClawApprovals;
   /** how long an agent waits for an answer; none by then means no */
   waitMs?: number;
+  /** what the person chose for each agent */
+  modes?: { get: (agent: string) => AgentMode | undefined; set: (agent: string, mode: AgentMode) => void };
   log?: (m: string) => void;
 }
 
@@ -28,6 +30,8 @@ export interface ApprovalDeskOptions {
 export class ApprovalDesk {
   readonly session: string;
   onChange: (s: ApprovalsState) => void = () => {};
+  /** the agents in use now; set by the bridge */
+  agents: () => Adapter[] = () => [];
   private items = new Map<string, Approval & { closedAt?: number; done: (a: ActionAnswer) => void }>();
   private log: (m: string) => void;
 
@@ -51,6 +55,29 @@ export class ApprovalDesk {
     return !!this.o.openclaw?.busy || [...this.items.values()].some((i) => i.state === "open");
   }
 
+  /** Asking is what happens whenever anything else isn't certain. */
+  mode(a: Adapter): AgentMode {
+    const chosen = this.o.allowed() ? this.o.modes?.get(a.id) : undefined;
+    return chosen && a.offers?.().includes(chosen) ? chosen : "ask";
+  }
+
+  /** The chosen mode doesn't work on this computer: ask again, and let the phone show that. */
+  refused(a: Adapter, mode: AgentMode) {
+    if (this.o.modes?.get(a.id) !== mode) return;
+    this.log(`${a.name}: ${mode} doesn't work on this computer, so it asks again`);
+    this.o.modes.set(a.id, "ask");
+    a.modeChanged?.();
+    this.onChange(this.state());
+  }
+
+  private choose(agent: string, mode: AgentMode) {
+    const a = this.agents().find((x) => x.id === agent);
+    if (!this.o.modes || !a?.offers?.().includes(mode)) return this.log("ignored a mode this agent doesn't have");
+    this.o.modes.set(agent, mode);
+    this.log(`${a.name}: the phone chose ${mode}`);
+    a.modeChanged?.();
+  }
+
   state(): ApprovalsState {
     const claw = this.o.openclaw?.state();
     const own = !this.o.allowed() ? [] : [...this.items.values()]
@@ -59,14 +86,17 @@ export class ApprovalDesk {
     const all = [...own, ...(claw?.items ?? [])].sort((a, b) => Number(a.state !== "open") - Number(b.state !== "open") || a.expiresAt - b.expiresAt);
     let left = MAX_BYTES;
     const items = all.slice(0, MAX_ITEMS).filter((i, n) => (left -= Buffer.byteLength(JSON.stringify(i))) >= 0 || n === 0);
-    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items };
+    const modes = !this.o.modes || !this.o.allowed() ? [] : this.agents().filter((a) => a.offers).map((a) => ({ agent: a.id, mode: this.mode(a), offers: a.offers!() }));
+    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items, ...(modes.length ? { modes } : {}) };
   }
 
   async do(body: unknown): Promise<ApprovalsState> {
     const d = parseApprovalsDo(body);
-    const item = d?.id === undefined ? undefined : this.items.get(d.id);
-    if (d && item) {
+    const item = d?.action === "allow" || d?.action === "deny" ? this.items.get(d.id) : undefined;
+    if (d && (item || d.action === "mode")) {
       if (d.session !== this.session || !this.o.allowed()) this.log("ignored an approvals request that wasn't valid");
+      else if (d.action === "mode") this.choose(d.agent, d.mode);
+      else if (!item || !("seen" in d)) return this.state();
       else if (item.state !== "open" || item.seen !== d.seen) this.log("ignored an answer to a request that isn't open");
       else if (d.action === "allow" && !item.canAllow) this.log("ignored an Allow for a request that can only be denied here");
       else this.close(item.id, d.action === "allow" ? "allowed" : "denied");
