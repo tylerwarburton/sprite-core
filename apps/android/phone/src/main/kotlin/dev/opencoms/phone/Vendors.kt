@@ -48,6 +48,15 @@ data class Vendor(
     val noPlanNote: String? = null,
     /** the vendor gives out keys that cost nothing */
     val freeKey: Boolean = false,
+    /** other names a computer may use for this company, e.g. Codex is OpenAI's */
+    val alsoKnownAs: List<String> = emptyList(),
+    /** the AI's own Android app; also listed in the manifest's queries */
+    val app: String? = null,
+    /** pages where the vendor shows usage of a plan, or of a key */
+    val planUsageUrl: String? = null,
+    val keyUsageUrl: String? = null,
+    /** sites the phone may open to sign the computer in; any other address is ignored */
+    val signInHosts: List<String> = emptyList(),
 ) {
     /** Follows from what the setup screens offer, so the two can't disagree. */
     val ways: List<Way>
@@ -70,6 +79,10 @@ object Vendors {
         keyPrefix = "sk-ant-",
         preferModels = listOf("sonnet", "haiku", "opus"),
         plans = "Pro or Max",
+        alsoKnownAs = listOf("claude-code"),
+        app = "com.anthropic.claude",
+        planUsageUrl = "https://claude.ai/settings/usage",
+        keyUsageUrl = "https://console.anthropic.com/settings/usage",
     )
     val chatgpt = Vendor(
         "chatgpt", "ChatGPT", ApiStyle.OPENAI_COMPAT,
@@ -79,6 +92,10 @@ object Vendors {
         keyPrefix = "sk-",
         preferModels = listOf("gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
         plans = "Plus or Pro",
+        alsoKnownAs = listOf("codex", "openai"),
+        app = "com.openai.chatgpt",
+        planUsageUrl = "https://chatgpt.com/settings/usage",
+        keyUsageUrl = "https://platform.openai.com/usage",
     )
     val gemini = Vendor(
         "gemini", "Gemini", ApiStyle.OPENAI_COMPAT,
@@ -89,6 +106,9 @@ object Vendors {
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
         noPlanNote = "Google doesn't allow other apps to use a Gemini plan, so Gemini connects with a free Google AI Studio key instead.",
         freeKey = true,
+        alsoKnownAs = listOf("google"),
+        app = "com.google.android.apps.bard",
+        keyUsageUrl = "https://aistudio.google.com/usage",
     )
     val grok = Vendor(
         "grok", "Grok", ApiStyle.OPENAI_COMPAT,
@@ -98,6 +118,10 @@ object Vendors {
         keyPrefix = "xai-",
         preferModels = listOf("fast", "mini", "grok"),
         plans = "X Subscription, SuperGrok or Cursor",
+        alsoKnownAs = listOf("xai"),
+        app = "ai.x.grok",
+        keyUsageUrl = "https://console.x.ai",
+        signInHosts = listOf("x.ai", "grok.com", "cursor.com"), // Cursor is Grok Build now
     )
     val openrouter = Vendor(
         "openrouter", "OpenRouter", ApiStyle.OPENAI_COMPAT,
@@ -106,6 +130,7 @@ object Vendors {
         keySteps = listOf("Sign in to OpenRouter.", "Tap Create Key, copy it.", "Come back and paste it below."),
         keyPrefix = "sk-or-",
         defaultModel = "openrouter/auto",
+        keyUsageUrl = "https://openrouter.ai/activity",
     )
     val computer = Vendor(
         "computer", "Other agents on my computer", ApiStyle.COMPUTER,
@@ -113,6 +138,9 @@ object Vendors {
     val githubCopilot = Vendor(
         "copilot", "GitHub Copilot", ApiStyle.SUBSCRIPTION_ONLY,
         plans = "Free, Pro or Pro+",
+        app = "com.github.android", // Copilot lives in the GitHub app
+        planUsageUrl = COPILOT_SETTINGS,
+        signInHosts = listOf("github.com"),
     )
     val openclaw = Vendor("openclaw", "OpenClaw", ApiStyle.COMPUTER)
     val hermes = Vendor("hermes", "Hermes Agent", ApiStyle.COMPUTER)
@@ -124,7 +152,13 @@ object Vendors {
     /** Only AIs that can really be set up today (no "not available" rows; Hermes waits for a bridge adapter). */
     val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, computer)
 
+    /** Every AI that can answer, whether or not it can be set up from here. */
+    val ais = all - computer + hermes
+
     fun byId(id: String?): Vendor? = (all + listOf(hermes, msCopilot)).firstOrNull { it.id == id }
+
+    /** The company behind an agent kind a computer reports. */
+    fun ofKind(kind: String): Vendor? = ais.firstOrNull { it.id == kind || kind in it.alsoKnownAs }
 }
 
 @Serializable

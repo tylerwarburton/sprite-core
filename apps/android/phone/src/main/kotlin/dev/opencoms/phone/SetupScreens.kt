@@ -510,7 +510,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 }
             }
             WatchLink.NO_APP -> {
-                BigButton("How to install it") { openUrl(context, INSTALL_DOC) }
+                BigButton(if (BuildConfig.PLAY) "Open Google Play" else "How to install it") { openUrl(context, watchAppPage()) }
                 QuietButton("Later", onClick = onFinish)
             }
             WatchLink.LOST, WatchLink.SILENT, WatchLink.CHECKING, null -> {
@@ -551,7 +551,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                     val install = w.link == WatchLink.NO_APP
                     ListRow(
                         w.name, watchLabel(w.link) + ((w.version as? WatchVersion.Is)?.let { " · ${it.about.version}" } ?: ""),
-                        onClick = { if (install) openUrl(context, INSTALL_DOC) else buttonsOf = w.id },
+                        onClick = { if (install) openUrl(context, watchAppPage()) else buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
                     ) {
                         when {
@@ -570,7 +570,11 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     }
 }
 
-internal const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
+/** Where the watch app comes from. Google Play doesn't allow its apps to send people to downloads elsewhere. */
+internal fun watchAppPage(play: Boolean = BuildConfig.PLAY): String =
+    if (play) "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}" else INSTALL_DOC
+
+private const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
 
 internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

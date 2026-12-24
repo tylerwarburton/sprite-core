@@ -30,11 +30,12 @@ if [ "$gstatus" -ne 0 ]; then
   exit 1
 fi
 
-# Google Play rejects an app that can install apps, so the Play builds must not ask for it.
+# Google Play rejects an app that can install apps, and may question one that can change protected
+# settings, so the Play builds must not ask for either.
 for app in phone wear; do
   play_manifest=$(find apps/android/$app/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
-  if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver" "$play_manifest"; then
-    echo "::error title=Play build can install apps::$app: ${play_manifest:-no merged manifest found}"
+  if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver\|WRITE_SECURE_SETTINGS" "$play_manifest"; then
+    echo "::error title=Play build asks for too much::$app: ${play_manifest:-no merged manifest found}"
     exit 1
   fi
 done

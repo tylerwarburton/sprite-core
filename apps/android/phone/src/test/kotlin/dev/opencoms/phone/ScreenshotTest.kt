@@ -107,6 +107,14 @@ class ScreenshotTest {
         force(hub, "_busy", setOf("pc:claude"))
     }
 
+    /** A long wait says what the AI is doing, and for how long already. */
+    @Test fun longWait() {
+        chatting()
+        force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("searching the web", System.currentTimeMillis() - 83_000)))
+        show()
+        rule.onNodeWithContentDescription("Claude: Searching the web 1:2", substring = true).assertExists(); shot("long-wait")
+    }
+
     @Test fun onboarding() {
         show(); shot("1-welcome")
         tap("Get started")

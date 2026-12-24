@@ -273,7 +273,10 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             ws?.let {
                 // Noted first: the relay's answer can come back before send() returns.
                 unconfirmed[env.id] = Sent(it, text, SystemClock.elapsedRealtime())
-                if (it.send(text)) return@withContext true
+                if (it.send(text)) {
+                    confirm(env.id, it)
+                    return@withContext true
+                }
                 unconfirmed.remove(env.id)
             }
             val (code, answer) = http("POST", "$url/v0/pairs/$p/envelopes", text, token)
@@ -289,6 +292,18 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     /** Sent, but the relay hasn't said it has them. A dead socket swallows messages without an error. */
     private val unconfirmed = ConcurrentHashMap<String, Sent>()
+
+    /** The relay says at once that it has a message. If it says nothing at all, the socket is dead, and the next one brings the message. */
+    private fun confirm(id: String, socket: WebSocket) {
+        val before = heard.get()
+        scope.launch {
+            delay(CONFIRM_MS)
+            // Still on its way out: slow, not dead.
+            if (unconfirmed[id]?.socket !== socket || heard.get() != before || socket.queueSize() > 0) return@launch
+            Timing.event("socket dead")
+            socket.cancel()
+        }
+    }
 
     /** Send again what an earlier socket may have lost. The computer drops a repeated id. */
     private fun resend(socket: WebSocket) {
@@ -524,6 +539,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         private const val UNPAIRED_THERE = "This phone isn't paired any more. Unlink the computer, then scan a new code."
         /** how long the relay has to answer before a connection counts as dead */
         internal const val PONG_MS = 5_000L
+        internal const val CONFIRM_MS = 4_000L
         /** Google gives an app about 20 seconds for a push */
         private const val FETCH_MS = 15_000L
         private const val RESEND_MS = 5 * 60_000L

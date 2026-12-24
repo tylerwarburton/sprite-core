@@ -32,6 +32,7 @@ class SideButtonsTest {
         assertEquals(listOf("home", "quick", "back"), ids("SM-L999", hasQuick = true)) // not out yet
         assertEquals(listOf("home"), KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false).map { it.id })
         assertTrue(KnownWatches.buttons("samsung", "SM-L500", emptyList(), false, false)[1].locked)
+        assertEquals(listOf("home", "back"), KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true, play = true).map { it.id })
     }
 
     /** WearableButtons fails on a real watch without it, which no test here would notice. */
