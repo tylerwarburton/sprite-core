@@ -113,6 +113,7 @@ describe("CLI adapters (fake runner)", () => {
       for (const ev of [
         { type: "thread.started", thread_id: "th-9" },
         { type: "item.started", item: { type: "command_execution" } },
+        { type: "item.completed", item: { type: "command_execution" } },
         { type: "item.completed", item: { type: "agent_message", text: "All tests pass." } },
         { type: "turn.completed" },
       ]) o.onLine(JSON.stringify(ev));
@@ -120,11 +121,12 @@ describe("CLI adapters (fake runner)", () => {
     }) as any;
     const a = new CodexAdapter({ runner, cwd: "/w" });
     expect(await a.send(turn(), (s) => states.push(s.state))).toBe("All tests pass.");
-    expect(states).toEqual(["thinking", "working"]);
-    expect(calls[0]!.slice(0, 5)).toEqual(["exec", "--json", "--skip-git-repo-check", "-C", "/w"]);
-    expect(calls[0]!.at(-1)).toContain("SYS");
+    expect(states).toEqual(["thinking", "working", "thinking"]);
+    expect(calls[0]!.slice(0, 4)).toEqual(["exec", "--json", "--skip-git-repo-check", "-c"]);
+    expect(calls[0]![4]).toMatch(/^developer_instructions="SYS/);
+    expect(calls[0]!.slice(5)).toEqual(["-c", 'model_reasoning_effort="low"', "-C", "/w", "--", turn().text]);
     await a.send(turn({ text: "next" }), () => {});
-    expect(calls[1]!.slice(-3)).toEqual(["resume", "th-9", "next"]);
+    expect(calls[1]!.slice(-4)).toEqual(["resume", "th-9", "--", "next"]);
   });
 });
 
