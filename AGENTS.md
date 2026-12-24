@@ -71,4 +71,4 @@ Installed apps and computers update themselves from this repo. Don't rename or m
 
 Every push to the base branch publishes new test builds to everyone's phone. Only the owner merges there and publishes to npm.
 
-To add an agent: an adapter in `packages/bridge/src/adapters/` listed in `index.ts`, tests with a fake CLI or server, its badge ("Adding an agent" in `characters/README.md`), and its row in the bridge README. If it uses a plan, add it to `accounts/` and `docs/subscriptions.md` too.
+To add an agent: an adapter in `packages/bridge/src/adapters/` listed in `index.ts`, tests with a fake CLI or server, its badge ("Adding an agent" in `characters/README.md`), its entry in the phone's `Vendors.kt` (app, links, key steps, sign-in sites), and its row in the bridge README. If it uses a plan, add it to `accounts/` and `docs/subscriptions.md` too.

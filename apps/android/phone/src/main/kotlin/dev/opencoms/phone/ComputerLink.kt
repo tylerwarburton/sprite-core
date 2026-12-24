@@ -156,12 +156,10 @@ internal fun blockedPage(vendor: String, note: String?): String? =
 
 internal const val COPILOT_SETTINGS = "https://github.com/settings/copilot"
 
-/** Sign-in pages the phone will open for each AI. Anything else the computer names is ignored. Cursor is Grok Build now. */
-private val SIGN_IN_HOSTS = mapOf("copilot" to listOf("github.com"), "grok" to listOf("x.ai", "grok.com", "cursor.com"))
-
+/** The sign-in page the computer named, if the phone may open it ([Vendor.signInHosts]). */
 internal fun signInUrl(vendor: String, url: String?): String? {
     val u = runCatching { java.net.URI(url ?: return null) }.getOrNull() ?: return null
     val host = u.host?.lowercase() ?: return null
-    val ok = u.scheme == "https" && u.userInfo == null && SIGN_IN_HOSTS[vendor].orEmpty().any { host == it || host.endsWith(".$it") }
+    val ok = u.scheme == "https" && u.userInfo == null && Vendors.byId(vendor)?.signInHosts.orEmpty().any { host == it || host.endsWith(".$it") }
     return if (ok) url else null
 }

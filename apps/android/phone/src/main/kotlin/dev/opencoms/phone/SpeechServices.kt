@@ -41,6 +41,8 @@ data class VoiceOption(val id: String, val name: String, val note: String = "")
 
 /** A company's speech service, used with the user's own key for it. [KokoroSpeech] runs on the phone and needs none. */
 sealed class SpeechService(val id: String, val name: String, val keyUrl: String, val keyPrefix: String?) {
+    constructor(v: Vendor) : this(v.id, v.name, v.keyUrl, v.keyPrefix)
+
     /** false = it only speaks, and another service does the listening. */
     open val listens: Boolean get() = true
 
@@ -53,7 +55,7 @@ sealed class SpeechService(val id: String, val name: String, val keyUrl: String,
     fun defaultVoice(ai: String, available: List<VoiceOption> = voices): String? {
         defaults[ai]?.let { d -> if (available.any { it.id == d }) return d }
         if (available.isEmpty()) return null
-        val known = VoicePlan.AIS.indexOf(ai)
+        val known = Vendors.ais.indexOfFirst { it.id == ai }
         return available[(if (known >= 0) known else Math.floorMod(ai.hashCode(), available.size)) % available.size].id
     }
 
@@ -165,7 +167,7 @@ private suspend fun rawAudio(r: Response, onAudio: suspend (ByteArray) -> Unit) 
 
 // ---------------------------------------------------------------- Grok
 
-object GrokSpeech : SpeechService("grok", "Grok", "https://console.x.ai", "xai-") {
+object GrokSpeech : SpeechService(Vendors.grok) {
     override val voices = listOf(
         VoiceOption("eve", "Eve", "Upbeat"), VoiceOption("ara", "Ara", "Warm"), VoiceOption("leo", "Leo", "Strong"),
         VoiceOption("rex", "Rex", "Clear"), VoiceOption("sal", "Sal", "Smooth"), VoiceOption("lumen", "Lumen", "Articulate"),
@@ -215,7 +217,7 @@ object GrokSpeech : SpeechService("grok", "Grok", "https://console.x.ai", "xai-"
 
 // ---------------------------------------------------------------- Gemini
 
-object GeminiSpeech : SpeechService("gemini", "Gemini", "https://aistudio.google.com/apikey", null) {
+object GeminiSpeech : SpeechService(Vendors.gemini) {
     override val voices = listOf(
         VoiceOption("Kore", "Kore", "Firm"), VoiceOption("Puck", "Puck", "Upbeat"), VoiceOption("Sulafat", "Sulafat", "Warm"),
         VoiceOption("Charon", "Charon", "Informative"), VoiceOption("Zephyr", "Zephyr", "Bright"), VoiceOption("Aoede", "Aoede", "Breezy"),
@@ -284,7 +286,7 @@ object GeminiSpeech : SpeechService("gemini", "Gemini", "https://aistudio.google
  * OpenAI switches its plain text-to-speech models off on 2027-01-06 and points to
  * the Realtime API, so a realtime model is asked to read the text word for word.
  */
-object OpenAiSpeech : SpeechService("chatgpt", "ChatGPT", "https://platform.openai.com/api-keys", "sk-") {
+object OpenAiSpeech : SpeechService(Vendors.chatgpt) {
     override val voices = listOf(
         VoiceOption("marin", "Marin"), VoiceOption("cedar", "Cedar"), VoiceOption("coral", "Coral"), VoiceOption("ash", "Ash"),
         VoiceOption("alloy", "Alloy"), VoiceOption("ballad", "Ballad"), VoiceOption("echo", "Echo"),

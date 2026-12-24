@@ -11,7 +11,7 @@ import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pai
 import { deriveKey } from "@opencoms/relay";
 import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { linkedAdapters } from "../src/adapters/index.js";
-import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
+import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, SETUP_VENDORS, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
 const protocol = (p: string) => fileURLToPath(new URL(`../../protocol/${p}`, import.meta.url));
 const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(JSON.parse(readFileSync(protocol("schema/envelope.schema.json"), "utf8")));
@@ -25,6 +25,15 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanups.splice(0).forEach((f) => f());
   await relay.close();
+});
+
+it("the phone can set up exactly the AIs whose plan can be linked, as the protocol says", async () => {
+  expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual([...SETUP_VENDORS]);
+  expect((await import(protocol("src/types.ts"))).SETUP_VENDORS).toEqual(SETUP_VENDORS);
+});
+
+it("finds an AI by its company's name too", () => {
+  expect(["anthropic", "openai", "xai", "github", "google", "nobody"].map((n) => accountById(n)?.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "gemini", undefined]);
 });
 
 /** A computer with nothing linked; `world` says what its CLIs would report. */

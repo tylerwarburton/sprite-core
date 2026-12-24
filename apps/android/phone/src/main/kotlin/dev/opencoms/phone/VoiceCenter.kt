@@ -53,16 +53,8 @@ data class ElevenVoice(val id: String, val name: String, val note: String = "")
 
 /** Decides which service speaks and listens for an AI. Pure, so the rules can be tested. */
 object VoicePlan {
-    val AIS = listOf("claude", "chatgpt", "gemini", "grok", "copilot", "openrouter", "openclaw", "hermes")
-
     /** The company behind an agent kind, e.g. Codex speaks with OpenAI's voices. */
-    fun company(kind: String): String = when (kind) {
-        "claude-code" -> "claude"
-        "codex", "openai" -> "chatgpt"
-        "google" -> "gemini"
-        "xai" -> "grok"
-        else -> kind
-    }
+    fun company(kind: String): String = Vendors.ofKind(kind)?.id ?: kind
 
     /** The company's own speech service, if it lets other apps use one. */
     fun ownService(ai: String): SpeechService? = SpeechService.byId(ai)?.takeIf { it in COMPANIES }
