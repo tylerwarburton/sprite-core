@@ -87,6 +87,8 @@ internal fun TalkPage(
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
     onTap: () -> Unit,
+    /** Started with a side button, so there is no finger to lift. */
+    byButton: Boolean = false,
 ) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -110,7 +112,7 @@ internal fun TalkPage(
     // A tap brings the answer back, also one that has nothing to say out loud.
     var taps by remember { mutableIntStateOf(0) }
     val tap = {
-        if (playing == null) taps++
+        if (playing == null && !listening) taps++
         onTap()
     }
     // A picture comes a moment after its message.
@@ -175,7 +177,7 @@ internal fun TalkPage(
         }
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
-                listening -> Footer("Let go to send", accent, d)
+                listening -> Footer(if (byButton) "Press again to send" else "Let go to send", accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
                     Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)

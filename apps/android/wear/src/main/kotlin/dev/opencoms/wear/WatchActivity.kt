@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -35,6 +36,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,7 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.ui.semantics.semantics
@@ -69,9 +75,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.Cast
 
 class WatchActivity : ComponentActivity() {
@@ -83,6 +91,31 @@ class WatchActivity : ComponentActivity() {
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
     private var currentAgent: String = "demo"
+
+    private val buttons get() = (application as WatchApp).buttons
+    /** Pages to go forward (or back) because a side button was pressed. */
+    private val turns = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    private val byButton = mutableStateOf(false)
+    /** A request for an OK covers the screen, so the side buttons do what they always do. */
+    private var asking = false
+    private var tooLong: Job? = null
+    private val talkPress = TalkPress(
+        SystemClock::elapsedRealtime, { listening.value },
+        start = {
+            byButton.value = true
+            // From the settings page, back to the agent that's going to hear it.
+            requested.value = currentAgent to System.currentTimeMillis()
+            startTalking(currentAgent)
+            if (!voice.available) stopTalking(currentAgent)
+            // A button pressed by accident must not keep the microphone open.
+            tooLong?.cancel()
+            tooLong = lifecycleScope.launch {
+                delay(MAX_TALK_MS)
+                if (listening.value) voice.stop()
+            }
+        },
+        send = { stopTalking(currentAgent) },
+    )
 
     private lateinit var voice: VoiceInput
 
@@ -101,6 +134,7 @@ class WatchActivity : ComponentActivity() {
             onPartial = { heard.value = it },
             onFinal = { text ->
                 listening.value = false
+                tooLong?.cancel()
                 level.value = 0f
                 heard.value = null
                 hub.sendText(currentAgent, text.orEmpty())
@@ -118,8 +152,11 @@ class WatchActivity : ComponentActivity() {
                     heard = heard.value,
                     level = level.value,
                     onPageAgent = { currentAgent = it },
-                    onPressStart = ::startTalking,
+                    onPressStart = ::touchTalking,
                     onPressEnd = ::stopTalking,
+                    byButton = byButton.value,
+                    turns = turns,
+                    onAsking = { asking = it },
                 )
             }
         }
@@ -152,14 +189,48 @@ class WatchActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    /** Swiping back sends the same key as a button, but marked as not coming from one. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val id = KnownWatches.idOf(event.keyCode, buttons.all)
+        Log.i(SideButtons.TAG, "key ${event.keyCode} action ${event.action} flags ${event.flags} device ${event.deviceId} scan ${event.scanCode} -> $id")
+        if (id == null || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0) return super.dispatchKeyEvent(event)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        // A press belongs to whoever got its start.
+        if (down && event.repeatCount == 0) taken = if (asking || buttons.action(id) == ButtonActions.NORMAL) null else id
+        if (taken != id) return super.dispatchKeyEvent(event)
+        if (event.repeatCount == 0) press(id, down)
+        return true
+    }
+
+    private var taken: String? = null
+
+    private fun press(id: String, down: Boolean) {
+        val action = buttons.action(id)
+        if (action == ButtonActions.TALK) {
+            if (down) talkPress.down() else talkPress.up()
+            return
+        }
+        if (!down) return
+        when (action) {
+            ButtonActions.REPLAY -> if (hub.speaker.playing.value != null) hub.speaker.stop() else hub.play(currentAgent)
+            ButtonActions.NEXT -> turns.tryEmit(1)
+            ButtonActions.PREVIOUS -> turns.tryEmit(-1)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        buttons.onQuick = { down -> if (!asking) press(KnownWatches.QUICK, down) }
+        buttons.open(this)
         hub.foreground = true
         hub.refreshPhone()
     }
 
     override fun onPause() {
         hub.foreground = false
+        buttons.onQuick = null
+        buttons.giveQuickBack()
+        tooLong?.cancel()
         if (listening.value) voice.cancel()
         listening.value = false
         super.onPause()
@@ -171,6 +242,14 @@ class WatchActivity : ComponentActivity() {
     }
 
     private var pressStartedAt = 0L
+
+    /** A finger on the screen; the side buttons go through [talkPress]. */
+    private fun touchTalking(agent: String) {
+        // Already listening because of a side button: letting go sends.
+        if (listening.value) return
+        byButton.value = false
+        startTalking(agent)
+    }
 
     private fun startTalking(agent: String) {
         currentAgent = agent
@@ -218,6 +297,7 @@ class WatchActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_PLAY = "play"
+        private const val MAX_TALK_MS = 60_000L
     }
 }
 
@@ -231,6 +311,9 @@ fun WatchScreen(
     onPageAgent: (String) -> Unit,
     onPressStart: (String) -> Unit,
     onPressEnd: (String) -> Unit,
+    byButton: Boolean = false,
+    turns: Flow<Int> = emptyFlow(),
+    onAsking: (Boolean) -> Unit = {},
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
@@ -301,7 +384,16 @@ fun WatchScreen(
     LaunchedEffect(pager.currentPage, contacts) {
         contacts.getOrNull(pager.currentPage)?.let { onPageAgent(it.id) }
     }
-    LaunchedEffect(ask == null) { if (ask == null) focus.requestFocus() }
+    LaunchedEffect(ask == null) {
+        onAsking(ask != null)
+        if (ask == null) focus.requestFocus()
+    }
+    LaunchedEffect(turns, contacts) { turns.collect { goTo(pager.targetPage + it) } }
+    // Nothing touches the screen while a side button is talking.
+    DisposableEffect(listening && byButton) {
+        view.keepScreenOn = listening && byButton
+        onDispose { view.keepScreenOn = false }
+    }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -402,7 +494,14 @@ fun WatchScreen(
                     onPressEnd(contact.id)
                 },
                 // tap = hear the last answer again, or stop it
-                onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
+                onTap = {
+                    when {
+                        current && listening -> onPressEnd(contact.id)
+                        speaking != null -> hub.speaker.stop()
+                        else -> hub.play(contact.id)
+                    }
+                },
+                byButton = byButton,
             )
         }
         PageDots(pager.currentPage, contacts.size + 1)

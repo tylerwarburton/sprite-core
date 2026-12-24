@@ -1,0 +1,100 @@
+package dev.opencoms.wear
+
+import android.content.Context
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.ButtonActions
+import dev.opencoms.protocol.ButtonChoices
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
+class SideButtonsTest {
+    private val app get() = ApplicationProvider.getApplicationContext<WatchApp>()
+    private fun ids(model: String, hasQuick: Boolean = false) = KnownWatches.buttons("samsung", model, emptyList(), hasQuick, true).map { it.id }
+
+    @Test fun knownWatches() {
+        assertEquals(listOf("home", "quick", "back"), ids("SM-L500")) // Watch 8 Classic
+        assertEquals(listOf("home", "quick", "back"), ids("SM-L705F")) // Ultra
+        assertEquals(listOf("home", "back"), ids("SM-L310")) // Watch 7
+        assertEquals(listOf("home", "quick", "back"), ids("SM-L999", hasQuick = true)) // not out yet
+        assertEquals(listOf("home"), KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false).map { it.id })
+        assertTrue(KnownWatches.buttons("samsung", "SM-L500", emptyList(), false, false)[1].locked)
+    }
+
+    @Test fun keysOnlyCountForButtonsThatExist() {
+        val classic = KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true)
+        assertEquals("back", KnownWatches.idOf(KeyEvent.KEYCODE_BACK, classic))
+        assertEquals("back", KnownWatches.idOf(KeyEvent.KEYCODE_STEM_PRIMARY, classic))
+        assertNull(KnownWatches.idOf(KeyEvent.KEYCODE_STEM_1, classic))
+        assertNull(KnownWatches.idOf(KeyEvent.KEYCODE_BACK, KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false)))
+    }
+
+    @Test fun pressAgainOrLetGoSends() {
+        var t = 0L
+        var on = false
+        val log = mutableListOf<String>()
+        val p = TalkPress({ t }, { on }, { on = true; log += "start" }, { on = false; log += "send" })
+        p.down(); t += 100; p.up() // a short press keeps listening
+        assertEquals(listOf("start"), log)
+        t += 3_000; p.down(); t += 900; p.up()
+        assertEquals(listOf("start", "send"), log)
+        p.down(); t += 2_000; p.up() // held like the screen
+        assertEquals(listOf("start", "send", "start", "send"), log)
+    }
+
+    @Test fun quickButtonEventsAreOnePressEach() {
+        val log = mutableListOf<Boolean>()
+        val q = QuickPresses { log += it }
+        q.event(QuickPresses.DOWN); q.event(QuickPresses.UP); q.event(QuickPresses.CLICK)
+        assertEquals(listOf(true, false), log)
+        log.clear()
+        q.event(QuickPresses.CLICK) // a watch that only reports the click
+        assertEquals(listOf(true, false), log)
+        log.clear()
+        q.event(QuickPresses.DOWN); q.event(QuickPresses.LONG); q.event(QuickPresses.UP)
+        assertEquals(listOf(true, false), log)
+    }
+
+    /** The Quick button is ours only while the app is on screen. */
+    @Test fun quickButtonIsGivenBack() {
+        ShadowBuild.setManufacturer("samsung")
+        ShadowBuild.setModel("SM-L500")
+        shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+        val own = "com.samsung.example/com.samsung.example.Flashlight"
+        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, own)
+        ActivityScenario.launch(WatchActivity::class.java).use { s ->
+            assertTrue(Settings.Global.getString(app.contentResolver, SideButtons.SETTING).endsWith("QuickButtonService"))
+            s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+        }
+        assertFalse(app.getSharedPreferences("opencoms_buttons", Context.MODE_PRIVATE).contains("quick_before"))
+    }
+
+    @Test fun boundBottomButtonIsKeptAndSwipesStillLeave() {
+        ShadowBuild.setManufacturer("samsung")
+        ShadowBuild.setModel("SM-L500")
+        ActivityScenario.launch(WatchActivity::class.java).use { s ->
+            s.onActivity { a ->
+                app.buttons.choices = ButtonChoices(mapOf("back" to ButtonActions.NEXT))
+                val at = android.os.SystemClock.uptimeMillis()
+                fun key(action: Int, flags: Int) = a.dispatchKeyEvent(KeyEvent(at, at, action, KeyEvent.KEYCODE_BACK, 0, 0, 1, 0, flags))
+                key(KeyEvent.ACTION_DOWN, 0); key(KeyEvent.ACTION_UP, 0)
+                assertFalse(a.isFinishing)
+                key(KeyEvent.ACTION_DOWN, KeyEvent.FLAG_VIRTUAL_HARD_KEY); key(KeyEvent.ACTION_UP, KeyEvent.FLAG_VIRTUAL_HARD_KEY)
+                assertTrue(a.isFinishing)
+            }
+        }
+    }
+}

@@ -23,6 +23,8 @@ import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Attachment
+import dev.opencoms.protocol.ButtonActions
+import dev.opencoms.protocol.ButtonSetup
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
@@ -32,6 +34,8 @@ import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
+import dev.opencoms.protocol.WatchButton
+import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -266,6 +270,28 @@ class ScreenshotTest {
         rule.onNodeWithText("Watch connected").assertDoesNotExist()
         watches(); settle()
         rule.onNodeWithText("Connect your watch").assertExists()
+    }
+
+    /** Each watch shows the buttons it has; the home button can't be changed. */
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun watchButtons() {
+        paired()
+        val name = "Galaxy Watch8 Classic"
+        watches(watch(name = name))
+        force(hub.watchButtons, "_all", mapOf(name to WatchButtons(listOf(
+            WatchButton("home", "Top button", -30f, "Home", fixed = true),
+            WatchButton("quick", "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK, locked = true),
+            WatchButton("back", "Bottom button", 30f, "Go back"),
+        ))))
+        show(); press("Watch: "); shot("40-watch-with-buttons")
+        tap("Buttons"); shot("41-watch-buttons")
+        tap("Top button"); rule.onNodeWithText("Middle button").assertExists()
+        tap("Bottom button"); tap("Next agent"); shot("42-pick-action")
+        press("Back"); rule.onNodeWithText("Next agent").assertExists()
+        tap("Middle button"); shot("43-locked-button")
+        rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
+        tap("Samsung shortcut"); rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
+        press("Back"); press("Back"); rule.onNodeWithText("Watch connected").assertExists()
     }
 
     @Test fun updates() {

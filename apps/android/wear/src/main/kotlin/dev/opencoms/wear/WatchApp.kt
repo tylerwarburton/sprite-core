@@ -77,11 +77,14 @@ data class Contact(val id: String, val name: String, val kind: String) {
 class WatchApp : Application() {
     lateinit var hub: WatchHub
         private set
+    lateinit var buttons: SideButtons
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         hub = WatchHub(this)
+        buttons = SideButtons(this)
     }
 
     companion object {

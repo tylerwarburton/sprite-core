@@ -78,6 +78,8 @@ class WatchScreenshotTest {
         app.getSharedPreferences("opencoms_watch", Context.MODE_PRIVATE).edit().putBoolean(HintMemory.KEY, seen).commit()
 
     private val r = Emotions.reply("<<<happy>>> Two things left today: a dentist visit at 3, and dinner with Sam at 7.")
+    private var byButton by mutableStateOf(false)
+    private val turns = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 8)
     private var listening by mutableStateOf(false)
     private var heard by mutableStateOf<String?>(null)
     private val events = mutableListOf<String>()
@@ -89,7 +91,7 @@ class WatchScreenshotTest {
             MaterialTheme {
                 WatchScreen(
                     hub, null, listening, heard, 0.5f, onPageAgent = {},
-                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" },
+                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" }, byButton = byButton, turns = turns,
                 )
             }
         }
@@ -289,6 +291,15 @@ class WatchScreenshotTest {
         page("Claude"); sees("Point number 12"); assertEquals(5, loud)
         drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()
         assertTrue(loud > 5); page("Claude")
+    }
+
+    @Test fun sideButtons() {
+        show()
+        turns.tryEmit(1); settle(); page("ChatGPT")
+        turns.tryEmit(-1); settle(); page("Claude")
+        byButton = true; listening = true; settle(); sees("Press again to send"); shot("17-talking-by-button")
+        touch { down(center); up() }; settle()
+        assertEquals("a tap sends too", listOf("end pc:claude"), events)
     }
 
     @Test fun hintShowsOnce() {
