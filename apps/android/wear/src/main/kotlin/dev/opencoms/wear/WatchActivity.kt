@@ -394,7 +394,8 @@ fun WatchScreen(
                 st.mood != null -> st.mood
                 else -> "idle"
             }
-            CompositionLocalProvider(LocalOpenOnPhone provides { hub.opener.chat(contact.id) }) {
+            val openChat = { hub.opener.chat(contact.id) }
+            CompositionLocalProvider(LocalOpenOnPhone provides openChat) {
                 TalkPage(
                     contact, st, emotion, speaking,
                     listening = current && listening, heard = heard, level = level,
@@ -411,6 +412,7 @@ fun WatchScreen(
                     },
                     // tap = hear the last answer again, or stop it
                     onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
+                    onPhone = openChat,
                 )
             }
         }

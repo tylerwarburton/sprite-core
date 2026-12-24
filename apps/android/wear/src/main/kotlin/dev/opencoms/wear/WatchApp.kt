@@ -43,6 +43,8 @@ import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
+import dev.opencoms.protocol.bySentence
+import dev.opencoms.protocol.short
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -237,6 +239,7 @@ class WatchHub(private val context: Context) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 s.about?.let { timeouts.remove(it)?.cancel() }
+                if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
@@ -259,17 +262,21 @@ class WatchHub(private val context: Context) {
                 val part = env.bodyAs<dev.opencoms.protocol.MsgAgentPartBody>()
                 timeouts.remove(part.replyTo)?.cancel()
                 val upd = parts.onPart(part) ?: return
-                setState(agent) { it.copy(last = Emotions.reply(upd.shown), status = null, thinking = false, mood = part.emotion) }
+                setState(agent) { it.copy(last = Emotions.reply(upd.shown).bySentence(), status = null, thinking = false, mood = part.emotion) }
                 if (part.seq == 0) buzz()
                 if (foreground) {
                     if (part.seq == 0) _replies.tryEmit(agent)
+                    var first = upd.before
                     upd.speak.forEach { sp ->
-                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0, agent = agent)
+                        val piece = Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking").bySentence()
+                        speaker.speak(piece, Cast.byId(agent), append = sp.seq > 0, agent = agent, first = first)
+                        first += piece.segments.size
                     }
                 }
             }
             Types.MSG_AGENT -> {
-                val body = env.bodyAs<MsgAgentBody>()
+                // Whatever the agent wrote, only a few sentences are spoken here. The text stays whole for "More".
+                val body = env.bodyAs<MsgAgentBody>().short()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
                 deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
             }
@@ -312,14 +319,17 @@ class WatchHub(private val context: Context) {
             when {
                 body.spoken.isBlank() -> {}
                 !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
-                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true, agent = agent)
+                tail!!.isNotEmpty() -> {
+                    val rest = Emotions.reply(tail).bySentence()
+                    speaker.speak(rest, Cast.byId(agent), append = true, agent = agent, first = (body.segments.size - rest.segments.size).coerceAtLeast(0))
+                }
             }
         } else {
             notify(agent, body)
         }
     }
 
-    private val parts = dev.opencoms.protocol.PartTracker()
+    private val parts = dev.opencoms.protocol.PartTracker(short = true)
 
     fun play(agent: String) {
         val body = _states.value[agent]?.last?.takeIf { it.spoken.isNotBlank() } ?: return

@@ -50,6 +50,7 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Markdown
 import dev.opencoms.protocol.MdBlock
 import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.ShortReply
 import dev.opencoms.protocol.Span
 
 /** Everything but pictures the watch can show itself; those open on the phone. */
@@ -64,7 +65,7 @@ private fun styled(spans: List<Span>, accent: Color): AnnotatedString = buildAnn
             fontFamily = if (s.code) FontFamily.Monospace else null,
             textDecoration = if (s.strike) TextDecoration.LineThrough else null,
         ),
-    ) { append(s.text) }
+    ) { append(if (s.link != null) ShortReply.withoutAddresses(s.text) else s.text) }
 }
 
 @Composable
