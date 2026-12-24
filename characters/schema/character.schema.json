@@ -3,7 +3,7 @@
   "$id": "https://opencoms.dev/schema/character.schema.json",
   "title": "OpenComs character",
   "type": "object",
-  "required": ["id", "name", "version", "fronts", "bio", "behavior", "voice", "emotions", "sprites", "headshot", "accent"],
+  "required": ["id", "name", "version", "fronts", "bio", "behavior", "emotions", "accent"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
     "name": { "type": "string", "minLength": 1, "maxLength": 24 },
@@ -11,24 +11,6 @@
     "fronts": { "type": "string", "description": "Default agent kind: any|claude|openai|grok|openrouter|openclaw|<custom>" },
     "bio": { "type": "string", "maxLength": 200 },
     "behavior": { "type": "string", "description": "System-prompt addendum sent to the agent" },
-    "voice": {
-      "type": "object",
-      "required": ["engine", "voiceId", "rate", "pitch"],
-      "properties": {
-        "preset": { "type": "string" },
-        "engine": { "enum": ["android-tts"] },
-        "voiceId": { "type": "string" },
-        "fallbacks": { "type": "array", "items": { "type": "string" } },
-        "locale": { "type": "string" },
-        "gender": { "enum": ["female", "male", "neutral"] },
-        "rate": { "type": "number", "minimum": 0.5, "maximum": 2 },
-        "pitch": { "type": "number", "minimum": 0.5, "maximum": 2 },
-        "cloud": {
-          "type": ["object", "null"],
-          "properties": { "engine": { "enum": ["elevenlabs", "cartesia", "openai"] }, "voiceId": { "type": "string" } }
-        }
-      }
-    },
     "emotions": {
       "type": "array",
       "items": { "type": "string" },
@@ -39,30 +21,6 @@
         { "contains": { "const": "surprised" } }, { "contains": { "const": "focused" } }
       ]
     },
-    "sprites": {
-      "type": "object",
-      "required": ["sheet", "frame", "fps", "states"],
-      "properties": {
-        "sheet": { "type": "string" },
-        "frame": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
-        "fps": { "type": "number" },
-        "states": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "required": ["row", "frames"],
-            "properties": {
-              "row": { "type": "integer", "minimum": 0 },
-              "frames": { "type": "integer", "minimum": 1 },
-              "fps": { "type": "number" },
-              "loop": { "type": "boolean" }
-            }
-          }
-        }
-      }
-    },
-    "headshot": { "type": "string" },
-    "icon": { "type": "string" },
     "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
   }
 }
