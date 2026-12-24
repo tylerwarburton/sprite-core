@@ -53,6 +53,19 @@ class WaitingTest {
         assertFalse(awake)
     }
 
+    @Test fun `the answer to real work still comes, but isn't spoken out of nowhere`() = runTest {
+        val w = waiting()
+        w.asked("q1")
+        after(Waiting.SPEAK_MS)
+        assertFalse(w.isFor("q1"))
+        assertTrue(awake)
+        nudges = 0
+        after(60_000)
+        assertEquals(3, nudges)
+        w.over("q1")
+        assertFalse(awake)
+    }
+
     @Test fun `gives up in the end`() = runTest {
         val w = waiting()
         w.asked("q1")

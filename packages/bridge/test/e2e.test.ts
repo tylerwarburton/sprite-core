@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Relay, type StatusBody } from "@opencoms/relay";
+import { generateKeyPair, makeEnvelope, startRelay, type AgentMsgBody, type AskBody, type Relay, type StatusBody } from "@opencoms/relay";
 import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, parsePairingUrl } from "../src/index.js";
 import { RelayLink } from "../src/link.js";
 
@@ -155,6 +155,24 @@ describe("bridge behaviour", () => {
     (link as any).ws._socket.pause(); // nothing arrives any more, and no close either
     await until(() => states.length >= 3);
     expect(states.slice(0, 3)).toEqual(["open", "closed", "open"]);
+  });
+
+  it("sends again what a dead connection swallowed, and only that", async () => {
+    const { p, device } = await setup({ secure: false, startBridge: false });
+    const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {} });
+    cleanups.push(() => link.close());
+    await link.connect();
+    const mood = (emotion: string) => makeEnvelope({ pair: p.pair, from: "bridge", type: "mood", body: { emotion } });
+    await link.send(mood("happy"));
+    await until(() => !(link as any).unconfirmed.size);
+    const first = (link as any).ws;
+    first.send = () => {}; // looks open, but nothing gets out
+    await link.send(mood("sad"));
+    first.terminate();
+    const heard = async () => (await device.next<{ emotion: string }>((e) => e.type === "mood")).body.emotion;
+    expect([await heard(), await heard()]).toEqual(["happy", "sad"]);
+    await until(() => !(link as any).unconfirmed.size);
+    await expect(device.next((e) => e.type === "mood", 200)).rejects.toThrow();
   });
 
   it("does not run a message twice when the connection drops while it is being answered", async () => {

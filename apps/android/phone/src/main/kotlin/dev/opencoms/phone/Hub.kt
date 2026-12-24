@@ -28,6 +28,7 @@ import dev.opencoms.protocol.UnsupportedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +100,25 @@ class Hub(private val context: Context) {
 
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     val busy: StateFlow<Set<String>> = _busy.asStateFlow()
+
+    /** What an AI is doing about a question asked at [asked], for as long as it isn't writing. */
+    data class Doing(val what: String, val asked: Long)
+    private val _doing = MutableStateFlow<Map<String, Doing>>(emptyMap())
+    /** by contact */
+    val doing: StateFlow<Map<String, Doing>> = _doing.asStateFlow()
+
+    /** Questions the computer hasn't said a word about yet. */
+    private val unheard = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** After a few seconds without a word from the computer, say what the wait is for. */
+    private suspend fun waitForComputer(id: String) {
+        delay(COMPUTER_MS)
+        val p = pending[id]
+        if (id !in unheard || p == null) return
+        val s = StatusBody(StatusStates.WORKING, "Waiting for your computer", ref = id)
+        _doing.update { it + (p.character to Doing(s.note!!, p.asked)) }
+        if (p.fromWatch) sendToWatch(Envelope.make(Types.STATUS, s, from = Senders.PHONE, agent = p.character), p.sourceNode)
+    }
 
     /** The watches in reach. Each is told our version and answers with its own. */
     val watches = Watches(
@@ -225,7 +245,7 @@ class Hub(private val context: Context) {
     /** Replies that come as a notification instead of a sudden voice. Up here because messages can arrive before the rest is set up. */
     private val silent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
+    private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean, val asked: Long = System.currentTimeMillis())
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
     /** What the computer said went wrong, by question. Its answer follows and gets words for the person instead. */
@@ -350,7 +370,13 @@ class Hub(private val context: Context) {
                 if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
                 val about = s.about ?: return
                 if (s.state == StatusStates.ERROR) failed[about] = s.note.orEmpty()
+                unheard -= about
                 val p = pending[about] ?: return
+                when (s.state) {
+                    StatusStates.THINKING -> _doing.update { it + (p.character to Doing("Thinking", p.asked)) }
+                    StatusStates.WORKING -> _doing.update { it + (p.character to Doing(s.note ?: "Working", p.asked)) }
+                    else -> _doing.update { it - p.character }
+                }
                 var out = env.copy(agent = p.character, from = Senders.PHONE)
                 if (s.state == StatusStates.ERROR) {
                     val said = StatusBody(s.state, explain(p.character, s.note.orEmpty()).title, ref = about)
@@ -368,6 +394,7 @@ class Hub(private val context: Context) {
                 val upd = parts.onPart(part) ?: return
                 val p = pending[part.replyTo]
                 val character = p?.character ?: characterForAgent(env.agent)
+                _doing.update { it - character }
                 if (part.seq == 0) {
                     Timing.mark(part.replyTo, "first part")
                     if (nobodyWaits(part.replyTo, character)) silent += part.replyTo
@@ -390,6 +417,8 @@ class Hub(private val context: Context) {
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
                 if (p != null) _busy.update { it - character }
+                _doing.update { it - character }
+                body.replyTo?.let { unheard -= it }
                 inbox.dropPart(ChatItem.PART + body.replyTo)
                 val kind = Inbox.kindOf(body.replyTo)
                 val sent = body.attachments.orEmpty().map { it.copy(thumb = null) }
@@ -524,7 +553,12 @@ class Hub(private val context: Context) {
                 if (fromWatch) watchSender.send(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
-                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
+                unheard += env.id
+                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) {
+                    waitForComputer(env.id)
+                    return@launch
+                }
+                unheard -= env.id
                 pending.remove(env.id)
             }
             if (fromWatch) {
@@ -584,6 +618,7 @@ class Hub(private val context: Context) {
 
         const val PC = "pc:"
         const val DEMO = "demo"
+        private const val COMPUTER_MS = 8_000L
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
         private const val KEY_WATCHES = "known_watches"

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
@@ -68,6 +69,8 @@ data class AgentState(
     val kind: String? = null,
     /** emotion driven by the latest status (received→listening, thinking, working→focused, done→happy, error→sad) */
     val mood: String? = null,
+    /** when the open question was asked, by SystemClock.elapsedRealtime */
+    val asked: Long? = null,
 )
 
 /** Someone you can talk to, as the phone reported it (e.g. "Claude" wearing the sage face). */
@@ -259,7 +262,7 @@ class WatchHub(private val context: Context) {
             return
         }
         val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
-        setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true) }
+        setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true, asked = SystemClock.elapsedRealtime()) }
         waiting.asked(env.id)
         scope.launch {
             val node = phoneNode()
