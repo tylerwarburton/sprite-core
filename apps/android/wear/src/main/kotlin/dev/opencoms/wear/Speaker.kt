@@ -32,12 +32,18 @@ class Speaker(context: Context) {
     private val builtIn = BuiltInVoice(context, sound)
     val available: Boolean get() = builtIn.available
 
+    /** Enough for the longest short answer; released as soon as it's quiet. */
+    private val awake = StayAwake(context, "talking", 120_000)
+
     private val pipeline = SpeechPipeline(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         source = PhoneVoice.get(context),
         out = PcmPlayer(sound),
         builtIn = builtIn::say,
-        onPlaying = { p -> _playing.value = p?.let { Playing(it.agent, it.emotion, it.index) } },
+        onPlaying = { p ->
+            _playing.value = p?.let { Playing(it.agent, it.emotion, it.index) }
+            awake.set(p != null)
+        },
         onFallback = {
             if (it != null) Log.w("OpenComsVoice", "talking with the watch's own voice: $it")
             _fallback.value = it
@@ -53,6 +59,8 @@ class Speaker(context: Context) {
         if (!append) builtIn.stop()
         val segs = body.segments.ifEmpty { listOf(Segment(body.text, "talking")) }
         pipeline.speak(segs.mapIndexed { i, s -> SpeechPipeline.Piece(agent, s.text, s.emotion, first + i) }, append)
+        // Already now, before the first sound: whoever kept the watch awake for this answer lets go.
+        awake.set(true)
     }
 
     fun stop() {
