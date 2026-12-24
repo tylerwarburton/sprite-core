@@ -64,6 +64,8 @@
         "setup.get",
         "setup.do",
         "setup.state",
+        "voice.get",
+        "voice.state",
         "approvals.get",
         "approvals.do",
         "approvals.state",
@@ -311,6 +313,38 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/SetupState"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "voice.get"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/VoiceGet"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "voice.state"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/VoiceState"
                 }
               }
             }
@@ -1193,6 +1227,92 @@
               "maxLength": 200
             }
           }
+        }
+      }
+    },
+    "VoiceGet": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listen": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "speak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "voices": {
+          "type": "boolean"
+        }
+      }
+    },
+    "VoiceState": {
+      "type": "object",
+      "required": [
+        "ref",
+        "available"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "listen": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "speak": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "expiresIn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "voices": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
         }
       }
     },

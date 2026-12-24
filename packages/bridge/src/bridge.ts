@@ -303,6 +303,11 @@ export class Bridge {
         return;
       case "unsupported":
         return this.log(`the phone app is too old for ${(env.body as { type?: string })?.type ?? "a message"}. Update it.`);
+      case "voice.get":
+        // Speech keys live in the phone app now. An older app asks here, and stops when it hears this.
+        this.log("the phone app is too old: it looks for a speech key on this computer. Update it.");
+        await this.send("unsupported", { type: env.type, ref: env.id });
+        return;
       default:
         // Say so, or the other side waits for an answer that never comes.
         this.log(`"${env.type}" needs a newer version of OpenComs on this computer`);
