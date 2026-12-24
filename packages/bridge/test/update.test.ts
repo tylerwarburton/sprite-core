@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { generateKeyPair, startRelay, type Envelope } from "@opencoms/relay";
 import { BodyCrypto, Bridge, createPair, DeviceClient, FakeAdapter } from "../src/index.js";
 import { launch, type LaunchOptions } from "../src/update/launcher.js";
-import { checkProvenance, findNewer, install, shippedRoot, untar } from "../src/update/release.js";
+import { checkProvenance, findNewer, install, shippedRoot, signers, untar } from "../src/update/release.js";
 import { Updater, type UpdaterOptions } from "../src/update/updater.js";
 import { installed, isVersion, newer, newest, readKnown, updateKnown, versionDir, versionsDir } from "../src/update/versions.js";
 import { keepRelay } from "../src/relay-choice.js";
@@ -86,6 +86,16 @@ describe("getting a release", () => {
     expect(() => checkProvenance({ ...r, integrity: "" }, statement, shippedRoot())).toThrow(/different package/);
     // an edited statement
     expect(() => checkProvenance(r, change((b) => (b.dsseEnvelope.payload = Buffer.from(Buffer.from(b.dsseEnvelope.payload, "base64").toString().replace("sprite-core", "other-repos")).toString("base64"))), shippedRoot())).toThrow();
+  });
+
+  it("accepts our workflow in this repository and in the one we move to, and nothing that looks like it", () => {
+    const by = (repo: string, tag = "opencoms-v0.2.0", file = "release-bridge.yml") => signers("0.2.0").test(`https://github.com/${repo}/.github/workflows/${file}@refs/tags/${tag}`);
+    expect(by("tylerwarburton/sprite-core")).toBe(true);
+    expect(by("tylerwarburton/OpenComs")).toBe(true);
+    for (const repo of ["someone/OpenComs", "tylerwarburton/OpenComs-x", "tylerwarburton/opencoms", "tylerwarburton/other", "x/tylerwarburton/OpenComs"]) expect(by(repo), repo).toBe(false);
+    expect(by("tylerwarburton/OpenComs", "opencoms-v0.2.01")).toBe(false);
+    expect(by("tylerwarburton/OpenComs", "opencoms-v0x2.0")).toBe(false);
+    expect(by("tylerwarburton/OpenComs", undefined, "ci.yml")).toBe(false);
   });
 
   it("refuses archives that write outside their folder", () => {
