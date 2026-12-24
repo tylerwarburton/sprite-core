@@ -85,4 +85,15 @@ class WaitingTest {
         answer("q1")
         assertEquals(emptyList<String>(), spoken)
     }
+
+    @Test fun `an answer never talks into the open microphone`() {
+        hub.foreground = true
+        hub.micOpen = true
+        answer("q1")
+        assertEquals(emptyList<String>(), spoken)
+        hub.micOpen = false
+        assertEquals(listOf("It rains."), spoken)
+        hub.micOpen = false
+        assertEquals(1, spoken.size)
+    }
 }

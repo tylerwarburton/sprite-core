@@ -144,6 +144,23 @@ class WatchHub(private val context: Context) {
     internal var say: (MsgAgentBody, String, Boolean, Int) -> Unit =
         { body, agent, append, first -> speaker.speak(body, Cast.byId(agent), append, agent, first) }
 
+    private val held = mutableListOf<() -> Unit>()
+
+    /** While you talk, an answer that arrives waits its turn, or the microphone would hear it. */
+    var micOpen = false
+        set(open) {
+            val now = synchronized(held) {
+                field = open
+                if (open) emptyList() else held.toList().also { held.clear() }
+            }
+            now.forEach { it() }
+        }
+
+    private fun aloud(body: MsgAgentBody, agent: String, append: Boolean, first: Int) {
+        val wait = synchronized(held) { micOpen.also { if (it) held += { say(body, agent, append, first) } } }
+        if (!wait) say(body, agent, append, first)
+    }
+
     internal val waiting = Waiting(scope, StayAwake(context, "answer", Waiting.WAIT_MS + 5_000)::set) {
         phoneNode()?.let { send(Envelope.make(Types.PING, EmptyBody(), from = Senders.WATCH), it) }
     }
@@ -297,7 +314,7 @@ class WatchHub(private val context: Context) {
                     var first = upd.before
                     upd.speak.forEach { sp ->
                         val piece = Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking").bySentence()
-                        say(piece, agent, sp.seq > 0, first)
+                        aloud(piece, agent, sp.seq > 0, first)
                         first += piece.segments.size
                     }
                 }
@@ -350,10 +367,10 @@ class WatchHub(private val context: Context) {
             if (!streamed) _replies.tryEmit(agent)
             when {
                 body.spoken.isBlank() -> {}
-                !streamed -> say(body, agent, false, 0)
+                !streamed -> aloud(body, agent, false, 0)
                 tail!!.isNotEmpty() -> {
                     val rest = Emotions.reply(tail).bySentence()
-                    say(rest, agent, true, (body.segments.size - rest.segments.size).coerceAtLeast(0))
+                    aloud(rest, agent, true, (body.segments.size - rest.segments.size).coerceAtLeast(0))
                 }
             }
         }

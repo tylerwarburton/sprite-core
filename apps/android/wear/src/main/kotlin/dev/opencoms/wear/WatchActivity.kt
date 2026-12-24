@@ -138,6 +138,7 @@ class WatchActivity : ComponentActivity() {
             onPartial = { heard.value = it },
             onFinal = { text ->
                 listening.value = false
+                hub.micOpen = false
                 tooLong?.cancel()
                 level.value = 0f
                 heard.value = null
@@ -249,6 +250,7 @@ class WatchActivity : ComponentActivity() {
         tooLong?.cancel()
         if (listening.value) voice.cancel()
         listening.value = false
+        hub.micOpen = false
         super.onPause()
     }
 
@@ -283,6 +285,7 @@ class WatchActivity : ComponentActivity() {
         heard.value = null
         notHeard = null
         listening.value = true
+        hub.micOpen = true
         voice.start()
     }
 
@@ -298,6 +301,7 @@ class WatchActivity : ComponentActivity() {
         if (held < 350) {
             voice.cancel()
             listening.value = false
+            hub.micOpen = false
             hub.hint(agent, "Keep holding while you talk")
             return
         }

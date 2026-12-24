@@ -9,8 +9,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Questions asked on this watch whose answer hasn't come yet. Some take half a minute, and by then the screen is
- * off and Android would let both the watch and the phone's app sleep. So the watch stays [awake] and [nudge]s the
+ * Questions asked on this watch whose answer hasn't come yet. Some take half a minute, and by then Android has
+ * frozen the phone's app, which brings the answer, and the screen may be off. So the watch stays [awake] and [nudge]s the
  * phone now and then. An answer that comes within [WAIT_MS] is spoken, whether the screen is on or not.
  */
 internal class Waiting(private val scope: CoroutineScope, private val awake: (Boolean) -> Unit, private val nudge: suspend () -> Unit) {
