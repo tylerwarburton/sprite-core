@@ -181,11 +181,22 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val sub = remember(agents, relayState, setup) { hub.subscriptionAgent(v.id) }
     val keyConn = conns.firstOrNull { it.vendor == v.id }
+    val job = setup?.job
     when {
+        mode == "ask-switch" -> SwitchStep(v, setup?.computer ?: "your computer", onBack = { mode = "choose" }) {
+            hub.computer.switchAccount(v.id)
+            mode = "switching"
+        }
+        // Until the new account has answered; the old one may still be listed.
+        mode == "switching" && !(sub != null && job?.vendor == v.id && job.step == "done") -> ComputerFlow(hub, v, switched = true, onBack = { mode = "choose" })
         sub != null -> {
             // Older computers can't unlink one AI, only the whole computer.
             val one = setup?.control == "ok"
-            Connected(v, "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = { if (one) ModeCard(hub, sub.id, v.name) }) {
+            val who = setup?.let { accountLine(it, v.id) }
+            Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
+                if (one) ModeCard(hub, sub.id, v.name)
+                if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
+            }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
                 mode = "choose"
             }

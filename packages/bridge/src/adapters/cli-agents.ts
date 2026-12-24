@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
-import { copilotAccount } from "../usage.js";
+import { copilotAccount, grokAccount, GROK_ENV } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
 
 /**
@@ -82,6 +82,10 @@ export class GrokBuildAdapter implements Adapter {
     return onPath(this.o.bin ?? "grok");
   }
 
+  async usage() {
+    return (await grokAccount())?.usage;
+  }
+
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
     onStatus({ state: "thinking" });
     const recent = turn.history.slice(-8).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.content}`).join("\n");
@@ -89,7 +93,7 @@ export class GrokBuildAdapter implements Adapter {
     const args = ["-p", prompt];
     const model = this.o.model ?? process.env.GROK_BUILD_MODEL;
     if (model) args.push("-m", model);
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       const why = cliReason(r.stderr || out).slice(0, 300);

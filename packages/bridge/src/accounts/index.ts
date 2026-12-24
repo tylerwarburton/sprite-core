@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { onPath, resolveLaunch, run } from "../adapters/spawn.js";
-import { copilotAccount } from "../usage.js";
+import { copilotAccount, grokAccount, type ToolAccount } from "../usage.js";
 import { chatGptLinked } from "./chatgpt-auth.js";
 
 export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | "openclaw";
@@ -13,8 +13,13 @@ export interface AccountStatus {
   detail: string;
   /** the vendor's own tool says nobody is signed in (not just "couldn't tell") */
   signedOut?: boolean;
-  /** installed, but this tool can't say whether anyone is signed in */
+  /** installed, but only a test message can tell whether it answers: nobody knows if someone is signed in, or if their plan is enough */
   unchecked?: boolean;
+  /** someone is signed in, which doesn't yet mean their plan may be used */
+  signedIn?: boolean;
+  /** who that is, and their plan. For the phone, never for a log */
+  account?: string;
+  plan?: string;
 }
 
 export interface Account {
@@ -35,6 +40,8 @@ export interface Account {
   login?: Step;
   /** sign-in the person can finish on any device, so on their phone: a page plus a code, or on linkHosts just the page */
   deviceLogin?: Step & { hosts: string[]; linkHosts?: string[] };
+  /** before signing in with another account, for a tool that keeps only one */
+  logout?: Step;
   status(): Promise<AccountStatus>;
 }
 
@@ -49,6 +56,16 @@ async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; d
   } catch (e) {
     return { linked: false, installed: true, detail: (e as Error).message };
   }
+}
+
+/** A tool that knows who is signed in, but not whether the vendor lets that account use it: a test message shows that. */
+async function toolStatus(bin: string, ask: () => Promise<ToolAccount | undefined>): Promise<AccountStatus> {
+  const s = await cliStatus(bin);
+  const a = s.installed ? await ask() : undefined;
+  if (!a) return s; // an older tool: only a test message can tell
+  if (!a.signedIn) return { linked: false, installed: true, signedOut: true, detail: "installed, not signed in" };
+  const { account, plan } = a;
+  return { linked: false, installed: true, unchecked: true, signedIn: true, detail: `signed in${plan ? ` (${plan} plan)` : ""}`, account, plan };
 }
 
 export const ACCOUNTS: Account[] = [
@@ -108,7 +125,8 @@ export const ACCOUNTS: Account[] = [
     login: { display: "grok login", cmd: "grok", args: ["login"] },
     // grok 2 (Cursor became Grok Build) signs in on cursor.com with a link and no code; grok 1 shows a code on x.ai.
     deviceLogin: { display: "grok login --device-auth", cmd: "grok", args: ["login", "--device-auth"], hosts: ["x.ai", "grok.com"], linkHosts: ["cursor.com"] },
-    status: () => cliStatus("grok"),
+    logout: { display: "grok logout", cmd: "grok", args: ["logout"] },
+    status: () => toolStatus("grok", grokAccount),
   },
   {
     id: "copilot",
@@ -121,12 +139,8 @@ export const ACCOUNTS: Account[] = [
     install: () => npmInstall("@github/copilot"),
     login: { display: "copilot login", cmd: "copilot", args: ["login"] },
     deviceLogin: { display: "copilot login --device-code", cmd: "copilot", args: ["login", "--device-code"], hosts: ["github.com"] },
-    status: async () => {
-      const s = await cliStatus("copilot");
-      const a = s.installed ? await copilotAccount() : undefined;
-      if (!a) return s; // an older CLI: only a test message can tell
-      return a.signedIn ? { linked: true, installed: true, detail: "signed in with your GitHub account" } : { linked: false, installed: true, signedOut: true, detail: "installed, not signed in" };
-    },
+    // `copilot login` adds the account and uses it from then on.
+    status: () => toolStatus("copilot", copilotAccount),
   },
   {
     id: "gemini",

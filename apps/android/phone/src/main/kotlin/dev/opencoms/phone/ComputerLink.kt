@@ -63,6 +63,17 @@ class ComputerLink(
         _state.update { it?.copy(job = SetupJob(vendor, if (install) "installing" else "checking")) }
     }
 
+    /** Signs the vendor's tool on the computer out, then in with whichever account the person picks. */
+    fun switchAccount(vendor: String) {
+        act(SetupActions.LINK, vendor, switch = true)
+        _state.update { it?.copy(job = SetupJob(vendor, "checking")) }
+    }
+
+    /** Who the computer is signed in as: "me@example.com, Free plan". Null when it doesn't say. */
+    fun accountLine(vendor: String): String? = _state.value?.let { accountLine(it, vendor) }
+
+    fun canSwitch(vendor: String): Boolean = _state.value?.vendors?.firstOrNull { it.id == vendor }?.canSwitch == true
+
     fun unlink(vendor: String) {
         act(SetupActions.UNLINK, vendor)
         _state.update { s -> s?.copy(job = null, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
@@ -76,9 +87,9 @@ class ComputerLink(
 
     fun cancel() = act(SetupActions.CANCEL, null)
 
-    private fun act(action: String, vendor: String?, install: Boolean? = null) {
+    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null) {
         val session = _state.value?.session ?: return refresh()
-        submit(SetupDoBody(session, action, vendor, install), retry = true)
+        submit(SetupDoBody(session, action, vendor, install, switch), retry = true)
     }
 
     private fun submit(body: SetupDoBody, retry: Boolean) {
@@ -128,6 +139,12 @@ class ComputerLink(
         _state.value = null
         _reach.value = ComputerReach.WAITING
     }
+}
+
+internal fun accountLine(s: SetupStateBody, vendor: String): String? {
+    val v = s.vendors.firstOrNull { it.id == vendor } ?: return null
+    val plan = v.plan?.let { if (it.endsWith("plan", ignoreCase = true)) it else "$it plan" }
+    return listOfNotNull(v.account, plan).joinToString(", ").ifEmpty { null }
 }
 
 /**

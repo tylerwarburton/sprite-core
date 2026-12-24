@@ -1,7 +1,9 @@
 import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type AgentsListResultBody, type Envelope, type Relay } from "@opencoms/relay";
@@ -9,7 +11,7 @@ import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pai
 import { deriveKey } from "@opencoms/relay";
 import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { linkedAdapters } from "../src/adapters/index.js";
-import { findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
+import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
 const protocol = (p: string) => fileURLToPath(new URL(`../../protocol/${p}`, import.meta.url));
 const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(JSON.parse(readFileSync(protocol("schema/envelope.schema.json"), "utf8")));
@@ -231,6 +233,55 @@ describe("sign-in codes", () => {
     expect(seen.find((s) => s.job!.url)!.job).toEqual({ vendor: "grok", step: "sign_in", url: "https://cursor.com/api/auth/login?x=1" });
   });
 
+  const GROK: AccountStatus = { linked: false, installed: true, unchecked: true, signedIn: true, detail: "signed in (Free plan)", account: "me@example.com", plan: "Free" };
+
+  it("says which account was refused, and doesn't count it as linked or log it", async () => {
+    const lines: string[] = [];
+    const { h, world, steps, choices, go, ended } = host({ test: async () => "Grok says: You've hit your usage limit", log: (m) => void lines.push(m) });
+    world.grok = GROK;
+    await go({ action: "link", vendor: "grok" });
+    await ended();
+    expect(steps).not.toContain("sign_in");
+    expect(choices.grok).toBeUndefined();
+    const s = await h.state();
+    expect(s.vendors.find((v) => v.id === "grok")).toEqual({ id: "grok", state: "unknown", account: "me@example.com", plan: "Free", canSwitch: true });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+    expect(lines.join()).toContain("usage limit");
+    expect(lines.join()).not.toContain("me@example.com");
+  });
+
+  it("signs in with another account: out first, then in, then a test", async () => {
+    const order: string[] = [];
+    const seen: SetupState[] = [];
+    const { h, world, choices, go } = host({
+      test: async () => (order.push("test"), null),
+      runStep: async (s) => {
+        order.push(s.display);
+        if (s.args[0] === "login") world.grok = { ...GROK, account: "other@example.com", plan: "Super" };
+        return { code: 0, output: "" };
+      },
+    });
+    world.grok = GROK;
+    choices.grok = "on";
+    h.onChange = (s) => void seen.push(s);
+    await go({ action: "link", vendor: "grok", switch: true });
+    await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("done"));
+    expect(order).toEqual(["grok logout", "grok login --device-auth", "test"]);
+    // the new account shows while the test runs
+    expect(seen.find((s) => s.job!.step === "testing")!.vendors.find((v) => v.id === "grok")).toMatchObject({ account: "other@example.com", plan: "Super" });
+    expect(choices.grok).toBe("on");
+  });
+
+  it("the old account doesn't stay linked when switching is given up", async () => {
+    const { h, world, choices, go, ended } = host({ runStep: async (s) => ({ code: s.args[0] === "login" ? 1 : 0, output: "" }) });
+    world.grok = GROK;
+    choices.grok = "on";
+    await go({ action: "link", vendor: "grok", switch: true });
+    await ended();
+    expect(choices.grok).toBe("off");
+    expect((await h.state()).job!.step).toBe("failed");
+  });
+
   it("doesn't ask for a new sign-in when GitHub blocks the account, and the reason fits", async () => {
     const { h, world, steps, go, ended } = host({ test: async () => COPILOT_BLOCKED });
     world.copilot = { linked: false, installed: true, detail: "" };
@@ -417,6 +468,16 @@ describe("finding a tool that was installed a moment ago", () => {
     const out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\.grok\\bin;C:\\Program Files\\nodejs\\;%NOPE%\\x\r\n\r\n";
     expect(pathFromRegistry(out, { UserProfile: "C:\\Users\\me" })).toEqual(["C:\\Users\\me\\.grok\\bin", "C:\\Program Files\\nodejs\\", "%NOPE%\\x"]);
     expect(pathFromRegistry("ERROR: The system was unable to find the specified registry key", {})).toEqual([]);
+  });
+  it("finds Grok again after a restart from a terminal older than its install", async () => {
+    const home = mkdtempSync(join(tmpdir(), "home-"));
+    mkdirSync(join(home, ".grok", "bin"), { recursive: true });
+    const before = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    cleanups.push(() => void Object.entries(before).forEach(([k, v]) => (v === undefined ? delete process.env[k] : (process.env[k] = v))));
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
+    await addInstallDirs();
+    expect(process.env.PATH!.startsWith(before.PATH!)).toBe(true);
+    expect(process.env.PATH!.split(delimiter)).toContain(join(home, ".grok", "bin"));
   });
   it("adds only what is missing, after what was there", () => {
     expect(withDirs("C:\\A;C:\\B", ["c:\\b\\", "C:\\C", "C:\\C"], ";", true)).toBe("C:\\A;C:\\B;C:\\C");
