@@ -38,6 +38,7 @@ import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Problems
+import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
 
 private sealed interface VoicePage {

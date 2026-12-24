@@ -16,7 +16,7 @@ import { assignCharacters, defaultCharactersDir, loadCharacters } from "./charac
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { createPair, lanAddress, lanAddresses, newCode, type PairCode } from "./pairing.js";
+import { createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
@@ -280,22 +280,34 @@ async function start(cfg: BridgeConfig) {
   }
 
   // A pairing is tied to one relay; make a new one if the relay or encryption choice changed.
-  if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
+  // Shown once this can answer: finding the AIs takes a few seconds, and whoever scans the code expects a reply.
+  let link: string | undefined;
+  const pairAnew = async () => {
     const p = await createPair(relayUrl, { secure, bridgePub: cfg.keys!.pub });
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl, claim: p.claim };
     saveConfig(cfg);
-    showQr(p.link);
+    link = p.link;
+  };
+  if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
+    await pairAnew();
   } else if (relaunched && cfg.pairing.deviceName) {
     // Just updated: the phone is paired, and nobody is here to scan anything.
   } else if (!cfg.pairing.deviceName || (secure && !cfg.pairing.verified) || cmd === "setup") {
     // setup always shows a code: the phone may have been reset or reinstalled
     if (cfg.pairing.deviceName && !cfg.pairing.verified) log("Scan this code once with the phone app, so the phone can set up AIs on this computer. Chatting works either way.");
-    const code = await newCode(cfg.pairing, cfg.keys!.pub);
-    cfg.pairing.claim = code.claim;
-    saveConfig(cfg);
-    showQr(code.link);
+    const code = await newCode(cfg.pairing, cfg.keys!.pub).catch((e) => {
+      // No phone was ever paired, so nothing is lost by starting over.
+      if (e instanceof PairingGone && !cfg.pairing!.deviceName) return undefined;
+      throw e;
+    });
+    if (code) {
+      cfg.pairing.claim = code.claim;
+      saveConfig(cfg);
+      link = code.link;
+    } else await pairAnew();
   }
-  const pairing = cfg.pairing;
+  if (link) log("Getting ready to pair…");
+  const pairing = cfg.pairing!;
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
@@ -365,6 +377,7 @@ async function start(cfg: BridgeConfig) {
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
   log(`MCP connector URL: ${pairing.mcpUrl}`);
+  if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
 
   const rl = createInterface({ input: process.stdin });

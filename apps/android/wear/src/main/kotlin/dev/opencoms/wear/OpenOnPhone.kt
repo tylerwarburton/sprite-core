@@ -47,6 +47,7 @@ import dev.opencoms.protocol.OpenAnswer
 import dev.opencoms.protocol.OpenRequest
 import dev.opencoms.protocol.OpenWire
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -16,6 +16,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
 | Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `Voice*.kt` and `Speech*.kt` the voices |
 | Watch app | `apps/android/wear/src/main/kotlin/dev/opencoms/wear/`: `WatchActivity.kt`, `WatchApp.kt`, `TalkPage.kt`, `ReplyView.kt`, `Viewer.kt` |
+| Drawn the same on phone and watch (`AiBadge`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |
 | CI and releases | `ci/build.sh`, `docs/RELEASING.md` |
 
@@ -23,10 +24,11 @@ Each package has a README with the details.
 
 ### Code map (Graphify)
 
-[Graphify](https://github.com/Graphify-Labs/graphify) turns the code into a graph you can ask, so you don't have to read whole files. It runs offline, needs no API key and takes a few seconds. The package is `graphifyy`, with two y's:
+[Graphify](https://github.com/Graphify-Labs/graphify) turns the code into a graph you can ask, so you don't have to read whole files. It runs offline and needs no API key. The first map takes up to half a minute, later ones a few seconds. The package is `graphifyy`, with two y's:
 
 ```bash
 uv tool install graphifyy==0.9.133     # once; or: pipx install graphifyy==0.9.133
+uv tool update-shell                   # once, if "graphify" isn't found; then open a new terminal
 graphify update .                      # build the map, and again after you change or pull code
 ```
 
@@ -37,6 +39,8 @@ graphify callers parseEmotionMarkers             # who calls it
 graphify affected ClaudeCodeAdapter              # what a change could break
 graphify query "how does pairing work"           # a starting point for a question
 ```
+
+No uv? Windows: `winget install astral-sh.uv`. Mac or Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`. Then open a new terminal.
 
 The map lands in `graphify-out/`, which git ignores: it changes with every commit, so build it, don't commit it. `graphify-out/graph.html` is the same map for people. It reads some Kotlin files only partly and warns when it does; search those with grep as well, and trust the code over the map.
 

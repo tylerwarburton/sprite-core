@@ -8,19 +8,24 @@
  * a lookup table.
  */
 import { DurableObject } from "cloudflare:workers";
-import { makeEnvelope, validateEnvelope, type Envelope } from "../src/envelope.js";
+import type { Envelope } from "../src/envelope.js";
+import { Gate, network } from "../src/gate.js";
 import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
-import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, ReportGate } from "../src/reports.js";
+import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
+import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
 import {
-  authInPair, claimCode, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode, removeDevice,
+  authInPair, isAbandoned, keepWaiting, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken,
+  TOO_MANY_PAIRS,
   type PairRecord, type Side,
 } from "../src/store.js";
 
 export interface Env {
   PAIRS: DurableObjectNamespace<PairRoom>;
   REPORTS: DurableObjectNamespace<ReportBox>;
+  /** New pairings a minute from one address (wrangler.toml). */
+  NEW_PAIRS: RateLimit;
   /** Lets the project owner read the reports. Without it nobody can. */
   REPORTS_TOKEN?: string;
   ALLOW_INSECURE?: string;
@@ -28,6 +33,8 @@ export interface Env {
   /** Overrides the advertised base URL (defaults to the request origin). */
   PUBLIC_URL?: string;
   ASK_WAIT_MS?: string;
+  /** Tests only: how long a pairing waits for its first phone. */
+  WAITING_MS?: string;
 }
 
 const VERSION = "0.1.0";
@@ -81,7 +88,11 @@ export default {
     if (url.pathname === "/v0/reports") return env.REPORTS.get(env.REPORTS.idFromName("reports")).fetch(req);
 
     let pairId: string | null = null;
-    if (req.method === "POST" && parts.length === 2 && parts[0] === "v0" && parts[1] === "pairs") pairId = newPairId();
+    if (req.method === "POST" && parts.length === 2 && parts[0] === "v0" && parts[1] === "pairs") {
+      const { success } = await env.NEW_PAIRS.limit({ key: network(req.headers.get("cf-connecting-ip") ?? "") });
+      if (!success) return json(429, { error: TOO_MANY_PAIRS });
+      pairId = newPairId();
+    }
     else if (url.pathname === "/v0/ws") pairId = pairIdFromToken(url.searchParams.get("token") ?? bearer(req));
     else if (parts[0] === "v0" && parts[1] === "pairs" && parts[2]) pairId = parts[2];
     else if (parts[0] === "mcp" && parts[1]) pairId = parts[1];
@@ -176,7 +187,7 @@ class DoSockets implements Sockets {
 /** Answers that people reported in the app, for the project owner. Each is deleted after 90 days. */
 export class ReportBox extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
-  private gate = new ReportGate();
+  private gate = new Gate(REPORTS_PER_HOUR, 3_600_000);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -195,7 +206,7 @@ export class ReportBox extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     if (req.method === "POST") {
-      if (!this.gate.allow(req.headers.get("cf-connecting-ip") ?? "")) return json(429, { error: "too many reports, try again later" });
+      if (!this.gate.allow(network(req.headers.get("cf-connecting-ip") ?? ""))) return json(429, { error: "too many reports, try again later" });
       if (Number(req.headers.get("content-length") ?? 0) > MAX_REPORT) return json(413, { error: "report too large" });
       const text = await req.text();
       if (text.length > MAX_REPORT) return json(413, { error: "report too large" });
@@ -249,14 +260,32 @@ export class PairRoom extends DurableObject<Env> {
 
   /** Nobody may ever come back for a message, so it can't wait for a visit to be deleted. */
   sweepLater() {
-    const plan = async () => {
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
-    };
-    this.ctx.waitUntil(plan());
+    this.ctx.waitUntil(this.wakeBy(Date.now() + MAIL_TTL_MS + 1000));
+  }
+
+  /** There is one alarm for everything, so it goes off for whatever comes first. */
+  private async wakeBy(at: number) {
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
 
   async alarm() {
-    if (this.pair && this.hub.sweep(this.pair.id)) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
+    const pair = this.pair;
+    if (!pair) return;
+    if (this.hub.isOnline(pair.id, "bridge")) this.stillWaiting();
+    if (isAbandoned(pair)) return this.forget();
+    if (pair.unclaimedUntil !== undefined) await this.wakeBy(pair.unclaimedUntil + 1000);
+    if (this.hub.sweep(pair.id)) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
+  }
+
+  /** The computer is here, waiting for its first phone. */
+  private stillWaiting() {
+    if (this.pair && keepWaiting(this.pair, Date.now(), Number(this.env.WAITING_MS) || undefined)) this.savePair();
+  }
+
+  private async forget() {
+    this.pair = null;
+    await this.ctx.storage.deleteAll();
   }
 
   savePair() {
@@ -282,14 +311,14 @@ export class PairRoom extends DurableObject<Env> {
     // POST /v0/pairs -> create this object's pairing
     if (req.method === "POST" && parts.length === 2 && parts[1] === "pairs") {
       if (this.pair) return json(409, { error: "pair id collision, try again" });
-      const b = (await readJson(req)) as { bridgePub?: string; secure?: boolean } | undefined;
-      const secure = b?.secure !== false;
-      if (!secure && this.env.ALLOW_INSECURE !== "1") return json(400, { error: "this relay requires end-to-end encrypted pairs" });
-      if (secure && !b?.bridgePub) return json(400, { error: "bridgePub required for secure pairs" });
-      this.pair = newPairRecord({ secure, bridgePub: b?.bridgePub, id: pairId });
+      const want = newPairOptions(await readJson(req), this.env.ALLOW_INSECURE === "1");
+      if ("status" in want) return json(want.status, want.body);
+      this.pair = newPairRecord({ ...want, id: pairId });
+      if (this.env.WAITING_MS) this.stillWaiting();
       this.savePair();
-      const p = this.pair;
-      return json(201, { pair: p.id, bridgeToken: p.bridgeToken, code: p.code, codeExpiresAt: p.codeExpiresAt, mcpUrl: mcpUrl(p), secure });
+      await this.wakeBy(this.pair.unclaimedUntil! + 1000);
+      const made = newPairAnswer(this.pair, mcpUrl(this.pair));
+      return json(made.status, made.body);
     }
 
     const pair = this.pair;
@@ -313,117 +342,30 @@ export class PairRoom extends DurableObject<Env> {
       if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "expected a WebSocket upgrade" });
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, [auth.side]);
+      if (auth.side === "bridge") this.stillWaiting();
       this.hub.flushTo(pair.id, auth.side, server);
       return new Response(null, { status: 101, webSocket: client });
     }
 
-    const action = parts[3];
-
-    // POST /v0/pairs/:pair/claim (no auth; one-time code)
-    if (req.method === "POST" && action === "claim") {
-      const b = (await readJson(req)) as { code?: string; devicePub?: string; deviceName?: string } | undefined;
-      if (pair.secure && !b?.devicePub) return json(400, { error: "devicePub required for secure pairs" });
-      const r = claimCode(pair, String(b?.code ?? ""), { name: String(b?.deviceName ?? "phone").slice(0, 80), devicePub: b?.devicePub });
-      if (r === "bad-code") return json(403, { error: "pairing code is wrong, used, or expired; show a new QR" });
-      this.savePair();
-      this.hub.deliver(pair, "bridge", makeEnvelope({ pair: pair.id, from: "relay", type: "pair.done", body: { deviceName: r.name, devicePub: r.devicePub ?? null } }));
-      return json(200, { deviceToken: r.token, pair: pair.id, secure: pair.secure, bridgePub: pair.bridgePub ?? null });
-    }
-
-    const auth = authInPair(pair, bearer(req));
-    if (!auth) return json(401, { error: "bad token" });
-    const side = auth.side;
-    const other: Side = side === "device" ? "bridge" : "device";
-    const otherKey = side === "device" ? "bridgeOnline" : "deviceOnline";
-
-    if (req.method === "POST" && action === "envelopes") {
-      const b = await readJson(req);
-      const list = (Array.isArray(b) ? b : [b]) as Envelope[];
-      const accepted: string[] = [];
-      const rejected: { id?: string; error: string }[] = [];
-      for (const env of list) {
-        const err = validateEnvelope(env) ?? this.hub.accept(pair, side, env);
-        if (err) rejected.push({ id: env?.id, error: err });
-        else accepted.push(env.id);
-      }
-      return json(rejected.length && !accepted.length ? 400 : 200, { accepted, rejected, [otherKey]: this.hub.isOnline(pair.id, other) });
-    }
-
-    if (req.method === "GET" && action === "envelopes") {
-      const waitS = Math.min(Number(url.searchParams.get("wait") ?? 0) || 0, 55);
-      const deadline = Date.now() + waitS * 1000;
-      let pending = this.hub.store.pending(pair.id, side);
-      while (!pending.length && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 200));
-        if (!this.pair) break;
-        pending = this.hub.store.pending(pair.id, side);
-      }
-      return json(200, { envelopes: pending, [otherKey]: this.hub.isOnline(pair.id, other) });
-    }
-
-    if (req.method === "POST" && action === "ack") {
-      const b = (await readJson(req)) as { ids?: string[] } | undefined;
-      this.hub.ack(pair.id, side, Array.isArray(b?.ids) ? b.ids.map(String) : []);
-      return json(200, { ok: true });
-    }
-
-    if (req.method === "POST" && action === "push-token" && side === "device") {
-      const b = (await readJson(req)) as { token?: string } | undefined;
-      if (!b?.token) return json(400, { error: "token required" });
-      if (!pair.pushTokens.includes(b.token)) pair.pushTokens = [...pair.pushTokens.slice(-4), b.token];
-      this.savePair();
-      return json(200, { ok: true });
-    }
-
-    if (req.method === "POST" && action === "leave" && auth.device) {
-      const b = (await readJson(req)) as { pushToken?: string } | undefined;
-      if (removeDevice(pair, auth.device, b?.pushToken)) {
-        this.hub.store.clear(pair.id, "device");
-        this.hub.drainMcpInbox(pair.id);
-      }
-      this.savePair();
-      return json(200, { ok: true });
-    }
-
-    if (req.method === "POST" && action === "code" && side === "bridge") {
-      refreshCode(pair);
-      this.savePair();
-      return json(200, { code: pair.code, codeExpiresAt: pair.codeExpiresAt });
-    }
-
-    if (req.method === "GET" && !action) {
-      return json(200, {
-        pair: pair.id, secure: pair.secure, devices: pair.devices.map((d) => ({ name: d.name, hasKey: !!d.devicePub })),
-        bridgeOnline: this.hub.isOnline(pair.id, "bridge"), deviceOnline: this.hub.isOnline(pair.id, "device"),
-        mcpUrl: side === "bridge" ? mcpUrl(pair) : undefined,
-      });
-    }
-
-    if (req.method === "DELETE" && !action) {
-      for (const ws of this.ctx.getWebSockets()) ws.close(4001, "unlinked");
-      this.pair = null;
-      await this.ctx.storage.deleteAll();
-      return json(200, { ok: true });
-    }
-
-    return json(404, { error: "not found" });
+    const host: PairHost = {
+      hub: this.hub, mcpUrl,
+      save: () => this.savePair(),
+      forget: () => {
+        for (const ws of this.ctx.getWebSockets()) ws.close(4001, "unlinked");
+        return this.forget();
+      },
+      gone: () => !this.pair,
+    };
+    const r = await routePair(host, pair, { method: req.method, action: parts[3], token: bearer(req), wait: url.searchParams.get("wait"), json: () => readJson(req) });
+    return json(r.status, r.body);
   }
 
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
     const side = this.ctx.getTags(ws)[0] as Side;
     const pair = this.pair;
     if (!pair) return ws.close(4001, "unlinked");
-    let msg: unknown;
-    try {
-      msg = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
-    } catch {
-      return ws.send(JSON.stringify({ ctl: "error", error: "invalid JSON" }));
-    }
-    const m = msg as { ctl?: string; ids?: string[] };
-    if (m.ctl === "ack") return this.hub.ack(pair.id, side, Array.isArray(m.ids) ? m.ids.map(String) : []);
-    if (m.ctl === "ping") return ws.send(JSON.stringify({ ctl: "pong", otherOnline: this.hub.isOnline(pair.id, side === "device" ? "bridge" : "device") }));
-    const err = validateEnvelope(msg) ?? this.hub.accept(pair, side, msg as Envelope);
-    ws.send(JSON.stringify(err ? { ctl: "nack", id: (msg as Envelope)?.id, error: err } : { ctl: "accepted", id: (msg as Envelope).id }));
+    const back = onFrame(this.hub, pair, side, typeof data === "string" ? data : new TextDecoder().decode(data));
+    if (back) ws.send(JSON.stringify(back));
   }
 
   async webSocketClose(ws: WebSocket, code: number) {

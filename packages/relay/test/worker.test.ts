@@ -17,7 +17,7 @@ beforeAll(async () => {
   process.env.WRANGLER_SEND_METRICS = "false";
   worker = await unstable_dev("worker/worker.ts", {
     config: "worker/wrangler.toml",
-    vars: { ALLOW_INSECURE: "1", REPORTS_TOKEN: "owner-token", ASK_WAIT_MS: "1500" },
+    vars: { ALLOW_INSECURE: "1", REPORTS_TOKEN: "owner-token", ASK_WAIT_MS: "1500", WAITING_MS: "4000" },
     persist: false,
     logLevel: "error",
     experimental: { disableExperimentalWarning: true },
@@ -26,10 +26,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => worker?.stop());
 
-async function api(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+/** Every pairing comes from another address here, or the limit would stop the tests. */
+let address = 0;
+async function api(path: string, init: { method?: string; token?: string; body?: unknown; from?: string } = {}) {
   const res = await fetch(base + path, {
     method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
-    headers: { "content-type": "application/json", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
+    headers: { "content-type": "application/json", "cf-connecting-ip": init.from ?? `10.0.0.${++address}`, ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => null)) as any };
@@ -156,6 +158,27 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect(again.status).toBe(200);
     expect((await api(`${url}/envelopes`, { token: again.json.deviceToken })).json.envelopes).toEqual([]);
   });
+
+  it("lets one address make only so many pairings a minute", async () => {
+    const make = (from: string) => api("/v0/pairs", { body: { secure: false }, from }).then((r) => r.status);
+    const got: number[] = [];
+    for (let i = 0; i < 25; i++) got.push(await make("192.0.2.1"));
+    expect(got.slice(0, 10)).toEqual(Array(10).fill(201));
+    expect(got).toContain(429);
+    expect(await make("192.0.2.2")).toBe(201);
+  });
+
+  it("drops a pairing that never got a phone, but not one that did or whose computer is there", async () => {
+    const make = async () => (await api("/v0/pairs", { body: { secure: false } })).json as { pair: string; bridgeToken: string };
+    const known = async (p: { pair: string; bridgeToken: string }) => (await api(`/v0/pairs/${p.pair}`, { token: p.bridgeToken })).status;
+    const [unused, connected, paired, left] = [await make(), await make(), await pairUp(), await pairUp()];
+    await api(`/v0/pairs/${left.pair}/leave`, { token: left.deviceToken, body: {} });
+    const b = openWs(connected.bridgeToken);
+    await b.ready;
+    await new Promise((r) => setTimeout(r, 7000));
+    expect(await Promise.all([unused, connected, paired, left].map(known))).toEqual([404, 200, 200, 200]);
+    b.ws.close();
+  }, 20_000);
 
   it("takes reports of answers, and shows them only to the owner", async () => {
     const report = { agent: "claude", reason: "harmful", text: "A bad answer", note: "Why", app: "0.1.1", extra: "dropped" };

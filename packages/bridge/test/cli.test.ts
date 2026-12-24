@@ -26,3 +26,33 @@ it("the first line says which version is running", async () => {
     child.kill();
   }
 }, 20_000);
+
+it("shows a new code when the relay dropped a pairing that never got a phone", async () => {
+  const { startRelay } = await import("@opencoms/relay");
+  const relay = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });
+  const home = mkdtempSync(join(tmpdir(), "oc-"));
+  const saved = () => JSON.parse(readFileSync(join(home, "config.json"), "utf8")).pairing as { pair: string; deviceName?: string };
+  const run = async () => {
+    const child = spawn(process.execPath, ["--import", "tsx", at("src/cli.ts"), "--relay", relay.url, "--agent", "echo", "--no-browser"], {
+      cwd: at("."), env: { ...process.env, OPENCOMS_HOME: home, OPENCOMS_NO_UPDATE: "1" }, stdio: ["ignore", "pipe", "inherit"],
+    });
+    let out = "";
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.on("data", (d) => (out += d).includes("MCP connector URL") && resolve());
+      child.on("exit", (code) => reject(new Error(`stopped with ${code}: ${out}`)));
+    });
+    child.removeAllListeners("exit");
+    await new Promise((r) => (child.on("exit", r), child.kill()));
+    return saved().pair;
+  };
+  try {
+    const first = await run();
+    expect(await run()).toBe(first);
+    relay.store.deletePair(first);
+    const second = await run();
+    expect(second).not.toBe(first);
+    expect(relay.store.pairs.has(second)).toBe(true);
+  } finally {
+    await relay.close();
+  }
+}, 60_000);

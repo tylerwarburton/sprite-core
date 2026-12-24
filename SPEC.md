@@ -49,7 +49,7 @@ A pager / walkie-talkie for your AI agents, on your watch.
 | relay | `packages/relay` | TypeScript (Node, deployable to Fly/Cloudflare; self-hostable via Docker) | Mailbox per paired user, end-to-end encrypted envelopes, FCM push, remote MCP endpoint. Never sees plaintext or provider credentials. |
 | bridge | `packages/bridge` | TypeScript, published as `npx opencoms` | Runs next to your agents. Connects out to the relay (no open ports). Adapters per agent. Local MCP server. Pairing QR. |
 | android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the package name `dev.opencoms` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
-| characters | `characters/` | JSON + PNG sprite sheets | One badge per supported agent and the character format (§5). |
+| characters | `characters/` | JSON + vendor logo files | Reply style and official logo per supported agent (§5). |
 
 ### Why this shape
 - The phone can't hold a background connection reliably, and a sleeping watch can only be woken by push, so a small always-on **relay** is required. It is dumb on purpose: encrypted mailbox + push.
@@ -164,12 +164,7 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
   "fronts": "claude",                      // default agent kind
   "bio": "Anthropic's Claude.",
   "behavior": "Reply in 1-3 short sentences for the watch... Use <<<happy>>> when ...",
-  "voice": { "engine": "android-tts", "voiceId": "en-gb-x-gba-local", "rate": 0.97, "pitch": 1.0,
-             "cloud": { "engine": "elevenlabs|cartesia|openai", "voiceId": "..." } },
   "emotions": ["idle","listening","thinking","talking","happy","sad","surprised","focused"],
-  "sprites": { "sheet": "sprites.png", "frame": [128,128], "fps": 8,
-               "states": { "idle": {"row":0,"frames":6}, "thinking": {"row":1,"frames":4} } },
-  "headshot": "headshot.png",
   "accent": "#D97757"
 }
 ```

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.hasCards
+import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
 
 internal val Muted = Color(0xFF8B95A5)

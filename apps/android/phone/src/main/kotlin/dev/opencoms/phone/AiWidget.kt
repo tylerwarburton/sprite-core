@@ -22,6 +22,7 @@ import android.widget.RemoteViews
 import androidx.core.widget.RemoteViewsCompat
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.protocol.Brands
+import dev.opencoms.ui.logoRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

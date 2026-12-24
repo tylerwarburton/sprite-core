@@ -59,6 +59,9 @@ first time you push. That's fine too.
 
 ## 3. Make the workspace and clone the repo
 
+First make your own copy of the project: open
+https://github.com/tylerwarburton/sprite-core/fork and click **Create fork**.
+
 ```powershell
 $ws = "$env:USERPROFILE\Desktop\AI\OpenComs"
 New-Item -ItemType Directory -Force "$ws\repos", "$ws\builds", "$ws\notes" | Out-Null
@@ -70,6 +73,9 @@ pnpm test
 ```
 
 They should all pass. If they do, the computer is ready for code work.
+
+If PowerShell says that running scripts is disabled, type `pnpm.cmd` and
+`npx.cmd` instead of `pnpm` and `npx`.
 
 To get the latest changes later: `git pull` inside `repos\sprite-core`.
 
@@ -154,7 +160,7 @@ end users never need:
 
 ```powershell
 cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\sprite-core\packages\relay"
-npx wrangler login        # opens the browser, click Allow
+npx.cmd wrangler login    # opens the browser, click Allow
 pnpm worker:deploy
 ```
 

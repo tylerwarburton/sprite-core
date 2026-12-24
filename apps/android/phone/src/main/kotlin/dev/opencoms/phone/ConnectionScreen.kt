@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
+import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

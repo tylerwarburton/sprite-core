@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
+import dev.opencoms.ui.AiBadge
 import java.text.DateFormat
 
 /** One AI's place in the inbox: its latest message, and whether any of its messages is new. */

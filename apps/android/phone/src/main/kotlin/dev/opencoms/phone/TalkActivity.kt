@@ -64,6 +64,7 @@ import dev.opencoms.protocol.Markdown
 import dev.opencoms.protocol.MdBlock
 import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.VoiceWire
+import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

@@ -5,8 +5,6 @@ states. There are no invented characters. In the apps a badge shows the vendor's
 on its own disc, and otherwise our own monogram on the brand colour. See [Logos](#logos). OpenComs is not affiliated with any of these vendors; names are used only to
 identify the service you connected.
 
-![lineup](previews/lineup.png)
-
 | id | Shown as | Vendor | `fronts` keys (index.json) |
 |---|---|---|---|
 | `claude` | Claude | Anthropic | claude, claude-code |
@@ -20,8 +18,6 @@ identify the service you connected.
 | `copilot` | Copilot | Microsoft | copilot |
 | `agent` | Agent | (any) | any, computer, custom (the default) |
 
-![states](previews/cast.png)
-
 ## Logos
 
 ![app badges](previews/badges-app.png)
@@ -30,8 +26,8 @@ identify the service you connected.
 `logos/vendor-kits/<vendor>/` holds each company's official logo files exactly as downloaded from its own brand page or
 site (zips unpacked), with `SOURCES.txt` listing every URL. `logos/logos.json` picks the file each badge uses, the disc colour behind it
 and how it fits, and records the owner, the brand terms and what they say. `python3 tools/logos.py` renders each file
-unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in both apps, and writes `BrandMarks.kt` and
-`LogoRes.kt`. The tests fail if anything generated is stale or an agent has neither a logo nor a reason under `none`.
+unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in `apps/android/ui`, which both apps use, and writes `BrandMarks.kt` and
+`LogoRes.kt` (and `FaceRes.kt` for the watch). The tests fail if anything generated is stale or an agent has neither a logo nor a reason under `none`.
 
 | Badge | File | Vendor's published rules allow it |
 |---|---|---|
@@ -52,33 +48,20 @@ Playwright), run the tests.
 
 ## Files per agent
 
-```
-<id>/character.json   name, vendor, badge colours, behavior prompt, voice, sprite layout (schema/character.schema.json)
-<id>/sprites.png      RGBA sheet, 8 columns x 8 rows of 128x128 frames, one row per state
-<id>/headshot.png     192x192 round badge: carousel, notification large icon, phone lists
-<id>/icon.png         96x96 white disc with the initial cut out, for the notification small icon
-```
-
-Rows, in order: `idle` (soft glow), `listening` (rings), `thinking` (spinning arc + dots), `talking` (waveform),
-`happy` (glow + sparkles), `sad` (dimmed, red "!": use for errors), `surprised` (pop, plays once), `focused`
-(dashed ring: use for working). Each state declares `row`, `frames`, `fps`, `loop`. Suggested status mapping:
-received → listening, thinking → thinking, working → focused, done → happy, error → sad; reply playback → talking.
-
-## Voices
-
-`voices/presets.json` holds neutral on-device TTS presets. Players try `voiceId`, then `fallbacks`, then any installed
-voice matching `locale` + `gender`, then the engine default, and always apply `rate` and `pitch`. `cloud` is `null`.
-No preset imitates a real person or any vendor's own assistant voice.
+`<id>/character.json` (schema/character.schema.json): name, vendor, accent colour, the moods the AI may use, and `behavior`,
+the reply style the bridge adds to every message. The bridge ships these files. The phone and watch draw the badge and its
+animated states themselves (`AiBadge.kt` in `apps/android/ui`).
 
 ## Commands
 
 ```
-python3 tools/generate.py [id...]   # re-render sheets, headshots, icons (needs Pillow)
-python3 tools/preview.py [outdir]   # cast.png, lineup.png and an animated watch GIF per agent
-node --test test/*.test.js          # validates every badge against the spec
+python3 tools/logos.py              # render the logos and write the Kotlin (needs node and Playwright)
+node --test test/*.test.js          # validates every character and logo
 ```
 
 ## Adding an agent
 
-Add a `Badge` in `tools/generate.py` (name and colours), run it, write `<id>/character.json` (copy one), add the id
-and its `fronts` keys to `index.json`, run the tests.
+1. Copy a `<id>/character.json` and change it. Add the id and its `fronts` keys to `index.json`.
+2. Add the vendor's official mark to `logos/logos.json` (or a reason under `none`) and run `tools/logos.py`.
+3. Add its name and colour to `Brands.kt` in `apps/android/protocol`.
+4. Run the tests.

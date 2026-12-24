@@ -72,6 +72,6 @@ export function showPairing(link: string, o: { browser?: boolean; help?: boolean
     if (o.browser !== false) openBrowser(pathToFileURL(page).href);
   } catch {}
   console.log(
-    `\nScan with the OpenComs phone app.${page ? `\nQR cut off? It's also open in your browser: ${page}` : ""}\nOr paste this link into the app:\n${link}\n(one-time code, valid 10 minutes)\n`,
+    `\nScan with the OpenComs phone app.${page ? `\nQR cut off? ${o.browser === false ? "Open this page" : "It's also open in your browser"}: ${page}` : ""}\nOr paste this link into the app:\n${link}\n(one-time code, valid 10 minutes)\n`,
   );
 }

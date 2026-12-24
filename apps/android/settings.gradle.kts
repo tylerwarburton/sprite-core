@@ -17,4 +17,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "opencoms-android"
-include(":protocol", ":phone", ":wear")
+include(":protocol", ":ui", ":phone", ":wear")

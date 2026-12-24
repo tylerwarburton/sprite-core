@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.opencoms.protocol.AiBrand
+import dev.opencoms.ui.AiBadge
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
