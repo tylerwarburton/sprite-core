@@ -119,6 +119,20 @@ class WatchScreenshotTest {
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
 
+    /** Galaxy Watch 8 Classic, 46 mm: 438 px. */
+    @Config(qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
+    @Test fun talkOnClassic() {
+        conversation("classic-")
+        drag(0.15f, 0.7f, -0.2f); settle(); shot("classic-5-volume"); touch { up() }
+    }
+
+    /** The rings around the big logo stay clear of the line below it. */
+    @Test fun logoStates() {
+        show()
+        claude(AgentState(status = "Thinking…", thinking = true)); sees("Thinking…"); shot("15-logo-thinking")
+        claude(AgentState()); listening = true; settle(); sees("Let go to send"); shot("16-logo-listening")
+    }
+
     /** Who it goes to and the whole text come before the buttons. */
     @Test fun approve() {
         val a = Approval("1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,

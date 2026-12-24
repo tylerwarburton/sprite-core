@@ -49,10 +49,10 @@ import dev.opencoms.protocol.AiBrand
  *
  * States: idle, listening (two ripples), thinking / working / focused
  * (sweeping arc), talking (gentle pulse + level ring), happy / done (glow),
- * sad / error (red ring).
+ * sad / error (red ring). [snug] keeps those close to the disc, for a badge that fills the screen.
  */
 @Composable
-fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
+fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier, snug: Boolean = false) {
     val accent = Color(brand.accent)
     val logo = brand.mark?.let { logoRes(it.id) }
     val t = rememberInfiniteTransition(label = "badge")
@@ -64,14 +64,14 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val talking = state == "talking"
     Box(
-        modifier.onSizeChanged { px = minOf(it.width, it.height) }.scale(if (talking) 1f + 0.035f * talk else 1f),
+        modifier.onSizeChanged { px = minOf(it.width, it.height) }.scale(if (talking) 1f + (if (snug) 0.012f else 0.035f) * talk else 1f),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.matchParentSize()) {
             val s = size.minDimension
             val r = s * 0.38f
             val c = Offset(size.width / 2, size.height / 2)
-            stateBehind(state, accent, c, r, s, ripple, breathe)
+            stateBehind(state, accent, c, r, s, ripple, breathe, snug)
             if (logo == null) {
                 drawCircle(
                     Brush.linearGradient(
@@ -100,7 +100,7 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
             val c = Offset(size.width / 2, size.height / 2)
             // hairline rim keeps dark discs visible on a black watch face
             drawCircle(Color.White.copy(alpha = 0.14f), radius = r, center = c, style = Stroke(s * 0.012f))
-            stateFront(state, accent, c, r, s, spin, talk)
+            stateFront(state, accent, c, r, s, spin, talk, snug)
         }
         if (logo == null) {
             val text = brand.badgeText
@@ -116,11 +116,11 @@ fun AiBadge(brand: AiBrand, state: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun DrawScope.stateBehind(state: String, accent: Color, c: Offset, r: Float, s: Float, ripple: Float, breathe: Float) {
+private fun DrawScope.stateBehind(state: String, accent: Color, c: Offset, r: Float, s: Float, ripple: Float, breathe: Float, snug: Boolean) {
     when (state) {
         "listening" -> for (k in 0..1) {
             val p = (ripple + k * 0.5f) % 1f
-            drawCircle(accent.copy(alpha = (1f - p) * 0.55f), radius = r * (1.04f + 0.26f * p), center = c, style = Stroke(s * 0.022f))
+            drawCircle(accent.copy(alpha = (1f - p) * 0.55f), radius = r * (1.04f + (if (snug) 0.1f else 0.26f) * p), center = c, style = Stroke(s * 0.022f))
         }
         "happy", "done" -> drawCircle(
             Brush.radialGradient(listOf(accent.copy(alpha = 0.45f + 0.2f * breathe), Color.Transparent), center = c, radius = r * 1.32f),
@@ -133,8 +133,8 @@ private fun DrawScope.stateBehind(state: String, accent: Color, c: Offset, r: Fl
     }
 }
 
-private fun DrawScope.stateFront(state: String, accent: Color, c: Offset, r: Float, s: Float, spin: Float, talk: Float) {
-    val ring = r * 1.13f
+private fun DrawScope.stateFront(state: String, accent: Color, c: Offset, r: Float, s: Float, spin: Float, talk: Float, snug: Boolean) {
+    val ring = r * (if (snug) 1.05f else 1.13f)
     val tl = Offset(c.x - ring, c.y - ring)
     val box = Size(ring * 2, ring * 2)
     when (state) {

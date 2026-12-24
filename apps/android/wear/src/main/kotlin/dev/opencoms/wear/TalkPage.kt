@@ -2,6 +2,7 @@ package dev.opencoms.wear
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -151,14 +153,15 @@ internal fun TalkPage(
         AnimatedContent(
             stage, label = "stage",
             transitionSpec = {
-                (fadeIn(tween(260, 90)) + scaleIn(tween(320), initialScale = 0.8f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.7f))
+                (fadeIn(tween(260, 90)) + scaleIn(tween(320), initialScale = 0.8f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.7f)) using SizeTransform(clip = false)
             },
             modifier = Modifier.fillMaxWidth().height(d * 0.8f).align(Alignment.TopCenter),
         ) { s ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (s) {
-                    // the badge draws its disc at 76% of its box, so this disc is about 62% of the screen; it may overhang the box
-                    Stage.LOGO -> Box(Modifier.padding(top = d * 0.05f)) { AiBadge(brand, emotion, Modifier.requiredSize(d * 0.82f)) }
+                    // The badge draws its disc at 76% of its box, so this disc is 74% of the screen: from just under
+                    // the top edge to just above the line at the bottom, with the rim free on both sides.
+                    Stage.LOGO -> AiBadge(brand, emotion, Modifier.offset(y = d * 0.015f).requiredSize(d * 0.974f), snug = true)
                     Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
@@ -170,7 +173,7 @@ internal fun TalkPage(
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.085f).height(d * 0.12f), contentAlignment = Alignment.Center) {
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
                 listening -> Footer("Let go to send", accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
