@@ -9,6 +9,7 @@ import dev.opencoms.protocol.Types
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,7 +47,7 @@ class ModelsTest {
         m.onState(ModelsStateBody("m_1", listOf(claude)))
         m.choose("claude-code", "haiku", null)
         withTimeout(5_000) { m.choosing.first { it.isEmpty() } }
-        assertEquals(Types.MODELS_GET, sent.last().first)
+        withTimeout(5_000) { while (sent.last().first != Types.MODELS_GET) delay(5) } // asked again right after
     }
 
     @Test fun keepsTheThinkingWhereItCan() {
