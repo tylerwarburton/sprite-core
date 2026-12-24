@@ -5,7 +5,7 @@ import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
 import { MemoryPusher, type Pusher } from "./push.js";
-import { sameSecret, Store } from "./store.js";
+import { removeDevice, sameSecret, Store } from "./store.js";
 
 export interface RelayOptions {
   port?: number;
@@ -178,6 +178,17 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
         bridgeOnline: hub.isOnline(pair.id, "bridge"), deviceOnline: hub.isOnline(pair.id, "device"),
         mcpUrl: side === "bridge" ? `${publicUrl}/mcp/${pair.id}/${pair.mcpSecret}` : undefined,
       });
+    }
+
+    // POST /v0/pairs/:pair/leave {pushToken?} -> this phone unlinked itself
+    if (req.method === "POST" && action === "leave" && auth.device) {
+      const b = (await readJson(req)) as { pushToken?: string } | undefined;
+      if (removeDevice(pair, auth.device, b?.pushToken)) {
+        store.clear(pair.id, "device");
+        hub.drainMcpInbox(pair.id);
+      }
+      store.touch();
+      return send(res, 200, { ok: true });
     }
 
     // DELETE /v0/pairs/:pair -> unlink (either side) revokes everything

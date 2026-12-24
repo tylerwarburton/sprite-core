@@ -103,10 +103,10 @@ export function escapeCmdArg(arg: string): string {
 export interface RunResult { code: number; stdout: string; stderr: string }
 
 /** Run a CLI with no shell, stdin closed, line callback for stdout, and a timeout: an hour, because these agents do whole tasks. */
-export function run(cmd: string, args: string[], o: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void } = {}): Promise<RunResult> {
+export function run(cmd: string, args: string[], o: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void } = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const l = resolveLaunch(cmd, args);
-    const child = spawn(l.file, l.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
+    const child = spawn(l.file, l.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
     let stdout = "";
     let stderr = "";
     let buf = "";

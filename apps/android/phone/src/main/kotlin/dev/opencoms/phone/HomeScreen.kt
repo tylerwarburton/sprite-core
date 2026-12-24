@@ -96,6 +96,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val contacts = remember(conns, agents, relayState, writers) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    var reporting by remember { mutableStateOf<ChatItem?>(null) }
     LaunchedEffect(openChat) {
         if (openChat != null) {
             selected = openChat
@@ -206,7 +207,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
             ) {
                 items(thread, key = { it.id }) { item ->
-                    Bubble(item, accent, hub.files, onView) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                    Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name) }
@@ -223,6 +224,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    reporting?.let { ReportPage(it, contact.kind, contact.name, onBack = { reporting = null }) }
 }
 
 /** Says so when replies come in Android's own voice, on the phone or the watch. A tap opens the Voice screen. */
@@ -369,9 +371,10 @@ private fun AddRow(files: ChatFiles, takesAny: Boolean, onPicked: (List<Uri>) ->
 }
 
 @Composable
-private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onPlay: () -> Unit) {
+private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReport: (() -> Unit)?, onPlay: () -> Unit) {
     val mine = item.fromUser
     val speaks = item.reply != null && item.reply.spoken.isNotBlank()
+    val report = onReport.takeIf { !mine && !item.isPart && item.problem == null }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
         if (item.text.isNotBlank()) {
@@ -384,16 +387,21 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             ) {
                 if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
                 item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
-                if (speaks) {
-                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Glyph.PLAY, accent, 12.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Play", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                if (speaks || report != null) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (speaks) {
+                            Icon(Glyph.PLAY, accent, 12.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        report?.let { ReportLink(it) }
                     }
                 }
             }
         }
         if (!mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
+        if (item.text.isBlank()) report?.let { ReportLink(it) }
         if (item.origin == "watch") {
             Row(Modifier.padding(end = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.WATCH, Muted, 12.dp)
@@ -416,6 +424,11 @@ private fun Details(text: String) {
 }
 
 @Composable
+private fun ReportLink(onClick: () -> Unit) {
+    Text("Report", color = Muted, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Report this answer", onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp))
+}
+
+@Composable
 private fun TypingDots(accent: Color, name: String) {
     val t = rememberInfiniteTransition(label = "dots")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "p")
@@ -435,7 +448,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -475,8 +488,12 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             }
         }
         if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
+        Spacer(Modifier.height(20.dp))
+        CardGroup {
+            ListRow("Privacy", onClick = onPrivacy, leading = { Icon(Glyph.FILE, Ink, 24.dp) }) { RowStatus(false) }
+        }
         if (!parts.notable) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             UpdatesRow(parts, onUpdates)
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

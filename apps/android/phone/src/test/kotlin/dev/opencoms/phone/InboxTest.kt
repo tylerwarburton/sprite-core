@@ -52,6 +52,21 @@ class InboxTest {
         assertEquals("image", b.chats.value.first().attachments.single().kind)
     }
 
+    @Test fun `deleting everything leaves nothing on disk`() {
+        val a = open()
+        val dropped = mutableListOf<String>()
+        a.onDropped = { old -> dropped += old.map { it.id } }
+        a.add(from("pc:claude", "1"), unread = true)
+        a.add(from("grok", "2"))
+        File(file.path + ".unreadable").writeText("older messages")
+        a.deleteAll()
+        assertEquals(listOf("1", "2"), dropped)
+        assertTrue(a.chats.value.isEmpty() && a.unread.value.isEmpty())
+        assertFalse(File(file.path + ".unreadable").exists())
+        assertTrue(open().chats.value.isEmpty())
+        assertFalse("Done." in file.readText())
+    }
+
     @Test fun `a message the relay repeats counts once`() {
         val a = open()
         assertTrue(a.add(from("pc:claude", "1"), unread = true))

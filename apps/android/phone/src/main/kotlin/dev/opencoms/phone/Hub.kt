@@ -296,6 +296,16 @@ class Hub(private val context: Context) {
         }
     }
 
+    /** Everything said, with its pictures, files and notifications. */
+    fun deleteChats() {
+        val ids = items.value.mapTo(HashSet()) { it.agent }
+        scope.launch(Dispatchers.IO) {
+            inbox.deleteAll()
+            File(context.cacheDir, "camera").deleteRecursively()
+            ids.forEach(notifier::cancel)
+        }
+    }
+
     fun unpair() {
         relay.unpair()
         computer.clear()

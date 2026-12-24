@@ -159,6 +159,12 @@ describe("CLI subscription agents", () => {
     await expect(refuse("no network")).rejects.toThrow("Copilot failed (exit 1): no network");
   });
 
+  it("Grok runs without the person's Claude Code setup", async () => {
+    let env: Record<string, string> = {};
+    await new GrokBuildAdapter({ runner: (async (_c: string, _a: string[], o: any) => ((env = o.env), { code: 0, stdout: "Hi", stderr: "" })) as any }).send(turn(), () => {});
+    expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false", GROK_CLAUDE_MCPS_ENABLED: "false" });
+  });
+
   it("Grok Build puts recent turns in a headless prompt", async () => {
     const calls: string[][] = [];
     const a = new GrokBuildAdapter({ runner: runner(calls, "Sure.") });

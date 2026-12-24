@@ -17,7 +17,7 @@ beforeAll(async () => {
   process.env.WRANGLER_SEND_METRICS = "false";
   worker = await unstable_dev("worker/worker.ts", {
     config: "worker/wrangler.toml",
-    vars: { ALLOW_INSECURE: "1", ASK_WAIT_MS: "1500" },
+    vars: { ALLOW_INSECURE: "1", REPORTS_TOKEN: "owner-token", ASK_WAIT_MS: "1500" },
     persist: false,
     logLevel: "error",
     experimental: { disableExperimentalWarning: true },
@@ -139,6 +139,34 @@ describe("hosted relay on Cloudflare Workers", () => {
     await expect(forged.ready).rejects.toThrow(/401/);
     const garbage = openWs("nonsense");
     await expect(garbage.ready).rejects.toThrow(/401/);
+  });
+
+  it("a phone that leaves is forgotten, and the computer can pair again", async () => {
+    const p = await pairUp();
+    const url = `/v0/pairs/${p.pair}`;
+    await api(`${url}/push-token`, { token: p.deviceToken, body: { token: "push-1" } });
+    const env = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", agent: "claude", body: { text: "hi" } });
+    await api(`${url}/envelopes`, { token: p.bridgeToken, body: env });
+    expect((await api(`${url}/leave`, { token: p.bridgeToken, body: {} })).status).toBe(404);
+    expect((await api(`${url}/leave`, { token: p.deviceToken, body: { pushToken: "push-1" } })).status).toBe(200);
+    expect((await api(url, { token: p.deviceToken })).status).toBe(401);
+    expect((await api(url, { token: p.bridgeToken })).json.devices).toEqual([]);
+    const fresh = await api(`${url}/code`, { token: p.bridgeToken, body: {} });
+    const again = await api(`${url}/claim`, { body: { code: fresh.json.code, deviceName: "phone 2" } });
+    expect(again.status).toBe(200);
+    expect((await api(`${url}/envelopes`, { token: again.json.deviceToken })).json.envelopes).toEqual([]);
+  });
+
+  it("takes reports of answers, and shows them only to the owner", async () => {
+    const report = { agent: "claude", reason: "harmful", text: "A bad answer", note: "Why", app: "0.1.1", extra: "dropped" };
+    expect((await api("/v0/reports", { body: report })).status).toBe(201);
+    expect((await api("/v0/reports", { body: { reason: "nonsense", text: "x" } })).status).toBe(400);
+    expect((await api("/v0/reports", { body: { ...report, text: "x".repeat(40_000) } })).status).toBe(413);
+    expect((await api("/v0/reports")).status).toBe(401);
+    expect((await api("/v0/reports", { token: "wrong" })).status).toBe(401);
+    const { reports } = (await api("/v0/reports", { token: "owner-token" })).json;
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toEqual({ id: 1, ts: expect.any(Number), agent: "claude", reason: "harmful", text: "A bad answer", note: "Why", app: "0.1.1" });
   });
 
   it("unlink revokes the tokens and wipes the pairing", async () => {

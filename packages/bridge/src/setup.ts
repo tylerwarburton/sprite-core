@@ -5,7 +5,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
-import type { VendorUsage } from "./usage.js";
+import { forgetAccounts, type VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
 import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
 import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
@@ -22,7 +22,7 @@ export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
-export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; usage?: VendorUsage }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; usage?: VendorUsage }
 export interface SetupUpdater { state(): UpdateState; now(): void }
 
 export interface SetupState {
@@ -35,9 +35,9 @@ export interface SetupState {
   update?: UpdateState;
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean; switch?: true }
 
-const DO_KEYS = ["session", "action", "vendor", "install"];
+const DO_KEYS = ["session", "action", "vendor", "install", "switch"];
 
 /** Strict on purpose: an unknown action, vendor or field means the request is dropped. */
 export function parseSetupDo(body: unknown): SetupDo | null {
@@ -46,10 +46,11 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
   if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update") return null;
-  if (b.action === "update") return b.vendor === undefined && b.install === undefined ? (b as unknown as SetupDo) : null;
+  if (b.action === "update") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
   if (b.action !== "cancel" && b.vendor === undefined) return null;
   if (b.install !== undefined && typeof b.install !== "boolean") return null;
+  if (b.switch !== undefined && (b.switch !== true || b.action !== "link")) return null;
   return b as unknown as SetupDo;
 }
 
@@ -146,7 +147,7 @@ export class SetupHost {
     const ctl = new AbortController();
     this.running = ctl;
     this.step({ vendor, step: "checking" });
-    void this.link(vendor, r.install === true, ctl.signal)
+    void this.link(vendor, r.install === true, r.switch === true, ctl.signal)
       .then(
         () => ({ vendor, step: "done" }) as SetupJob,
         (e) => {
@@ -207,7 +208,15 @@ export class SetupHost {
     const choices = this.o.choices();
     const found = await Promise.all(
       SETUP_VENDORS.map(async (id): Promise<SetupVendorInfo> => {
-        const v = { id, ...vendorState(await this.account(id).status(), choices[id]) };
+        const a = this.account(id);
+        const s = await a.status();
+        const v: SetupVendorInfo = {
+          id,
+          ...vendorState(s, choices[id]),
+          ...(s.account ? { account: s.account.slice(0, 200) } : {}),
+          ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
+          ...(s.signedIn && a.deviceLogin ? { canSwitch: true as const } : {}),
+        };
         const usage = v.state === "linked" ? await this.o.usage?.(id).catch(() => undefined) : undefined;
         return usage ? { ...v, usage } : v;
       }),
@@ -224,8 +233,9 @@ export class SetupHost {
     await this.o.refresh();
   }
 
-  private async link(vendor: SetupVendor, install: boolean, signal: AbortSignal) {
+  private async link(vendor: SetupVendor, install: boolean, other: boolean, signal: AbortSignal) {
     const a = this.account(vendor);
+    if (a.bin && !(await this.has(a.bin))) await addInstallDirs(); // installed since we started?
     if (a.bin && !(await this.has(a.bin))) {
       const step = a.install?.();
       if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
@@ -237,7 +247,12 @@ export class SetupHost {
     }
 
     const s = await a.status();
-    if (!s.linked) {
+    if (other && s.signedIn && a.deviceLogin) {
+      // Whatever worked before was the other account.
+      this.o.choose(vendor, "off");
+      if (a.logout) await this.run(a.logout, signal, MINUTES);
+      await this.signIn(a, vendor, signal);
+    } else if (!s.linked && !s.signedIn) {
       // Some CLIs can't say whether someone is signed in: a test message can.
       const maybe = s.installed && !s.signedOut;
       const problem = maybe ? await this.o.test(vendor, signal) : "";
@@ -259,6 +274,15 @@ export class SetupHost {
   }
 
   private async signIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
+    try {
+      await this.askToSignIn(a, vendor, signal);
+    } finally {
+      forgetAccounts();
+    }
+    await this.look(); // so the phone shows who it is while the test runs
+  }
+
+  private async askToSignIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
     this.step({ vendor, step: "sign_in" });
     if (vendor === "chatgpt") {
       await (this.o.chatGptSignIn ?? ((sig) => signInWithChatGpt({ log: this.log, signal: sig })))(signal);
@@ -327,8 +351,11 @@ export function findDeviceCode(output: string, hosts: string[], linkHosts: strin
   return code && code.length <= 32 ? { url, code } : null;
 }
 
-/** Installers change PATH only for new terminals; this program is already running. So add what a new one would get. */
-async function addInstallDirs() {
+/**
+ * Installers change PATH only for new terminals. This program, and one it is restarted from, keep the old one,
+ * so add what a new terminal would get: at every start and after an install.
+ */
+export async function addInstallDirs() {
   const win = process.platform === "win32";
   const dirs = [join(homedir(), ".grok", "bin"), join(homedir(), ".local", "bin")].filter((d) => existsSync(d));
   if (win) {

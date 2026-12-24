@@ -90,12 +90,22 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { save() }
     }
 
+    /** Forgets every message, on disk too. */
+    fun deleteAll() {
+        val old = _chats.value
+        _chats.update { list -> list - old.toSet() }
+        _unread.value = emptySet()
+        save()
+        File(file.path + UNREADABLE).delete()
+        onDropped(old)
+    }
+
     private fun load(): Saved = try {
         if (file.exists()) json.decodeFromString(Saved.serializer(), AtomicFile(file).readFully().decodeToString()) else Saved()
     } catch (e: Exception) {
         Log.w(TAG, "saved messages can't be read, starting empty", e)
         // Keep them: a later version may be able to.
-        runCatching { file.copyTo(File(file.path + ".unreadable"), overwrite = true) }
+        runCatching { file.copyTo(File(file.path + UNREADABLE), overwrite = true) }
         Saved()
     }
 
@@ -123,6 +133,7 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
 
     companion object {
         private const val TAG = "OpenComsInbox"
+        private const val UNREADABLE = ".unreadable"
         /** A kind this version doesn't know becomes the default instead of losing the whole file. */
         private val json = Json(Protocol.json) { coerceInputValues = true }
 

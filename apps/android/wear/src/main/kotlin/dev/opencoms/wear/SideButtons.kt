@@ -91,6 +91,7 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
     /** The app came to the front. */
     fun open(activity: android.app.Activity) {
         all = KnownWatches.buttons(Build.MANUFACTURER, Build.MODEL, reported(activity), setting() != null, canTakeQuick())
+        Log.i(TAG, "${Build.MODEL} has " + all.joinToString { "${it.id}=${action(it.id)}" + if (it.locked) " (locked)" else "" })
         takeQuick()
         scope.launch {
             try {

@@ -81,6 +81,7 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}` |
 | `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
+| `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its name, key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
 | `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
 
 Unacked envelopes stay queued (24 h TTL, 500 per side) and are re-sent when a
@@ -103,10 +104,22 @@ Envelopes from the remote MCP endpoint use `{"$enc":"x1s","e":<ephemeral pub>,"n
 the same construction with a fresh ephemeral key, so only the device can read it.
 On Android this is libsodium (`crypto_scalarmult`, `crypto_aead_xchacha20poly1305_ietf_*`) plus HKDF.
 
-Two deliberate cleartext cases, because the relay itself must read them:
+Two deliberate cleartext cases in a pairing, because the relay itself must read them:
 an `answer` to a question that came `from: "mcp"`, and a `msg.user` to an agent id
 starting with `mcp` (a connector agent that picks it up with `check_inbox`).
-The agent on the other end sees that text anyway.
+The agent on the other end sees that text anyway. The hosted relay drops such a message after a week if no agent fetches it.
+
+### Reported answers (hosted relay only)
+
+`POST /v0/reports` `{agent, reason, text, note?, app?}` takes an answer that a person
+chose to report in the app, in clear text and without who they are. It takes 10 an hour from one address
+and deletes each report after 90 days. `reason` is `harmful`, `sexual`, `hateful`, `wrong` or `other`.
+The project owner reads them:
+
+```bash
+npx wrangler secret put REPORTS_TOKEN --config worker/wrangler.toml   # once: a long random text
+curl -H "Authorization: Bearer <that text>" https://<relay>/v0/reports
+```
 
 ### Remote MCP
 
