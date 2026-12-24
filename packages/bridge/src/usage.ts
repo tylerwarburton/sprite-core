@@ -1,4 +1,4 @@
-import { onPath, start } from "./adapters/spawn.js";
+import { onPath, run, start } from "./adapters/spawn.js";
 
 /**
  * How much of a plan is used, only as the vendor's own tool reports it
@@ -6,7 +6,8 @@ import { onPath, start } from "./adapters/spawn.js";
  *
  * - Claude: Claude Code says so while it answers (`rate_limit_event`).
  * - GitHub Copilot: its CLI answers `account.getQuota`, as GitHub's SDK asks it.
- * - ChatGPT and Grok: no way for another app to read it (checked Dec 22 2026).
+ * - Grok: `grok usage` prints it (seen with grok 2.0.25).
+ * - ChatGPT: no way for another app to read it (checked Dec 22 2026).
  */
 export interface UsageLimit { name: string; state?: "ok" | "near" | "reached"; usedPercent?: number; used?: number; total?: number; resetsAt?: number }
 export interface VendorUsage { at: number; limits: UsageLimit[] }
@@ -73,24 +74,40 @@ export function copilotLimits(quota: unknown): UsageLimit[] {
   });
 }
 
-export interface CopilotAccount { signedIn: boolean; usage?: VendorUsage }
+/** Who a vendor's own tool is signed in as. The account name goes to the person's phone only, never into a log. */
+export interface ToolAccount { signedIn: boolean; account?: string; plan?: string; usage?: VendorUsage }
 
-let copilotCache: { at: number; value: Promise<CopilotAccount | undefined> } | undefined;
+/** Asking a tool takes seconds, so a "signed in" answer is kept for a minute. Undefined when the tool can't say. */
+class Remembered {
+  private kept?: { at: number; value: Promise<ToolAccount | undefined> };
+  constructor(private ask: () => Promise<ToolAccount | undefined>) {}
+  get(): Promise<ToolAccount | undefined> {
+    if (this.kept && Date.now() - this.kept.at < 60_000) return this.kept.value;
+    const mine = { at: Date.now(), value: this.ask().catch(() => undefined) };
+    this.kept = mine;
+    // "Signed out" can change any second: the person may be signing in right now.
+    void mine.value.then((a) => {
+      if (!a?.signedIn && this.kept === mine) this.kept = undefined;
+    });
+    return mine.value;
+  }
+  forget() {
+    this.kept = undefined;
+  }
+}
 
-/** Signed in, and how much is used. Undefined when this CLI version can't say. A "signed in" answer is kept for a minute. */
-export function copilotAccount(): Promise<CopilotAccount | undefined> {
-  if (copilotCache && Date.now() - copilotCache.at < 60_000) return copilotCache.value;
-  const mine = { at: Date.now(), value: askCopilot().catch(() => undefined) };
-  copilotCache = mine;
-  // "Signed out" can change any second: the person may be signing in right now.
-  void mine.value.then((a) => {
-    if (!a?.signedIn && copilotCache === mine) copilotCache = undefined;
-  });
-  return mine.value;
+const copilot = new Remembered(() => askCopilot());
+const grok = new Remembered(() => askGrok());
+export const copilotAccount = () => copilot.get();
+export const grokAccount = () => grok.get();
+/** After a sign-in or sign-out: ask again. */
+export function forgetAccounts() {
+  copilot.forget();
+  grok.forget();
 }
 
 /** Talks to `copilot --headless --stdio` the way GitHub's own SDK does: JSON-RPC with Content-Length headers. */
-export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs = 15_000): Promise<CopilotAccount | undefined> {
+export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs = 15_000): Promise<ToolAccount | undefined> {
   if (!(await onPath(bin))) return undefined;
   const child = start(bin, [...args, "--headless", "--no-auto-update", "--log-level", "error", "--stdio"]);
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
@@ -139,10 +156,53 @@ export async function askCopilot(bin = "copilot", args: string[] = [], timeoutMs
     if (typeof auth?.isAuthenticated !== "boolean") return undefined;
     if (!auth.isAuthenticated) return { signedIn: false };
     const limits = copilotLimits(await call("account.getQuota").catch(() => undefined));
-    return { signedIn: true, ...(limits.length ? { usage: { at: Date.now(), limits } } : {}) };
+    return { signedIn: true, ...text("account", auth.login, 200), ...(limits.length ? { usage: { at: Date.now(), limits } } : {}) };
   } finally {
     clearTimeout(timer);
     child.stdin.end();
     child.kill();
   }
+}
+
+/** One short line, or nothing: these end up on the phone's screen. */
+const text = (key: "account" | "plan", x: unknown, max: number) => (typeof x === "string" && x.trim() ? { [key]: x.trim().slice(0, max) } : {});
+
+/**
+ * Don't load the person's Claude Code setup (instructions, skills, MCP servers, hooks) into Grok for OpenComs' own
+ * calls: it makes every message slower and bigger. Their own Grok sessions keep it. https://docs.grok.com/build/settings/reference
+ */
+export const GROK_ENV: Record<string, string> = Object.fromEntries(["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"].map((x) => [`GROK_CLAUDE_${x}_ENABLED`, "false"]));
+
+/** grok 2: `whoami` and `about` answer in JSON, `usage` only in text. Undefined for grok 1, which has no `whoami`. */
+export async function askGrok(bin = "grok", ask = run): Promise<ToolAccount | undefined> {
+  if (ask === run && !(await onPath(bin))) return undefined;
+  const say = (...args: string[]) => ask(bin, args, { timeoutMs: 20_000, env: GROK_ENV }).then((r) => r.stdout, () => "");
+  const json = (out: string): Record<string, unknown> => {
+    try {
+      return JSON.parse(out) ?? {};
+    } catch {
+      return {};
+    }
+  };
+  const [who, about, usage] = await Promise.all([say("whoami", "--format", "json"), say("about", "--format", "json"), say("usage")]);
+  const { isAuthenticated, userInfo } = json(who) as { isAuthenticated?: unknown; userInfo?: { email?: unknown } };
+  if (typeof isAuthenticated !== "boolean") return undefined;
+  if (!isAuthenticated) return { signedIn: false };
+  const a = json(about);
+  const used = /^\s*Usage:\s*(\d+(?:\.\d+)?)\s*%/m.exec(usage)?.[1];
+  const resets = resetTime(/^\s*Next reset:\s*(.+)$/m.exec(usage)?.[1]);
+  return {
+    signedIn: true,
+    ...text("account", userInfo?.email ?? a.userEmail, 200),
+    ...text("plan", a.subscriptionTier, 60),
+    ...(used ? { usage: { at: Date.now(), limits: [{ name: "Included usage", usedPercent: percent(Number(used)), ...(resets ? { resetsAt: resets } : {}) }] } } : {}),
+  };
+}
+
+/** "January 8, 04:58", in this computer's time: the next one from now. */
+export function resetTime(s: string | undefined, now = Date.now()): number | undefined {
+  const m = /^([A-Z][a-z]+) (\d{1,2}), (\d{1,2}:\d{2})\s*$/.exec(s ?? "");
+  if (!m) return undefined;
+  const year = new Date(now).getFullYear();
+  return [year, year + 1].map((y) => Date.parse(`${m[1]} ${m[2]}, ${y} ${m[3]}`)).find((t) => t > now);
 }

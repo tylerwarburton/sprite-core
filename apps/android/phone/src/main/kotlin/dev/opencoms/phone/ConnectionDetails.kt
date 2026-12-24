@@ -55,7 +55,7 @@ object ConnectionDetails {
     private val planPages = mapOf(
         "claude" to "https://claude.ai/settings/usage",
         "chatgpt" to "https://chatgpt.com/settings/usage",
-        "copilot" to "https://github.com/settings/copilot",
+        "copilot" to COPILOT_SETTINGS,
     )
     private val keyPages = mapOf(
         "claude" to "https://console.anthropic.com/settings/usage",
@@ -108,7 +108,7 @@ object ConnectionDetails {
             ConnectionDetail(
                 "pc:${a.id}", a.vendor, name, a.kind, computer,
                 when {
-                    plan -> info?.detail?.replaceFirstChar { it.uppercase() } ?: "Your ${v?.name ?: a.name} plan"
+                    plan -> setup?.let { accountLine(it, a.vendor.orEmpty()) } ?: info?.detail?.replaceFirstChar { it.uppercase() } ?: "Your ${v?.name ?: a.name} plan"
                     a.auth == "api-key" -> "API key, saved on the computer"
                     else -> "Runs on the computer"
                 },
@@ -117,7 +117,6 @@ object ConnectionDetails {
                     usage.isNotEmpty() || a.auth == "local" -> null
                     !plan -> "The computer doesn't report this."
                     a.vendor == "chatgpt" -> "ChatGPT doesn't share this with other apps."
-                    a.vendor == "grok" -> "Grok doesn't share this with other apps. On the computer, type /usage in Grok."
                     reach == ComputerReach.OLD -> "Update OpenComs on the computer to see this."
                     a.vendor == "claude" -> "Claude reports this when it answers. Send it a message first."
                     else -> "$name didn't report this."

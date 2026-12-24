@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Problems
 import kotlinx.coroutines.launch
 
 private enum class ConnectStep { MAKE, PASTE, TRY }
@@ -61,7 +62,7 @@ internal fun ElevenConnect(hub: Hub, center: VoiceCenter, onBack: () -> Unit) {
         busy = true
         error = null
         scope.launch {
-            center.link(ElevenSpeech, key).onSuccess { key = ""; step = ConnectStep.TRY }.onFailure { error = it.message ?: "That didn't work." }
+            center.link(ElevenSpeech, key).onSuccess { key = ""; step = ConnectStep.TRY }.onFailure { error = Problems.voice(it.message) }
             busy = false
         }
     }

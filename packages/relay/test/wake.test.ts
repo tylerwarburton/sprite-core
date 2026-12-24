@@ -12,6 +12,7 @@ function setup(connected: boolean) {
   const store = {
     enqueue: (_p: string, _s: string, e: Envelope) => void mail.push(e),
     pending: () => mail,
+    clear() {},
     ack: (_p: string, _s: string, ids: string[]) => void mail.splice(0, mail.length, ...mail.filter((e) => !ids.includes(e.id))),
     touch() {},
   };

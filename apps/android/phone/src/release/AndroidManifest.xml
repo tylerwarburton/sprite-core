@@ -6,7 +6,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
 
-    <application>
+    <!-- Everything this build sends is encrypted on its way, as its data safety form says (refusal in RelayLink.kt). -->
+    <application
+        android:usesCleartextTraffic="false"
+        tools:replace="android:usesCleartextTraffic">
         <receiver android:name=".InstallResultReceiver" tools:node="remove" />
     </application>
 </manifest>

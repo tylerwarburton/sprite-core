@@ -62,6 +62,7 @@ import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Markdown
 import dev.opencoms.protocol.MdBlock
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.VoiceWire
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -201,7 +202,7 @@ class TalkActivity : ComponentActivity() {
                     if (record(done, p::audio)) p.finish() else Result.failure(IllegalStateException("The microphone is busy"))
                 }
                 result.onSuccess { if (it.isBlank()) problem.value = "I didn't catch that" else hub.sendFromPhone(contact, it.trim()) }
-                    .onFailure { problem.value = "Couldn't hear you: ${it.message}" }
+                    .onFailure { problem.value = if (it is IllegalStateException) "The microphone is busy. Close other apps that use it." else "Couldn't hear you. ${center.problem.value ?: Problems.voice(it.message)}" }
             } finally {
                 press?.cancel()
                 if (released === done) listening.value = false

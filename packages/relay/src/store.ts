@@ -81,6 +81,17 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
   return d;
 }
 
+/**
+ * A phone unlinked itself: forget its name, key, token and push address. The pairing stays, so the
+ * computer can show a new code. True when no other phone is left.
+ */
+export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: string): boolean {
+  p.devices = p.devices.filter((d) => d !== device);
+  const last = !p.devices.length;
+  p.pushTokens = last ? [] : p.pushTokens.filter((t) => t !== pushToken);
+  return last;
+}
+
 /** Which side of the pair a token belongs to, if any. */
 export function authInPair(p: PairRecord, token: string | undefined | null): { side: Side; device?: DeviceRecord } | null {
   if (!token) return null;
@@ -142,6 +153,11 @@ export class Store {
   deletePair(pairId: string) {
     this.pairs.delete(pairId);
     this.mail.delete(pairId);
+    this.touch();
+  }
+
+  clear(pairId: string, side: Side) {
+    this.box(pairId)[side] = [];
     this.touch();
   }
 

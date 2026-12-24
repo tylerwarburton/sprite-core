@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.Character
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -132,6 +133,9 @@ object Vendors {
 @Serializable
 data class Connection(val vendor: String, val apiKey: String = "", val model: String = "")
 
+/** The provider answered, but not with a reply. The message is its own reason, not yet fit to show. */
+class Refused(reason: String) : java.io.IOException(reason)
+
 /** Calls a provider directly from the phone with the user's own key. */
 class DirectBackend(private val vendor: Vendor, private val conn: Connection) : AgentBackend {
     override val label = vendor.name
@@ -165,14 +169,14 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
             )
         }
         if (code !in 200..299) {
-            return@withContext "<<<sad>>> ${vendor.name} said no (error $code). <<<thinking>>> ${Http.errorMessage(body).take(100)}"
+            throw Refused("${vendor.name} returned $code: ${Http.errorMessage(body).take(300)}")
         }
         val json = Protocol.json.parseToJsonElement(body).jsonObject
         val out = when (vendor.style) {
             ApiStyle.ANTHROPIC -> json["content"]?.jsonArray?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
             else -> json["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
         }
-        out?.takeIf { it.isNotBlank() } ?: "<<<surprised>>> I got an empty answer back. Try again?"
+        out?.takeIf { it.isNotBlank() } ?: throw Refused("${vendor.name} returned an empty reply")
     }
 
     companion object {
@@ -190,7 +194,7 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
                 val page = if (vendor.id == "openrouter") "key" else "models"
                 val (code, body) = Http.call("GET", "${vendor.baseUrl}/$page", headers, null)
                 if (code == 401 || code == 403) error("That key was rejected. Copy it again and paste the whole thing.")
-                if (code !in 200..299) error("${vendor.name} returned error $code: ${Http.errorMessage(body).take(120)}")
+                if (code !in 200..299) error(Problems.of(vendor.id, vendor.name, "${vendor.name} returned $code: ${Http.errorMessage(body).take(300)}", Problems.Way.KEY_ON_PHONE, linking = true).title + " Try again in a few minutes.")
                 vendor.defaultModel ?: pickModel(vendor, body) ?: error("Connected, but no chat model was found on this account.")
             }
         }

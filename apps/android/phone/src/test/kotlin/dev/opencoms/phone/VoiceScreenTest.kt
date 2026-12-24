@@ -100,9 +100,9 @@ class VoiceScreenTest {
 
     @Test fun homeSaysWhyALinkedVoiceFailed() {
         voices(VoiceSettings(keys = mapOf("chatgpt" to "sk-test")))
-        force(VoiceCenter.get(app), "_problem", "ChatGPT: 401: wrong key")
+        force(VoiceCenter.get(app), "_problem", "ChatGPT: The key was refused. Paste it again in Settings, Voice.")
         home(); shot("26-home-voice-problem")
-        rule.onNodeWithText("ChatGPT: 401: wrong key").assertExists()
+        rule.onNodeWithText("ChatGPT: The key was refused. Paste it again in Settings, Voice.").assertExists()
     }
 
     @Test fun aKeyKeptOnTheServerNeedsOneTap() {

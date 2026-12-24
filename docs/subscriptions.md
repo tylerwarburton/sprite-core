@@ -101,7 +101,7 @@ Phone app, Settings, Connection details. Checked December 22, 2026.
 | GitHub Copilot | The Copilot CLI (`account.getQuota`, the call GitHub's SDK documents) |
 | OpenRouter key | OpenRouter's `GET /api/v1/key`, asked by the phone |
 | ChatGPT plan | Not shared with other apps. The person sees it in ChatGPT, Settings, Usage |
-| Grok plan | Not shared with other apps. `/usage` inside Grok Build shows it |
+| Grok plan | Grok Build prints it (`grok usage`, `grok about`). A Free account can be refused with usage left, so linking always sends a test message |
 | Claude, OpenAI, Gemini, xAI keys | Not available to a normal API key |
 
 OpenComs never estimates: the app says so where a vendor reports nothing.

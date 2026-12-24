@@ -29,17 +29,17 @@ class VoiceCheckTest {
 
     @Test fun `each direction says what went wrong`() = runBlocking<Unit> {
         val mute = tryOut({ _, _ -> throw IOException("401: wrong key") }, { _, _ -> error("must not listen") })
-        assertEquals(VoiceCheck.Failed("401: wrong key"), mute.talks)
+        assertEquals(VoiceCheck.Failed("The key was refused. Paste it again in Settings, Voice."), mute.talks)
         assertNull(mute.hears)
         assertEquals(VoiceCheck.Failed("No sound came back."), tryOut({ _, _ -> }, { _, _ -> error("must not listen") }).talks)
 
         val deaf = tryOut({ _, sound -> sound(second) }, { _, failed -> Ear { failed("no access") } })
-        assertEquals(VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("no access")), deaf)
+        assertEquals(VoiceCheck(VoiceCheck.Works, VoiceCheck.Failed("No access.")), deaf)
         assertTrue(tryOut({ _, sound -> sound(second) }, { done, _ -> Ear { done(" ") } }).failed)
     }
 
     @Test fun `silence from the service ends the test`() = runBlocking<Unit> {
-        assertEquals(VoiceCheck.Failed("No answer."), tryOut({ _, _ -> awaitCancellation() }, { _, _ -> error("must not listen") }, waitMs = 50).talks)
-        assertEquals(VoiceCheck.Failed("No answer."), tryOut({ _, sound -> sound(second) }, { _, _ -> Ear { } }, waitMs = 50).hears)
+        assertEquals(VoiceCheck.Failed("It didn't answer. Check your phone's internet, then try again."), tryOut({ _, _ -> awaitCancellation() }, { _, _ -> error("must not listen") }, waitMs = 50).talks)
+        assertEquals(VoiceCheck.Failed("It didn't answer. Check your phone's internet, then try again."), tryOut({ _, sound -> sound(second) }, { _, _ -> Ear { } }, waitMs = 50).hears)
     }
 }

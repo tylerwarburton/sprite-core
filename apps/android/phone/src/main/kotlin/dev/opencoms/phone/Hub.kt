@@ -19,6 +19,8 @@ import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgAgentPartBody
 import dev.opencoms.protocol.MsgUserBody
+import dev.opencoms.protocol.Problem
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
@@ -56,6 +58,8 @@ data class ChatItem(
     val kind: InboxKind = InboxKind.REPLY,
     /** Pictures and files, on both sides of the chat. What they are, never their contents. */
     val attachments: List<Attachment> = emptyList(),
+    /** This tells the person about an error. Here is what the AI's tool or service said itself, for "Details". */
+    val problem: String? = null,
 ) {
     /** still being written */
     val isPart: Boolean get() = id.startsWith(PART)
@@ -229,6 +233,21 @@ class Hub(private val context: Context) {
     private data class Pending(val character: String, val sourceNode: String?, val fromWatch: Boolean)
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Pending>()
 
+    /** What the computer said went wrong, by question. Its answer follows and gets words for the person instead. */
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun explain(contactId: String, raw: String): Problem {
+        val c = contacts().firstOrNull { it.id == contactId }
+        val agent = relayAgentFor(contactId)
+        val way = when {
+            !contactId.startsWith(PC) -> Problems.Way.KEY_ON_PHONE
+            agent?.auth == "subscription" -> Problems.Way.PLAN
+            else -> Problems.Way.ON_COMPUTER
+        }
+        val vendor = c?.kind ?: contactId.removePrefix(PC)
+        return Problems.of(vendor, c?.name ?: Brands.of(vendor).name, raw, way)
+    }
+
     /** Setup of the paired computer, run from here. */
     val computer = ComputerLink(scope) { type, body -> sendToComputer(type, body) }
 
@@ -274,6 +293,16 @@ class Hub(private val context: Context) {
             computer.clear()
             computer.refresh()
             requestAgents()
+        }
+    }
+
+    /** Everything said, with its pictures, files and notifications. */
+    fun deleteChats() {
+        val ids = items.value.mapTo(HashSet()) { it.agent }
+        scope.launch(Dispatchers.IO) {
+            inbox.deleteAll()
+            File(context.cacheDir, "camera").deleteRecursively()
+            ids.forEach(notifier::cancel)
         }
     }
 
@@ -334,8 +363,15 @@ class Hub(private val context: Context) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
-                val p = s.about?.let { pending[it] } ?: return
-                if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
+                val about = s.about ?: return
+                if (s.state == StatusStates.ERROR) failed[about] = s.note.orEmpty()
+                val p = pending[about] ?: return
+                var out = env.copy(agent = p.character, from = Senders.PHONE)
+                if (s.state == StatusStates.ERROR) {
+                    val said = StatusBody(s.state, explain(p.character, s.note.orEmpty()).title, ref = about)
+                    out = out.copy(body = Protocol.json.encodeToJsonElement(StatusBody.serializer(), said).jsonObject)
+                }
+                if (p.fromWatch) scope.launch { sendToWatch(out, p.sourceNode) }
             }
             Types.FILE_GET -> scope.launch(Dispatchers.IO) {
                 val part = files.shelf.part(env.bodyAs())
@@ -361,7 +397,10 @@ class Hub(private val context: Context) {
                 }
             }
             Types.MSG_AGENT -> {
-                val body = env.bodyAs<MsgAgentBody>()
+                val answer = env.bodyAs<MsgAgentBody>()
+                val problem = answer.replyTo?.let { failed.remove(it) }
+                val body = if (problem == null) answer else explain(pending[answer.replyTo]?.character ?: characterForAgent(env.agent), problem).reply(answer.replyTo)
+                val content = if (problem == null) env.body else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
                 body.replyTo?.let { Timing.mark(it, "final") }
                 voice.computerIsBack()
                 val p = body.replyTo?.let { pending.remove(it) }
@@ -370,13 +409,13 @@ class Hub(private val context: Context) {
                 inbox.dropPart(ChatItem.PART + body.replyTo)
                 val kind = Inbox.kindOf(body.replyTo)
                 val sent = body.attachments.orEmpty().map { it.copy(thumb = null) }
-                val item = ChatItem(env.id, character, false, body.text, "computer", reply = body.copy(attachments = null), kind = kind, attachments = sent)
+                val item = ChatItem(env.id, character, false, body.text, "computer", reply = body.copy(attachments = null), kind = kind, attachments = sent, problem = problem?.let(Problems::tidy))
                 val why = body.urgent?.trim()?.take(80)?.ifEmpty { null }
                 var rang = false
                 if (!arrived(item, onWatch = p?.fromWatch == true, urgent = why, onRing = { rang = true })) return
                 files.expect(sent)
                 // The watch rings only together with the phone, which knows who may.
-                val out = env.copy(agent = character, from = Senders.PHONE, body = if (rang) env.body else JsonObject(env.body.jsonObject - "urgent"))
+                val out = env.copy(agent = character, from = Senders.PHONE, body = if (rang) content else JsonObject(content - "urgent"))
                 val speaking = parts.hasSpoken(body.replyTo) && body.replyTo !in silent
                 val quiet = !speaking && nobodyWaits(body.replyTo, character)
                 body.replyTo?.let { silent -= it }
@@ -489,7 +528,7 @@ class Hub(private val context: Context) {
         val said = env.bodyAs<MsgUserBody>()
         val text = said.text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
-        val history = items.value.filter { it.agent == agentId }.map { Turn(it.fromUser, it.text) }
+        val history = items.value.filter { it.agent == agentId && it.problem == null }.map { Turn(it.fromUser, it.text) }
         inbox.add(ChatItem(env.id, agentId, true, text, env.from, attachments = said.attachments.orEmpty()))
         _busy.update { it + agentId }
         scope.launch {
@@ -517,17 +556,19 @@ class Hub(private val context: Context) {
                 sendToWatch(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 sendToWatch(status(agentId, StatusStates.THINKING, env.id), sourceNode)
             }
-            val raw = try {
+            var problem: String? = null
+            val body = try {
                 // Only the demo makes answers up.
-                if (agentId.startsWith(PC)) "<<<sad>>> Can't reach your computer. Is it on?"
-                else backendFor(agentId).reply(Cast.byId(agentId), history, text)
+                if (agentId.startsWith(PC)) Problems.COMPUTER_AWAY.reply(env.id)
+                else Emotions.reply(backendFor(agentId).reply(Cast.byId(agentId), history, text), replyTo = env.id)
             } catch (e: Exception) {
                 Log.w(TAG, "backend failed", e)
-                "<<<sad>>> I couldn't reach my brain just now (${e.javaClass.simpleName}). <<<thinking>>> Check the phone's connection."
+                val raw = if (e is Refused) e.message!! else "${e.javaClass.simpleName}: ${e.message}"
+                problem = Problems.tidy(raw)
+                explain(agentId, raw).reply(env.id)
             }
-            val body = Emotions.reply(raw, replyTo = env.id)
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
-            arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body), onWatch = fromWatch)
+            arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem), onWatch = fromWatch)
             _busy.update { it - agentId }
             if (fromWatch) sendToWatch(out, sourceNode) else tts.speak(body, Cast.byId(agentId), agent = agentId)
         }

@@ -9,11 +9,20 @@ compatibility_flags = ["nodejs_compat"]
 name = "PAIRS"
 class_name = "PairRoom"
 
+[[durable_objects.bindings]]
+name = "REPORTS"
+class_name = "ReportBox"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PairRoom"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ReportBox"]
+
 [vars]
 # "1" lets bridges create plaintext (e=0) pairings. Keep "0" on a public relay.
 ALLOW_INSECURE = "0"
+# Optional secret: `npx wrangler secret put REPORTS_TOKEN` with a long random text, to read reported answers.
 # Optional secret (not a var): `npx wrangler secret put FCM_SERVICE_ACCOUNT` with the Firebase service-account JSON.

@@ -29,12 +29,16 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonSetup
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
 import dev.opencoms.protocol.WatchButton
@@ -122,10 +126,10 @@ class ScreenshotTest {
         press("Back"); rule.onNodeWithText("Use my Claude plan").assertExists()
     }
 
-    private fun computer(job: SetupJob? = null, control: String = "ok") {
+    private fun computer(job: SetupJob? = null, control: String = "ok", copilot: SetupVendorInfo = SetupVendorInfo("copilot", "unknown")) {
         hub.computer.onState(SetupStateBody(
             "s_1", control, "0.2.0", "DESKTOP-1",
-            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), SetupVendorInfo("copilot", "unknown")), job,
+            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), copilot), job,
         ))
         settle()
     }
@@ -151,6 +155,23 @@ class ScreenshotTest {
         computer(SetupJob("copilot", "sign_in")); shot("14-sign-in-computer")
         computer(SetupJob("copilot", "failed", note = "GitHub Copilot's sign-in didn't finish.")); shot("15-failed")
         rule.onNodeWithText("Try again").assertExists()
+        rule.onNodeWithText("Open Copilot settings").assertDoesNotExist()
+        computer(SetupJob("copilot", "failed", note = "Copilot failed (exit 1): Error: Access denied by policy settings")); shot("15-blocked")
+        rule.onNodeWithText("Open Copilot settings").assertExists()
+        rule.onNodeWithText("Try again").assertExists()
+        computer(SetupJob("copilot", "failed", note = "Copilot failed (exit 1): Error: No authentication information found.")); shot("15-failed-with-steps")
+        rule.onNodeWithText("Tap Try again and sign in.").assertExists()
+        // A computer that knows who is signed in: the wrong account shows, and can be changed
+        val free = SetupVendorInfo("copilot", "unknown", account = "me@example.com", plan = "Free", canSwitch = true)
+        rule.onNodeWithText("Use another account").assertDoesNotExist()
+        computer(SetupJob("copilot", "failed", note = "You've hit your usage limit"), copilot = free); shot("15-wrong-account")
+        rule.onNodeWithText("Signed in as me@example.com, Free plan.", substring = true).assertExists()
+        tap("Use another account"); shot("15-switch")
+        rule.onNodeWithText("This changes it on DESKTOP-1 too.").assertExists()
+        tap("Continue")
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/link"), copilot = free); shot("15-switch-sign-in")
+        rule.onNodeWithText("Sign out on that page first", substring = true).assertExists()
         computer(control = "rescan"); shot("16-rescan")
         rule.onNodeWithText("Scan a new code").assertExists()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
@@ -372,6 +393,50 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    /** The computer's raw error becomes a cause and steps; its own words stay behind "Details". */
+    @Test fun errorSaysWhatToDo() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("grok-build", "Grok", "grok", "grok", true, "grok", "subscription")))
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:grok-build", true, "Any news about the launch?", "phone")))
+        show()
+        val raw = "Grok failed (exit 1): Hooks loaded with 6 errors. See /hooks or grok inspect.\nError: You've hit your usage limit: Premium gives you more Agent usage, plus Grok Bot, Grok, and X."
+        val arrive = Hub::class.java.getDeclaredMethod("onRelayEnvelope", Envelope::class.java).apply { isAccessible = true }
+        arrive(hub, Envelope.make(Types.STATUS, StatusBody("error", raw, ref = "a"), from = Senders.BRIDGE, agent = "grok-build"))
+        arrive(hub, Envelope.make(Types.MSG_AGENT, Emotions.reply("<<<sad>>>I couldn't do that. $raw", replyTo = "a"), from = Senders.BRIDGE, agent = "grok-build"))
+        settle(); shot("46-error")
+        rule.onNodeWithText("Grok says you've hit your usage limit.").assertExists()
+        rule.onNodeWithText("Check that Grok is linked with the account that has your plan.").assertExists()
+        rule.onAllNodesWithText("Hooks loaded", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Premium gives you", substring = true).assertCountEquals(0)
+        tap("Details"); shot("47-error-details")
+        rule.onNodeWithText("You've hit your usage limit: Premium gives you more", substring = true).assertExists()
+    }
+
+    @Test fun reportAnAnswer() {
+        chatting(); show()
+        rule.onAllNodesWithText("Report").assertCountEquals(1)
+        tap("Report"); shot("60-report")
+        rule.onNodeWithText("Send report").assertIsNotEnabled()
+        tap("Harmful or dangerous")
+        rule.onNodeWithText("Send report").assertIsEnabled()
+        press("Back")
+        rule.onNodeWithText("Send report").assertDoesNotExist()
+    }
+
+    @Test fun deleteAllChats() {
+        chatting(); show()
+        press("Settings")
+        repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
+        tap("Privacy")
+        tap("Delete all chats"); shot("61-delete-chats")
+        tap("Keep them")
+        rule.onNodeWithText("Delete every message?").assertDoesNotExist()
+        tap("Delete all chats"); tap("Delete")
+        rule.waitUntil(5_000) { hub.items.value.isEmpty() }
+        settle()
+        rule.onNodeWithText("No chats on this phone").assertExists()
     }
 
     private var next = 0

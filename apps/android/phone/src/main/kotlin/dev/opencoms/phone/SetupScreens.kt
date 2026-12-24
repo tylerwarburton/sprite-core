@@ -97,6 +97,10 @@ internal fun WelcomeScreen(onStart: () -> Unit) {
         Text("Your agents, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.weight(1f))
         BigButton("Get started", onClick = onStart)
+        PRIVACY_POLICY?.let { page ->
+            val context = LocalContext.current
+            QuietButton("Privacy policy") { openUrl(context, page) }
+        }
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -177,11 +181,22 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val sub = remember(agents, relayState, setup) { hub.subscriptionAgent(v.id) }
     val keyConn = conns.firstOrNull { it.vendor == v.id }
+    val job = setup?.job
     when {
+        mode == "ask-switch" -> SwitchStep(v, setup?.computer ?: "your computer", onBack = { mode = "choose" }) {
+            hub.computer.switchAccount(v.id)
+            mode = "switching"
+        }
+        // Until the new account has answered; the old one may still be listed.
+        mode == "switching" && !(sub != null && job?.vendor == v.id && job.step == "done") -> ComputerFlow(hub, v, switched = true, onBack = { mode = "choose" })
         sub != null -> {
             // Older computers can't unlink one AI, only the whole computer.
             val one = setup?.control == "ok"
-            Connected(v, "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = { if (one) ModeCard(hub, sub.id, v.name) }) {
+            val who = setup?.let { accountLine(it, v.id) }
+            Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
+                if (one) ModeCard(hub, sub.id, v.name)
+                if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
+            }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
                 mode = "choose"
             }
@@ -405,7 +420,7 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
             scope.launch {
                 val res = DirectBackend.verify(v, key)
                 res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked })) }
-                res.onFailure { error = it.message ?: "Couldn't connect" }
+                res.onFailure { error = if (it is java.io.IOException) "Couldn't reach ${v.name}. Check your phone's internet." else it.message ?: "Couldn't connect" }
                 busy = false
             }
         }
@@ -559,7 +574,7 @@ private fun scanQr(context: Context, onResult: (String) -> Unit, onError: (Strin
         .build()
     com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
         .addOnSuccessListener { b -> b.rawValue?.let(onResult) ?: onError("Couldn't read that QR code.") }
-        .addOnFailureListener { e -> onError("Scanner unavailable: ${e.message}") }
+        .addOnFailureListener { e -> onError("The scanner didn't open. Try again, or paste the link instead.") }
 }
 
 internal fun readClipboard(context: Context): String? {

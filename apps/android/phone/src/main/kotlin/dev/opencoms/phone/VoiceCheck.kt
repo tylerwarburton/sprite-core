@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import dev.opencoms.protocol.Problems
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,7 +24,7 @@ data class VoiceCheck(val talks: Part? = null, val hears: Part? = null) {
     val failed get() = talks is Failed || hears is Failed
 
     companion object {
-        fun failed(why: String?) = Failed(why?.takeIf { it.isNotBlank() } ?: "No answer.")
+        fun failed(why: String?) = Failed(Problems.voice(why))
     }
 }
 
