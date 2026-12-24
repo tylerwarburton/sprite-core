@@ -41,22 +41,26 @@ const MAX_CHARS = 12_000;
 /** 2.0.25 was tried. Its later 2.0 fixes count too; 2.1 could read patterns differently. */
 const checked = (version = "") => Number(/^2\.0\.(\d+)$/.exec(version)?.[1] ?? 0) >= 25;
 
-export interface ToolRules { args: string[]; /** what stays open */ open: string[]; /** why less is open than the person allowed */ closed?: string }
+export interface ToolRules { args: string[]; /** what stays open */ open: string[]; /** why less is open than the person allowed */ closed?: string; blocked?: "version" | "many" }
 
 /** `version`: which grok this is. Only one whose patterns were checked gets anything opened. */
 export function toolRules(allowed: string[], version: string | undefined): ToolRules {
   const refuse = (patterns: string[]) => patterns.flatMap((p) => ["--deny", `MCPTool(${p})`]);
   const open = [...new Set(allowed.filter(isToolName))].sort();
   if (!open.length) return { args: refuse(["*"]), open: [] };
-  if (!checked(version)) return { args: refuse(["*"]), open: [], closed: `Grok ${version ?? "(unknown version)"} hasn't been checked with OpenComs yet, so its connected tools stay off` };
+  if (!checked(version)) return { args: refuse(["*"]), open: [], blocked: "version", closed: `Grok ${version ?? "(unknown version)"} hasn't been checked with OpenComs yet, so its connected tools stay off` };
   const args = refuse(allBut(open));
-  if (args.join(" ").length > MAX_CHARS) return { args: refuse(["*"]), open: [], closed: "Too many connected tools are allowed for one command, so all of them stay off" };
+  if (args.join(" ").length > MAX_CHARS) return { args: refuse(["*"]), open: [], blocked: "many", closed: "Too many connected tools are allowed for one command, so all of them stay off" };
   return { args, open };
 }
 
-/** What Grok is told, so it doesn't spend minutes looking for a tool it can't use. */
-export const toolNote = (open: string[]) =>
-  `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is refused.` : "none work here."} If you need one that is refused, say so right away and don't look for another way.`;
+const HOW = "Tool blocked. Turn it on in the OpenComs phone app, on Grok's page.";
+
+/** What Grok is told, so it says at once that a tool is blocked instead of looking for a way around it for minutes. */
+export function toolNote({ open, blocked }: Pick<ToolRules, "open" | "blocked">): string {
+  const say = blocked === "version" ? "Connected tools are off until OpenComs supports this version of Grok." : blocked === "many" ? "Too many connected tools are on. Turn some off in the OpenComs phone app, on Grok's page." : HOW;
+  return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"`;
+}
 
 let known: { key: string; version: Promise<string | undefined> } | undefined;
 
@@ -78,4 +82,26 @@ export function grokVersion(bin = "grok", ask: typeof run = run): Promise<string
     if (!v && known === mine) known = undefined; // try again next time
   });
   return version;
+}
+
+type Ask = (args: string[]) => Promise<{ code: number; stdout: string }>;
+
+/**
+ * The connected tools grok can list, as "server__tool". Servers from the person's account are in no list, so their
+ * tools stay refused. A server that doesn't answer is left out.
+ */
+export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}): Promise<string[]> {
+  const r = await ask(["inspect", "--json"]);
+  if (r.code !== 0) throw new Error(`grok inspect failed (exit ${r.code})`);
+  const servers = (JSON.parse(r.stdout) as { mcpServers?: { name?: unknown }[] }).mcpServers ?? [];
+  const names = [...new Set(servers.map((s) => s.name).filter((n): n is string => typeof n === "string" && isToolName(`${n}__x`)))];
+  const lists = await Promise.all(names.map(async (server) => {
+    const l = await ask(["mcp", "list-tools", server]).catch(() => undefined);
+    // "Tools for kb (16):", then "- kb_get (ref)" on each line
+    if (l?.code === 0 && /^Tools for /m.test(l.stdout)) return [...l.stdout.matchAll(/^\s*- ([A-Za-z0-9_-]+)(?= \(|\s*$)/gm)].map((m) => `${server}__${m[1]}`);
+    log(`Grok: ${server} didn't list its tools`);
+    return undefined;
+  }));
+  if (names.length && lists.every((l) => !l)) throw new Error("no server answered");
+  return [...new Set(lists.flatMap((l) => l ?? []))].filter(isToolName).sort();
 }

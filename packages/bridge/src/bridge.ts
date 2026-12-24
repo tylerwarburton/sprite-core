@@ -6,6 +6,7 @@ import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { ApprovalDesk } from "./approvals.js";
+import type { ModelDesk } from "./models.js";
 import type { SetupHost } from "./setup.js";
 
 export interface BridgeOptions {
@@ -28,6 +29,8 @@ export interface BridgeOptions {
   setup?: SetupHost;
   /** lets a verified phone allow or deny what an agent wants to do */
   approvals?: ApprovalDesk;
+  /** lets a verified phone choose each agent's model and thinking */
+  models?: ModelDesk;
   /** how long a phone has to prove itself before we say so in the log */
   proofWaitMs?: number;
   log?: (m: string) => void;
@@ -79,6 +82,10 @@ export class Bridge {
     this.claim = o.claim;
     if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
     if (o.approvals) o.approvals.agents = () => this.adapters;
+    if (o.models) {
+      o.models.agents = () => this.adapters;
+      o.models.onChange = (state) => void (o.crypto.secure && o.crypto.ready && this.send("models.state", state).catch(() => {}));
+    }
     for (const a of o.adapters) this.listen(a);
     if (o.setup) o.setup.onChange = (state) => void this.send("setup.state", state).catch(() => {});
     if (o.approvals) o.approvals.onChange = (state) => {
@@ -107,6 +114,8 @@ export class Bridge {
       a.mode = () => desk.mode(a);
       a.onModeRefused = (mode) => desk.refused(a, mode);
     }
+    const models = this.o.models;
+    if (models) a.choice = () => models.choice(a);
     for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
     a.onMessage = ({ thread, text }) => void this.send("msg.agent", this.reply(a, text), { agent: a.id, thread }).catch((e) => this.log(`${a.name}: couldn't send a message: ${(e as Error).message}`));
   }
@@ -129,8 +138,10 @@ export class Bridge {
     for (const a of next) {
       if (old.includes(a)) continue;
       this.listen(a);
+      this.o.models?.forget(a);
       a.warm?.(this.system(a));
     }
+    this.o.models?.start();
   }
 
   /** Agents that come in groups (OpenClaw) can be added, removed or renamed there at any time. */
@@ -154,6 +165,7 @@ export class Bridge {
     this.files?.tidy();
     for (const a of this.adapters) a.warm?.(this.system(a));
     this.o.approvals?.start();
+    this.o.models?.start();
     return this.link.connect();
   }
   stop() {
@@ -264,6 +276,13 @@ export class Bridge {
         if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
         const host = this.o.approvals;
         await this.send("approvals.state", !host ? { session: "none", access: "unavailable", items: [] } : env.type === "approvals.do" ? await host.do(env.body) : host.state());
+        return;
+      }
+      case "models.get":
+      case "models.set": {
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const desk = this.o.models;
+        await this.send("models.state", !desk ? { session: "none", agents: [] } : env.type === "models.set" ? await desk.set(env.body) : desk.state());
         return;
       }
       case "file.get": {

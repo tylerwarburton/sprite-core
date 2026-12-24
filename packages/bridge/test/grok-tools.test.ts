@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allBut, isToolName, toolRules } from "../src/adapters/grok-tools.js";
+import { allBut, isToolName, listGrokTools, toolNote, toolRules } from "../src/adapters/grok-tools.js";
 
 /** Grok's pattern language, as far as we use it: *, ? and [!abc]. */
 const glob = (p: string) => new RegExp("^" + p.replace(/\[!([^\]]+)\]|\*|\?|[^]/g, (c, not?: string) => (not ? `[^${not}]` : c === "*" ? "[^]*" : c === "?" ? "[^]" : c.replace(/[^\w]/g, "\\$&"))) + "$");
@@ -46,5 +46,28 @@ describe("which connected tools Grok may use", () => {
   it("takes only whole tool names", () => {
     for (const ok of ["kb__kb_search", "mobile-ai__hub_search", "my_server__x"]) expect(isToolName(ok), ok).toBe(true);
     for (const bad of ["kb", "kb__", "__x", "kb__*", "kb__a b", "kb__[a]", 3, undefined]) expect(isToolName(bad), String(bad)).toBe(false);
+  });
+
+  it("tells Grok to say what to do about a blocked tool", () => {
+    expect(toolNote({ open: [] })).toMatch(/none work here.*Turn it on in the OpenComs phone app/);
+    expect(toolNote({ open: ["kb__get"] })).toContain("only these work here: kb__get.");
+    expect(toolNote({ open: [], blocked: "version" })).toContain("until OpenComs supports this version");
+  });
+
+  it("lists the tools of every server that answers", async () => {
+    const out: Record<string, { code: number; stdout: string }> = {
+      "inspect --json": { code: 0, stdout: JSON.stringify({ mcpServers: [{ name: "kb" }, { name: "mobile-ai" }, { name: "crm" }, { name: "a b" }, { name: "--help" }, {}] }) },
+      "mcp list-tools kb": { code: 0, stdout: "Tools for kb (3):\r\n- kb_get (ref)\r\n- kb_guide ()\r\n- kb_note\r\n" },
+      "mcp list-tools mobile-ai": { code: 0, stdout: "Tools for mobile-ai (1):\n- hub_search (query)\n  - looks like one: x\n" },
+      "mcp list-tools crm": { code: 1, stdout: "" },
+    };
+    const said: string[] = [];
+    const ask = async (args: string[]) => out[args.join(" ")] ?? Promise.reject(new Error(`unexpected ${args.join(" ")}`));
+    expect(await listGrokTools(ask, (m) => said.push(m))).toEqual(["kb__kb_get", "kb__kb_guide", "kb__kb_note", "mobile-ai__hub_search"]);
+    expect(said).toEqual(["Grok: crm didn't list its tools"]);
+    out["inspect --json"] = { code: 0, stdout: "{}" };
+    expect(await listGrokTools(ask)).toEqual([]);
+    out["inspect --json"] = { code: 0, stdout: '{"mcpServers":[{"name":"crm"}]}' };
+    await expect(listGrokTools(ask)).rejects.toThrow("no server answered");
   });
 });
