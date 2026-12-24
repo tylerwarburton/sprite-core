@@ -94,7 +94,7 @@ class WatchScreenshotTest {
         rule.setContent {
             MaterialTheme {
                 WatchScreen(
-                    hub, null, listening, heard, 0.5f, onPageAgent = {},
+                    hub, null, listening, heard, 0.5f, onPageAgent = {}, onSettings = { events += "settings" },
                     onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" }, byButton = byButton, turns = turns,
                 )
             }
@@ -373,7 +373,7 @@ class WatchScreenshotTest {
         val file = AppFile("https://example.invalid/app.apk", "a".repeat(64), 1)
         force<AppRelease?>("_release", AppRelease("9.9.9", Int.MAX_VALUE, file, file), hub.updates)
         try {
-            show(); next(); next(); sees("Update to 9.9.9"); shot("40-update")
+            show(); next(); assertFalse("settings" in events); next(); assertTrue("settings" in events); sees("Update to 9.9.9"); shot("40-update")
             force<UpdateStep>("_step", UpdateStep.Downloading(0.42f), hub.updates); settle(); sees("Downloading 42%"); shot("41-updating")
             force<UpdateStep>("_step", UpdateStep.Failed("A computer has to allow this once. See the install guide."), hub.updates); settle()
             sees("Update to 9.9.9"); shot("42-update-problem")
