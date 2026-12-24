@@ -11,6 +11,8 @@ export interface CodexOptions extends CliOptions {
    * setting; low, medium, high... always uses that.
    */
   effort?: string;
+  /** how long a conversation rests before a big one is summarized */
+  restMs?: number;
 }
 
 type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
@@ -29,12 +31,14 @@ const DIRECT = [
 const WORK = "<<<work>>>";
 const ASK_WORK = [
   "Each message starts with little time to think.",
-  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with only ${WORK}.`,
-  "That reply is the one exception to the rules above about how to reply.",
+  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with ${WORK} and then one short sentence that says what you are going to do.`,
+  "That reply is the one exception to the rules above about how to reply. The person hears the sentence while they wait.",
   "You are then told to go ahead, with full time to think.",
   `A quick look at something needs no ${WORK}.`,
 ].join(" ");
 const GO = `Go ahead and do the whole job now. Don't reply ${WORK} again.`;
+
+const LATER = "The person can't answer in the middle of this. Go on with the most sensible choice and say which one you made, or if you can't go on without the answer, ask in your final reply.";
 
 /** What the phone shows while Codex is busy with something. */
 const DOING: Record<string, string> = {
@@ -71,6 +75,18 @@ const EXEC_MS = 10 * 60_000;
 /** Every open Codex thread keeps its own MCP servers running, so only the latest few stay open. */
 const KEEP_OPEN = 3;
 
+/**
+ * Every message sends the whole conversation again, which costs time and plan
+ * usage. Codex summarizes it only when it is nearly full, in the middle of a
+ * reply. From this many tokens on it is asked to while nobody waits. Codex's
+ * own instructions and tools alone can be 30,000.
+ */
+const BIG = 80_000;
+const REST_MS = 60_000;
+
+/** A conversation Codex is summarizing. */
+interface Shrinking { turnId?: string; stop?: boolean; done: Promise<void>; over: () => void }
+
 /** A message being answered. */
 interface Running {
   turn: AgentTurn;
@@ -81,6 +97,9 @@ interface Running {
   final: boolean;
   /** the start of what it is saying, kept back while it could still be the sign for real work */
   held?: string;
+  /** real work: what Codex says along the way isn't sent, only its plan before and its answer after */
+  work: boolean;
+  mute?: boolean;
   /** some text already went to the person */
   spoke: boolean;
   error?: string;
@@ -132,6 +151,12 @@ export class CodexAdapter implements Adapter {
   /** by Codex thread */
   private running = new Map<string, Running>();
   private queue = new Map<string, Promise<unknown>>();
+  /** by Codex thread */
+  private size = new Map<string, number>();
+  private resting = new Map<string, NodeJS.Timeout>();
+  private shrinking = new Map<string, Shrinking>();
+  /** summaries we no longer wait for */
+  private dropped = new Set<string>();
   constructor(private o: CodexOptions = {}) {
     if (o.runner) this.execUntil = Infinity;
   }
@@ -174,6 +199,8 @@ export class CodexAdapter implements Adapter {
   }
 
   close() {
+    for (const t of this.resting.values()) clearTimeout(t);
+    this.resting.clear();
     this.server?.close();
     this.server = undefined;
     this.spare = undefined;
@@ -211,6 +238,8 @@ export class CodexAdapter implements Adapter {
       let thread: string;
       try {
         thread = await this.open(s, turn);
+        await this.stopShrinking(s, thread);
+        await this.instruct(s, thread, turn);
       } catch (e) {
         // It died while it was idle, before it saw this message: once more with a new one.
         if (e instanceof ServerLost && !again) continue;
@@ -219,8 +248,12 @@ export class CodexAdapter implements Adapter {
       if (this.o.effort) return await this.ask(s, thread, turn, onStatus, turn.text, this.effort);
       const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
       if (!quick.includes(WORK)) return quick;
+      // Said at once, since the work can take minutes.
+      const plan = quick.replaceAll(WORK, "").trim();
+      if (plan) turn.onText?.(plan);
+      onStatus({ state: "working", note: "working on it" });
       const own = await this.ownEffort(s).catch(() => undefined);
-      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium")).replaceAll(WORK, "").trim();
+      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium", true)).replaceAll(WORK, "").trim();
     }
     return this.exec(turn, onStatus);
   }
@@ -236,6 +269,7 @@ export class CodexAdapter implements Adapter {
         (e) => {
           if (this.server !== s && this.server) return;
           for (const r of [...this.running.values()]) r.reject(e);
+          for (const t of [...this.shrinking.keys()]) this.shrunk(t);
         },
         (q) => this.onRequest(q),
       );
@@ -295,6 +329,10 @@ export class CodexAdapter implements Adapter {
       await this.resume(s, thread);
     }
     else this.opened(s, thread);
+    return thread;
+  }
+
+  private async instruct(s: CodexServer, thread: string, turn: AgentTurn) {
     // Codex ignores new instructions for a thread that exists, so they are added to it as a developer message.
     if (this.told.get(turn.thread) !== turn.system) {
       const text = `These instructions from OpenComs replace the earlier ones:\n${this.instructions(turn.system)}`;
@@ -303,13 +341,62 @@ export class CodexAdapter implements Adapter {
       }); // an older codex goes on with the earlier ones
       this.told.set(turn.thread, turn.system);
     }
-    return thread;
   }
 
-  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string): Promise<string> {
+  /** The reply is out. When the conversation has grown big and rests for a while, have Codex summarize it. */
+  private rest(s: CodexServer, thread: string) {
+    clearTimeout(this.resting.get(thread));
+    if ((this.size.get(thread) ?? 0) < BIG || s.dead) return;
+    const go = () => {
+      this.resting.delete(thread);
+      if (this.running.has(thread) || this.shrinking.has(thread) || s.dead || !this.loaded.has(thread)) return;
+      let over = () => {};
+      const done = new Promise<void>((r) => (over = r));
+      this.shrinking.set(thread, { done, over });
+      s.request("thread/compact/start", { threadId: thread }).catch(() => this.shrunk(thread));
+    };
+    this.resting.set(thread, setTimeout(go, this.o.restMs ?? REST_MS).unref());
+  }
+
+  /** The person wrote again: they come first, and the summary is made another time. */
+  private async stopShrinking(s: CodexServer, thread: string) {
+    clearTimeout(this.resting.get(thread));
+    this.resting.delete(thread);
+    const w = this.shrinking.get(thread);
+    if (!w) return;
+    w.stop = true;
+    if (w.turnId) this.interrupt(s, thread, w.turnId);
+    const late = setTimeout(() => this.shrunk(thread), 3000);
+    await w.done;
+    clearTimeout(late);
+  }
+
+  private interrupt(s: CodexServer, threadId: string, turnId: string) {
+    void s.request("turn/interrupt", { threadId, turnId }).catch(() => {});
+  }
+
+  private shrunk(thread: string) {
+    const w = this.shrinking.get(thread);
+    if (w?.turnId) this.dropped.add(w.turnId);
+    this.shrinking.delete(thread);
+    w?.over();
+  }
+
+  private onShrinking(w: Shrinking, method: string, p: any) {
+    if (method === "turn/started") {
+      w.turnId = p.turn?.id;
+      if (w.stop && w.turnId && this.server) this.interrupt(this.server, p.threadId, w.turnId);
+    } else if (method === "item/completed" && p.item?.type === "contextCompaction") {
+      this.size.delete(p.threadId);
+      // Instructions that were added along the way may be gone.
+      for (const [conversation, id] of this.sessions) if (id === p.threadId) this.told.delete(conversation);
+    } else if (method === "turn/completed") this.shrunk(p.threadId);
+  }
+
+  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string, work = false): Promise<string> {
     if (turn.signal?.aborted) return Promise.reject(new Error("cancelled"));
     return new Promise<string>((resolve, reject) => {
-      const interrupt = () => void s.request("turn/interrupt", { threadId: thread, turnId: r.turnId }).catch(() => {});
+      const interrupt = () => r.turnId && this.interrupt(s, thread, r.turnId);
       const stop = (why: string) => {
         if (r.stopped) return;
         r.stopped = why;
@@ -327,9 +414,10 @@ export class CodexAdapter implements Adapter {
         for (const c of r.asking.values()) c.abort();
         turn.signal?.removeEventListener("abort", onAbort);
         if (this.running.get(thread) === r) this.running.delete(thread);
+        this.rest(s, thread);
       };
       const r: Running = {
-        turn, onStatus, text: "", final: false, spoke: false, changes: new Map(), asking: new Map(),
+        turn, onStatus, work, text: "", final: false, spoke: false, changes: new Map(), asking: new Map(),
         resolve: (t) => (done(), resolve(t)),
         reject: (e) => (done(), reject(e)),
       };
@@ -355,6 +443,10 @@ export class CodexAdapter implements Adapter {
 
   /** Codex wants to do something it may not do by itself. */
   private async onRequest({ id, method, params: p }: { id: number | string; method: string; params: any }): Promise<object | undefined> {
+    // A question in the middle of the work would hold up the reply, so it goes in the reply.
+    if (method === "item/tool/requestUserInput") {
+      return { answers: Object.fromEntries((p?.questions ?? []).map((q: { id: string }) => [q.id, { answers: [LATER] }])) };
+    }
     const r = this.running.get(p?.threadId);
     const it = r && describeCodex(method, p, r.changes.get(p.itemId));
     if (!r || !it || !this.askFirst || r.stopped) return;
@@ -366,6 +458,10 @@ export class CodexAdapter implements Adapter {
   }
 
   private onEvent({ method, params: p }: ServerEvent) {
+    const w = this.shrinking.get(p?.threadId);
+    if (w) return this.onShrinking(w, method, p);
+    if (this.dropped.has(p?.turnId ?? p?.turn?.id)) return;
+    if (method === "thread/tokenUsage/updated") return void this.size.set(p.threadId, p.tokenUsage?.last?.totalTokens ?? 0);
     const r = p?.threadId && this.running.get(p.threadId);
     if (method === "serverRequest/resolved") return r?.asking.get(p.requestId)?.abort();
     if (method === "turn/started" && r) r.turnId ??= p.turn?.id;
@@ -373,6 +469,7 @@ export class CodexAdapter implements Adapter {
     if (!r || (r.turnId && turnId && turnId !== r.turnId)) return this.unasked(method, p);
     const item = p.item;
     if (method === "item/agentMessage/delta") {
+      if (r.mute) return;
       if (r.held === undefined) return this.say(r, p.delta);
       r.held += p.delta;
       if (!WORK.startsWith(r.held.trim().slice(0, WORK.length))) this.release(r);
@@ -380,6 +477,8 @@ export class CodexAdapter implements Adapter {
       if (item?.type === "fileChange") r.changes.set(item.id, item.changes ?? []);
       // A new message is a new paragraph, not more of the last sentence.
       if (item?.type === "agentMessage") {
+        r.mute = r.work && item.phase === "commentary";
+        if (r.mute) return;
         if (r.spoke) r.turn.onText?.("\n");
         r.held = "";
       } else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });

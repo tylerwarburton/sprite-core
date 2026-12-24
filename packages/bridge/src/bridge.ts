@@ -369,7 +369,8 @@ export class Bridge {
       const reply = await adapter.send({ text, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter), onText }, (s) => {
         // The agent went off to use a tool: what it said so far is complete.
         if (s.state === "working") sendParts(stream.flush());
-        void status(s);
+        // Behind the words that came before it, or the watch would show them last.
+        sending = sending.then(() => status(s));
       });
       const finished = Date.now();
       // The last sentence only travels in the final message, which follows at once.

@@ -1,5 +1,6 @@
 package dev.opencoms.wear
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.hasCards
+import dev.opencoms.protocol.withWait
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
 
@@ -230,7 +233,7 @@ internal fun TalkPage(
                 listening -> Footer(letGo, accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
-                    Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)
+                    Footer(waitingLine(st), Muted, d)
                 }
                 playing != null && ownVoice -> Footer("Watch's own voice", Color(0xFFF6AD55), d)
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -251,6 +254,20 @@ private const val QUIET_MS = 30_000L
 private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(90_000L)
 
 /** Sized from the screen, because the round edge leaves this line no room to grow. */
+/** What it is doing, and after a while for how long. */
+@Composable
+private fun waitingLine(st: AgentState): String {
+    val what = st.status?.takeIf { !it.startsWith("“") } ?: "Sending…"
+    val asked = st.asked ?: return what
+    val waited by produceState(SystemClock.elapsedRealtime() - asked, asked) {
+        while (true) {
+            delay(1_000)
+            value = SystemClock.elapsedRealtime() - asked
+        }
+    }
+    return withWait(what, waited)
+}
+
 @Composable
 private fun Footer(text: String, color: Color, d: Dp) {
     Text(text, color = color, fontSize = with(LocalDensity.current) { (d * 0.053f).toSp() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
