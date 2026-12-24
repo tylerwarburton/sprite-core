@@ -167,6 +167,22 @@ describe("routing", () => {
     expect((await api(`/v0/pairs/${p.pair}/envelopes`, { token: q.deviceToken, body: spoof })).status).toBe(401);
   });
 
+  it("a phone that leaves is forgotten, and the computer can pair again", async () => {
+    const p = await pairUp();
+    const url = `/v0/pairs/${p.pair}`;
+    await api(`${url}/push-token`, { token: p.deviceToken, body: { token: "push-1" } });
+    const env = makeEnvelope({ pair: p.pair, from: "bridge", type: "msg.agent", agent: "claude", body: { text: "hi" } });
+    await api(`${url}/envelopes`, { token: p.bridgeToken, body: env });
+    expect((await api(`${url}/leave`, { token: p.bridgeToken, body: {} })).status).toBe(404);
+    expect((await api(`${url}/leave`, { token: p.deviceToken, body: { pushToken: "push-1" } })).status).toBe(200);
+    expect((await api(url, { token: p.deviceToken })).status).toBe(401);
+    expect((await api(url, { token: p.bridgeToken })).json.devices).toEqual([]);
+    const fresh = await api(`${url}/code`, { token: p.bridgeToken, body: {} });
+    const again = await api(`${url}/claim`, { body: { code: fresh.json.code, deviceName: "phone 2" } });
+    expect(again.status).toBe(200);
+    expect((await api(`${url}/envelopes`, { token: again.json.deviceToken })).json.envelopes).toEqual([]);
+  });
+
   it("unlink revokes the tokens", async () => {
     const p = await pairUp();
     expect((await api(`/v0/pairs/${p.pair}`, { method: "DELETE", token: p.deviceToken })).status).toBe(200);

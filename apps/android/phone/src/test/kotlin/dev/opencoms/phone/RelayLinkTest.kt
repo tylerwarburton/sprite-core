@@ -26,6 +26,8 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -44,6 +46,8 @@ class RelayLinkTest {
     private val received = CopyOnWriteArrayList<Pair<WebSocket, String>>()
     private val polls = CopyOnWriteArrayList<String>()
     private val addresses = CopyOnWriteArrayList<String>()
+    private val goodbyes = CopyOnWriteArrayList<String>()
+    private var leaveCode = 200
     private var acceptSockets = true
     private var answerPings = true
 
@@ -60,6 +64,10 @@ class RelayLinkTest {
                     path.endsWith("/push-token") -> {
                         addresses += request.body.readUtf8()
                         MockResponse().setBody("{}")
+                    }
+                    path.endsWith("/leave") -> {
+                        goodbyes += "$path ${request.getHeader("Authorization")} ${request.body.readUtf8()}"
+                        MockResponse().setResponseCode(leaveCode).setBody("{}")
                     }
                     else -> {
                         Thread.sleep(1_500) // a request caught in a network change: hangs, then fails
@@ -165,6 +173,35 @@ class RelayLinkTest {
         assertFalse(link.fetch("another", withinMs = 200))
         // Left over from an earlier pairing.
         assertFalse(Push.arrived(link, mapOf("pair" to "p_0", "id" to env.id)))
+    }
+
+    @Test fun unlinkingAsksTheRelayToForgetThisPhone() = runBlocking {
+        val link = link()
+        link.awaitOnline()
+        link.pushAddress = "a1"
+        until { addresses.size == 1 }
+        leaveCode = 503
+        link.unpair()
+        assertEquals(RelayState.UNPAIRED, link.state.value)
+        until { goodbyes.size == 1 }
+        assertEquals("""/v0/pairs/p_1/leave Bearer d_p_1.x {"pushToken":"a1"}""", goodbyes[0])
+        // The relay had a problem, so it is asked again, and then no more.
+        delay(300)
+        leaveCode = 200
+        link.nudge()
+        until { goodbyes.size == 2 }
+        delay(300)
+        link.nudge()
+        delay(300)
+        assertEquals(2, goodbyes.size)
+    }
+
+    @Test fun theGooglePlayBuildTakesOnlyEncryptedPairings() {
+        fun pairing(url: String, e: Int) = PairingLink.parse("opencoms://pair?r=$url&p=p_1&c=c&k=k&e=$e")
+        assertNull(refusal(pairing("https://relay.example.com", 1), play = true))
+        assertNotNull(refusal(pairing("https://relay.example.com", 0), play = true))
+        assertNotNull(refusal(pairing("http://192.168.1.5:8787", 1), play = true))
+        assertNull(refusal(pairing("http://192.168.1.5:8787", 0), play = false))
     }
 
     @Test fun theRelayGetsThePushAddressOnce() = runBlocking {

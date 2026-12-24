@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -370,6 +371,29 @@ class ScreenshotTest {
         chatting(); show(); shot("8-chat")
         tap("ChatGPT")
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
+    }
+
+    @Test fun reportAnAnswer() {
+        chatting(); show()
+        rule.onAllNodesWithText("Report").assertCountEquals(1)
+        tap("Report"); shot("60-report")
+        rule.onNodeWithText("Send report").assertIsNotEnabled()
+        tap("Harmful or dangerous")
+        rule.onNodeWithText("Send report").assertIsEnabled()
+        press("Back")
+        rule.onNodeWithText("Send report").assertDoesNotExist()
+    }
+
+    @Test fun deleteAllChats() {
+        chatting(); show()
+        press("Settings"); rule.onNodeWithText("Privacy").performScrollTo(); tap("Privacy")
+        tap("Delete all chats"); shot("61-delete-chats")
+        tap("Keep them")
+        rule.onNodeWithText("Delete every message?").assertDoesNotExist()
+        tap("Delete all chats"); tap("Delete")
+        rule.waitUntil(5_000) { hub.items.value.isEmpty() }
+        settle()
+        rule.onNodeWithText("No chats on this phone").assertExists()
     }
 
     private var next = 0

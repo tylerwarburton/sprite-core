@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -58,6 +59,11 @@ data class PairingLink(val relayUrl: String, val pair: String, val code: String,
         }
     }
 }
+
+/** Google Play is told that everything is encrypted on its way, so its build takes no other pairing. Null when [link] is fine. */
+internal fun refusal(link: PairingLink, play: Boolean = BuildConfig.PLAY): String? =
+    if (!play || link.secure && link.relayUrl.startsWith("https://")) null
+    else "This app needs an encrypted connection. On the computer, run npx opencoms without --local or --no-e2e, then scan the new code."
 
 enum class RelayState { UNPAIRED, CONNECTING, ONLINE, OFFLINE }
 
@@ -105,6 +111,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
 
     suspend fun claim(link: PairingLink): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            refusal(link)?.let { error(it) }
             val keys = if (link.secure) X1.generateKeyPair() else null
             if (link.secure && link.bridgePub.isNullOrBlank()) error("This pairing code is missing the computer's key (k=). Show a new QR.")
             val body = buildJsonObject {
@@ -122,6 +129,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             val tok = resp?.deviceToken
             if (code !in 200..299 || tok == null) error(resp?.error ?: "pairing failed (HTTP $code)")
             if (keys != null && link.secret != null) prove(link, keys, tok)
+            rememberLeaving(joined = link.pair)
             prefs.edit().clear().putString(K_URL, link.relayUrl).putString(K_PAIR, link.pair).putString(K_TOKEN, Secrets.wrap(tok))
                 .putBoolean(K_SECURE, link.secure).putString(K_PRIV, Secrets.wrap(keys?.priv)).putString(K_PEER, link.bridgePub).commit()
             cachedKey = null
@@ -131,6 +139,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
             poller?.cancel()
             poller = scope.launch(Dispatchers.IO) { pollLoop() }
             sendPushAddress()
+            sayGoodbye()
         }
     }
 
@@ -201,8 +210,49 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         poller?.cancel()
         ws?.cancel()
         unconfirmed.clear()
+        rememberLeaving()
         prefs.edit().clear().apply()
         _state.value = RelayState.UNPAIRED
+        sayGoodbye()
+    }
+
+    /** A pairing this phone left. Its relay still knows the phone until it hears so. [token] is wrapped. */
+    @Serializable
+    private data class Left(val url: String, val pair: String, val token: String, val push: String? = null)
+
+    private val leftPrefs = context.getSharedPreferences("opencoms_relay_left", Context.MODE_PRIVATE)
+
+    @get:Synchronized @set:Synchronized
+    private var left: List<Left>
+        get() = leftPrefs.getString(K_LEFT, null)?.let { runCatching { Protocol.json.decodeFromString(ListSerializer(Left.serializer()), it) }.getOrNull() }.orEmpty()
+        set(value) = leftPrefs.edit().putString(K_LEFT, Protocol.json.encodeToString(ListSerializer(Left.serializer()), value)).apply()
+
+    /** [joined] = the pairing that comes instead. In the same one, the push address is still in use. */
+    private fun rememberLeaving(joined: String? = null) {
+        val p = pair ?: return
+        val old = Left(relayUrl ?: return, p, prefs.getString(K_TOKEN, null) ?: return, pushAddress.takeIf { joined != p })
+        synchronized(this) { left = (left + old).takeLast(5) }
+    }
+
+    private val goodbyeLock = Mutex()
+
+    /** Asks each relay this phone left to forget it. What fails is tried again later. */
+    private fun sayGoodbye() {
+        if (left.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            goodbyeLock.withLock {
+                for (old in left) {
+                    val tok = Secrets.unwrap(old.token)
+                    val body = buildJsonObject { old.push?.let { put("pushToken", it) } }.toString()
+                    val gone = tok == null || runCatching {
+                        val (code, text) = http("POST", "${old.url}/v0/pairs/${old.pair}/leave", body, tok)
+                        // An older relay doesn't know "leave" yet, which isn't the same as not knowing the pairing.
+                        code in 200..299 || code == 401 || code == 404 && "unknown pairing" in text
+                    }.getOrDefault(false)
+                    if (gone) synchronized(this@RelayLink) { left = left - old }
+                }
+            }
+        }
     }
 
     /** A failure here doesn't change [state]: this one request may have hit a gap while the connection itself is fine. */
@@ -322,6 +372,7 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         wsFails = 0
         wake.trySend(Unit)
         checkSocket()
+        sayGoodbye()
         if (token != null && poller?.isActive != true) start()
     }
 
@@ -475,5 +526,6 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         private const val K_PRIV = "priv"
         private const val K_PEER = "peer"
         private const val K_PUSH = "push"
+        private const val K_LEFT = "left"
     }
 }

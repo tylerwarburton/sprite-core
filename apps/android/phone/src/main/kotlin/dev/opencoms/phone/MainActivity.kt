@@ -116,6 +116,7 @@ private sealed interface Screen {
     data class Voice(val from: Screen) : Screen
     data object Updates : Screen
     data object Urgent : Screen
+    data object Privacy : Screen
 }
 
 @Composable
@@ -147,7 +148,7 @@ fun PhoneRoot(
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
         is Screen.Voice -> s.from
-        Screen.Updates, Screen.Urgent -> Screen.Settings
+        Screen.Updates, Screen.Urgent, Screen.Privacy -> Screen.Settings
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
@@ -190,6 +191,7 @@ fun PhoneRoot(
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 Screen.Updates -> UpdateScreen(hub, back)
                 Screen.Urgent -> UrgentSettingsScreen(hub, back)
+                Screen.Privacy -> PrivacyScreen(hub, back)
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
@@ -198,6 +200,7 @@ fun PhoneRoot(
                     onVoice = { screen = Screen.Voice(Screen.Settings) },
                     onUpdates = { screen = Screen.Updates },
                     onUrgent = { screen = Screen.Urgent },
+                    onPrivacy = { screen = Screen.Privacy },
                     onRestart = {
                         hub.setOnboarded(false)
                         screen = Screen.Welcome
