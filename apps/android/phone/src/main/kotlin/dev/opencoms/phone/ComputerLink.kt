@@ -130,6 +130,15 @@ class ComputerLink(
     }
 }
 
+/**
+ * The settings page to offer when GitHub refuses the account (no plan, or Copilot CLI is off).
+ * Computers up to 0.1.6 send the start of GitHub's own words, newer ones a sentence naming the page.
+ */
+internal fun blockedPage(vendor: String, note: String?): String? =
+    COPILOT_SETTINGS.takeIf { vendor == "copilot" && note != null && ("policy settings" in note || "Copilot settings" in note) }
+
+internal const val COPILOT_SETTINGS = "https://github.com/settings/copilot"
+
 /** Sign-in pages the phone will open for each AI. Anything else the computer names is ignored. Cursor is Grok Build now. */
 private val SIGN_IN_HOSTS = mapOf("copilot" to listOf("github.com"), "grok" to listOf("x.ai", "grok.com", "cursor.com"))
 

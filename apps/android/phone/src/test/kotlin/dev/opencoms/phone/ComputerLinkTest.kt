@@ -88,6 +88,15 @@ class ComputerLinkTest {
         assertEquals(ComputerReach.READY, c.reach.value)
     }
 
+    @Test fun offersCopilotsSettingsOnlyWhenGitHubBlocksTheAccount() {
+        // what 0.1.5 sends, and what newer computers send
+        for (note in listOf("Copilot failed (exit 1): Error: Access denied by policy settings", "GitHub doesn't let this account use Copilot CLI. Check the plan and Copilot CLI in your Copilot settings: https://github.com/settings/copilot"))
+            assertEquals("https://github.com/settings/copilot", blockedPage("copilot", note))
+        assertNull(blockedPage("copilot", "The code ran out. Try again for a new one."))
+        assertNull(blockedPage("copilot", null))
+        assertNull(blockedPage("grok", "Access denied by policy settings"))
+    }
+
     @Test fun opensOnlyTheVendorsOwnSignInPage() {
         assertEquals("https://github.com/login/device", signInUrl("copilot", "https://github.com/login/device"))
         assertEquals("https://accounts.x.ai/d?user_code=A", signInUrl("grok", "https://accounts.x.ai/d?user_code=A"))
