@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
@@ -105,6 +106,15 @@ class SideButtonsTest {
             Thread.setDefaultUncaughtExceptionHandler(handler)
         }
         assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+    }
+
+    /** The log is how we find out over adb what a real watch does. */
+    @Test fun logsTheButtonsItFound() {
+        ShadowBuild.setManufacturer("samsung")
+        ShadowBuild.setModel("SM-L500")
+        opened()
+        val said = ShadowLog.getLogsForTag(SideButtons.TAG).map { it.msg }
+        assertTrue("$said", "SM-L500 has home=normal, quick=talk (locked), back=normal" in said)
     }
 
     @Test fun boundBottomButtonIsKeptAndSwipesStillLeave() {
