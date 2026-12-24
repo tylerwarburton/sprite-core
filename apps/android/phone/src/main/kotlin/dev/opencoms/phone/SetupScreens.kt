@@ -94,7 +94,7 @@ internal fun WelcomeScreen(onStart: () -> Unit) {
         Spacer(Modifier.height(36.dp))
         Text("OpenComs", color = Ink, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
-        Text("Your AI, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
+        Text("Your agents, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.weight(1f))
         BigButton("Get started", onClick = onStart)
         Spacer(Modifier.height(12.dp))
@@ -111,7 +111,7 @@ internal fun PickScreen(hub: Hub, onBack: () -> Unit, onNext: () -> Unit) {
         }
     }) {
         Progress(0, 3)
-        Heading("Which AIs do you use?")
+        Heading("Which agents do you use?")
         Spacer(Modifier.height(20.dp))
         CardGroup {
             Vendors.all.forEachIndexed { i, v ->
@@ -279,7 +279,16 @@ private fun OptionCard(title: String, detail: String?, recommended: Boolean = fa
     }
 }
 
-internal const val BRIDGE_COMMAND = "npx opencoms"
+/**
+ * The command that starts OpenComs on a computer. PowerShell runs `npx` as a script, which Windows blocks
+ * unless its owner allowed scripts; `npx.cmd` works there and in Command Prompt, but only exists on Windows.
+ */
+@Composable
+internal fun BridgeCommand(version: String = "") {
+    CommandBox("npx.cmd opencoms$version", "Windows")
+    Spacer(Modifier.height(10.dp))
+    CommandBox("npx opencoms$version", "Mac or Linux")
+}
 
 @Composable
 internal fun ColumnScope.Spinner(v: Vendor) {
@@ -287,7 +296,7 @@ internal fun ColumnScope.Spinner(v: Vendor) {
 }
 
 @Composable
-internal fun CommandBox(command: String) {
+internal fun CommandBox(command: String, label: String? = null) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -305,7 +314,10 @@ internal fun CommandBox(command: String) {
             }.padding(horizontal = 18.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(command, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (label != null) Text(label, color = Muted, fontSize = 13.sp)
+            Text(command, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+        }
         Spacer(Modifier.width(12.dp))
         Icon(if (copied) Glyph.CHECK else Glyph.COPY, if (copied) Good else Brand, 18.dp)
         Spacer(Modifier.width(6.dp))
@@ -438,7 +450,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
             onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
         ) { Spinner(v) }
         step == 0 -> Step(v, Scene.TERMINAL, 0, 2, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
-            CommandBox(BRIDGE_COMMAND)
+            BridgeCommand()
         }
         else -> ScanStep(hub, v, 1, 2) { step = 0 }
     }
@@ -455,6 +467,12 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     val agents by hub.agents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sent by remember { mutableStateOf(false) }
+    val buttons by hub.watchButtons.all.collectAsStateWithLifecycle()
+    var buttonsOf by rememberSaveable { mutableStateOf<String?>(null) }
+    watches.firstOrNull { it.id == buttonsOf }?.let { w ->
+        WatchButtonsScreen(hub.watchButtons, w) { buttonsOf = null }
+        return
+    }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
     Page(onBack, bottom = {
         val finish = if (onboarding) "Finish" else "Done"
@@ -479,12 +497,20 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
         if (onboarding) Progress(2, 3)
         Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) { WatchHero(kinds, 240.dp) }
         when (best) {
-            WatchLink.NEARBY -> Heading("Watch connected", "Turn the dial to pick an AI.\nHold to talk, let go to send.")
+            WatchLink.NEARBY -> Heading("Watch connected", "Turn the dial to pick an agent.\nHold to talk, let go to send.")
             WatchLink.ONLINE -> Heading("Watch connected", "It isn't near this phone.\nIt's connected over the internet.")
             WatchLink.CHECKING -> Heading("Watch found", "Checking if it answers…")
             WatchLink.SILENT -> Heading("Watch not answering", "Bring it near this phone, or turn on its Wi-Fi.")
             WatchLink.NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
+        }
+        val only = watches.singleOrNull()
+        val has = only?.let { buttons[it.id] }?.buttons.orEmpty()
+        if (only != null && has.isNotEmpty()) {
+            Spacer(Modifier.height(24.dp))
+            CardGroup {
+                ListRow("Buttons", "${has.size} on this watch", onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) }) { Icon(Glyph.NEXT, Muted, 18.dp) }
+            }
         }
         if (watches.size > 1) {
             Spacer(Modifier.height(24.dp))
@@ -492,10 +518,18 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 watches.forEachIndexed { i, w ->
                     if (i > 0) RowDivider()
                     val install = w.link == WatchLink.NO_APP
+                    val n = buttons[w.id]?.buttons?.size ?: 0
                     ListRow(
-                        w.name, watchLabel(w.link), onClick = { if (install) openUrl(context, INSTALL_DOC) },
+                        w.name, watchLabel(w.link) + if (n > 0) " · $n buttons" else "",
+                        onClick = { if (install) openUrl(context, INSTALL_DOC) else if (n > 0) buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
-                    ) { if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true) }
+                    ) {
+                        if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true)
+                        if (!install && n > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Glyph.NEXT, Muted, 18.dp)
+                        }
+                    }
                 }
             }
         }

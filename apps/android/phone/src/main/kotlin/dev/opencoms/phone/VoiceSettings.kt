@@ -117,7 +117,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     lent && settings.elevenOn && down != null -> down.orEmpty()
                     settings.elevenOn -> {
                         val others = ais.filter { VoicePlan.serviceFor(it, ready, true, settings.choices[it]) != ElevenSpeech }
-                        if (others.isEmpty()) "On for every AI" else "On, except for ${others.joinToString { Brands.of(it).name }}"
+                        if (others.isEmpty()) "On for every agent" else "On, except for ${others.joinToString { Brands.of(it).name }}"
                     }
                     lent -> "Ready, with the key on your server"
                     else -> "Off"

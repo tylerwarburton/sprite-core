@@ -10,11 +10,13 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -29,9 +31,11 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.OpenRequest
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.short
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +47,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Galaxy Watch 7, 44 mm. */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +80,8 @@ class WatchScreenshotTest {
         app.getSharedPreferences("opencoms_watch", Context.MODE_PRIVATE).edit().putBoolean(HintMemory.KEY, seen).commit()
 
     private val r = Emotions.reply("<<<happy>>> Two things left today: a dentist visit at 3, and dinner with Sam at 7.")
+    private var byButton by mutableStateOf(false)
+    private val turns = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 8)
     private var listening by mutableStateOf(false)
     private var heard by mutableStateOf<String?>(null)
     private val events = mutableListOf<String>()
@@ -84,7 +93,7 @@ class WatchScreenshotTest {
             MaterialTheme {
                 WatchScreen(
                     hub, null, listening, heard, 0.5f, onPageAgent = {},
-                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" },
+                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" }, byButton = byButton, turns = turns,
                 )
             }
         }
@@ -98,7 +107,7 @@ class WatchScreenshotTest {
 
     /** Logo, then your words, then the answer, then the logo again. */
     private fun conversation(prefix: String) {
-        show(); sees("Press and hold to talk"); shot("${prefix}1-logo")
+        show(); sees("Hold to talk to Claude"); shot("${prefix}1-logo")
         listening = true; settle(); sees("Let go to send")
         heard = "What's left on my calendar today?"; settle(); sees(heard!!); shot("${prefix}2-you")
         listening = false; heard = null
@@ -114,6 +123,20 @@ class WatchScreenshotTest {
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
 
+    /** Galaxy Watch 8 Classic, 46 mm: 438 px. */
+    @Config(qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
+    @Test fun talkOnClassic() {
+        conversation("classic-")
+        drag(0.15f, 0.7f, -0.2f); settle(); shot("classic-5-volume"); touch { up() }
+    }
+
+    /** The rings around the big logo stay clear of the line below it. */
+    @Test fun logoStates() {
+        show()
+        claude(AgentState(status = "Thinking…", thinking = true)); sees("Thinking…"); shot("15-logo-thinking")
+        claude(AgentState()); listening = true; settle(); sees("Let go to send"); shot("16-logo-listening")
+    }
+
     /** Who it goes to and the whole text come before the buttons. */
     @Test fun approve() {
         val a = Approval("1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,
@@ -121,10 +144,13 @@ class WatchScreenshotTest {
         show()
         force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
         sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals("1", hub.opener.state.value?.request?.ask)
+        hub.opener.close(); settle(); sees("Ronnie needs your OK")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
         sees("Deny"); sees("Allow"); shot("approval2-end")
         rule.onNodeWithText("Later").performClick(); settle()
-        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Press and hold to talk")
+        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Hold to talk to Claude")
         force("_approvals", ApprovalsStateBody("none", "unavailable"))
     }
 
@@ -144,10 +170,93 @@ class WatchScreenshotTest {
         show()
         val md = "## Two good ones\n- **Pixel Buds** last longer\n- Galaxy Buds fit better\n\n| Model | Price |\n|---|---|\n| Pixel Buds | $229 |\n| Galaxy Buds | $249 |"
         val body = MsgAgentBody(md, listOf(Segment("Two good ones.")), listOf(Attachment("file", id = ID, name = "compare.md", size = 900)), "Two good ones.")
-        claude(AgentState(last = body)); sees("Two good ones"); shot("8-formatted")
+        claude(AgentState(last = body)); sees("Two good ones."); shot("8-formatted-short")
+        more(); sees("Two good ones"); shot("8-formatted")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
         sees("compare.md"); assertEquals(emptyList<String>(), events); shot("9-table-and-file")
-        rule.onNodeWithText("Open on phone").assertExists()
+        rule.onNodeWithText("Open on phone", useUnmergedTree = true).performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals("a finger on a button isn't talking", emptyList<String>(), events)
+        touch { up() }; settle()
+        assertEquals("pc:claude", hub.opener.state.value?.request?.chat)
+        hub.opener.close()
+    }
+
+    private fun onPhone(phase: OnPhone.Phase, app: String? = null, request: OpenRequest = OpenRequest("1", chat = "pc:claude")) {
+        force<OnPhone?>("_state", OnPhone(request, phase, app), hub.opener); settle()
+    }
+
+    @Test fun opensOnPhone() {
+        show()
+        claude(AgentState(last = r)); shot("19-reply-phone-button")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals("pc:claude", hub.opener.state.value?.request?.chat); assertEquals(emptyList<String>(), events)
+        onPhone(OnPhone.Phase.OPENING); sees("Opening…")
+        onPhone(OnPhone.Phase.LOCKED, "Claude"); sees("Unlock your phone"); shot("20-phone-locked")
+        onPhone(OnPhone.Phase.OPEN, "Claude"); sees("On your phone"); shot("21-on-phone")
+        rule.onNodeWithText("Claude app").performClick(); settle()
+        assertEquals(true, hub.opener.state.value?.request?.app)
+        onPhone(OnPhone.Phase.SILENT); sees("Your phone didn't answer"); shot("22-phone-silent")
+        rule.mainClock.advanceTimeBy(5_000); settle()
+        rule.onNodeWithText("Your phone didn't answer").assertDoesNotExist(); page("Claude")
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun opensOnPhoneFromSmallWatch() {
+        show(); onPhone(OnPhone.Phase.LOCKED, "ChatGPT", OpenRequest("1", chat = "pc:chatgpt")); sees("Unlock your phone"); sees("ChatGPT app"); shot("small-20-phone-locked")
+        hub.opener.close()
+    }
+
+    private fun more() { rule.onNodeWithText("More").performClick(); settle() }
+
+    private val long = "The dentist moved you to 3. That clashes with your call with Sam. Want me to move the call to 4? " +
+        "The dentist's office wrote at 9 this morning. Their other free times are Monday at 10 and Tuesday at 2. " +
+        "Sam's calendar is open from 4 to 6 today, and all of tomorrow morning."
+
+    /** Only the first sentences are shown and spoken. The rest is behind "More", and then the logo returns. */
+    @Test fun longAnswerStartsShort() {
+        show()
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply(long), from = Senders.PHONE, agent = "pc:claude")); settle()
+        val short = "The dentist moved you to 3. That clashes with your call with Sam. Want me to move the call to 4?"
+        assertEquals(3, hub.states.value["pc:claude"]!!.last!!.segments.size)
+        sees(short); shot("15-short")
+        // the button takes the touch: no talking, however long it's held
+        touch { down(Offset(width * 0.4f, height * 0.85f)) }
+        rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
+        assertEquals(emptyList<String>(), events)
+        sees(long); rule.onNodeWithText("More").assertDoesNotExist(); shot("16-more")
+        // holding anywhere else still talks
+        touch { down(center) }; rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
+        assertEquals(listOf("start pc:claude", "end pc:claude"), events)
+        rule.mainClock.advanceTimeBy(90_000); settle()
+        rule.onNodeWithText(long).assertDoesNotExist()
+        // next time it starts short again
+        touch { down(center); up() }; settle(); sees(short)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun shortAnswerOnSmallWatch() {
+        show(); claude(AgentState(last = Emotions.reply(long).short())); sees("More"); shot("small-15-short")
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun bothButtonsFitASmallWatch() {
+        val pressed = mutableListOf<String>()
+        rule.setContent {
+            MaterialTheme {
+                TalkPage(
+                    Contact("pc:claude", "Claude", "claude"), AgentState(last = Emotions.reply(long).short()), "idle", Speaker.Playing("pc:claude", "talking", 0),
+                    false, null, 0f, false, emptyList(), { events += "start" }, { events += "end" }, { events += "tap" }, onPhone = { pressed += "phone" },
+                )
+            }
+        }
+        settle(); sees("More"); shot("small-17-both")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals(listOf("phone"), pressed); assertEquals(emptyList<String>(), events)
+        more()
+        // still there at the end of the whole answer
+        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
+        rule.onNodeWithContentDescription("Open on phone").assertIsDisplayed()
     }
 
     /** The message comes first and its picture right after. */
@@ -169,6 +278,56 @@ class WatchScreenshotTest {
         // a tap brings it back, though there is nothing to play
         rule.onRoot().performTouchInput { down(center); up() }; settle()
         rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+    }
+
+    private fun photo(w: Int, h: Int): String {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFF6FA8DC.toInt())
+        p.color = 0xFFFFE0A3.toInt(); c.drawCircle(w * 0.8f, h * 0.3f, h * 0.12f, p)
+        p.color = 0xFF2B4441.toInt(); c.drawCircle(w * 0.3f, h * 1.2f, h * 0.7f, p)
+        val out = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        return java.util.Base64.getEncoder().encodeToString(out)
+    }
+
+    /** The dial scrolls an open answer and zooms a picture; the agent stays the same. */
+    @Test fun picturesComeCloser() {
+        show()
+        val ids = listOf(ID, ID.dropLast(1) + "1")
+        claude(AgentState(last = MsgAgentBody("Two from the garden.", listOf(Segment("Two from the garden.")), ids.map { Attachment("image", id = it, name = "a.jpg", size = 5000) }, "Two from the garden.")))
+        ids.forEachIndexed { i, id -> hub.onEnvelope(Envelope.make(Types.FILE_PART, FilePartBody(id, 0, 1, photo(450, if (i == 0) 338 else 450)), from = Senders.PHONE)) }
+        settle(); rule.onNodeWithContentDescription("Picture 1").assertIsDisplayed()
+        touch { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture, larger").assertIsDisplayed(); shot("17-picture-whole")
+        turn(4); settle(); shot("18-picture-zoomed")
+        page("Claude"); assertEquals(5, loud)
+        touch { down(center); up() }; settle()
+        rule.onNodeWithContentDescription("Picture, larger").assertDoesNotExist()
+        turn(8); settle()
+        rule.onNodeWithContentDescription("Picture 2").assertIsDisplayed(); page("Claude")
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test fun linksAndNumbers() {
+        show()
+        val md = "Sales are up.\n\n| Day | Sales |\n|---|---|\n| Monday | \$420 |\n| Tuesday | \$630 |\n| Wednesday | \$1,002 |\n\n[How we counted](https://www.example.com/a/b?c=1)"
+        claude(AgentState(last = MsgAgentBody(md, listOf(Segment("Sales are up.")), null, "Sales are up.")))
+        more(); sees("Wednesday"); shot("23-numbers")
+        turn(10); settle(); page("Claude"); shot("24-link")
+        rule.onNodeWithContentDescription("How we counted. example.com. Open on phone").assertIsDisplayed().performClick(); settle()
+        assertEquals("https://www.example.com/a/b?c=1", hub.opener.state.value?.request?.url)
+        hub.opener.close(); settle()
+        // a tap goes back to the short answer
+        touch { down(Offset(width * 0.5f, height * 0.1f)); up() }; settle()
+        sees("More"); assertEquals(emptyList<String>(), events)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun linkAloneOnSmallWatch() {
+        show()
+        claude(AgentState(last = MsgAgentBody("[Best budget earbuds of the year](https://www.rtings.com/a)", listOf(Segment("Best budget earbuds of the year")), null, "x")))
+        more(); shot("small-24-link")
     }
 
     private val ID = "01JFAAAAAAAAAAAAAAAAAAAAG0"
@@ -266,18 +425,28 @@ class WatchScreenshotTest {
     @Test fun longReplyScrolls() {
         show()
         claude(AgentState(last = MsgAgentBody((1..12).joinToString("\n") { "- Point number $it" }, listOf(Segment("Points.")), emptyList(), "Points")))
+        more()
         repeat(6) { drag(0.85f, 0.7f, -0.5f); touch { up() }; settle() }
         page("Claude"); sees("Point number 12"); assertEquals(5, loud)
         drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()
         assertTrue(loud > 5); page("Claude")
     }
 
+    @Test fun sideButtons() {
+        show()
+        turns.tryEmit(1); settle(); page("ChatGPT")
+        turns.tryEmit(-1); settle(); page("Claude")
+        byButton = true; listening = true; settle(); sees("Press again to send"); shot("17-talking-by-button")
+        touch { down(center); up() }; settle()
+        assertEquals("a tap sends too", listOf("end pc:claude"), events)
+    }
+
     @Test fun hintShowsOnce() {
         hintSeen(false)
-        show(); rule.onNodeWithText("Volume").assertIsDisplayed(); shot("12-hint")
+        show(); hint().assertIsDisplayed(); shot("12-hint")
         SystemClock.sleep(HintMemory.READ_MS + 100)
         touch { down(center); up() }; settle()
-        rule.onNodeWithText("Volume").assertDoesNotExist()
+        hint().assertDoesNotExist()
         assertFalse(HintMemory(app).needed)
     }
 
@@ -285,7 +454,72 @@ class WatchScreenshotTest {
         hintSeen(false)
         show()
         touch { down(center); up() }; settle()
-        rule.onNodeWithText("Volume").assertDoesNotExist()
+        hint().assertDoesNotExist()
         assertTrue(HintMemory(app).needed)
+    }
+
+    private fun hint() = rule.onNodeWithContentDescription("Drag along the left edge", substring = true)
+
+    /** From one angle to another along the rim. 0 = right, 90 = bottom, 180 = left. */
+    private fun rim(from: Int, to: Int) = touch {
+        fun at(a: Double) = Offset((centerX + 0.46 * width * cos(Math.toRadians(a))).toFloat(), (centerY + 0.46 * height * sin(Math.toRadians(a))).toFloat())
+        down(at(from.toDouble()))
+        for (i in 1..12) moveTo(at(from + (to - from) * i / 12.0), delayMillis = 10)
+        up()
+    }
+
+    @Test fun aroundTheRim() {
+        show()
+        rim(140, 230); settle()
+        assertTrue("louder than 5: $loud", loud > 5)
+        val high = loud
+        // starts where the rim runs more sideways than down
+        rim(230, 150); settle()
+        assertTrue("quieter than $high: $loud", loud < high); page("Claude")
+        val now = loud
+        rim(20, -20); settle(); page("ChatGPT")
+        rim(-20, 20); settle(); page("Claude")
+        assertEquals(now, loud); assertEquals(emptyList<String>(), events)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun turn(clicks: Int) = rule.onRoot().performRotaryScrollInput { repeat(abs(clicks)) { rotateToScrollVertically(if (clicks > 0) 60f else -60f) } }
+
+    /** Samsung's touch bezel cancels the touch and turns the dial instead: same result as dragging. */
+    @Test fun touchBezelDoesWhatItsSideDoes() {
+        show()
+        touch { down(Offset(width * 0.05f, height * 0.6f)); cancel() }
+        turn(3); settle(); assertEquals(8, loud); page("Claude"); shot("13-bezel-volume")
+        SystemClock.sleep(1_000)
+        // up along the right edge is counterclockwise
+        touch { down(Offset(width * 0.95f, height * 0.6f)); cancel() }
+        turn(-1); settle(); page("ChatGPT"); assertEquals(8, loud)
+        // a real dial, no finger on the screen
+        SystemClock.sleep(1_000)
+        turn(-1); settle(); page("Claude"); assertEquals(8, loud)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xhdpi")
+    @Test fun squareHint() { hintSeen(false); show(); hint().assertIsDisplayed(); shot("14-hint-square") }
+
+    /** Light and dark logos, one without a logo, and a long name. */
+    @Test fun faces() {
+        val all = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "codex" to "Codex", "gemini" to "Gemini", "grok" to "Grok", "hermes" to "Hermes",
+            "openclaw" to "Ronnie", "openrouter" to "OpenRouter", "copilot" to "Copilot", "computer" to "My computer")
+        force("_contacts", all.map { (kind, name) -> Contact("pc:$kind", name, kind) })
+        show()
+        for ((kind, name) in all) { sees("Hold to talk to $name"); shot("face-$kind"); next() }
+    }
+
+    /** Pressing again in the middle of a conversation doesn't bring the big logo back. */
+    @Test fun conversationKeepsTheLogoAway() {
+        show()
+        claude(AgentState(last = r)); sees(r.text)
+        listening = true; settle(); sees("Let go to send"); shot("17-again")
+        rule.onNodeWithText("Hold to talk to Claude").assertDoesNotExist()
+        listening = false; settle()
+        rule.mainClock.advanceTimeBy(20_000); settle(); sees(r.text)
+        rule.mainClock.advanceTimeBy(12_000); settle(); sees("Hold to talk to Claude")
     }
 }
