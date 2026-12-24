@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askCopilot, ClaudeUsage, copilotLimits } from "../src/usage.js";
+import { askCopilot, askGrok, ClaudeUsage, copilotLimits, resetTime } from "../src/usage.js";
 
 describe("Claude's limits", () => {
   it("keeps the latest word on each limit and leaves out what wasn't said", () => {
@@ -66,10 +66,40 @@ process.stdin.on("data", (d) => {
     return bin;
   };
   it.skipIf(process.platform === "win32")("asks the CLI who is signed in and what is left", async () => {
-    const a = await askCopilot(fake({ "auth.getStatus": { isAuthenticated: true }, "account.getQuota": QUOTA }));
-    expect(a).toMatchObject({ signedIn: true, usage: { limits: [PREMIUM] } });
+    const a = await askCopilot(fake({ "auth.getStatus": { isAuthenticated: true, login: "octocat" }, "account.getQuota": QUOTA }));
+    expect(a).toMatchObject({ signedIn: true, account: "octocat", usage: { limits: [PREMIUM] } });
     expect(await askCopilot(fake({ "auth.getStatus": { isAuthenticated: true } }))).toEqual({ signedIn: true });
     expect(await askCopilot(fake({ "auth.getStatus": { isAuthenticated: false } }))).toEqual({ signedIn: false });
     await expect(askCopilot(fake({}))).rejects.toThrow("no");
+  });
+});
+
+describe("Grok's account", () => {
+  // as grok 2.0.25 prints it on Windows
+  const OUT: Record<string, string> = {
+    whoami: JSON.stringify({ status: "authenticated", isAuthenticated: true, hasAccessToken: true, hasRefreshToken: true, userInfo: { email: "me@example.com", userId: 1 } }, null, 2),
+    about: JSON.stringify({ cliVersion: "2.0.25", model: "Auto", subscriptionTier: "Free", userEmail: "me@example.com" }, null, 2),
+    usage: "Plan: Free\r\nUsage: 54%\r\nNext reset: January 8, 04:58\r\n",
+  };
+  const grok = (out: Record<string, string>) => askGrok("grok", (async (_bin: string, args: string[]) => ({ code: 0, stdout: out[args[0]!] ?? "", stderr: "" })) as any);
+
+  it("says who is signed in, the plan and what is used", async () => {
+    const a = await grok(OUT);
+    expect(a).toMatchObject({ signedIn: true, account: "me@example.com", plan: "Free" });
+    expect(a!.usage!.limits).toEqual([{ name: "Included usage", usedPercent: 54, resetsAt: expect.any(Number) }]);
+  });
+
+  it("leaves out what grok doesn't say, and can't tell for grok 1", async () => {
+    expect(await grok({ whoami: OUT.whoami! })).toEqual({ signedIn: true, account: "me@example.com" });
+    expect(await grok({ whoami: JSON.stringify({ isAuthenticated: false }) })).toEqual({ signedIn: false });
+    expect(await grok({ whoami: "error: unknown command" })).toBeUndefined();
+  });
+
+  it("takes the next such date, also over New Year", () => {
+    const now = new Date(2026, 11, 24, 11, 0).getTime();
+    expect(resetTime("January 8, 04:58", now)).toBe(new Date(2027, 0, 8, 4, 58).getTime());
+    expect(resetTime("December 24, 11:30", now)).toBe(new Date(2026, 11, 24, 11, 30).getTime());
+    expect(resetTime("soon", now)).toBeUndefined();
+    expect(resetTime(undefined, now)).toBeUndefined();
   });
 });

@@ -122,10 +122,10 @@ class ScreenshotTest {
         press("Back"); rule.onNodeWithText("Use my Claude plan").assertExists()
     }
 
-    private fun computer(job: SetupJob? = null, control: String = "ok") {
+    private fun computer(job: SetupJob? = null, control: String = "ok", copilot: SetupVendorInfo = SetupVendorInfo("copilot", "unknown")) {
         hub.computer.onState(SetupStateBody(
             "s_1", control, "0.2.0", "DESKTOP-1",
-            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), SetupVendorInfo("copilot", "unknown")), job,
+            listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", "not_installed"), copilot), job,
         ))
         settle()
     }
@@ -155,6 +155,17 @@ class ScreenshotTest {
         computer(SetupJob("copilot", "failed", note = "Copilot failed (exit 1): Error: Access denied by policy settings")); shot("15-blocked")
         rule.onNodeWithText("Open Copilot settings").assertExists()
         rule.onNodeWithText("Try again").assertExists()
+        // A computer that knows who is signed in: the wrong account shows, and can be changed
+        val free = SetupVendorInfo("copilot", "unknown", account = "me@example.com", plan = "Free", canSwitch = true)
+        rule.onNodeWithText("Use another account").assertDoesNotExist()
+        computer(SetupJob("copilot", "failed", note = "You've hit your usage limit"), copilot = free); shot("15-wrong-account")
+        rule.onNodeWithText("Signed in as me@example.com, Free plan.", substring = true).assertExists()
+        tap("Use another account"); shot("15-switch")
+        rule.onNodeWithText("This changes it on DESKTOP-1 too.").assertExists()
+        tap("Continue")
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/link"), copilot = free); shot("15-switch-sign-in")
+        rule.onNodeWithText("Sign out on that page first", substring = true).assertExists()
         computer(control = "rescan"); shot("16-rescan")
         rule.onNodeWithText("Scan a new code").assertExists()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")

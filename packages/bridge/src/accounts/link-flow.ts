@@ -71,7 +71,7 @@ async function linkCli(a: Account, agent: string, o: { yes: boolean; cfg: AgentC
     say(`Step 1 of 3: ${a.bin} is already installed ✓`);
   }
   const s = await a.status();
-  const signedInWithPlan = s.linked && !/API key/i.test(s.detail);
+  const signedInWithPlan = (s.linked || s.signedIn) && !/API key/i.test(s.detail);
   if (signedInWithPlan) {
     say(`Step 2 of 3: already ${s.detail} ✓`);
   } else {

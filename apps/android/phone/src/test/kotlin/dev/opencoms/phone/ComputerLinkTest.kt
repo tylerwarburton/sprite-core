@@ -88,6 +88,15 @@ class ComputerLinkTest {
         assertEquals(ComputerReach.READY, c.reach.value)
     }
 
+    @Test fun saysWhoTheComputerIsSignedInAs() {
+        fun line(account: String?, plan: String?) = accountLine(SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("grok", "unknown", account = account, plan = plan))), "grok")
+        assertEquals("me@example.com, Free plan", line("me@example.com", "Free"))
+        assertEquals("me@example.com", line("me@example.com", null))
+        assertEquals("Team plan", line(null, "Team plan"))
+        assertNull(line(null, null))
+        assertNull(accountLine(SetupStateBody("s", "ok"), "grok"))
+    }
+
     @Test fun offersCopilotsSettingsOnlyWhenGitHubBlocksTheAccount() {
         // what 0.1.5 sends, and what newer computers send
         for (note in listOf("Copilot failed (exit 1): Error: Access denied by policy settings", "GitHub doesn't let this account use Copilot CLI. Check the plan and Copilot CLI in your Copilot settings: https://github.com/settings/copilot"))

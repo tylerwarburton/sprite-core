@@ -231,6 +231,55 @@ describe("sign-in codes", () => {
     expect(seen.find((s) => s.job!.url)!.job).toEqual({ vendor: "grok", step: "sign_in", url: "https://cursor.com/api/auth/login?x=1" });
   });
 
+  const GROK: AccountStatus = { linked: false, installed: true, unchecked: true, signedIn: true, detail: "signed in (Free plan)", account: "me@example.com", plan: "Free" };
+
+  it("says which account was refused, and doesn't count it as linked or log it", async () => {
+    const lines: string[] = [];
+    const { h, world, steps, choices, go, ended } = host({ test: async () => "Grok says: You've hit your usage limit", log: (m) => void lines.push(m) });
+    world.grok = GROK;
+    await go({ action: "link", vendor: "grok" });
+    await ended();
+    expect(steps).not.toContain("sign_in");
+    expect(choices.grok).toBeUndefined();
+    const s = await h.state();
+    expect(s.vendors.find((v) => v.id === "grok")).toEqual({ id: "grok", state: "unknown", account: "me@example.com", plan: "Free", canSwitch: true });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+    expect(lines.join()).toContain("usage limit");
+    expect(lines.join()).not.toContain("me@example.com");
+  });
+
+  it("signs in with another account: out first, then in, then a test", async () => {
+    const order: string[] = [];
+    const seen: SetupState[] = [];
+    const { h, world, choices, go } = host({
+      test: async () => (order.push("test"), null),
+      runStep: async (s) => {
+        order.push(s.display);
+        if (s.args[0] === "login") world.grok = { ...GROK, account: "other@example.com", plan: "Super" };
+        return { code: 0, output: "" };
+      },
+    });
+    world.grok = GROK;
+    choices.grok = "on";
+    h.onChange = (s) => void seen.push(s);
+    await go({ action: "link", vendor: "grok", switch: true });
+    await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("done"));
+    expect(order).toEqual(["grok logout", "grok login --device-auth", "test"]);
+    // the new account shows while the test runs
+    expect(seen.find((s) => s.job!.step === "testing")!.vendors.find((v) => v.id === "grok")).toMatchObject({ account: "other@example.com", plan: "Super" });
+    expect(choices.grok).toBe("on");
+  });
+
+  it("the old account doesn't stay linked when switching is given up", async () => {
+    const { h, world, choices, go, ended } = host({ runStep: async (s) => ({ code: s.args[0] === "login" ? 1 : 0, output: "" }) });
+    world.grok = GROK;
+    choices.grok = "on";
+    await go({ action: "link", vendor: "grok", switch: true });
+    await ended();
+    expect(choices.grok).toBe("off");
+    expect((await h.state()).job!.step).toBe("failed");
+  });
+
   it("doesn't ask for a new sign-in when GitHub blocks the account, and the reason fits", async () => {
     const { h, world, steps, go, ended } = host({ test: async () => COPILOT_BLOCKED });
     world.copilot = { linked: false, installed: true, detail: "" };
