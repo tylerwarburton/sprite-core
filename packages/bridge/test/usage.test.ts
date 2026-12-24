@@ -1,8 +1,9 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { askCopilot, askGrok, ClaudeUsage, copilotLimits, resetTime } from "../src/usage.js";
+import { fakeCli } from "./fake-cli.js";
 
 describe("Claude's limits", () => {
   it("keeps the latest word on each limit and leaves out what wasn't said", () => {
@@ -42,10 +43,8 @@ describe("Copilot's quota", () => {
     expect(copilotLimits(undefined)).toEqual([]);
   });
 
-  // A script with a #! line, which Windows can't start directly.
-  const fake = (answers: object) => {
-    const bin = join(mkdtempSync(join(tmpdir(), "fake-copilot-")), "copilot.cjs");
-    writeFileSync(bin, `#!/usr/bin/env node
+  const fake = (answers: object) =>
+    fakeCli(mkdtempSync(join(tmpdir(), "fake-copilot-")), "copilot", `#!/usr/bin/env node
 const A = ${JSON.stringify(answers)};
 let b = "";
 process.stdin.on("data", (d) => {
@@ -62,10 +61,7 @@ process.stdin.on("data", (d) => {
   }
 });
 `);
-    chmodSync(bin, 0o755);
-    return bin;
-  };
-  it.skipIf(process.platform === "win32")("asks the CLI who is signed in and what is left", async () => {
+  it("asks the CLI who is signed in and what is left", async () => {
     const a = await askCopilot(fake({ "auth.getStatus": { isAuthenticated: true, login: "octocat" }, "account.getQuota": QUOTA }));
     expect(a).toMatchObject({ signedIn: true, account: "octocat", usage: { limits: [PREMIUM] } });
     expect(await askCopilot(fake({ "auth.getStatus": { isAuthenticated: true } }))).toEqual({ signedIn: true });
