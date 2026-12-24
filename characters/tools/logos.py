@@ -8,10 +8,12 @@ logos/logos.json lists each mark: the official file in logos/vendor-kits/ (kept
 byte-for-byte as downloaded), the brands that use it, the disc colour it sits on
 and how it fits the disc. The vendor file is rendered as-is by Chromium (no
 redrawing or recolouring) onto a round badge face, 256 px, which the phone and
-watch apps draw with the state rings around it.
+watch apps draw with the state rings around it. Marks with a "face" also get a
+full-screen version for the watch's start screen, on the same colour edge to edge.
 
 Writes:
     apps/android/{phone,wear}/src/main/res/drawable-nodpi/logo_<id>.png
+    apps/android/wear/src/main/res/drawable-nodpi/face_<id>.png
     apps/android/{phone,wear}/src/main/kotlin/dev/opencoms/<app>/LogoRes.kt
     apps/android/protocol/src/main/kotlin/dev/opencoms/protocol/BrandMarks.kt
     characters/logos/rendered.json   (source hashes, used by --check)
@@ -35,14 +37,27 @@ APPS = {"phone": "dev/opencoms/phone", "wear": "dev/opencoms/wear"}
 PROTOCOL_KT = os.path.join(ANDROID, "protocol", "src", "main", "kotlin", "dev", "opencoms", "protocol", "BrandMarks.kt")
 MANIFEST = os.path.join(LOGOS, "rendered.json")
 SIZE = 256
+FACE = 480  # the largest round watch screen, in pixels
 
 RENDER_JS = r"""
 const { chromium } = require('playwright');
 const jobs = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
 (async () => {
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1 });
+  const p = await b.newPage({ viewport: { width: 500, height: 500 }, deviceScaleFactor: 1 });
   for (const j of jobs) {
+    if (j.face) {
+      const shade = j.shade ? `<div style="position:absolute;inset:0;background:linear-gradient(transparent 66%,${j.surface} 83%)"></div>` : '';
+      await p.goto(j.html);
+      await p.setContent(`<html><body style="margin:0">
+        <div id="d" style="width:${j.size}px;height:${j.size}px;overflow:hidden;position:relative;background:${j.surface}">
+          <img src="${j.src}" style="position:absolute;width:${j.box}px;height:${j.box}px;left:${(j.size - j.box) / 2}px;
+            top:${j.size * j.y - j.box / 2}px;object-fit:contain">${shade}</div></body></html>`);
+      await p.waitForFunction(() => document.querySelector('img').complete);
+      await p.waitForTimeout(150);
+      await p.locator('#d').screenshot({ path: j.out });
+      continue;
+    }
     const fit = j.fit === 'cover'
       ? `width:${j.box}px;height:${j.box}px;object-fit:cover`
       : `max-width:${j.box}px;max-height:${j.box}px;width:${j.box}px;height:${j.box}px;object-fit:contain`;
@@ -77,12 +92,21 @@ def argb(hex_color: str) -> str:
 
 def fingerprint(m: dict) -> str:
     h = hashlib.sha256(open(os.path.join(LOGOS, m["file"]), "rb").read())
-    h.update(json.dumps([m["surface"], m.get("fit", "contain"), m.get("scale", 1.0), SIZE]).encode())
+    h.update(json.dumps([m["surface"], m.get("fit", "contain"), m.get("scale", 1.0), SIZE, m.get("face"), FACE]).encode())
     return h.hexdigest()
 
 
 def png_path(app: str, key: str) -> str:
     return os.path.join(ANDROID, app, "src", "main", "res", "drawable-nodpi", f"logo_{kt_name(key)}.png")
+
+
+def face_path(key: str) -> str:
+    return os.path.join(ANDROID, "wear", "src", "main", "res", "drawable-nodpi", f"face_{kt_name(key)}.png")
+
+
+def face_kt(m: dict) -> str:
+    f = m.get("face")
+    return f", face = BrandFace({argb(f.get('surface', m['surface']))}, ink = {argb(f['ink'])})" if f else ""
 
 
 def protocol_kt(spec: dict) -> str:
@@ -96,7 +120,7 @@ def protocol_kt(spec: dict) -> str:
     for key, m in sorted(spec["marks"].items()):
         name = kt_name(key)
         lines.append(f"    /** {m['owner']}: {m['terms']} */")
-        lines.append(f"    val {name} = BrandMark(\"{key}\", surface = {argb(m['surface'])}, cleared = {str(bool(m['cleared'])).lower()})")
+        lines.append(f"    val {name} = BrandMark(\"{key}\", surface = {argb(m['surface'])}, cleared = {str(bool(m['cleared'])).lower()}{face_kt(m)})")
         by_brand += [(b, name) for b in m["brands"]]
     lines += ["", "    /** brand kind (AiBrand.kind) to its mark */", "    val byBrand: Map<String, BrandMark> = mapOf("]
     lines += [f"        \"{b}\" to {n}," for b, n in sorted(by_brand)]
@@ -115,6 +139,10 @@ def app_kt(app: str, spec: dict) -> str:
     ]
     lines += [f"    \"{k}\" -> R.drawable.logo_{kt_name(k)}" for k in sorted(spec["marks"])]
     lines += ["    else -> null", "}"]
+    if app == "wear":
+        lines += ["", "/** The same mark filling the whole screen, or null. */", "internal fun faceRes(markId: String): Int? = when (markId) {"]
+        lines += [f"    \"{k}\" -> R.drawable.face_{kt_name(k)}" for k, m in sorted(spec["marks"].items()) if "face" in m]
+        lines += ["    else -> null", "}"]
     return "\n".join(lines) + "\n"
 
 
@@ -136,6 +164,8 @@ def check(spec: dict) -> int:
         for app in APPS:
             if not os.path.exists(png_path(app, key)):
                 bad.append(png_path(app, key))
+        if "face" in spec["marks"][key] and not os.path.exists(face_path(key)):
+            bad.append(face_path(key))
     for b in bad:
         print(f"stale or missing: {os.path.relpath(b, os.path.join(ROOT, '..'))}", file=sys.stderr)
     if bad:
@@ -155,6 +185,13 @@ def render(spec: dict) -> None:
             "surface": m["surface"], "fit": m.get("fit", "contain"),
             "box": round(SIZE * float(m.get("scale", 1.0))), "size": SIZE, "out": first,
         })
+        if "face" in m:
+            f = m["face"]
+            jobs.append({
+                "html": "file://" + LOGOS + "/", "src": "file://" + urllib.parse.quote(src), "face": True,
+                "surface": f.get("surface", m["surface"]), "shade": f.get("shade", False), "y": f["y"],
+                "box": round(FACE * f["size"]), "size": FACE, "out": face_path(key),
+            })
     with tempfile.TemporaryDirectory() as tmp:
         jf, sf = os.path.join(tmp, "jobs.json"), os.path.join(tmp, "render.js")
         json.dump(jobs, open(jf, "w"))
