@@ -43,6 +43,7 @@ private sealed interface VoicePage {
     data class Link(val service: SpeechService, val forAi: String? = null) : VoicePage
     data class Pick(val ai: String) : VoicePage
     data object OnPhone : VoicePage
+    data object Listening : VoicePage
 }
 
 /** Whose voice each AI uses, and which speech accounts are linked. The watch has no voice settings of its own. */
@@ -53,7 +54,8 @@ internal fun VoiceSettingsScreen(hub: Hub, onBack: () -> Unit) {
     fun back() { page = (page as? VoicePage.Link)?.forAi?.let { VoicePage.Pick(it) } ?: VoicePage.Main }
     BackHandler(enabled = page != VoicePage.Main) { back() }
     when (val p = page) {
-        VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) }, onKokoro = { page = VoicePage.OnPhone })
+        VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) }, onKokoro = { page = VoicePage.OnPhone }, onListening = { page = VoicePage.Listening })
+        VoicePage.Listening -> ListeningPage(hub, center, onLink = { page = VoicePage.Link(it) }) { page = VoicePage.Main }
         VoicePage.OnPhone -> KokoroVoices(center) { page = VoicePage.Main }
         is VoicePage.Link -> if (p.service == ElevenSpeech) ElevenConnect(hub, center) { back() }
         else VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
@@ -67,7 +69,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink: (SpeechService) -> Unit, onPick: (String) -> Unit, onKokoro: () -> Unit) {
+private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink: (SpeechService) -> Unit, onPick: (String) -> Unit, onKokoro: () -> Unit, onListening: () -> Unit) {
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -93,6 +95,14 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     ) { Icon(Glyph.NEXT, Muted, 18.dp) }
                 }
             }
+        }
+        val hears = remember(settings, connections, down) { center.listenerToTry("") }
+        Label("Listening")
+        CardGroup {
+            ListRow(
+                "Speech to text", if (hears == null) "Not set up" else "With ${hears.name}", onClick = onListening,
+                leading = { if (hears != null) AiBadge(Brands.of(hears.id), "idle", Modifier.size(52.dp)) else Icon(Glyph.MIC, Muted, 22.dp) },
+            ) { Icon(Glyph.NEXT, Muted, 18.dp) }
         }
         Label("Speech accounts")
         CardGroup {
@@ -120,6 +130,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                         if (others.isEmpty()) "On for every agent" else "On, except for ${others.joinToString { Brands.of(it).name }}"
                     }
                     lent -> "Ready, with the key on your server"
+                    hears == ElevenSpeech -> "Only listens"
                     else -> "Off"
                 },
                 onClick = { onLink(ElevenSpeech) },
@@ -137,6 +148,39 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Who turns speech into text, for the watch and this phone. */
+@Composable
+private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService) -> Unit, onBack: () -> Unit) {
+    val settings by center.settings.collectAsStateWithLifecycle()
+    val connections by hub.connections.collectAsStateWithLifecycle()
+    val down by center.passes.down.collectAsStateWithLifecycle()
+    val checks by center.checks.collectAsStateWithLifecycle()
+    val ready = remember(settings, connections, down) { center.ready() }
+    val used = remember(settings, connections, down) { center.listenerToTry("") }
+    LaunchedEffect(used) { if (used != null && center.checks.value[used.id]?.hears != VoiceCheck.Works) center.check(used, "claude") }
+    Page(onBack, title = "Speech to text") {
+        Label("Used on your watch and phone")
+        CardGroup {
+            val linked = VoicePlan.listeners(ready)
+            (linked + SpeechService.all.filter { it.listens && it !in linked }).forEachIndexed { i, s ->
+                if (i > 0) RowDivider()
+                ListRow(
+                    s.name, if (s in linked) null else "Needs ${article(account(s))} key",
+                    onClick = { if (s in linked) center.chooseListener(s) else onLink(s) },
+                    leading = { AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp)) },
+                ) { if (s in linked) Tick(s == used) else Icon(Glyph.PLUS, Muted, 18.dp) }
+            }
+        }
+        if (used != null) {
+            val check = checks[used.id]
+            Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
+                CheckLine("Listening", true, check?.hears)
+                if (check?.busy != true) QuietButton("Test again", Brand) { center.check(used, "claude") }
+            }
+        }
     }
 }
 
@@ -275,7 +319,7 @@ private fun OwnVoicePill(ai: String, used: SpeechService?, ready: Set<String>, c
 
 /** "ElevenLabs speaks and listens", or who does which. */
 private fun doing(speaker: SpeechService, listener: SpeechService?) = when {
-    speaker.listens -> "${speaker.name} speaks and listens"
+    speaker == listener -> "${speaker.name} speaks and listens"
     listener != null -> "${speaker.name} speaks, ${listener.name} listens"
     else -> "${speaker.name} speaks, the phone listens"
 }
@@ -353,7 +397,7 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
     val name = Brands.of(ai).name
     val ready = remember(settings, connections, down) { center.ready() }
     val service = VoicePlan.serviceFor(ai, ready, settings.elevenOn, settings.choices[ai])
-    val listener = VoicePlan.listenerFor(ai, ready, settings.elevenOn, settings.choices[ai])
+    val listener = remember(settings, connections, down) { center.listenerFor(ai) }
     val about = VoicePlan.ownService(ai)?.takeIf { it.id in ready } ?: service
     val away = down?.takeIf { settings.elevenOn && settings.elevenFromComputer && ElevenSpeech.id !in ready }
     // Also after a failure: the computer or the network may be back by now.
@@ -363,12 +407,12 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
         if (service == null) return@Page
         val options = VoicePlan.options(ready, settings.elevenOn)
         if (options.size > 1) {
-            Label("Speak and listen with")
+            Label("Speak with")
             CardGroup {
                 options.forEachIndexed { i, s ->
                     if (i > 0) RowDivider()
                     ListRow(
-                        s.name, when (s) { ElevenSpeech -> null; KokoroSpeech -> "Only speaks"; else -> if (s.id == ai) "Its own voice" else "Borrowed" },
+                        s.name, when (s) { ElevenSpeech -> null; KokoroSpeech -> "On this phone"; else -> if (s.id == ai) "Its own voice" else "Borrowed" },
                         onClick = { hub.tts.stop(); center.chooseService(ai, s) },
                         leading = {
                             if (s == KokoroSpeech) KokoroMark()

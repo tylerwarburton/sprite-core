@@ -227,7 +227,7 @@ class WatchHub(private val context: Context) {
     private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
         if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo != true) {
             val why = if (note.startsWith("Phone didn't answer")) "Phone didn't answer. Open OpenComs on your phone and try again."
-            else "Can't reach your phone. Is Bluetooth on?"
+            else PhoneListener.PHONE_AWAY
             setState(agentId) { it.copy(status = why, thinking = false, mood = "sad", last = null) }
             buzz()
             return

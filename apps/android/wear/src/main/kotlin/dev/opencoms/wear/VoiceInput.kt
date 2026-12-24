@@ -26,6 +26,8 @@ class VoiceInput(
     private val onLevel: (Float) -> Unit,
     /** the contact being talked to, so the phone can use that AI's own speech service */
     private val agent: () -> String = { "" },
+    /** Why nothing was heard, when that's known. Comes just before [onFinal]. */
+    private val onProblem: (String) -> Unit = {},
 ) {
     private val phone = PhoneVoice.get(context)
     private var viaPhone: PhoneListener? = null
@@ -62,7 +64,7 @@ class VoiceInput(
         pressedAt = SystemClock.elapsedRealtime()
         if (phone.flags.stt) {
             Log.i(TAG, "talking: the phone listens")
-            viaPhone = PhoneListener(context, agent(), onPartial, ::finish, onLevel, ::micOpen).also { it.start() }
+            viaPhone = PhoneListener(context, agent(), onPartial, ::finish, onLevel, ::micOpen, onProblem).also { it.start() }
             return
         }
         Log.i(TAG, "talking: the watch's own recognizer listens")

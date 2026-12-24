@@ -120,6 +120,8 @@ class WatchActivity : ComponentActivity() {
     )
 
     private lateinit var voice: VoiceInput
+    /** Why the last press gave no words, until it has been shown. */
+    private var notHeard: String? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -139,10 +141,13 @@ class WatchActivity : ComponentActivity() {
                 tooLong?.cancel()
                 level.value = 0f
                 heard.value = null
-                hub.sendText(currentAgent, text.orEmpty())
+                val why = notHeard
+                notHeard = null
+                if (text.isNullOrBlank() && why != null) hub.hint(currentAgent, why) else hub.sendText(currentAgent, text.orEmpty())
             },
             onLevel = { level.value = it },
             agent = { currentAgent },
+            onProblem = { notHeard = it },
         )
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -269,6 +274,7 @@ class WatchActivity : ComponentActivity() {
         }
         if (!voice.available) return
         heard.value = null
+        notHeard = null
         listening.value = true
         voice.start()
     }

@@ -39,6 +39,8 @@ class PhoneListener(
     private val onFinal: (String?) -> Unit,
     private val onLevel: (Float) -> Unit,
     private val onMicOpen: () -> Unit,
+    /** Why there are no words, for the person to read. Comes just before onFinal. */
+    private val onProblem: (String) -> Unit = {},
 ) {
     private val phone = PhoneVoice.get(context)
     private val channels = Wearable.getChannelClient(context)
@@ -50,6 +52,9 @@ class PhoneListener(
     private var over = false
     private val released = CompletableDeferred<Unit>()
     private var last: String? = null
+    @Volatile private var problem: String? = null
+    /** Not one sample was above zero: Android gives silence when something blocks the microphone. */
+    @Volatile private var silent = true
 
     fun start() {
         recording = true
@@ -57,8 +62,15 @@ class PhoneListener(
         scope.launch {
             try {
                 talkToPhone()
+            } catch (e: PhoneAway) {
+                Log.w(TAG, "phone speech to text failed: ${e.message}")
+                problem = PHONE_AWAY
+                // Nobody is there to hear it, so say so now and not after a long message.
+                finish(null)
+                return@launch
             } catch (e: Exception) {
                 Log.w(TAG, "phone speech to text failed: ${e.message}")
+                if (problem == null) problem = "Lost the phone while you talked. Try again."
             }
             // If the phone gives up early, the message still only ends when the button is released.
             released.await()
@@ -88,7 +100,10 @@ class PhoneListener(
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min, VoiceWire.MIC_RATE),
         )
         try {
-            if (mic.state != AudioRecord.STATE_INITIALIZED) return
+            if (mic.state != AudioRecord.STATE_INITIALIZED) {
+                problem = MIC_BUSY
+                return
+            }
             mic.startRecording()
             main.post { if (!over) onMicOpen() }
             val buf = ShortArray(VoiceWire.MIC_RATE / 10)
@@ -103,11 +118,16 @@ class PhoneListener(
                     bytes[2 * i] = s.toByte()
                     bytes[2 * i + 1] = (s shr 8).toByte()
                 }
+                if (sum > 0) silent = false
                 sound.trySend(bytes)
                 val db = 20 * log10(sqrt(sum / n) / 32768 + 1e-6)
                 val level = ((db + 55) / 40).toFloat().coerceIn(0f, 1f)
                 main.post { if (!over) onLevel(level) }
             }
+            if (silent && problem == null) problem = "The microphone is blocked. Check the watch's privacy settings."
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "microphone failed: ${e.message}")
+            problem = MIC_BUSY
         } finally {
             mic.release()
             sound.close()
@@ -135,6 +155,7 @@ class PhoneListener(
             Log.i(TAG, "sent ${sent / 32} ms of speech in ${SystemClock.elapsedRealtime() - began} ms")
             // The clock starts when the phone has everything, however slow Bluetooth was.
             delay(10_000)
+            if (problem == null) problem = "Your phone took too long. Try again."
             finish(last)
         }
         input.bufferedReader().use { r ->
@@ -145,7 +166,10 @@ class PhoneListener(
                     main.post { if (!over) onPartial(t) }
                 }
                 e.final?.let { last = it.ifBlank { last } }
-                if (e.error != null) Log.w(TAG, "phone: ${e.error}")
+                e.error?.let {
+                    Log.w(TAG, "phone: $it")
+                    if (problem == null) problem = "Speech to text failed. $it"
+                }
                 if (e.final != null || e.error != null) break
             }
         }
@@ -158,6 +182,7 @@ class PhoneListener(
         over = true
         release()
         Log.i(TAG, "heard ${text?.length ?: 0} characters")
+        if (text.isNullOrBlank()) problem?.let(onProblem)
         onFinal(text)
     }
 
@@ -171,5 +196,7 @@ class PhoneListener(
     companion object {
         private const val TAG = "OpenComsVoice"
         private const val TAIL_MS = 300L
+        internal const val PHONE_AWAY = "Can't reach your phone. Is Bluetooth on?"
+        private const val MIC_BUSY = "The microphone is busy. Try again."
     }
 }

@@ -280,12 +280,35 @@ class VoiceScreenTest {
         rule.onNodeWithText("Heart").assertExists()
     }
 
+    @Test fun speechToTextIsEasyToFind() {
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test", "grok" to "xai-test"), elevenOn = false, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        val center = VoiceCenter.get(app)
+        open(); shot("38-voice-speech-to-text")
+        rule.onNodeWithText("With Grok").assertExists()
+        tap("Speech to text")
+        rule.waitUntil(5_000) { center.checks.value["grok"]?.works == true }
+        tap("ElevenLabs")
+        assertEquals(ElevenSpeech, center.listenerFor("claude"))
+        assertEquals(GrokSpeech, center.serviceFor("claude"))
+        rule.waitUntil(5_000) { center.checks.value["elevenlabs"]?.works == true }
+        settle(); shot("39-speech-to-text-page")
+        rule.onNodeWithText("Needs an OpenAI key").assertExists()
+    }
+
+    @Test fun theChatOffersToTalk() {
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        home(); shot("40-home-microphone")
+        rule.onNodeWithContentDescription("Talk to Claude").performClick(); settle()
+        val opened = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertEquals(TalkActivity::class.java.name, opened.component?.className)
+    }
+
     @Test fun kokoroSpeaksWhileElevenLabsListens() {
         voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), kokoro = true))
         val center = VoiceCenter.get(app)
         center.tryService = { _, _ -> VoiceCheck(VoiceCheck.Works, VoiceCheck.Unused) }
         assertEquals(ElevenSpeech, center.serviceFor("claude"))
-        open(); tap("Claude"); tap("Only speaks")
+        open(); tap("Claude"); tap("On this phone")
         assertEquals(KokoroSpeech, center.serviceFor("claude"))
         assertEquals(ElevenSpeech, center.listenerFor("claude"))
         assertEquals(ElevenSpeech, center.serviceFor("chatgpt"))
