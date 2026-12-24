@@ -32,6 +32,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "login") return out({ type: "result", is_error: true, result: "Not logged in" });
   if (said === "hang") return;
+  if (said === "started as") return out({ type: "result", result: process.argv[process.argv.indexOf("--permission-mode") + 1] });
   const want = (tool_name, input) => process.stdout.write(JSON.stringify({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name, input } }) + "\\n");
   if (said === "unchecked") {
     out({ type: "system", subtype: "permission_denied", decision_reason_code: "auto_mode_no_check_in_session" });
@@ -357,11 +358,11 @@ describe("how much claude may do by itself", () => {
   });
 
   it("has the claude that waits ready in the new mode", async () => {
-    const { a, starts, choose, started } = withMode("ask");
+    const { a, starts, choose } = withMode("ask");
     a.warm("SYS");
     choose("full");
-    await a.send(turn("hi"), none);
-    expect(started(starts().length - 1)).toBe("bypassPermissions");
+    // Both start at the same time, so the one that answers says which it is.
+    expect(await a.send(turn("started as"), none)).toBe("bypassPermissions");
     expect(starts().length).toBeLessThanOrEqual(2);
   });
 
