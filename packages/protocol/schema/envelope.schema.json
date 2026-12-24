@@ -60,6 +60,7 @@
         "ping",
         "pong",
         "mood",
+        "urgent.stop",
         "setup.get",
         "setup.do",
         "setup.state",
@@ -742,6 +743,11 @@
         },
         "replyTo": {
           "type": "string"
+        },
+        "urgent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
         }
       }
     },
