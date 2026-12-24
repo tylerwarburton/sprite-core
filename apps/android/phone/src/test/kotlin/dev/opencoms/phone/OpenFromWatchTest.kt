@@ -57,6 +57,16 @@ class OpenFromWatchTest {
         assertEquals(r.link, shadowOf(n.contentIntent).savedIntent.dataString)
     }
 
+    @Test fun `a web page waits in the notification too`() {
+        shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        lock(true)
+        open.onRequest(OpenRequest("1", url = "file:///sdcard/a"))
+        assertEquals(0, shade.size())
+        open.onRequest(OpenRequest("1", url = "https://example.com/a"))
+        val tap = shadowOf(shade.getNotification(OpenFromWatch.NOTIFICATION, 0).contentIntent).savedIntent
+        assertEquals("https://example.com/a", tap.dataString); assertNull("the browser's", tap.component)
+    }
+
     @Test fun `offers the agent's own app only where there is one`() {
         installClaude()
         assertEquals("Claude", open.onRequest(OpenRequest("1", chat = "pc:claude")).app)

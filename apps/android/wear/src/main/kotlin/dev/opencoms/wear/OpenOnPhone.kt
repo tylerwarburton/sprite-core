@@ -88,6 +88,15 @@ class PhoneOpener(
     fun chat(contactId: String, app: Boolean = false) = open(OpenRequest(UUID.randomUUID().toString(), chat = contactId, app = app))
     fun ask(id: String) = open(OpenRequest(UUID.randomUUID().toString(), ask = id))
 
+    /** A web page, in the phone's browser. */
+    fun link(url: String) {
+        val r = OpenRequest(UUID.randomUUID().toString(), url = url)
+        if (OpenWire.isWeb(url)) open(r) else {
+            job?.cancel()
+            _state.value = OnPhone(r, OnPhone.Phase.FAILED)
+        }
+    }
+
     @Synchronized
     private fun open(r: OpenRequest) {
         job?.cancel()

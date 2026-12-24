@@ -41,6 +41,13 @@ class PhoneOpenerTest {
         assertEquals(OnPhone.Phase.LOCKED, phase); assertEquals("opencoms://open?ask=7", started.single().first)
     }
 
+    @Test fun opensWebPagesAndNothingElse() {
+        opener.link("https://example.com/a"); answer()
+        assertEquals("https://example.com/a" to "z-flip", started.single())
+        opener.link("intent://x#Intent;end")
+        assertEquals(OnPhone.Phase.FAILED, phase); assertEquals(1, sent.size)
+    }
+
     @Test fun saysWhenThereIsNoPhone() {
         phone = null
         opener.chat("pc:claude")

@@ -15,12 +15,17 @@ import java.net.URLEncoder
 object OpenWire {
     const val PATH = "/opencoms/open"
     const val ANSWER_PATH = "/opencoms/open/answer"
+
+    /** Agents write these addresses, so nothing but a web page may open. */
+    fun isWeb(url: String): Boolean = runCatching { java.net.URI(url) }.getOrNull()
+        ?.let { (it.scheme.equals("https", true) || it.scheme.equals("http", true)) && !it.host.isNullOrBlank() } == true
 }
 
-/** Exactly one of [chat] (a contact id) and [ask] (a request that needs an OK) is set. [app] = go on to that agent's own app. */
+/** Exactly one of [chat] (a contact id), [ask] (a request that needs an OK) and [url] (a web page) is set. [app] = go on to that agent's own app. */
 @Serializable
-data class OpenRequest(val id: String, val chat: String? = null, val ask: String? = null, val app: Boolean = false) {
-    val link: String get() = LINK + when {
+data class OpenRequest(val id: String, val chat: String? = null, val ask: String? = null, val app: Boolean = false, val url: String? = null) {
+    /** What Wear OS opens on the phone: a web page goes straight to the browser, the rest to OpenComs. */
+    val link: String get() = url ?: LINK + when {
         ask != null -> "?ask=" + URLEncoder.encode(ask, "UTF-8")
         else -> "?chat=" + URLEncoder.encode(chat.orEmpty(), "UTF-8") + if (app) "&app=1" else ""
     }

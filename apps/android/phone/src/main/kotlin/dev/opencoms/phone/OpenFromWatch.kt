@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import dev.opencoms.protocol.OpenAnswer
 import dev.opencoms.protocol.OpenRequest
+import dev.opencoms.protocol.OpenWire
 
 /** The agents' own Android apps. Each opens where the person left it: none can show a chat that was held here. */
 internal object AgentApps {
@@ -35,7 +36,8 @@ internal class OpenFromWatch(private val context: Context, private val notifier:
     fun onRequest(r: OpenRequest): OpenAnswer {
         val contact = contacts().firstOrNull { it.id == r.chat }
         val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        if (locked) notifier.notify(NOTIFICATION, contact?.name ?: "OpenComs", "Tap to open", intent(context, r))
+        val url = r.url
+        if (locked && (url == null || OpenWire.isWeb(url))) notifier.notify(NOTIFICATION, contact?.name ?: url?.let { Uri.parse(it).host } ?: "OpenComs", "Tap to open", intent(context, r))
         return OpenAnswer(r.id, locked, if (r.app) null else AgentApps.name(context, contact?.kind))
     }
 
@@ -43,6 +45,6 @@ internal class OpenFromWatch(private val context: Context, private val notifier:
         const val NOTIFICATION = "open:watch"
 
         fun intent(context: Context, r: OpenRequest): Intent =
-            Intent(Intent.ACTION_VIEW, Uri.parse(r.link), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(Intent.ACTION_VIEW, Uri.parse(r.link)).apply { if (r.url == null) setClass(context, MainActivity::class.java) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
