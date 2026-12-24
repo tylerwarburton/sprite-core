@@ -102,6 +102,12 @@ Other places that show approvals, such as Telegram, keep working. The first answ
 
 Claude Code asks on the phone each time before it does something it needs permission for, and waits up to an hour; no answer means no. Reading files in its workspace and harmless commands such as `ls` need no permission. Rules saved in Claude Code's own settings on this computer (`permissions.allow`) still apply.
 
+On Claude's page the phone can choose another mode, for everything asked from phone and watch. The choice is `modes` in `~/.opencoms/config.json`, and pairing another phone goes back to Ask.
+
+- **Ask**: as above.
+- **Auto**: Claude Code's own [auto mode](https://code.claude.com/docs/en/permission-modes). Anthropic's safety check looks at each risky step. A step it stops isn't asked about right away: Claude says so in its reply, and after three stops in a row the phone is asked. If the check isn't available, the bridge goes back to Ask.
+- **Full auto**: Claude Code's `bypassPermissions`. Nothing is checked, so text in an email or on a web page can make Claude do things. Claude Code still asks before it deletes a home folder or a whole disk, and it doesn't offer this mode to root.
+
 OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
 
 `agents.list.result` tells the phone each agent's `vendor` and `auth`

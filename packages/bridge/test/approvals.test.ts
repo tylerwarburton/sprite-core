@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeAction } from "../src/adapters/claude-actions.js";
-import { ApprovalDesk, type ApprovalsState } from "../src/index.js";
+import { ApprovalDesk, parseApprovalsDo, type Adapter, type AgentMode, type ApprovalsState } from "../src/index.js";
 
 const claude = { id: "claude-code", name: "Claude" };
 const run = { title: "Run a command", summary: "Make a file", text: "touch b.txt" };
@@ -85,6 +85,62 @@ describe("what waits for the person's OK", () => {
     expect(s.items.length).toBeGreaterThan(0);
     expect(Buffer.byteLength(JSON.stringify(s))).toBeLessThan(155_000);
     d.stop();
+  });
+});
+
+describe("an agent's mode", () => {
+  const make = (o: { allowed?: boolean; saved?: Record<string, AgentMode>; offers?: AgentMode[] } = {}) => {
+    const saved = o.saved ?? {};
+    const who = { allowed: o.allowed ?? true };
+    let changes = 0;
+    const a = { id: "claude-code", name: "Claude Code", offers: () => o.offers ?? ["ask", "auto", "full"], modeChanged: () => void changes++ } as unknown as Adapter;
+    const plain = { id: "chatgpt", name: "ChatGPT" } as unknown as Adapter;
+    const d = new ApprovalDesk({ allowed: () => who.allowed, modes: { get: (id) => saved[id], set: (id, m) => void (saved[id] = m) } });
+    d.agents = () => [a, plain];
+    const choose = (mode: string, extra: object = {}) => d.do({ session: d.session, action: "mode", agent: "claude-code", mode, ...extra });
+    return { d, a, saved, who, choose, changes: () => changes };
+  };
+
+  it("is Ask until the person picks another one", async () => {
+    const { d, a, saved, choose, changes } = make();
+    expect(d.state().modes).toEqual([{ agent: "claude-code", mode: "ask", offers: ["ask", "auto", "full"] }]);
+    expect((await choose("full")).modes![0]!.mode).toBe("full");
+    expect([d.mode(a), saved["claude-code"], changes()]).toEqual(["full", "full", 1]);
+  });
+
+  it("ignores what this agent, session or computer doesn't have", async () => {
+    const { saved, choose } = make({ offers: ["ask", "auto"] });
+    await choose("full");
+    await choose("root");
+    await choose("auto", { session: "old" });
+    await choose("auto", { agent: "chatgpt" });
+    await choose("auto", { id: "x" });
+    expect(saved).toEqual({});
+  });
+
+  it("asks, whatever was saved, once the phone isn't proven", async () => {
+    const { d, a, who, saved, choose } = make({ saved: { "claude-code": "full" } });
+    expect(d.mode(a)).toBe("full");
+    who.allowed = false;
+    expect(d.mode(a)).toBe("ask");
+    expect(d.state().modes).toBeUndefined();
+    await choose("auto");
+    expect(saved["claude-code"]).toBe("full");
+  });
+
+  it("shows Ask again when a mode doesn't work", async () => {
+    const { d, a, saved } = make({ saved: { "claude-code": "auto" } });
+    const sent: ApprovalsState[] = [];
+    d.onChange = (s) => sent.push(s);
+    d.refused(a, "auto");
+    expect(saved["claude-code"]).toBe("ask");
+    expect(sent.at(-1)!.modes![0]!.mode).toBe("ask");
+  });
+
+  it("is the only thing its request may name", () => {
+    expect(parseApprovalsDo({ session: "s", action: "allow", id: "1", seen: "h", mode: "full", agent: "claude-code" })).toBeNull();
+    expect(parseApprovalsDo({ session: "s", action: "mode", agent: "claude-code" })).toBeNull();
+    expect(parseApprovalsDo({ session: "s", action: "constructor" })).toBeNull();
   });
 });
 

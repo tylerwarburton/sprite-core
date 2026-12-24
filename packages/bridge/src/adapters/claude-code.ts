@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
-import type { ActionAnswer, ActionRequest, Adapter, AgentTurn } from "./types.js";
+import type { ActionAnswer, ActionRequest, Adapter, AgentMode, AgentTurn } from "./types.js";
 import { describeAction } from "./claude-actions.js";
 import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
@@ -38,6 +38,9 @@ const NO: Record<Exclude<ActionAnswer, "allowed">, string> = {
   nobody: "Nobody can allow this right now. Tell the person to scan the pairing code on this computer again with the OpenComs phone app.",
 };
 
+/** Claude Code's names for the modes. Its auto mode has Anthropic's safety check look at each risky step. */
+const CLAUDE_MODE: Record<AgentMode, string> = { ask: "default", auto: "auto", full: "bypassPermissions" };
+
 class SessionLost extends Error {}
 
 /** Pictures go in the message itself. Claude opens every other file where it is, so it gets the path. */
@@ -62,6 +65,11 @@ class LiveSession {
   onLimit: (info: unknown) => void = () => {};
   /** asks the person before claude acts; without it claude itself refuses whatever needs an OK */
   askFirst?: (r: ActionRequest, signal: AbortSignal) => Promise<ActionAnswer>;
+  /** claude can't work in this mode here */
+  onRefused: (mode: AgentMode) => void = () => {};
+  /** the mode it was last told to work in; it starts in "full" or "ask" */
+  private mode: AgentMode;
+  private asked = new Map<string, AgentMode>();
   /** questions the person hasn't answered yet */
   private asking = new Map<string, AbortController>();
   dead = false;
@@ -77,7 +85,8 @@ class LiveSession {
   private stderr = "";
   private turn: { uuid: string; turn: AgentTurn; onStatus: OnStatus; resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
 
-  constructor(bin: string, args: string[], cwd: string | undefined, public system: string) {
+  constructor(bin: string, args: string[], cwd: string | undefined, public system: string, readonly full = false) {
+    this.mode = full ? "full" : "ask";
     this.child = start(bin, args, { cwd });
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
       this.onLife();
@@ -173,6 +182,27 @@ class LiveSession {
     this.respond({ subtype: "success", request_id: id, response: answer });
   }
 
+  /**
+   * Work in this mode from now on, even in the middle of a task. Only a claude
+   * that was started for "full" can go there, so until its next message another
+   * one lets its own safety check decide.
+   */
+  use(mode: AgentMode) {
+    const m = mode === "full" && !this.full ? "auto" : mode;
+    if (m === this.mode || this.dead || !this.child.stdin.writable) return;
+    this.mode = m;
+    const id = randomUUID();
+    this.asked.set(id, m);
+    this.child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype: "set_permission_mode", mode: CLAUDE_MODE[m] } }) + "\n");
+  }
+
+  private refuse(m: AgentMode) {
+    if (this.mode !== m) return;
+    // claude never left the mode it was in, or can't do anything in this one.
+    if (m !== "ask") this.use("ask");
+    this.onRefused(m);
+  }
+
   private respond(response: object) {
     if (!this.child.stdin.writable) return;
     this.child.stdin.write(JSON.stringify({ type: "control_response", response }) + "\n");
@@ -190,6 +220,13 @@ class LiveSession {
       if (ev.request?.subtype === "can_use_tool") return void this.permission(ev.request_id, ev.request);
       return this.respond({ subtype: "error", request_id: ev.request_id, error: "not supported" });
     }
+    if (ev.type === "control_response") {
+      const m = this.asked.get(ev.response?.request_id);
+      this.asked.delete(ev.response?.request_id);
+      if (m && ev.response.subtype === "error") this.refuse(m);
+      return;
+    }
+    if (ev.type === "system" && ev.subtype === "permission_denied" && ev.decision_reason_code === "auto_mode_no_check_in_session") return this.refuse("auto");
     if (ev.type === "control_cancel_request") return this.asking.get(ev.request_id)?.abort();
     if (ev.type === "rate_limit_event") return this.onLimit(ev.rate_limit_info);
     if (ev.parent_tool_use_id) return; // a subagent's own chatter
@@ -235,6 +272,8 @@ export class ClaudeCodeAdapter implements Adapter {
   auth = "subscription" as const;
   onMessage?: (m: { thread: string; text: string }) => void;
   askFirst?: Adapter["askFirst"];
+  mode?: Adapter["mode"];
+  onModeRefused?: Adapter["onModeRefused"];
   readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
   /** the instructions each conversation has been given */
@@ -249,6 +288,20 @@ export class ClaudeCodeAdapter implements Adapter {
     return { cwd: this.o.cwd ?? process.cwd() };
   }
   constructor(private o: ClaudeOptions = {}) {}
+
+  /** Claude Code refuses to run as root without checks. */
+  offers(): AgentMode[] {
+    return process.getuid?.() === 0 ? ["ask", "auto"] : ["ask", "auto", "full"];
+  }
+
+  modeChanged() {
+    const mode = this.mode?.() ?? "ask";
+    for (const s of this.live.values()) s.use(mode);
+    if (!this.spare) return;
+    if (this.spare.full === (mode === "full")) return this.spare.use(mode);
+    this.spare.close();
+    this.spare = this.launch(this.spare.system);
+  }
 
   available() {
     return onPath(this.o.bin ?? "claude");
@@ -301,11 +354,19 @@ export class ClaudeCodeAdapter implements Adapter {
   private session(turn: AgentTurn): LiveSession {
     const { thread } = turn;
     const old = this.live.get(thread);
-    if (old && !old.dead && old.system === turn.system) return old;
+    const mode = this.mode?.() ?? "ask";
+    const fits = (s: LiveSession) => !s.dead && s.system === turn.system && s.full === (mode === "full");
+    if (old && fits(old)) {
+      old.use(mode);
+      return old;
+    }
     old?.close();
     const sid = this.sessions.get(thread);
     let s = this.spare;
-    if (!sid && s && !s.dead && s.system === turn.system) this.spare = undefined;
+    if (!sid && s && fits(s)) {
+      this.spare = undefined;
+      s.use(mode);
+    }
     else s = this.launch(turn.system, sid);
     // claude keeps the instructions a conversation began with, whatever a later start says.
     if (sid && this.told.get(thread) !== turn.system) s.note = `[OpenComs: these instructions replace the earlier ones]\n${turn.system}\n[End of instructions]\n\n`;
@@ -324,9 +385,14 @@ export class ClaudeCodeAdapter implements Adapter {
     ];
     if (this.o.filesDir) args.push("--add-dir", this.o.filesDir);
     // The person is asked each time, whatever mode this computer normally uses. Rules they saved in Claude Code still count.
-    if (this.askFirst) args.push("--permission-mode", "default", "--permission-prompt-tool", "stdio");
+    // "auto" is set after the start, so a claude that doesn't know it still starts, and asks.
+    const mode = this.mode?.() ?? "ask";
+    const full = mode === "full";
+    if (this.askFirst) args.push("--permission-mode", CLAUDE_MODE[full ? "full" : "ask"], "--permission-prompt-tool", "stdio");
     if (sid) args.push("--resume", sid);
-    const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system);
+    const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system, full);
+    s.use(mode);
+    s.onRefused = (m) => this.onModeRefused?.(m);
     s.askFirst = this.askFirst;
     s.onLimit = (info) => this.limits.add(info);
     return s;
