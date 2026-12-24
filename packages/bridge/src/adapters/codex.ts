@@ -29,12 +29,14 @@ const DIRECT = [
 const WORK = "<<<work>>>";
 const ASK_WORK = [
   "Each message starts with little time to think.",
-  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with only ${WORK}.`,
-  "That reply is the one exception to the rules above about how to reply.",
+  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with ${WORK} and then one short sentence that says what you are going to do.`,
+  "That reply is the one exception to the rules above about how to reply. The person hears the sentence while they wait.",
   "You are then told to go ahead, with full time to think.",
   `A quick look at something needs no ${WORK}.`,
 ].join(" ");
 const GO = `Go ahead and do the whole job now. Don't reply ${WORK} again.`;
+
+const LATER = "The person can't answer in the middle of this. Go on with the most sensible choice and say which one you made, or if you can't go on without the answer, ask in your final reply.";
 
 /** What the phone shows while Codex is busy with something. */
 const DOING: Record<string, string> = {
@@ -219,6 +221,10 @@ export class CodexAdapter implements Adapter {
       if (this.o.effort) return await this.ask(s, thread, turn, onStatus, turn.text, this.effort);
       const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
       if (!quick.includes(WORK)) return quick;
+      // Said at once, since the work can take minutes.
+      const plan = quick.replaceAll(WORK, "").trim();
+      if (plan) turn.onText?.(plan);
+      onStatus({ state: "working", note: "working on it" });
       const own = await this.ownEffort(s).catch(() => undefined);
       return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium")).replaceAll(WORK, "").trim();
     }
@@ -355,6 +361,10 @@ export class CodexAdapter implements Adapter {
 
   /** Codex wants to do something it may not do by itself. */
   private async onRequest({ id, method, params: p }: { id: number | string; method: string; params: any }): Promise<object | undefined> {
+    // A question in the middle of the work would hold up the reply, so it goes in the reply.
+    if (method === "item/tool/requestUserInput") {
+      return { answers: Object.fromEntries((p?.questions ?? []).map((q: { id: string }) => [q.id, { answers: [LATER] }])) };
+    }
     const r = this.running.get(p?.threadId);
     const it = r && describeCodex(method, p, r.changes.get(p.itemId));
     if (!r || !it || !this.askFirst || r.stopped) return;

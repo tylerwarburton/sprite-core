@@ -130,6 +130,21 @@ class RelayLinkTest {
         assertEquals(sockets[1], received.last { (_, text) -> env.id in text }.first)
     }
 
+    @Test fun aMessageOnADeadConnectionGoesOutAgainByItself() = runBlocking {
+        answerPings = false
+        val link = link()
+        link.awaitOnline()
+        until { sockets.size == 1 }
+        val env = Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.PHONE, pair = "p_1")
+        assertTrue(link.send(env))
+        until { received.any { (_, text) -> env.id in text } }
+        answerPings = true
+        until { sockets.size == 2 }
+        until { received.count { (_, text) -> env.id in text } == 2 }
+        delay(RelayLink.CONFIRM_MS + 500)
+        assertEquals(2, sockets.size)
+    }
+
     @Test fun aConfirmedMessageIsNotSentAgain() = runBlocking {
         val link = link()
         link.awaitOnline()

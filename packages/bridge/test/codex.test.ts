@@ -46,7 +46,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "hang") return;
   if (said === "login") return ev("error", { error: { message: "401 Unauthorized" }, willRetry: false }), end("failed", { message: "401 Unauthorized" });
-  if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>>"]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>>", phase: "final_answer" } }); return end(); }
+  if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>> I'll", " build it."]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>> I'll build it.", phase: "final_answer" } }); return end(); }
   if (said === "feel") return say("<<<happy>>>Hi.", "final_answer"), end();
   if (said === "change") {
     asked = { threadId, turnId };
@@ -54,6 +54,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     return out({ id: 901, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId: "f1", reason: null } });
   }
   if (said === "run it") { asked = { threadId, turnId }; return out({ id: 902, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId, turnId, itemId: "c1", command: "rm -r old", cwd: "/w", reason: "Clean up?" } }); }
+  if (said === "which one") { asked = { threadId, turnId }; return out({ id: 904, method: "item/tool/requestUserInput", params: { threadId, turnId, itemId: "i1", questions: [{ id: "q1", header: "Color", question: "Which?" }] } }); }
   if (said === "never mind") { out({ id: 903, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "c2", command: "ls" } }); return setTimeout(() => { ev("serverRequest/resolved", { requestId: 903 }); say("Went on.", "final_answer"); end(); }, 50); }
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
   if (said === "work") {
@@ -135,10 +136,11 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
   it("does real work with the person's own thinking setting, and quick questions with little", async () => {
     const { a, dir, calls } = setup();
     writeFileSync(join(dir, "xhigh"), "");
-    let heard = "";
-    const onText = (d: string) => (heard += d);
-    expect(await a.send(turn({ text: "build it", onText }), quiet)).toBe("Answer u2.");
-    expect(heard).toBe("Answer u2.");
+    const seen: string[] = [];
+    const onText = (d: string) => seen.push(d);
+    expect(await a.send(turn({ text: "build it", onText }), (s) => seen.push(`[${s.note ?? s.state}]`))).toBe("Answer u2.");
+    // It says what it is going to do before it starts.
+    expect(seen).toEqual(["[thinking]", "I'll build it.", "[working on it]", "Answer ", "u2."]);
     await a.send(turn({ text: "next" }), quiet);
     expect(calls("turn/start").map((p) => [p.input[0].text, p.effort])).toEqual([["build it", "low"], [expect.stringMatching(/^Go ahead/), "xhigh"], ["next", "low"]]);
     expect(calls("thread/start")[0].developerInstructions).toContain("<<<work>>>");
@@ -290,6 +292,11 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     writeFileSync(join(dir, "no-server"), "");
     await a.send(turn(), quiet);
     expect(log().at(-1).args).toContain('sandbox_mode="read-only"');
+  });
+
+  it("isn't held up by a question in the middle of its work", async () => {
+    const { a } = setup();
+    expect(await a.send(turn({ text: "which one" }), quiet)).toMatch(/^Told: \{"answers":\{"q1":\{"answers":\["The person can't answer in the middle/);
   });
 
   it("passes on what it says later by itself", async () => {
