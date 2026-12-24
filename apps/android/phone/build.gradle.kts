@@ -22,7 +22,7 @@ android {
 
     defaultConfig {
         // Phone and watch MUST share applicationId and signing key for the Wear Data Layer.
-        applicationId = "dev.opencoms"
+        applicationId = "io.github.tylerwarburton.app"
         minSdk = 26
         targetSdk = 36
         // Google Play wants a different number for phone and watch, so the shared one is BuildConfig.BUILD.

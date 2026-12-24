@@ -59,7 +59,7 @@ then add the repository secrets `CLOUDFLARE_API_TOKEN` and
 
 To wake the phone when Android has put the app to sleep:
 
-1. Create a free Firebase project and add an Android app named `dev.opencoms`.
+1. Create a free Firebase project and add an Android app named `io.github.tylerwarburton.app`.
 2. Put four values from its `google-services.json` in
    `apps/android/firebase.properties` and build the app. They are part of every
    app that uses Firebase, so they aren't secret:

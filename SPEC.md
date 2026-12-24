@@ -48,7 +48,7 @@ A pager / walkie-talkie for your AI agents, on your watch.
 | protocol | `packages/protocol` | TypeScript + JSON Schema (`apps/android/protocol` is the Kotlin copy, kept in step by hand and tested with the same fixtures) | The envelope and message types below. Single source of truth. |
 | relay | `packages/relay` | TypeScript (Node, deployable to Fly/Cloudflare; self-hostable via Docker) | Mailbox per paired user, end-to-end encrypted envelopes, FCM push, remote MCP endpoint. Never sees plaintext or provider credentials. |
 | bridge | `packages/bridge` | TypeScript, published as `npx opencoms` | Runs next to your agents. Connects out to the relay (no open ports). Adapters per agent. Local MCP server. Pairing QR. |
-| android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the package name `dev.opencoms` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
+| android | `apps/android` | Kotlin, Gradle, one project with `phone` and `wear` modules sharing the app ID `io.github.tylerwarburton.app` | Phone: pairing, inbox, history, TTS, settings, FCM. Watch: character carousel, hold-to-talk, inbox, playback, notifications, tile/complication. |
 | characters | `characters/` | JSON + vendor logo files | Reply style and official logo per supported agent (§5). |
 
 ### Why this shape

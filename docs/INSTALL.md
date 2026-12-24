@@ -32,13 +32,13 @@ Manual steps:
    turns on Bluetooth: Galaxy Wearable switches to the one you put on (**Settings > Auto switch**).
 8. From then on the watch updates itself: open OpenComs on it, go to the last page and tap **Update**. It downloads over Wi-Fi
    (over Bluetooth it takes minutes) and closes when it's done. The first time, allow OpenComs to install apps. If your watch has
-   no switch for that (Samsung may open its general settings instead), run this once, with the watch connected as above: `adb shell appops set dev.opencoms REQUEST_INSTALL_PACKAGES allow`.
+   no switch for that (Samsung may open its general settings instead), run this once, with the watch connected as above: `adb shell appops set io.github.tylerwarburton.app REQUEST_INSTALL_PACKAGES allow`.
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
 - Watch: the side buttons can do things in OpenComs. Choose them in the phone app: tap the watch, then **Buttons**. Samsung keeps the
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
-  `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
+  `adb shell pm grant io.github.tylerwarburton.app android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
 - Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
