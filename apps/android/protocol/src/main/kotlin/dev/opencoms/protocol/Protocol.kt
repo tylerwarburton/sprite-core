@@ -57,6 +57,9 @@ object Types {
     const val SETUP_GET = "setup.get"
     const val SETUP_DO = "setup.do"
     const val SETUP_STATE = "setup.state"
+    const val MODELS_GET = "models.get"
+    const val MODELS_SET = "models.set"
+    const val MODELS_STATE = "models.state"
     const val VOICE_GET = "voice.get"
     const val VOICE_STATE = "voice.state"
     const val APPROVALS_GET = "approvals.get"
@@ -308,6 +311,32 @@ data class ApprovalsStateBody(
 ) {
     val open: List<Approval> get() = items.filter { it.isOpen }
 }
+
+/** One model an agent can use, as its own tool names it. */
+@Serializable
+data class AgentModel(
+    val id: String,
+    val name: String,
+    /** what it's good for, in the vendor's words */
+    val about: String? = null,
+    /** how long it can be told to think, least first; empty = it can't be told */
+    val efforts: List<String> = emptyList(),
+    /** used while no model is chosen */
+    val isDefault: Boolean? = null,
+    /** a good balance of speed and quality for short questions */
+    val recommended: Boolean? = null,
+)
+
+/** An agent whose model or thinking can be chosen. Null [model] or [effort]: the computer's own settings count. */
+@Serializable
+data class AgentModels(val agent: String, val model: String? = null, val effort: String? = null, val models: List<AgentModel> = emptyList())
+
+/** Both are replaced: null goes back to the computer's own settings. */
+@Serializable
+data class ModelsSetBody(val session: String, val agent: String, val model: String? = null, val effort: String? = null)
+
+@Serializable
+data class ModelsStateBody(val session: String, val agents: List<AgentModels> = emptyList())
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

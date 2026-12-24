@@ -69,6 +69,9 @@
         "approvals.get",
         "approvals.do",
         "approvals.state",
+        "models.get",
+        "models.set",
+        "models.state",
         "file.get",
         "file.part",
         "about",
@@ -441,6 +444,38 @@
               "properties": {
                 "body": {
                   "$ref": "#/$defs/ApprovalsState"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "models.set"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ModelsSet"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "models.state"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/ModelsState"
                 }
               }
             }
@@ -1638,6 +1673,119 @@
                     "auto",
                     "full"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ModelsSet": {
+      "type": "object",
+      "required": [
+        "session",
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
+      }
+    },
+    "ModelsState": {
+      "type": "object",
+      "required": [
+        "session",
+        "agents"
+      ],
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "agent",
+              "models"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "effort": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "models": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "about": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "efforts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      }
+                    },
+                    "isDefault": {
+                      "const": true
+                    },
+                    "recommended": {
+                      "const": true
+                    }
+                  }
                 }
               }
             }

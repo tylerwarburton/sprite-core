@@ -33,6 +33,9 @@ export const MESSAGE_TYPES = [
   "approvals.get",
   "approvals.do",
   "approvals.state",
+  "models.get",
+  "models.set",
+  "models.state",
   "file.get",
   "file.part",
   "about",
@@ -380,6 +383,47 @@ export interface ApprovalsStateBody {
   modes?: { agent: string; mode: AgentMode; offers: AgentMode[] }[];
 }
 
+/** One model an agent can use, as its own tool names it. */
+export interface AgentModel {
+  id: string;
+  name: string;
+  /** what it's good for, in the vendor's words */
+  about?: string;
+  /** how long it can be told to think, least first. Absent: it can't be told */
+  efforts?: string[];
+  /** used while no model is chosen: what the person's own settings on the computer say */
+  isDefault?: true;
+  /** a good balance of speed and quality for short questions */
+  recommended?: true;
+}
+
+/** An agent whose model or thinking can be chosen. Agents that can't be told are left out. */
+export interface AgentModels {
+  agent: string;
+  /** what is chosen. Absent: the computer's own settings count */
+  model?: string;
+  effort?: string;
+  models: AgentModel[];
+}
+
+/** Choose an agent's model and thinking. Both are replaced: a field left out goes back to the computer's own settings. */
+export interface ModelsSetBody {
+  /** `session` from the latest models.state; the bridge refuses any other */
+  session: string;
+  agent: string;
+  /** an `id` from that agent's `models` */
+  model?: string;
+  /** one of that model's `efforts` */
+  effort?: string;
+}
+
+/** Answer to models.get and models.set, and sent again whenever something changes. */
+export interface ModelsStateBody {
+  /** random, new each time the bridge starts */
+  session: string;
+  agents: AgentModels[];
+}
+
 /**
  * No longer used; stays for older versions.
  * Phone -> bridge: the ElevenLabs key lives on a computer or server, so ask it for
@@ -489,6 +533,9 @@ export interface BodyByType {
   "approvals.get": Record<string, never>;
   "approvals.do": ApprovalsDoBody;
   "approvals.state": ApprovalsStateBody;
+  "models.get": Record<string, never>;
+  "models.set": ModelsSetBody;
+  "models.state": ModelsStateBody;
   "file.get": FileGetBody;
   "file.part": FilePartBody;
   about: AboutBody;
