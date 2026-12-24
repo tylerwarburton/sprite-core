@@ -68,6 +68,12 @@ class ProtocolTest {
     }
 
     @Test
+    fun readsWhyAMessageIsUrgent() {
+        val env = Envelope.decode(File(fixtures, "valid/msg-agent-urgent.json").readText())
+        assertEquals("The server is down", env.bodyAs<MsgAgentBody>().urgent)
+    }
+
+    @Test
     fun makeOmitsNullsAndKeepsVersion() {
         val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = "hi"), from = Senders.WATCH, agent = "echo")
         val s = env.encode()

@@ -20,6 +20,10 @@ object Protocol {
     val SHOWS = listOf("markdown", "image", "video", "audio", "file")
     const val MAX_SUMMARY_CHARS = 120
 
+    /** The phone rings for an urgent message at most this often in 24 hours, and not again within the gap. */
+    const val URGENT_PER_DAY = 3
+    const val URGENT_GAP_MS = 10 * 60_000L
+
     /** Wear OS Data Layer message path between phone and watch. */
     const val WEAR_PATH = "/opencoms/v0/env"
 
@@ -45,6 +49,9 @@ object Types {
     const val THREAD_NEW = "thread.new"
     const val PING = "ping"
     const val PONG = "pong"
+
+    /** Phone and watch: the urgent call was answered or put off on the other one. */
+    const val URGENT_STOP = "urgent.stop"
     const val MOOD = "mood"
     const val PAIR_ACCEPT = "pair.accept"
     const val SETUP_GET = "setup.get"
@@ -184,6 +191,8 @@ data class MsgAgentBody(
     val attachments: List<Attachment>? = null,
     val summary: String,
     val replyTo: String? = null,
+    /** Why this can't wait: the phone may ring like a call and shows this line. */
+    val urgent: String? = null,
 ) {
     /** What is said out loud. [text] can hold more: formatting, tables, code. */
     val spoken: String get() = segments.joinToString(" ") { it.text }
