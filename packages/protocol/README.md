@@ -4,7 +4,7 @@ Protocol v0 (SPEC.md §3): envelope + message types, JSON Schema, helpers.
 
 - `src/types.ts`: TypeScript types (source of truth)
 - `schema/envelope.schema.json`: JSON Schema 2020-12, validates cleartext and `$enc` bodies
-- `fixtures/valid|invalid`: shared fixtures. The Kotlin mirror (`apps/android/protocol`) decodes the same files in its tests.
+- `fixtures/valid|invalid`: shared fixtures. The Kotlin mirror (`apps/android/protocol`) and the Swift one (`apps/apple/OpenComsKit`) decode the same files in their tests.
 - Helpers: `makeEnvelope`, `encodeEnvelope` (256 KB limit), `ulid`, `parseEmotionMarkers`, `stripEmotionMarkers`, `summarize`, `agentReply`.
 
 `setup.get`, `setup.do` and `setup.state` let the phone link AIs on the computer, from fixed lists only (SPEC.md §3). `pair.accept` proves the phone read the QR (§6).

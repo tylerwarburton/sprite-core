@@ -25,6 +25,7 @@ The relay only passes messages on, encrypted between your phone and your compute
 | Folder | What it is |
 |---|---|
 | `apps/android` | Phone app, watch app and the code they share (Kotlin) |
+| `apps/apple` | The start of the iPhone and Apple Watch apps (Swift); nothing to install yet |
 | `packages/bridge` | `npx opencoms`, connects your agents (TypeScript) |
 | `packages/relay` | The mailbox between phone and computer |
 | `packages/protocol` | The messages they all send each other |

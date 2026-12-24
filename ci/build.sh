@@ -5,6 +5,19 @@ set -uo pipefail
 export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
 status=0
 
+# Only Apple files changed: ci/apple.sh tests those. Nothing to build here, and no new version for everyone's Android phone.
+# When in doubt (the question fails, or too many files to list) it builds as always.
+if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
+  main=claude/project-thread-wgjjcl
+  from=$main
+  [ "$GITHUB_REF_NAME" = "$main" ] && from=$(jq -r '.before // ""' "$GITHUB_EVENT_PATH")
+  changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$from...$GITHUB_SHA" --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "too many" end' 2>/dev/null) || changed=""
+  if [ -n "$changed" ] && ! grep -qvE '^(apps/apple/.*|ci/apple\.sh|\.github/workflows/apple\.yml|.*\.md)$' <<<"$changed"; then
+    echo "::notice title=Nothing to build::Only Apple files changed"
+    exit 0
+  fi
+fi
+
 echo "::group::TypeScript packages"
 npx -y pnpm@9.15.0 install --frozen-lockfile && npx -y pnpm@9.15.0 -r test || { status=1; echo "::error title=TS tests failed::see log"; }
 echo "::endgroup::"

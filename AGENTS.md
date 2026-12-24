@@ -8,7 +8,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 
 | To change | Look in |
 |---|---|
-| Message types | `packages/protocol/src/types.ts`, `schema/envelope.schema.json`, `fixtures/`, and the Kotlin copy in `apps/android/protocol/.../Protocol.kt` |
+| Message types | `packages/protocol/src/types.ts`, `schema/envelope.schema.json`, `fixtures/`, the Kotlin copy in `apps/android/protocol/.../Protocol.kt` and the Swift copy in `apps/apple/OpenComsKit` |
 | How the bridge talks to an agent | `packages/bridge/src/adapters/` (list in `index.ts`, interface in `types.ts`) |
 | Linking accounts, setup from the phone | `packages/bridge/src/accounts/`, `setup.ts` |
 | Allow or deny requests | `packages/bridge/src/approvals.ts`, `openclaw-approvals.ts`; phone `Approvals.kt`; watch `ApprovalPage.kt` |
@@ -16,6 +16,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
 | Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `Voice*.kt` and `Speech*.kt` the voices |
 | Watch app | `apps/android/wear/src/main/kotlin/dev/opencoms/wear/`: `WatchActivity.kt`, `WatchApp.kt`, `TalkPage.kt`, `ReplyView.kt`, `Viewer.kt` |
+| iPhone and Apple Watch (just started, no app yet) | `apps/apple/` |
 | Drawn the same on phone and watch (`AiBadge`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |
 | CI and releases | `ci/build.sh`, `docs/RELEASING.md` |
@@ -53,11 +54,11 @@ pnpm --filter opencoms typecheck            # also @opencoms/relay, @opencoms/pr
 (cd apps/android && ./gradlew :protocol:test :phone:testDebugUnitTest :wear:testDebugUnitTest)
 ```
 
-No Android SDK? Say so in the pull request and let CI build the apps. To try a whole conversation without a device, use the two commands in CONTRIBUTING.md.
+No Mac? `apps/apple/README.md` has a Docker command for the Swift tests. No Android SDK? Say so in the pull request and let CI build the apps. To try a whole conversation without a device, use the two commands in CONTRIBUTING.md.
 
 ## Rules
 
-- Protocol changes land first, alone, in their own pull request: SPEC.md, TypeScript, schema, fixtures and Kotlin together. Old versions must keep working, so only add types and optional fields.
+- Protocol changes land first, alone, in their own pull request: SPEC.md, TypeScript, schema, fixtures, Kotlin and Swift together. Old versions must keep working, so only add types and optional fields.
 - Every change ships with tests. Never skip or disable a test to get green.
 - No secrets in the repo, in logs or in test data. Keys live on the person's computer or in the phone's keystore. The relay never sees message text or keys, except the few cases listed in `packages/relay/README.md`.
 - The bridge never runs a command that arrived in a message (SPEC.md §3, `setup.*`).
