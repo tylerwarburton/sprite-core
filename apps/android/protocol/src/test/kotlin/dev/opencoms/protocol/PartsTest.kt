@@ -59,6 +59,14 @@ class PartsTest {
         assertEquals(1, t.onPart(p(1, "It's at 3.", "m2"))!!.before)
         assertEquals("Shall I move it?", t.onFinal("m2", "It's at 3. Shall I move it?"))
 
+        // however much was said along the way, the answer gets its own three sentences
+        for ((i, s) in listOf("I'll write a script.", "I'll use the test runner. It's built in. That's enough.").withIndex()) {
+            t.onPart(p(i, s, "m4"))
+            t.onPause("m4")
+        }
+        assertEquals(listOf("Done.", "It's called primes. The test passed."), listOf(p(2, "Done.", "m4"), p(3, "It's called primes. The test passed.", "m4")).flatMap { t.onPart(it)!!.speak }.map { it.text })
+        assertEquals("", t.onFinal("m4", "Done. It's called primes. The test passed."))
+
         // the pause can overtake the last words before it
         t.onPause("m3")
         t.onPart(p(0, "Let me check.", "m3"))
