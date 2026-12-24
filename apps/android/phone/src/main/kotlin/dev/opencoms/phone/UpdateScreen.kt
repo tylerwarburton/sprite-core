@@ -105,7 +105,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
         when {
             parts.computer?.detail == OLD_COMPUTER && parts.computer.state == PartState.PROBLEM -> {
                 Spacer(Modifier.height(12.dp))
-                CommandBox("$BRIDGE_COMMAND@latest")
+                BridgeCommand("@latest")
             }
             computer == "waiting" && parts.computer?.state == PartState.UPDATE -> Centered { QuietButton("Update computer now", Brand) { hub.computer.update() } }
             computer == "failed" && parts.computer?.state == PartState.PROBLEM -> Centered { QuietButton("Try the computer again", Brand) { hub.computer.update() } }

@@ -24,6 +24,8 @@ import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Attachment
+import dev.opencoms.protocol.ButtonActions
+import dev.opencoms.protocol.ButtonSetup
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
@@ -33,6 +35,8 @@ import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
+import dev.opencoms.protocol.WatchButton
+import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -100,6 +104,7 @@ class ScreenshotTest {
     @Test fun onboarding() {
         show(); shot("1-welcome")
         tap("Get started")
+        rule.onNodeWithText("Which agents do you use?").assertExists()
         rule.onAllNodesWithText("Your plan").assertCountEquals(4)
         rule.onAllNodesWithText("Free API key").assertCountEquals(1)
         tap("Claude"); tap("ChatGPT"); shot("2-pick")
@@ -107,6 +112,8 @@ class ScreenshotTest {
         tap("Claude"); shot("4-setup")
         tap("Use my Claude plan"); shot("5-command")
         rule.onNodeWithText("npx opencoms").assertExists()
+        // plain npx is a script, which PowerShell blocks by default
+        rule.onNodeWithText("npx.cmd opencoms").assertExists()
         tap("Done"); shot("6-scan")
         // Back walks the setup steps one at a time instead of leaving the setup.
         press("Back"); rule.onNodeWithText("Run this on your computer").assertExists()
@@ -146,6 +153,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Scan a new code").assertExists()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
         rule.onNodeWithText("npx opencoms@latest").assertExists()
+        rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
     }
 
     @Test fun unlinkFromPhone() {
@@ -285,6 +293,28 @@ class ScreenshotTest {
         rule.onNodeWithText("Connect your watch").assertExists()
     }
 
+    /** Each watch shows the buttons it has; the home button can't be changed. */
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun watchButtons() {
+        paired()
+        val name = "Galaxy Watch8 Classic"
+        watches(watch(name = name))
+        force(hub.watchButtons, "_all", mapOf(name to WatchButtons(listOf(
+            WatchButton("home", "Top button", -30f, "Home", fixed = true),
+            WatchButton("quick", "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK, locked = true),
+            WatchButton("back", "Bottom button", 30f, "Go back"),
+        ))))
+        show(); press("Watch: "); shot("40-watch-with-buttons")
+        tap("Buttons"); shot("41-watch-buttons")
+        tap("Top button"); rule.onNodeWithText("Middle button").assertExists()
+        tap("Bottom button"); tap("Next agent"); shot("42-pick-action")
+        press("Back"); rule.onNodeWithText("Next agent").assertExists()
+        tap("Middle button"); shot("43-locked-button")
+        rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
+        tap("Samsung shortcut"); rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
+        press("Back"); press("Back"); rule.onNodeWithText("Watch connected").assertExists()
+    }
+
     @Test fun updates() {
         paired(); show()
         watches(watch(version = "0.0.9", build = 0))
@@ -309,6 +339,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Update computer now").assertDoesNotExist()
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("25-old-computer")
         rule.onNodeWithText("npx opencoms@latest").assertExists()
+        rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
     }
 
     @Test fun home() {

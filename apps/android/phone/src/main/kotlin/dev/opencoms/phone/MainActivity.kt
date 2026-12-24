@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Attachment
+import dev.opencoms.protocol.OpenRequest
 
 class MainActivity : ComponentActivity() {
     private val pairLink = mutableStateOf<String?>(null)
@@ -36,40 +37,61 @@ class MainActivity : ComponentActivity() {
     private val openChat = mutableStateOf<String?>(null)
     /** the request for an OK a tapped notification is about */
     private val openAsk = mutableStateOf<String?>(null)
+    /** the agent whose own app comes next, once this screen is really showing: a locked phone waits */
+    private var openApp: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hub = (application as OpenComsApp).hub
-        pairLink.value = intent?.dataString?.takeIf { it.startsWith("opencoms://") }
+        pairLink.value = intent?.dataString?.takeIf { it.startsWith("opencoms://pair") }
         // Only when freshly opened: turning the phone must not jump back to it.
         if (savedInstanceState == null) {
             openChat.value = intent?.getStringExtra(Notifier.EXTRA_CONTACT)
             openAsk.value = intent?.getStringExtra(Notifier.EXTRA_ASK)
+            intent?.let(::openLink)
         }
         setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }) { pairLink.value = null } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.dataString?.takeIf { it.startsWith("opencoms://") }?.let { pairLink.value = it }
+        intent.dataString?.takeIf { it.startsWith("opencoms://pair") }?.let { pairLink.value = it }
         intent.getStringExtra(Notifier.EXTRA_CONTACT)?.let { openChat.value = it }
         intent.getStringExtra(Notifier.EXTRA_ASK)?.let { openAsk.value = it }
+        openLink(intent)
+    }
+
+    /** From the watch. Coming back through the recent apps brings the old link again: that isn't a new wish. */
+    private fun openLink(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val r = OpenRequest.fromLink(intent.dataString) ?: return
+        r.chat?.let { openChat.value = it }
+        r.ask?.let { openAsk.value = it }
+        openApp = r.chat.takeIf { r.app }
     }
 
     override fun onStart() {
         super.onStart()
         (application as OpenComsApp).hub.watches.open()
+        (application as OpenComsApp).hub.watchButtons.open()
     }
 
     override fun onStop() {
         super.onStop()
         (application as OpenComsApp).hub.watches.close()
+        (application as OpenComsApp).hub.watchButtons.close()
     }
 
     override fun onResume() {
         super.onResume()
         (application as OpenComsApp).hub.updates.check()
         (application as OpenComsApp).hub.relay.nudge()
+        (application as OpenComsApp).hub.notifier.cancel(OpenFromWatch.NOTIFICATION)
+        openApp?.let { id ->
+            openApp = null
+            val kind = (application as OpenComsApp).hub.contacts().firstOrNull { it.id == id }?.kind
+            AgentApps.open(this, kind)?.let(::startActivity)
+        }
     }
 }
 
@@ -158,7 +180,7 @@ fun PhoneRoot(
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
                 Screen.Inbox -> InboxScreen(hub, back) {
                     picked = it
                     screen = Screen.Home

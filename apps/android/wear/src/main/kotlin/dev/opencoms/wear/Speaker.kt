@@ -47,11 +47,12 @@ class Speaker(context: Context) {
     /**
      * append = queue after what's already playing (streamed reply parts) instead of interrupting.
      * agent = the contact id, which decides whose voice is used.
+     * first = how many segments of the same answer were spoken before these.
      */
-    fun speak(body: MsgAgentBody, character: Character, append: Boolean = false, agent: String = character.id) {
+    fun speak(body: MsgAgentBody, character: Character, append: Boolean = false, agent: String = character.id, first: Int = 0) {
         if (!append) builtIn.stop()
         val segs = body.segments.ifEmpty { listOf(Segment(body.text, "talking")) }
-        pipeline.speak(segs.mapIndexed { i, s -> SpeechPipeline.Piece(agent, s.text, s.emotion, i) }, append)
+        pipeline.speak(segs.mapIndexed { i, s -> SpeechPipeline.Piece(agent, s.text, s.emotion, first + i) }, append)
     }
 
     fun stop() {

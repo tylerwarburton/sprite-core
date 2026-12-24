@@ -36,12 +36,15 @@ import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MockAgent
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgUserBody
+import dev.opencoms.protocol.OpenWire
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
+import dev.opencoms.protocol.bySentence
+import dev.opencoms.protocol.short
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,11 +80,15 @@ data class Contact(val id: String, val name: String, val kind: String) {
 class WatchApp : Application() {
     lateinit var hub: WatchHub
         private set
+    lateinit var buttons: SideButtons
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         hub = WatchHub(this)
+        buttons = SideButtons(this)
+        buttons.recover()
     }
 
     companion object {
@@ -139,6 +146,10 @@ class WatchHub(private val context: Context) {
     private val _answers = MutableStateFlow<Map<String, String>>(emptyMap())
     val answers: StateFlow<Map<String, String>> = _answers.asStateFlow()
 
+    val opener = PhoneOpener(
+        scope, node = ::phoneNode, send = { path, data, node -> sendBytes(path, data, node) }, start = { link, node -> PhoneOpener.startOnPhone(context, link, node) },
+    )
+
     fun answer(a: Approval, allow: Boolean) {
         if (_answers.value[a.id] == SENDING) return
         _answers.update { it + (a.id to SENDING) }
@@ -162,7 +173,7 @@ class WatchHub(private val context: Context) {
         s.open.filter { it.id !in before }.forEach {
             buzz()
             // The lock screen says only that someone asks, not what or for whom.
-            if (!foreground) post(it.id.hashCode(), "${it.agentName} needs your OK", "Open to read it", "Open to read it", null, Intent(context, WatchActivity::class.java))
+            if (!foreground) post(it.id.hashCode(), "${it.agentName} needs your OK", "Open to read it", "Open to read it", null, Intent(context, WatchActivity::class.java), Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK_ON_PHONE, it.id))
         }
     }
 
@@ -232,6 +243,7 @@ class WatchHub(private val context: Context) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 s.about?.let { timeouts.remove(it)?.cancel() }
+                if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
                 val label = when (s.state) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
@@ -254,17 +266,21 @@ class WatchHub(private val context: Context) {
                 val part = env.bodyAs<dev.opencoms.protocol.MsgAgentPartBody>()
                 timeouts.remove(part.replyTo)?.cancel()
                 val upd = parts.onPart(part) ?: return
-                setState(agent) { it.copy(last = Emotions.reply(upd.shown), status = null, thinking = false, mood = part.emotion) }
+                setState(agent) { it.copy(last = Emotions.reply(upd.shown).bySentence(), status = null, thinking = false, mood = part.emotion) }
                 if (part.seq == 0) buzz()
                 if (foreground) {
                     if (part.seq == 0) _replies.tryEmit(agent)
+                    var first = upd.before
                     upd.speak.forEach { sp ->
-                        speaker.speak(Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking"), Cast.byId(agent), append = sp.seq > 0, agent = agent)
+                        val piece = Emotions.reply(sp.text, defaultEmotion = sp.emotion ?: "talking").bySentence()
+                        speaker.speak(piece, Cast.byId(agent), append = sp.seq > 0, agent = agent, first = first)
+                        first += piece.segments.size
                     }
                 }
             }
             Types.MSG_AGENT -> {
-                val body = env.bodyAs<MsgAgentBody>()
+                // Whatever the agent wrote, only a few sentences are spoken here. The text stays whole for "More".
+                val body = env.bodyAs<MsgAgentBody>().short()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
                 deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
             }
@@ -307,14 +323,17 @@ class WatchHub(private val context: Context) {
             when {
                 body.spoken.isBlank() -> {}
                 !streamed -> speaker.speak(body, Cast.byId(agent), agent = agent)
-                tail!!.isNotEmpty() -> speaker.speak(Emotions.reply(tail), Cast.byId(agent), append = true, agent = agent)
+                tail!!.isNotEmpty() -> {
+                    val rest = Emotions.reply(tail).bySentence()
+                    speaker.speak(rest, Cast.byId(agent), append = true, agent = agent, first = (body.segments.size - rest.segments.size).coerceAtLeast(0))
+                }
             }
         } else {
             notify(agent, body)
         }
     }
 
-    private val parts = dev.opencoms.protocol.PartTracker()
+    private val parts = dev.opencoms.protocol.PartTracker(short = true)
 
     fun play(agent: String) {
         val body = _states.value[agent]?.last?.takeIf { it.spoken.isNotBlank() } ?: return
@@ -333,10 +352,10 @@ class WatchHub(private val context: Context) {
     private fun notify(agent: String, body: MsgAgentBody) {
         val contact = _contacts.value.firstOrNull { it.id == agent }
         val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
-        post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open)
+        post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent))
     }
 
-    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent) {
+    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Agent replies", NotificationManager.IMPORTANCE_HIGH))
@@ -346,6 +365,9 @@ class WatchHub(private val context: Context) {
         ) return
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Its own action, or Android takes it for the same intent as the one above.
+        onPhone.setAction(WatchActivity.ACTION_ON_PHONE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val phone = PendingIntent.getActivity(context, id, onPhone, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -353,6 +375,7 @@ class WatchHub(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(full))
             .setColor(Brands.of(kind).accent.toInt())
             .setContentIntent(pi)
+            .addAction(R.drawable.ic_notification, "Open on phone", phone)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -369,8 +392,10 @@ class WatchHub(private val context: Context) {
         null
     }
 
-    private suspend fun send(env: Envelope, node: String): Boolean = try {
-        Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, env.encode().toByteArray(Charsets.UTF_8)).await()
+    private suspend fun send(env: Envelope, node: String): Boolean = sendBytes(Protocol.WEAR_PATH, env.encode().toByteArray(Charsets.UTF_8), node)
+
+    private suspend fun sendBytes(path: String, data: ByteArray, node: String): Boolean = try {
+        Wearable.getMessageClient(context).sendMessage(node, path, data).await()
         true
     } catch (e: Exception) {
         Log.w(TAG, "send failed", e)
@@ -390,9 +415,12 @@ class WatchHub(private val context: Context) {
 /** Receives envelopes from the phone over the Wear Data Layer. */
 class WatchListenerService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
-        if (event.path != Protocol.WEAR_PATH) return
+        val hub = WatchApp.instance.hub
         try {
-            WatchApp.instance.hub.onEnvelope(Envelope.decode(event.data))
+            when (event.path) {
+                Protocol.WEAR_PATH -> hub.onEnvelope(Envelope.decode(event.data))
+                OpenWire.ANSWER_PATH -> hub.opener.onAnswer(event.data)
+            }
         } catch (e: Exception) {
             Log.w(WatchHub.TAG, "bad envelope", e)
         }

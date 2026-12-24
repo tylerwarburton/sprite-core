@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.util.Log
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,11 +36,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +60,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.ui.semantics.semantics
@@ -66,9 +77,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.Cast
 
 class WatchActivity : ComponentActivity() {
@@ -80,6 +93,31 @@ class WatchActivity : ComponentActivity() {
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
     private var currentAgent: String = "demo"
+
+    private val buttons get() = (application as WatchApp).buttons
+    /** Pages to go forward (or back) because a side button was pressed. */
+    private val turns = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    private val byButton = mutableStateOf(false)
+    /** A request for an OK covers the screen, so the side buttons do what they always do. */
+    private var asking = false
+    private var tooLong: Job? = null
+    private val talkPress = TalkPress(
+        SystemClock::elapsedRealtime, { listening.value },
+        start = {
+            byButton.value = true
+            // From the settings page, back to the agent that's going to hear it.
+            requested.value = currentAgent to System.currentTimeMillis()
+            startTalking(currentAgent)
+            if (!voice.available) stopTalking(currentAgent)
+            // A button pressed by accident must not keep the microphone open.
+            tooLong?.cancel()
+            tooLong = lifecycleScope.launch {
+                delay(MAX_TALK_MS)
+                if (listening.value) voice.stop()
+            }
+        },
+        send = { stopTalking(currentAgent) },
+    )
 
     private lateinit var voice: VoiceInput
 
@@ -98,6 +136,7 @@ class WatchActivity : ComponentActivity() {
             onPartial = { heard.value = it },
             onFinal = { text ->
                 listening.value = false
+                tooLong?.cancel()
                 level.value = 0f
                 heard.value = null
                 hub.sendText(currentAgent, text.orEmpty())
@@ -105,7 +144,7 @@ class WatchActivity : ComponentActivity() {
             onLevel = { level.value = it },
             agent = { currentAgent },
         )
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme {
                 WatchScreen(
@@ -115,8 +154,11 @@ class WatchActivity : ComponentActivity() {
                     heard = heard.value,
                     level = level.value,
                     onPageAgent = { currentAgent = it },
-                    onPressStart = ::startTalking,
+                    onPressStart = ::touchTalking,
                     onPressEnd = ::stopTalking,
+                    byButton = byButton.value,
+                    turns = turns,
+                    onAsking = { asking = it },
                 )
             }
         }
@@ -131,19 +173,71 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ASK_ON_PHONE)?.let { hub.opener.ask(it) }
+        intent?.getStringExtra(EXTRA_CHAT_ON_PHONE)?.let { hub.opener.chat(it) }
         val agent = intent?.getStringExtra(EXTRA_AGENT) ?: return
         requested.value = agent to System.currentTimeMillis()
         if (intent.getBooleanExtra(EXTRA_PLAY, false)) hub.play(agent)
     }
 
+    /** Samsung's touch bezel: whether touches come along with its dial events differs by watch, so leave a trace. */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            Log.d("OpenComsBezel", "dial ${ev.getAxisValue(MotionEvent.AXIS_SCROLL)} orientation ${ev.orientation}")
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_MOVE) Log.d("OpenComsBezel", "${MotionEvent.actionToString(ev.actionMasked)} ${ev.x.toInt()},${ev.y.toInt()}")
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = sideButton(event) || super.dispatchKeyEvent(event)
+
+    /** True if OpenComs used the press. Swiping back sends the same key as a button, but marked as not coming from one. */
+    internal fun sideButton(event: KeyEvent): Boolean {
+        val id = KnownWatches.idOf(event.keyCode, buttons.all)
+        Log.i(SideButtons.TAG, "key ${event.keyCode} action ${event.action} flags ${event.flags} device ${event.deviceId} scan ${event.scanCode} -> $id")
+        if (id == null || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0) return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        // A press belongs to whoever got its start.
+        if (down && event.repeatCount == 0) taken = if (asking || buttons.action(id) == ButtonActions.NORMAL) null else id
+        if (taken != id) return false
+        if (event.repeatCount == 0) press(id, down)
+        return true
+    }
+
+    private var taken: String? = null
+
+    private fun press(id: String, down: Boolean) {
+        val action = buttons.action(id)
+        if (action == ButtonActions.TALK) {
+            if (down) talkPress.down() else talkPress.up()
+            return
+        }
+        if (!down) return
+        when (action) {
+            ButtonActions.REPLAY -> if (hub.speaker.playing.value != null) hub.speaker.stop() else hub.play(currentAgent)
+            ButtonActions.NEXT -> turns.tryEmit(1)
+            ButtonActions.PREVIOUS -> turns.tryEmit(-1)
+            ButtonActions.PHONE -> hub.opener.chat(currentAgent)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        buttons.onQuick = { down -> if (!asking) press(KnownWatches.QUICK, down) }
+        buttons.open(this)
         hub.foreground = true
         hub.refreshPhone()
     }
 
     override fun onPause() {
         hub.foreground = false
+        buttons.onQuick = null
+        buttons.giveQuickBack()
+        tooLong?.cancel()
         if (listening.value) voice.cancel()
         listening.value = false
         super.onPause()
@@ -155,6 +249,14 @@ class WatchActivity : ComponentActivity() {
     }
 
     private var pressStartedAt = 0L
+
+    /** A finger on the screen; the side buttons go through [talkPress]. */
+    private fun touchTalking(agent: String) {
+        // Already listening because of a side button: letting go sends.
+        if (listening.value) return
+        byButton.value = false
+        startTalking(agent)
+    }
 
     private fun startTalking(agent: String) {
         currentAgent = agent
@@ -202,6 +304,10 @@ class WatchActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_PLAY = "play"
+        private const val MAX_TALK_MS = 60_000L
+        const val ACTION_ON_PHONE = "dev.opencoms.wear.ON_PHONE"
+        const val EXTRA_CHAT_ON_PHONE = "chat_on_phone"
+        const val EXTRA_ASK_ON_PHONE = "ask_on_phone"
     }
 }
 
@@ -215,6 +321,9 @@ fun WatchScreen(
     onPageAgent: (String) -> Unit,
     onPressStart: (String) -> Unit,
     onPressEnd: (String) -> Unit,
+    byButton: Boolean = false,
+    turns: Flow<Int> = emptyFlow(),
+    onAsking: (Boolean) -> Unit = {},
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
@@ -227,6 +336,7 @@ fun WatchScreen(
     // An open request comes before everything else, except while you're talking.
     val ask = approvals.open.firstOrNull { it.id !in later && !listening }
     val pictures by hub.pictures.collectAsStateWithLifecycle()
+    val onPhone by hub.opener.state.collectAsStateWithLifecycle()
     // one page per AI, then settings
     val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
@@ -247,13 +357,29 @@ fun WatchScreen(
     var pageTo by remember { mutableIntStateOf(0) }
     var hintShownAt by remember { mutableLongStateOf(0L) }
     var hintNeeded by remember { mutableStateOf(hint.needed) }
-    LaunchedEffect(dragging) {
+    val bezel = remember { BezelTouch() }
+    val dial = remember { Dial() }
+    var bezelTurns by remember { mutableIntStateOf(0) }
+    /** [up] = part of the whole range. */
+    fun changeVolume(up: Float) {
+        volumeLevel = (volumeLevel + up).coerceIn(0f, 1f)
+        showVolume = true
+        if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+    fun goTo(page: Int) {
+        val target = page.coerceIn(0, contacts.size)
+        if (target == pager.targetPage) return
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        scope.launch { pager.animateScrollToPage(target) }
+    }
+    LaunchedEffect(dragging, bezelTurns) {
         if (dragging != Side.LEFT) {
             delay(700)
             showVolume = false
         }
     }
     val shown = contacts.getOrNull(pager.currentPage)
+    val faces = remember { mutableStateMapOf<String, Boolean>() }
     // Once, on a calm screen, when there is a real AI to talk to.
     val showHint = hintNeeded && shown != null && !shown.isDemo && ask == null && !listening && playing == null &&
         (states[shown.id] ?: AgentState()).let { !it.thinking && it.last == null && it.status == null }
@@ -271,14 +397,25 @@ fun WatchScreen(
     LaunchedEffect(pager.currentPage, contacts) {
         contacts.getOrNull(pager.currentPage)?.let { onPageAgent(it.id) }
     }
-    LaunchedEffect(ask == null) { if (ask == null) focus.requestFocus() }
+    LaunchedEffect(ask == null) {
+        onAsking(ask != null)
+        if (ask == null) focus.requestFocus()
+    }
+    LaunchedEffect(turns, contacts) { turns.collect { goTo(pager.targetPage + it) } }
+    // Nothing touches the screen while a side button is talking.
+    DisposableEffect(listening && byButton) {
+        view.keepScreenOn = listening && byButton
+        onDispose { view.keepScreenOn = false }
+    }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             // Turn the crown / bezel to flip between your AIs.
             .onRotaryScrollEvent { e ->
-                // a finger near the rim can turn the touch bezel too
-                if (dragging != null) return@onRotaryScrollEvent true
+                if (dragging != null || bezel.touching) return@onRotaryScrollEvent true
+                val side = bezel.side(SystemClock.uptimeMillis())
+                // An open answer scrolls. The left side stays the volume.
+                if (side != Side.LEFT && dial.onTurn?.invoke(e.verticalScrollPixels) == true) return@onRotaryScrollEvent true
                 rotaryAccum += e.verticalScrollPixels
                 val step = when {
                     rotaryAccum > ROTARY_STEP -> 1
@@ -287,14 +424,20 @@ fun WatchScreen(
                 }
                 if (step != 0) {
                     rotaryAccum = 0f
-                    val target = (pager.currentPage + step).coerceIn(0, contacts.size)
-                    if (target != pager.currentPage) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        scope.launch { pager.animateScrollToPage(target) }
+                    when (side) {
+                        Side.LEFT -> {
+                            volumeLevel = volume.level
+                            changeVolume(step.toFloat() / volume.steps)
+                            bezelTurns++
+                        }
+                        // On the right, clockwise is down, and dragging down goes back.
+                        Side.RIGHT -> goTo(pager.targetPage - step)
+                        null -> goTo(pager.targetPage + step)
                     }
                 }
                 true
             }
+            .watchBezel(bezel)
             // Any touch puts the hint away and still does what it normally does.
             .pointerInput(showHint) {
                 if (!showHint) return@pointerInput
@@ -313,7 +456,6 @@ fun WatchScreen(
                 dragging = side
                 if (side == Side.LEFT) {
                     volumeLevel = volume.level
-                    showVolume = true
                 } else {
                     pageDrag = 0f
                     pageFrom = pager.currentPage
@@ -321,18 +463,15 @@ fun WatchScreen(
                 }
             },
             onDrag = { side, up ->
-                if (side == Side.LEFT) {
-                    volumeLevel = (volumeLevel + up / VOLUME_DRAG).coerceIn(0f, 1f)
-                    if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                } else {
+                if (side == Side.LEFT) changeVolume(up / VOLUME_DRAG)
+                else {
                     pageDrag += up
                     // The first step comes early, so a short flick is enough.
                     val steps = ((abs(pageDrag) + PAGE_DRAG / 2) / PAGE_DRAG).toInt() * (if (pageDrag < 0) -1 else 1)
                     val target = (pageFrom + steps).coerceIn(0, contacts.size)
                     if (target != pageTo) {
                         pageTo = target
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        scope.launch { pager.animateScrollToPage(target) }
+                        goTo(target)
                     }
                 }
             },
@@ -355,31 +494,51 @@ fun WatchScreen(
                 st.mood != null -> st.mood
                 else -> "idle"
             }
-            TalkPage(
-                contact, st, emotion, speaking,
-                listening = current && listening, heard = heard, level = level,
-                ownVoice = fallback != null,
-                pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
-                onPressStart = {
-                    pressing = true
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    onPressStart(contact.id)
-                },
-                onPressEnd = {
-                    pressing = false
-                    onPressEnd(contact.id)
-                },
-                // tap = hear the last answer again, or stop it
-                onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
-            )
+            val openChat = { hub.opener.chat(contact.id) }
+            CompositionLocalProvider(LocalOpenOnPhone provides openChat, LocalOpenLink provides hub.opener::link, LocalDial provides dial) {
+                TalkPage(
+                    contact, st, emotion, speaking,
+                    listening = current && listening, heard = heard, level = level,
+                    ownVoice = fallback != null,
+                    pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
+                    onPressStart = {
+                        pressing = true
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onPressStart(contact.id)
+                    },
+                    onPressEnd = {
+                        pressing = false
+                        onPressEnd(contact.id)
+                    },
+                    // tap = hear the last answer again, or stop it
+                    onTap = {
+                        when {
+                            current && listening -> onPressEnd(contact.id)
+                            speaking != null -> hub.speaker.stop()
+                            else -> hub.play(contact.id)
+                        }
+                    },
+                    byButton = byButton,
+                    onFace = { faces[contact.id] = it },
+                    onPhone = openChat,
+                )
+            }
         }
-        PageDots(pager.currentPage, contacts.size + 1)
+        val onLogo = shown != null && faces[shown.id] != false
+        // An open answer has the whole screen.
+        if (dial.onTurn == null) PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
-            SideHint(Brands.of(shown.kind, shown.name))
+            // Going up is the next AI, going down the one before.
+            val others = listOf(1, -1).map { contacts[(pager.currentPage + it).mod(contacts.size)] }.filter { it.id != shown.id }.distinct()
+            SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }
-        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onLater = { later = later + ask.id })
+        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onPhone = { hub.opener.ask(ask.id) }, onLater = { later = later + ask.id })
+        onPhone?.let { now ->
+            val brand = contacts.firstOrNull { it.id == now.request.chat }?.let { Brands.of(it.kind, it.name) }
+            OnPhonePage(now, brand, onApp = { now.request.chat?.let { hub.opener.chat(it, app = true) } }, onClose = hub.opener::close)
+        }
     }
 }
 
@@ -428,7 +587,7 @@ private fun SettingsPage(phone: PhoneLink, fallback: String?, onCheck: () -> Uni
 
 /** Dots that follow the bottom curve of the round screen. */
 @Composable
-private fun PageDots(current: Int, count: Int) {
+private fun PageDots(current: Int, count: Int, color: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2 - 6.dp.toPx()
         val step = 5.0
@@ -436,7 +595,7 @@ private fun PageDots(current: Int, count: Int) {
             // first page on the left
             val a = Math.toRadians(90 - (i - (count - 1) / 2.0) * step)
             val p = Offset(center.x + (r * kotlin.math.cos(a)).toFloat(), center.y + (r * kotlin.math.sin(a)).toFloat())
-            drawCircle(if (i == current) Color.White else Color(0xFF555B66), (if (i == current) 3.dp else 2.dp).toPx(), p)
+            drawCircle(if (i == current) color else color.copy(alpha = 0.38f), (if (i == current) 3.dp else 2.dp).toPx(), p)
         }
     }
 }

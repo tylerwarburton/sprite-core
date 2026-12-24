@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 
@@ -76,6 +78,8 @@ class Hub(private val context: Context) {
 
     val notifier = Notifier(context)
 
+    internal val openFromWatch = OpenFromWatch(context, notifier, ::contacts)
+
     /** The AI whose chat is on screen now. */
     private val showing = MutableStateFlow<String?>(null)
 
@@ -97,6 +101,9 @@ class Hub(private val context: Context) {
         ask = { sendToNode(Envelope.make(Types.ABOUT, AboutBody(versionLabel, BuildConfig.BUILD), from = Senders.PHONE), it) },
     )
 
+    /** What the buttons on the side of each watch do. */
+    val watchButtons = ButtonCenter(context, scope)
+
     val updates = Updates(context, scope)
 
     private val voice get() = VoiceCenter.get(context)
@@ -105,7 +112,7 @@ class Hub(private val context: Context) {
     private val _connections = MutableStateFlow(ConnectionsCodec.decode(Secrets.unwrap(prefs.getString(KEY_CONNECTIONS, null))))
     val connections: StateFlow<List<Connection>> = _connections.asStateFlow()
 
-    /** Vendors picked on the "which AIs do you use?" screen. */
+    /** Vendors picked on the "which agents do you use?" screen. */
     private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.toSet())
     val picked: StateFlow<Set<String>> = _picked.asStateFlow()
 
@@ -307,6 +314,7 @@ class Hub(private val context: Context) {
             }
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
+                if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
                 val p = s.about?.let { pending[it] } ?: return
                 if (p.fromWatch) scope.launch { sendToWatch(env.copy(agent = p.character, from = Senders.PHONE), p.sourceNode) }
             }
@@ -469,7 +477,8 @@ class Hub(private val context: Context) {
                 if (fromWatch) sendToWatch(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
-                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) return@launch
+                val ask = if (fromWatch) askedOnWatch(env.body) else env.body
+                if (relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = ask))) return@launch
                 pending.remove(env.id)
             }
             if (fromWatch) {
@@ -545,6 +554,20 @@ class Hub(private val context: Context) {
          * away from, reaches the watch whichever device asked: the phone's notification stays on the phone.
          */
         internal fun answerGoesToWatch(askedOnWatch: Boolean?, quiet: Boolean) = askedOnWatch != false || quiet
+
+        /**
+         * Goes with each question asked on the watch, for the agent only: the chat keeps the bare words. Part of
+         * the message, because changing an agent's standing instructions makes Claude start over, which takes seconds.
+         */
+        internal const val WATCH_NOTE = "[OpenComs: I asked this out loud on my watch and will hear your answer, without my phone at hand. " +
+            "For this message only: start with the answer in one or two short plain sentences, 30 words at most. " +
+            "If there is something for me to decide or do, end those with that one thing, as a short question I can answer by voice. " +
+            "Anything more goes below, under a heading. I read that later on my phone.]"
+
+        internal fun askedOnWatch(body: JsonObject): JsonObject {
+            val text = (body["text"] as? JsonPrimitive)?.contentOrNull
+            return if (text.isNullOrBlank()) body else JsonObject(body + ("text" to JsonPrimitive("$text\n\n$WATCH_NOTE")))
+        }
 
         const val WATCH_CAPABILITY = "opencoms_watch"
         const val PC = "pc:"

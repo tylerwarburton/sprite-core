@@ -33,15 +33,19 @@ Manual steps:
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
-- Watch: drag up or down on the left side for volume, on the right side for the next AI (or turn the dial, or swipe).
+- Watch: the side buttons can do things in OpenComs. Choose them in the phone app: tap the watch, then **Buttons**. Samsung keeps the
+  round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
+  `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
+- Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
 ## 4. Connect your computer's agents (optional)
-On the computer, run `npx opencoms` and scan the QR it prints with the phone app. Link your AIs in the app.
+On the computer, run `npx.cmd opencoms` (Windows) or `npx opencoms` (Mac or Linux) and scan the QR it prints with the phone app. Link your agents in the app.
 From a clone instead: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js`.
 
 ## Troubleshooting
+- PowerShell says "running scripts is disabled on this system": type `npx.cmd` instead of `npx`.
 - "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.
 - Replies say "demo reply": the watch couldn't reach the phone app. Open OpenComs on the phone once.
 - No voice: install or enable a text-to-speech engine (Settings > General > Text-to-speech) on the watch.

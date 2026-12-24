@@ -3,25 +3,25 @@ package dev.opencoms.protocol
 
 object BrandMarks {
     /** OpenAI: https://openai.com/brand/ */
-    val chatgpt = BrandMark("chatgpt", surface = 0xFF0D0D0D, cleared = false)
+    val chatgpt = BrandMark("chatgpt", surface = 0xFF0D0D0D, cleared = false, face = BrandFace(0xFF0D0D0D, ink = 0xFFFFFFFF))
     /** Anthropic: https://www.anthropic.com/legal/linked-identity-terms */
-    val claude = BrandMark("claude", surface = 0xFFF5F4ED, cleared = false)
+    val claude = BrandMark("claude", surface = 0xFFF5F4ED, cleared = false, face = BrandFace(0xFFF5F4ED, ink = 0xFFA8482A))
     /** OpenAI: https://openai.com/brand/ */
-    val codex = BrandMark("codex", surface = 0xFFFFFFFF, cleared = false)
+    val codex = BrandMark("codex", surface = 0xFFFFFFFF, cleared = false, face = BrandFace(0xFFFFFFFF, ink = 0xFF0D0D0D))
     /** ElevenLabs: https://elevenlabs.io/brand */
     val elevenlabs = BrandMark("elevenlabs", surface = 0xFFFFFFFF, cleared = false)
     /** Google: https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/ */
-    val gemini = BrandMark("gemini", surface = 0xFF1E1F20, cleared = false)
+    val gemini = BrandMark("gemini", surface = 0xFF1E1F20, cleared = false, face = BrandFace(0xFF1E1F20, ink = 0xFF8AB4F8))
     /** GitHub: https://brand.github.com/foundations/logo */
-    val github = BrandMark("github", surface = 0xFF24292F, cleared = true)
+    val github = BrandMark("github", surface = 0xFF24292F, cleared = false, face = BrandFace(0xFF24292F, ink = 0xFFFFFFFF))
     /** SpaceX Super Intelligence (xAI): https://spacexsi.com/legal/brand-guidelines */
-    val grok = BrandMark("grok", surface = 0xFF000000, cleared = false)
+    val grok = BrandMark("grok", surface = 0xFF000000, cleared = false, face = BrandFace(0xFF050505, ink = 0xFFFFFFFF))
     /** Nous Research: https://github.com/NousResearch/hermes-agent */
-    val hermes = BrandMark("hermes", surface = 0xFF000000, cleared = false)
+    val hermes = BrandMark("hermes", surface = 0xFF000000, cleared = false, face = BrandFace(0xFF0D1117, ink = 0xFFFFFFFF))
     /** OpenClaw: https://openclaw.ai */
-    val openclaw = BrandMark("openclaw", surface = 0xFF1A1A1F, cleared = false)
+    val openclaw = BrandMark("openclaw", surface = 0xFF1A1A1F, cleared = false, face = BrandFace(0xFF1A1A1F, ink = 0xFFFF7A7A))
     /** OpenRouter: https://openrouter.ai/brand */
-    val openrouter = BrandMark("openrouter", surface = 0xFFFFFFFF, cleared = true)
+    val openrouter = BrandMark("openrouter", surface = 0xFFFFFFFF, cleared = true, face = BrandFace(0xFFFFFFFF, ink = 0xFF6420E0))
 
     /** brand kind (AiBrand.kind) to its mark */
     val byBrand: Map<String, BrandMark> = mapOf(
