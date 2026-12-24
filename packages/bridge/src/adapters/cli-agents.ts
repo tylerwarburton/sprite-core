@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { configDir } from "../config.js";
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV } from "../usage.js";
@@ -25,6 +28,11 @@ export function cliReason(output: string): string {
  * `--session-id <uuid>` (new UUID starts a session, same UUID resumes it).
  * Tools that need approval are denied in non-interactive mode, so it chats and
  * reads but doesn't change files unless the person configures allow rules.
+ *
+ * It has no option for instructions. Its documented way to add some for one run
+ * is a folder named in COPILOT_CUSTOM_INSTRUCTIONS_DIRS, so OpenComs keeps one
+ * of its own. The person's instructions still count, and their files stay as
+ * they are. Copilot reads the folder again for each message.
  */
 export class CopilotAdapter implements Adapter {
   id = "copilot";
@@ -34,7 +42,20 @@ export class CopilotAdapter implements Adapter {
   vendor = "copilot";
   auth = "subscription" as const;
   readonly sessions = new Map<string, string>();
-  constructor(private o: CliOptions = {}) {}
+  private told?: string;
+  constructor(private o: CliOptions & { instructionsDir?: string } = {}) {}
+
+  private instructions(system: string): Record<string, string> {
+    const dir = this.o.instructionsDir ?? join(configDir(), "copilot");
+    if (this.told !== system) {
+      // Copilot 1.0.129 ignores an AGENTS.md in such a folder, whatever its docs say. This file works.
+      const files = join(dir, ".github", "instructions");
+      mkdirSync(files, { recursive: true });
+      writeFileSync(join(files, "opencoms.instructions.md"), `---\napplyTo: "**"\n---\n${system}\n`);
+      this.told = system;
+    }
+    return { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, dir].filter(Boolean).join(",") };
+  }
 
   available() {
     return onPath(this.o.bin ?? "copilot");
@@ -52,8 +73,7 @@ export class CopilotAdapter implements Adapter {
       sid = randomUUID();
       this.sessions.set(turn.thread, sid);
     }
-    const prompt = first ? `${turn.system}\n\n---\n\n${turn.text}` : turn.text;
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", ["-p", prompt, "-s", "--no-color", "--session-id", sid], { cwd: this.o.cwd, timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", ["-p", turn.text, "-s", "--no-color", "--session-id", sid], { cwd: this.o.cwd, env: this.instructions(turn.system), timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       if (first) this.sessions.delete(turn.thread);
@@ -67,7 +87,7 @@ export class CopilotAdapter implements Adapter {
 /**
  * xAI Grok Build CLI (`grok -p`), signed in with the person's own Grok or
  * Cursor plan (`grok login`). Headless runs don't keep a session, so recent
- * turns go into the prompt.
+ * turns go into the prompt. `--rules` adds to its own instructions.
  */
 export class GrokBuildAdapter implements Adapter {
   id = "grok-build";
@@ -89,8 +109,8 @@ export class GrokBuildAdapter implements Adapter {
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
     onStatus({ state: "thinking" });
     const recent = turn.history.slice(-8).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.content}`).join("\n");
-    const prompt = `${turn.system}\n\n${recent ? `Conversation so far:\n${recent}\n\n` : ""}User: ${turn.text}`;
-    const args = ["-p", prompt];
+    const prompt = `${recent ? `Conversation so far:\n${recent}\n\n` : ""}User: ${turn.text}`;
+    const args = ["-p", prompt, "--rules", turn.system];
     const model = this.o.model ?? process.env.GROK_BUILD_MODEL;
     if (model) args.push("-m", model);
     const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: this.o.timeoutMs, signal: turn.signal });

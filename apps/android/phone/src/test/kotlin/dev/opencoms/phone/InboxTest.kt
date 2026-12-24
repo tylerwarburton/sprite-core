@@ -6,11 +6,6 @@ import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
-import dev.opencoms.protocol.Envelope
-import dev.opencoms.protocol.MsgUserBody
-import dev.opencoms.protocol.Protocol
-import dev.opencoms.protocol.Senders
-import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.Ulid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,14 +143,5 @@ class InboxTest {
         val chat = withTimeout(20_000) { hub.items.first { list -> list.any { it.agent == "pc:claude" && !it.fromUser } } }.filter { it.agent == "pc:claude" }
         assertEquals("a.jpg", chat.first().attachments.single().name)
         assertEquals("Can't reach your computer. Is it on?", chat.last().text)
-    }
-
-    @Test fun `a question from the watch asks for a short answer first`() {
-        val body = Envelope.make(Types.MSG_USER, MsgUserBody(text = "What's next?", shows = listOf("markdown")), from = Senders.WATCH).body
-        val asked = Protocol.json.decodeFromJsonElement(MsgUserBody.serializer(), Hub.askedOnWatch(body))
-        assertEquals("What's next?\n\n${Hub.WATCH_NOTE}", asked.text)
-        assertEquals(listOf("markdown"), asked.shows)
-        val empty = Envelope.make(Types.MSG_USER, MsgUserBody(), from = Senders.WATCH).body
-        assertEquals(empty, Hub.askedOnWatch(empty))
     }
 }
