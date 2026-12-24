@@ -5,6 +5,9 @@ import type { PairRecord, Side, Store } from "./store.js";
 
 /** Agent ids starting with this prefix are served by the relay's remote MCP endpoint, not the bridge. */
 export const MCP_AGENT_PREFIX = "mcp";
+/** Same as in packages/protocol. */
+const URGENT_PER_DAY = 3;
+const URGENT_GAP_MS = 10 * 60_000;
 export const isMcpAgent = (agent?: string) => !!agent && (agent === MCP_AGENT_PREFIX || agent.startsWith(MCP_AGENT_PREFIX + ":"));
 
 /** What the hub needs from a mailbox store (the Node Store, or a Durable Object's SQLite). */
@@ -88,7 +91,7 @@ export class NodeSockets implements Sockets {
 /**
  * Routing core. Device-side envelopes go to the bridge mailbox; bridge and MCP
  * envelopes go to the device mailbox. Live sockets get them immediately; a
- * device with no live socket gets an FCM data push.
+ * device that has no live socket, or doesn't confirm in time, gets an FCM data push.
  */
 export class Hub {
   /** In-flight ask_me calls waiting for an answer (only lives as long as the request). */
@@ -101,6 +104,8 @@ export class Hub {
     public sockets: Sockets = new NodeSockets(),
     /** msg.user envelopes addressed to MCP agents are kept cleartext by design (see README). */
     private state: HubState = new MemoryHubState(),
+    /** how long a connected phone has to confirm a message before it gets a push too */
+    private ackWaitMs = 4000,
   ) {}
 
   /** Node relay: register a `ws` socket and flush its mailbox. */
@@ -159,13 +164,18 @@ export class Hub {
         // Socket is closing; the envelope stays queued until it is acked.
       }
     }
-    if (side === "device" && live.length === 0 && pair.pushTokens.length && shouldPush(env)) {
-      let summary: string | undefined;
-      if (!pair.secure && !isEncBody(env.body)) summary = (env.body as Partial<AgentMsgBody>)?.summary;
-      this.pusher
-        .send(pair.pushTokens, { pair: pair.id, id: env.id, type: env.type, agent: env.agent, summary })
-        .catch((e) => this.log(`push failed: ${(e as Error).message}`));
-    }
+    if (side !== "device" || !pair.pushTokens.length || !shouldPush(env)) return;
+    // A sleeping phone's connection looks open long after it died, so only an ack proves the phone has it.
+    if (live.length === 0) this.push(pair, env);
+    else setTimeout(() => this.store.pending(pair.id, side).some((e) => e.id === env.id) && this.push(pair, env), this.ackWaitMs);
+  }
+
+  private push(pair: PairRecord, env: Envelope) {
+    let summary: string | undefined;
+    if (!pair.secure && !isEncBody(env.body)) summary = (env.body as Partial<AgentMsgBody>)?.summary;
+    this.pusher
+      .send(pair.pushTokens, { pair: pair.id, id: env.id, type: env.type, agent: env.agent, summary })
+      .catch((e) => this.log(`push failed: ${(e as Error).message}`));
   }
 
   ack(pairId: string, side: Side, ids: string[]) {
@@ -192,6 +202,15 @@ export class Hub {
     if (pair.budget.day !== day) pair.budget = { ...pair.budget, day, used: 0 };
     if (pair.budget.used >= pair.budget.limit) return false;
     pair.budget.used++;
+    this.store.touch();
+    return true;
+  }
+
+  /** May a message ring now? The phone has the last word (SPEC.md §3); counting here too lets the agent know. */
+  spendUrgent(pair: PairRecord, now = Date.now()): boolean {
+    const sent = (pair.urgent ?? []).filter((t) => now - t < 86_400_000);
+    if (sent.length >= URGENT_PER_DAY || sent.some((t) => now - t < URGENT_GAP_MS)) return false;
+    pair.urgent = [...sent, now];
     this.store.touch();
     return true;
   }
@@ -243,7 +262,7 @@ export class Hub {
 
 /** Only things the person should be woken for: replies, questions, agent-initiated messages. */
 function shouldPush(env: Envelope) {
-  return env.type === "msg.agent" || env.type === "ask";
+  return env.wake === true || env.type === "msg.agent" || env.type === "ask";
 }
 
 export { summarize };

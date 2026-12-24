@@ -292,6 +292,7 @@ class WatchHub(private val context: Context) {
                 val body = env.bodyAs<MsgAgentBody>().short()
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
                 deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
+                body.urgent?.let { ring(agent, it) }
             }
             Types.AGENTS_LIST_RESULT -> {
                 val body = env.bodyAs<AgentsListResultBody>()
@@ -308,6 +309,7 @@ class WatchHub(private val context: Context) {
                 val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return
                 _pictures.update { m -> (m + (part.id to picture)).let { all -> if (all.size > PICTURES) all - all.keys.first() else all } }
             }
+            Types.URGENT_STOP -> stopRinging(tellPhone = false)
             Types.PONG -> {}
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
@@ -363,14 +365,56 @@ class WatchHub(private val context: Context) {
         post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent))
     }
 
+    /** Vibrates like a call for up to a minute. Wear OS has no full-screen notifications, so this is a normal one that insists. */
+    @android.annotation.SuppressLint("MissingPermission") // mayNotify
+    internal fun ring(agent: String, why: String) {
+        if (!mayNotify()) return
+        val contact = _contacts.value.firstOrNull { it.id == agent }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(URGENT, "Urgent", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+            },
+        )
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val open = Intent(context, WatchActivity::class.java).setAction(ACTION_ANSWER).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val answer = PendingIntent.getActivity(context, URGENT_ID, open, flags)
+        val later = PendingIntent.getBroadcast(context, URGENT_ID, Intent(context, LaterReceiver::class.java), flags)
+        val n = NotificationCompat.Builder(context, URGENT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(contact?.name ?: "OpenComs")
+            .setContentText(why)
+            .setColor(Brands.of(contact?.kind).accent.toInt())
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setTimeoutAfter(RING_MS)
+            .setContentIntent(answer)
+            // Swiped away is "Later" too.
+            .setDeleteIntent(later)
+            .addAction(R.drawable.ic_notification, "Answer", answer)
+            .addAction(R.drawable.ic_notification, "Later", later)
+            .build()
+        // Repeats the vibration until it goes away.
+        n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        NotificationManagerCompat.from(context).notify(URGENT_ID, n)
+    }
+
+    /** Answered or put off, here or on the phone. */
+    fun stopRinging(tellPhone: Boolean = true) {
+        NotificationManagerCompat.from(context).cancel(URGENT_ID)
+        if (tellPhone) reply(Envelope.make(Types.URGENT_STOP, EmptyBody(), from = Senders.WATCH))
+    }
+
+    private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Agent replies", NotificationManager.IMPORTANCE_HIGH))
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!mayNotify()) return
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Its own action, or Android takes it for the same intent as the one above.
@@ -414,11 +458,20 @@ class WatchHub(private val context: Context) {
         const val TAG = "OpenComsWatch"
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
+        internal const val URGENT = "urgent"
+        internal const val URGENT_ID = 1
+        const val ACTION_ANSWER = "dev.opencoms.ANSWER"
+        private const val RING_MS = 60_000L
         const val NO_PHONE = "Can't reach your phone. Is Bluetooth on?"
         const val ACK_TIMEOUT_MS = 10_000L
         /** each takes under 1 MB once unpacked */
         private const val PICTURES = 12
     }
+}
+
+/** "Later" on an urgent message. */
+class LaterReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = WatchApp.instance.hub.stopRinging()
 }
 
 /** Receives envelopes from the phone over the Wear Data Layer. */
