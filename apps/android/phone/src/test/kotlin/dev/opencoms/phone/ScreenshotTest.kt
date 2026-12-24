@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -386,7 +385,9 @@ class ScreenshotTest {
 
     @Test fun deleteAllChats() {
         chatting(); show()
-        press("Settings"); rule.onNodeWithText("Privacy").performScrollTo(); tap("Privacy")
+        press("Settings")
+        repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
+        tap("Privacy")
         tap("Delete all chats"); shot("61-delete-chats")
         tap("Keep them")
         rule.onNodeWithText("Delete every message?").assertDoesNotExist()
