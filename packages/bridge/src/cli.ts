@@ -10,7 +10,7 @@ import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
-import { SetupHost } from "./setup.js";
+import { addInstallDirs, SetupHost } from "./setup.js";
 import { VoiceHost } from "./voice.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
@@ -127,6 +127,7 @@ async function main() {
     saveConfig(cfg);
   }
 
+  await addInstallDirs();
   switch (cmd) {
     case "start":
       return start(cfg);

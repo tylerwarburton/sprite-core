@@ -1,7 +1,9 @@
 import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type AgentsListResultBody, type Envelope, type Relay } from "@opencoms/relay";
@@ -9,7 +11,7 @@ import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pai
 import { deriveKey } from "@opencoms/relay";
 import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { linkedAdapters } from "../src/adapters/index.js";
-import { findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
+import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
 const protocol = (p: string) => fileURLToPath(new URL(`../../protocol/${p}`, import.meta.url));
 const validate = new (Ajv2020 as unknown as typeof Ajv2020.default)({ strict: false }).compile(JSON.parse(readFileSync(protocol("schema/envelope.schema.json"), "utf8")));
@@ -466,6 +468,16 @@ describe("finding a tool that was installed a moment ago", () => {
     const out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\.grok\\bin;C:\\Program Files\\nodejs\\;%NOPE%\\x\r\n\r\n";
     expect(pathFromRegistry(out, { UserProfile: "C:\\Users\\me" })).toEqual(["C:\\Users\\me\\.grok\\bin", "C:\\Program Files\\nodejs\\", "%NOPE%\\x"]);
     expect(pathFromRegistry("ERROR: The system was unable to find the specified registry key", {})).toEqual([]);
+  });
+  it("finds Grok again after a restart from a terminal older than its install", async () => {
+    const home = mkdtempSync(join(tmpdir(), "home-"));
+    mkdirSync(join(home, ".grok", "bin"), { recursive: true });
+    const before = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    cleanups.push(() => void Object.entries(before).forEach(([k, v]) => (v === undefined ? delete process.env[k] : (process.env[k] = v))));
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
+    await addInstallDirs();
+    expect(process.env.PATH!.startsWith(before.PATH!)).toBe(true);
+    expect(process.env.PATH!.split(delimiter)).toContain(join(home, ".grok", "bin"));
   });
   it("adds only what is missing, after what was there", () => {
     expect(withDirs("C:\\A;C:\\B", ["c:\\b\\", "C:\\C", "C:\\C"], ";", true)).toBe("C:\\A;C:\\B;C:\\C");

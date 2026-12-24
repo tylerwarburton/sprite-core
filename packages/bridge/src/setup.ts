@@ -235,6 +235,7 @@ export class SetupHost {
 
   private async link(vendor: SetupVendor, install: boolean, other: boolean, signal: AbortSignal) {
     const a = this.account(vendor);
+    if (a.bin && !(await this.has(a.bin))) await addInstallDirs(); // installed since we started?
     if (a.bin && !(await this.has(a.bin))) {
       const step = a.install?.();
       if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
@@ -350,8 +351,11 @@ export function findDeviceCode(output: string, hosts: string[], linkHosts: strin
   return code && code.length <= 32 ? { url, code } : null;
 }
 
-/** Installers change PATH only for new terminals; this program is already running. So add what a new one would get. */
-async function addInstallDirs() {
+/**
+ * Installers change PATH only for new terminals. This program, and one it is restarted from, keep the old one,
+ * so add what a new terminal would get: at every start and after an install.
+ */
+export async function addInstallDirs() {
   const win = process.platform === "win32";
   const dirs = [join(homedir(), ".grok", "bin"), join(homedir(), ".local", "bin")].filter((d) => existsSync(d));
   if (win) {
