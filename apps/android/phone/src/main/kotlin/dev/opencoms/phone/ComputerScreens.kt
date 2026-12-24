@@ -112,10 +112,20 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
             }
         }
         "testing", "done" -> Step(v, Scene.DONE, 2, STEPS, "Saying hello to ${v.name}…", onBack = onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
-        "failed", "cancelled" -> Step(
-            v, Scene.TERMINAL, 2, STEPS, if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped", mine.note, onBack,
-            bottom = { BigButton("Try again") { hub.computer.link(v.id) } },
-        ) { Spacer(Modifier.height(1.dp)) }
+        "failed", "cancelled" -> {
+            val again = { hub.computer.link(v.id) }
+            val page = blockedPage(v.id, mine.note)
+            if (page != null) {
+                Step(v, Scene.SIGN_IN, 2, STEPS, "GitHub is blocking Copilot", "Check your plan, and that Copilot CLI is on.", onBack, bottom = {
+                    BigButton("Open Copilot settings") { openUrl(context, page) }
+                    QuietButton("Try again") { again() }
+                }) { Spacer(Modifier.height(1.dp)) }
+            } else {
+                Step(v, Scene.TERMINAL, 2, STEPS, if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped", mine.note, onBack, bottom = {
+                    BigButton("Try again") { again() }
+                }) { Spacer(Modifier.height(1.dp)) }
+            }
+        }
         else -> Step(v, Scene.TERMINAL, 2, STEPS, "Checking $computer…", onBack = onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
     }
 }

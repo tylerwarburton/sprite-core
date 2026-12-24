@@ -55,7 +55,7 @@ object ConnectionDetails {
     private val planPages = mapOf(
         "claude" to "https://claude.ai/settings/usage",
         "chatgpt" to "https://chatgpt.com/settings/usage",
-        "copilot" to "https://github.com/settings/copilot",
+        "copilot" to COPILOT_SETTINGS,
     )
     private val keyPages = mapOf(
         "claude" to "https://console.anthropic.com/settings/usage",
