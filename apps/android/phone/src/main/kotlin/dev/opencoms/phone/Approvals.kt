@@ -33,6 +33,26 @@ class Approvals(
     private val _sending = MutableStateFlow<Map<String, String>>(emptyMap())
     val sending: StateFlow<Map<String, String>> = _sending.asStateFlow()
 
+    /** Agent id to the mode just chosen, until the computer confirms it or shows another one. */
+    private val _choosing = MutableStateFlow<Map<String, String>>(emptyMap())
+    val choosing: StateFlow<Map<String, String>> = _choosing.asStateFlow()
+
+    /** How much [agent] may do on the computer by itself. The computer keeps it and applies it. */
+    fun choose(agent: String, mode: String) {
+        val s = _state.value ?: return refresh()
+        if (s.modes.firstOrNull { it.agent == agent }?.offers?.contains(mode) != true) return
+        val mine = mapOf(agent to mode)
+        _choosing.update { it + mine }
+        submit(ApprovalsDoBody(s.session, ApprovalActions.MODE, agent = agent, mode = mode))
+        scope.launch {
+            delay(waitMs)
+            if (_choosing.value[agent] != mode) return@launch
+            // Nothing came back: show what the computer last said, and ask it again.
+            _choosing.update { it - agent }
+            refresh()
+        }
+    }
+
     fun refresh() {
         scope.launch { send(Types.APPROVALS_GET, JsonObject(emptyMap())) }
     }
@@ -76,9 +96,11 @@ class Approvals(
         _state.value = s
         val open = s.open.map { it.id }.toSet()
         _sending.update { m -> m.filterKeys { it in open } }
+        _choosing.value = emptyMap()
     }
 
     fun clear() {
+        _choosing.value = emptyMap()
         _state.value = null
         _sending.value = emptyMap()
     }

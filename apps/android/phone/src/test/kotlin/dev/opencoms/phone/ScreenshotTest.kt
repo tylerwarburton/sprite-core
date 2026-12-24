@@ -20,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Attachment
@@ -197,6 +198,26 @@ class ScreenshotTest {
         rule.onNodeWithText("Approve from this phone").assertExists()
         asks(null, "waiting"); shot("37-approval-switch-waiting")
         rule.onNodeWithText("openclaw devices approve 7f3a-req").assertExists()
+        hub.approvals.clear()
+    }
+
+    @Test fun agentMode() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude Code", "claude", "claude-code", true, "claude", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
+        press("Settings"); tap("Claude")
+        rule.onNodeWithText("Full auto").assertDoesNotExist()
+        fun mode(m: String) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", m, listOf("ask", "auto", "full"))))); settle() }
+        mode("ask"); shot("38-mode-ask")
+        tap("Full auto"); shot("39-mode-full-confirm")
+        assertTrue(hub.approvals.choosing.value.isEmpty())
+        tap("Cancel"); rule.onNodeWithText("You decide each time").assertExists()
+        mode("auto"); shot("38-mode-auto")
+        rule.onNodeWithText("Risky steps are stopped").assertExists()
+        // Without a proven pairing there is nothing to choose.
+        hub.computer.onState(SetupStateBody("s_1", "rescan")); settle()
+        rule.onNodeWithText("Full auto").assertDoesNotExist()
         hub.approvals.clear()
     }
 

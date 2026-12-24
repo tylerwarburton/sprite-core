@@ -1,5 +1,7 @@
 package dev.opencoms.phone
 
+import dev.opencoms.protocol.AgentModeInfo
+import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsDoBody
 import dev.opencoms.protocol.ApprovalsStateBody
@@ -49,6 +51,27 @@ class ApprovalsTest {
         assertEquals(emptyList<ApprovalsDoBody>(), answers())
         a.fromWatch(ApprovalsDoBody("a_old", "allow", "1", "seen-1"))
         assertEquals(listOf(ApprovalsDoBody("a_1", "allow", "1", "seen-1")), answers())
+    }
+
+    @Test fun choosesOnlyAModeTheComputerOffers() = runBlocking {
+        val a = link(waitMs = 50)
+        val s = state().copy(modes = listOf(AgentModeInfo("claude-code", AgentModes.ASK, listOf(AgentModes.ASK, AgentModes.AUTO))))
+        a.onState(s)
+        a.choose("claude-code", AgentModes.FULL)
+        a.choose("chatgpt", AgentModes.AUTO)
+        assertEquals(emptyList<ApprovalsDoBody>(), answers())
+        a.choose("claude-code", AgentModes.AUTO)
+        assertEquals(listOf(ApprovalsDoBody("a_1", "mode", agent = "claude-code", mode = "auto")), answers())
+        assertEquals("auto", a.choosing.value["claude-code"])
+        // The computer has the last word, and silence doesn't count as a yes.
+        a.onState(s)
+        assertTrue(a.choosing.value.isEmpty())
+        a.choose("claude-code", AgentModes.AUTO)
+        withTimeout(5_000) { a.choosing.first { it.isEmpty() } }
+        assertEquals(Types.APPROVALS_GET, sent.last().first)
+        // The watch can answer requests, never change the mode.
+        a.fromWatch(ApprovalsDoBody("a_1", "mode", agent = "claude-code", mode = "auto"))
+        assertEquals(2, answers().size)
     }
 
     @Test fun offersTheButtonsAgainWhenTheComputerStaysSilent() = runBlocking {

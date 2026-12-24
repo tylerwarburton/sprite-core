@@ -181,7 +181,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
         sub != null -> {
             // Older computers can't unlink one AI, only the whole computer.
             val one = setup?.control == "ok"
-            Connected(v, "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone) {
+            Connected(v, "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = { if (one) ModeCard(hub, sub.id, v.name) }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
                 mode = "choose"
             }
