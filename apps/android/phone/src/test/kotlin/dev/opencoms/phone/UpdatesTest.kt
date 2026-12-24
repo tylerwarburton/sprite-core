@@ -17,6 +17,8 @@ class UpdatesTest {
 
     @Test fun readsOnlyReleasesOfThisProject() {
         assertNotNull(AppRelease.parse(json()))
+        assertNotNull(AppRelease.parse(json(url = "https://github.com/tylerwarburton/OpenComs/releases/download/opencoms-v0.1.120/phone.apk")))
+        assertNull(AppRelease.parse(json(url = "https://github.com/tylerwarburton/OpenComs-x/releases/download/x/phone.apk")))
         assertNull(AppRelease.parse(json(url = "https://github.com/someone/else/releases/download/x/phone.apk")))
         assertNull(AppRelease.parse(json(url = base + "../../../../../else/phone.apk")))
         assertNull(AppRelease.parse(json(url = "http://github.com/tylerwarburton/sprite-core/releases/download/x.apk")))

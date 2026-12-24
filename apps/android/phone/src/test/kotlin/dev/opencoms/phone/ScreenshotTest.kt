@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.opencoms.protocol.AboutBody
+import dev.opencoms.protocol.AppFile
+import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.Approval

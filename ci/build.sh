@@ -30,12 +30,14 @@ if [ "$gstatus" -ne 0 ]; then
   exit 1
 fi
 
-# Google Play rejects an app that can install apps, so the Play build must not ask for it.
-play_manifest=$(find apps/android/phone/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
-if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver" "$play_manifest"; then
-  echo "::error title=Play build can install apps::${play_manifest:-no merged manifest found}"
-  exit 1
-fi
+# Google Play rejects an app that can install apps, so the Play builds must not ask for it.
+for app in phone wear; do
+  play_manifest=$(find apps/android/$app/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
+  if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver" "$play_manifest"; then
+    echo "::error title=Play build can install apps::$app: ${play_manifest:-no merged manifest found}"
+    exit 1
+  fi
+done
 
 mkdir -p out
 ver="0.1.${GITHUB_RUN_NUMBER:-0}"
