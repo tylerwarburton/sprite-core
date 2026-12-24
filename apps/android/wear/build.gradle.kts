@@ -52,10 +52,12 @@ android {
         debug {
             signingConfig = key
             versionNameSuffix = "-dev"
+            buildConfigField("boolean", "PLAY", "false")
         }
         release {
             isMinifyEnabled = false
             signingConfig = key
+            buildConfigField("boolean", "PLAY", "true")
         }
     }
     compileOptions {

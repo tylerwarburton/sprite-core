@@ -11,7 +11,8 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import dev.opencoms.protocol.AboutBody
-import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.AppFile
+import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.SetupStateBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,26 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-
-/** The newest phone and watch apps, as published by ci/build.sh (update.json). */
-@Serializable
-data class AppRelease(val version: String, val build: Int, val phone: AppFile, val watch: AppFile)
-
-@Serializable
-data class AppFile(val url: String, val sha256: String, val size: Long)
-
-private const val DOWNLOADS = "https://github.com/tylerwarburton/sprite-core/releases/download/"
-
-internal fun parseRelease(json: String): AppRelease? =
-    runCatching { Protocol.json.decodeFromString(AppRelease.serializer(), json) }.getOrNull()?.takeIf { r ->
-        listOf(r.phone, r.watch).all { it.url.startsWith(DOWNLOADS) && ".." !in it.url && it.sha256.matches(Regex("[0-9a-f]{64}")) && it.size > 0 }
-    }
 
 // ---------------------------------------------------------------- what to show
 
@@ -140,9 +126,9 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
         if (!now && System.currentTimeMillis() - checkedAt < 6 * 3_600_000L) return
         scope.launch(Dispatchers.IO) {
             try {
-                http.newCall(Request.Builder().url(UPDATE_JSON).header("Cache-Control", "no-cache").build()).execute().use { r ->
+                http.newCall(Request.Builder().url(AppRelease.LATEST).header("Cache-Control", "no-cache").build()).execute().use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                    _release.value = parseRelease(r.body!!.string())
+                    _release.value = AppRelease.parse(r.body!!.string())
                     checkedAt = System.currentTimeMillis()
                 }
             } catch (e: Exception) {
@@ -234,7 +220,6 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
 
     companion object {
         private const val TAG = "OpenComsUpdate"
-        private const val UPDATE_JSON = DOWNLOADS + "opencoms-dev/update.json"
     }
 }
 

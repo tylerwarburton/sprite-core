@@ -238,6 +238,7 @@ class WatchActivity : ComponentActivity() {
         buttons.open(this)
         hub.foreground = true
         hub.lookForPhone()
+        hub.updates.check()
     }
 
     override fun onPause() {
@@ -493,7 +494,7 @@ fun WatchScreen(
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(sides)) { page ->
             val contact = contacts.getOrNull(page)
             if (contact == null) {
-                SettingsPage(phone, fallback, onCheck = { hub.lookForPhone() })
+                SettingsPage(phone, fallback, hub.updates, onCheck = { hub.lookForPhone() })
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
@@ -565,7 +566,16 @@ private const val PAGE_DRAG = 0.24f
 
 /** Last page: is the phone there, and which version is this. */
 @Composable
-private fun SettingsPage(phone: PhoneLink, fallback: String?, onCheck: () -> Unit) {
+private fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpdates, onCheck: () -> Unit) {
+    val release by updates.release.collectAsStateWithLifecycle()
+    val step by updates.step.collectAsStateWithLifecycle()
+    val busy = step is UpdateStep.Downloading || step == UpdateStep.Installing
+    val view = LocalView.current
+    // A watch that goes to sleep would stop the download.
+    DisposableEffect(busy) {
+        view.keepScreenOn = busy
+        onDispose { view.keepScreenOn = false }
+    }
     val (label, color) = when (phone) {
         PhoneLink.CONNECTED -> "Phone connected" to Color(0xFF68D391)
         PhoneLink.NONE -> "Phone not connected" to Color(0xFFF6AD55)
@@ -586,10 +596,20 @@ private fun SettingsPage(phone: PhoneLink, fallback: String?, onCheck: () -> Uni
             Spacer(Modifier.width(8.dp))
             Text(label, color = Color.White, fontSize = 14.sp)
         }
-        if (fallback != null) {
+        val offer = updateLabel(step, release, BuildConfig.BUILD)
+        if (offer != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                offer, color = if (busy) Color.White else Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(CircleShape).background(if (busy) Color(0xFF181D25) else Color(0xFF7DD3FC))
+                    .clickable(enabled = !busy, onClick = updates::install).padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        val problem = (step as? UpdateStep.Failed)?.note ?: fallback?.takeIf { offer == null }?.let { "Using the watch's voice: $it" }
+        if (problem != null) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Using the watch's voice: $fallback", color = Color(0xFFF6AD55), fontSize = 12.sp, lineHeight = 15.sp,
+                problem, color = Color(0xFFF6AD55), fontSize = 12.sp, lineHeight = 15.sp,
                 textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
             )
         }

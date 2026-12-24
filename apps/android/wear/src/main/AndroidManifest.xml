@@ -11,6 +11,10 @@
     <!-- To turn Wi-Fi on when Bluetooth to the phone is gone (WifiHold). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- For updating itself outside Google Play (WatchUpdates.kt). The Play build takes the last two out again (src/release). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Only for Samsung's Quick button, and only if its owner grants it over adb (docs/INSTALL.md). -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -63,6 +67,7 @@
         </receiver>
 
         <receiver android:name=".LaterReceiver" android:exported="false" />
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
 
         <service
             android:name=".WatchListenerService"

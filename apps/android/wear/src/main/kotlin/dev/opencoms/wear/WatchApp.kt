@@ -140,6 +140,8 @@ class WatchHub(private val context: Context) {
 
     val speaker = Speaker(context)
 
+    val updates = WatchUpdates(context, scope)
+
     /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */
     private val _approvals = MutableStateFlow(ApprovalsStateBody("none", "unavailable"))
     val approvals: StateFlow<ApprovalsStateBody> = _approvals.asStateFlow()

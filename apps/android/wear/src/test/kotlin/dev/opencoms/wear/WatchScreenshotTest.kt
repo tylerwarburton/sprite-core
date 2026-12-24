@@ -23,6 +23,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.AppFile
+import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Cast
@@ -365,6 +367,20 @@ class WatchScreenshotTest {
         show(); next(); shot("6-next-ai"); next(); shot("7-settings")
         // the only page with the version
         sees("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}"); sees("Phone connected")
+    }
+
+    @Test fun updatesFromTheSettingsPage() {
+        val file = AppFile("https://example.invalid/app.apk", "a".repeat(64), 1)
+        force<AppRelease?>("_release", AppRelease("9.9.9", Int.MAX_VALUE, file, file), hub.updates)
+        try {
+            show(); next(); next(); sees("Update to 9.9.9"); shot("40-update")
+            force<UpdateStep>("_step", UpdateStep.Downloading(0.42f), hub.updates); settle(); sees("Downloading 42%"); shot("41-updating")
+            force<UpdateStep>("_step", UpdateStep.Failed("A computer has to allow this once. See the install guide."), hub.updates); settle()
+            sees("Update to 9.9.9"); shot("42-update-problem")
+        } finally {
+            force<AppRelease?>("_release", null, hub.updates)
+            force<UpdateStep>("_step", UpdateStep.Idle, hub.updates)
+        }
     }
 
     @Test fun holdTalksAndSwipeDoesNot() {
