@@ -66,7 +66,7 @@ internal fun phoneStatus(version: String, build: Int, release: AppRelease?): Par
 internal fun watchStatus(watch: Watch, phoneVersion: String, phoneBuild: Int): PartStatus {
     if (watch.link == WatchLink.NO_APP) return PartStatus(PartState.UNKNOWN, "App not installed")
     // It may have been updated since, so nothing to act on.
-    if (watch.link == WatchLink.AWAY || watch.link == WatchLink.SILENT) {
+    if (watch.link == WatchLink.LOST || watch.link == WatchLink.SILENT) {
         val why = watchLabel(watch.link)
         return (watch.version as? WatchVersion.Is)?.let { PartStatus(PartState.UNKNOWN, "Version ${it.about.version}", "$why now") } ?: PartStatus(PartState.UNKNOWN, why)
     }

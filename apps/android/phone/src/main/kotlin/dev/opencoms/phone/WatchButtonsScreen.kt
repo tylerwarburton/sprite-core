@@ -159,7 +159,7 @@ internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onForget: ()
                     }
                 }
             }
-            if (watch.link == WatchLink.AWAY) {
+            if (watch.link == WatchLink.LOST) {
                 Spacer(Modifier.height(12.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Forget this watch", Bad, onForget) }
             }

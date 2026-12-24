@@ -289,6 +289,11 @@ class ScreenshotTest {
         rule.onNodeWithText("It isn't near this phone.", substring = true).assertExists()
         watches(watch(WatchLink.SILENT)); settle(); shot("35-watch-silent")
         rule.onNodeWithText("Galaxy Watch7 isn't answering").assertExists()
+        watches(watch(WatchLink.LOST)); settle(); shot("36-watch-lost")
+        rule.onNodeWithText("Reconnect").assertExists()
+        watches(watch(), watch(WatchLink.LOST, name = "Galaxy Watch8 Classic")); settle(); shot("37-one-watch-lost")
+        rule.onNodeWithText("Galaxy Watch7 connected").assertExists()
+        rule.onNodeWithText("Reconnect").assertExists()
         watches(); settle()
         rule.onNodeWithText("Connect your watch").assertExists()
     }
@@ -314,8 +319,8 @@ class ScreenshotTest {
         tap("Samsung shortcut"); rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
         press("Back"); press("Back"); rule.onNodeWithText("$name connected").assertExists()
         // out of reach: still all there, and it says so
-        watches(watch(WatchLink.AWAY, name = name)); settle(); shot("44-watch-away")
-        rule.onNodeWithText("$name isn't connected").assertExists()
+        watches(watch(WatchLink.LOST, name = name)); settle(); shot("44-watch-away")
+        rule.onNodeWithText("$name lost its connection").assertExists()
         rule.onNodeWithText("Version $versionLabel").assertExists()
         tap("Buttons"); shot("45-buttons-away")
         rule.onNodeWithText("Middle button").assertExists()
