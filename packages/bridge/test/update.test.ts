@@ -265,6 +265,9 @@ describe("the bridge around an update", () => {
 
     await phone.send("future.thing", {});
     expect((await phone.next((e: Envelope) => e.type === "unsupported")).body).toMatchObject({ type: "future.thing" });
+    // An app from when a speech key could live on the computer stops asking when it hears this.
+    await phone.send("voice.get", { listen: 1 });
+    expect((await phone.next((e: Envelope) => e.type === "unsupported" && (e.body as any).type === "voice.get")).body).toBeTruthy();
     two.bridge.stop();
     phone.close();
     await relay.close();

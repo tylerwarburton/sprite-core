@@ -381,6 +381,7 @@ export interface ApprovalsStateBody {
 }
 
 /**
+ * No longer used; stays for older versions.
  * Phone -> bridge: the ElevenLabs key lives on a computer or server, so ask it for
  * passes. A pass opens one connection to ElevenLabs and dies within minutes.
  */
@@ -398,7 +399,7 @@ export interface VoiceInfo {
   name: string;
 }
 
-/** Answer to voice.get. The key itself never travels. */
+/** No longer used. Answer to voice.get. The key itself never travels. */
 export interface VoiceStateBody {
   /** id of the voice.get this answers */
   ref: string;

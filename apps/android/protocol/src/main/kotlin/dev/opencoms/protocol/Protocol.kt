@@ -445,14 +445,14 @@ data class SetupUpdate(
     val note: String? = null,
 )
 
-/** Phone to bridge: passes for the speech service whose key lives on a computer or server. */
+/** No longer used, stays for older versions. Phone to bridge: passes for the speech service whose key lives on a computer or server. */
 @Serializable
 data class VoiceGetBody(val listen: Int? = null, val speak: Int? = null, val voices: Boolean? = null)
 
 @Serializable
 data class VoiceInfo(val id: String, val name: String)
 
-/** Answer to `voice.get`. Each pass opens one connection. The key itself never travels. */
+/** No longer used. Answer to `voice.get`. Each pass opens one connection. The key itself never travels. */
 @Serializable
 data class VoiceStateBody(
     val ref: String,
