@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 /** A watch as Wear OS lists it. It lists watches it reaches over the internet too, and those can be anywhere. The list can also be out of date. */
 data class SeenWatch(val id: String, val name: String, val nearby: Boolean, val hasApp: Boolean)
 
 /** How the phone reaches one watch, best last. */
 enum class WatchLink {
+    /** it answered before, and now Wear OS doesn't list it at all: the watch has lost its link to this phone */
+    LOST,
     NO_APP,
     /** listed, but it hasn't answered */
     SILENT,
@@ -27,11 +30,15 @@ enum class WatchLink {
     val connected get() = this >= ONLINE
 }
 
+/** A watch that has answered, kept so the app can tell a lost link from no watch at all. [at]: when it last answered, [about]: what it said. */
+@Serializable
+data class KnownWatch(val id: String, val name: String, val at: Long, val about: AboutBody? = null)
+
 data class Watch(val id: String, val name: String, val link: WatchLink, val version: WatchVersion)
 
 /**
- * The watches this phone can reach now. Several can be there at once. Looks only while the app is open and
- * forgets everything when it closes, so nothing old is ever shown.
+ * The watches this phone can reach now, and the ones it has lost. Several can be there at once. Looks only while
+ * the app is open and forgets how each one was doing when it closes, so nothing old is ever shown.
  */
 class Watches(
     private val scope: CoroutineScope,
@@ -39,12 +46,16 @@ class Watches(
     /** Asks one watch for its version. Throws when it can't be sent. */
     private val ask: suspend (String) -> Unit,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    known: List<KnownWatch> = emptyList(),
+    private val keep: (List<KnownWatch>) -> Unit = {},
+    private val date: () -> Long = System::currentTimeMillis,
 ) {
     private class Talk(var askedAt: Long, var nearby: Boolean, var version: WatchVersion = WatchVersion.Asking, var timer: Job? = null)
 
     private var seen: List<SeenWatch>? = null
     private val talks = HashMap<String, Talk>()
     private var watching: Job? = null
+    private var known = known.filter { date() - it.at < FORGET_MS }
 
     private val _all = MutableStateFlow<List<Watch>?>(null)
     /** Best connected first; null until the phone has looked. */
@@ -131,7 +142,25 @@ class Watches(
     fun onAnswer(id: String?, version: WatchVersion) {
         val talk = talks[id] ?: return
         talk.timer?.cancel()
-        settle(id!!, talk, version)
+        remember(id!!, (version as? WatchVersion.Is)?.about)
+        settle(id, talk, version)
+    }
+
+    private fun remember(id: String, about: AboutBody?) {
+        val name = seen?.firstOrNull { it.id == id }?.name ?: return
+        val old = known.firstOrNull { it.id == id }
+        if (old != null && old.name == name && old.about == about && date() - old.at < DAY_MS) return
+        // A watch that was reset comes back under a new id.
+        known = known.filter { it.id != id && it.name != name } + KnownWatch(id, name, date(), about)
+        keep(known)
+    }
+
+    /** For a watch that's gone for good. One that answers again comes back. */
+    @Synchronized
+    fun forget(id: String) {
+        known = known.filter { it.id != id }
+        keep(known)
+        show()
     }
 
     @Synchronized
@@ -142,16 +171,24 @@ class Watches(
     }
 
     private fun show() {
-        _all.value = seen?.map { w ->
+        val here = seen?.map { w ->
             val version = talks[w.id]?.version ?: WatchVersion.Asking
-            Watch(w.id, w.name, link(w, version), version)
-        }?.sortedWith(compareByDescending<Watch> { it.link }.thenBy { it.name })
+            // Listed but silent: what it said last is still the best guess.
+            val last = if (version == WatchVersion.NoAnswer) known.firstOrNull { it.id == w.id }?.about else null
+            Watch(w.id, w.name, link(w, version), last?.let { WatchVersion.Is(it) } ?: version)
+        }
+        val lost = known.filter { k -> seen.orEmpty().none { it.id == k.id || it.name == k.name } }
+            .map { Watch(it.id, it.name, WatchLink.LOST, it.about?.let { a -> WatchVersion.Is(a) } ?: WatchVersion.NoAnswer) }
+        _all.value = here?.plus(lost)?.sortedWith(compareByDescending<Watch> { it.link }.thenBy { it.name })
     }
 
     companion object {
         const val LOOK_MS = 3_000L
         const val ASK_MS = 30_000L
         const val ANSWER_MS = 10_000L
+        private const val DAY_MS = 24 * 60 * 60_000L
+        /** a watch not heard from this long isn't lost, it's gone */
+        const val FORGET_MS = 30 * DAY_MS
 
         private fun link(w: SeenWatch, version: WatchVersion): WatchLink = when {
             !w.hasApp -> WatchLink.NO_APP
@@ -176,6 +213,7 @@ internal fun watchLabel(link: WatchLink) = when (link) {
     WatchLink.CHECKING -> "Checking…"
     WatchLink.SILENT -> "Not answering"
     WatchLink.NO_APP -> "App not installed"
+    WatchLink.LOST -> "Not connected"
 }
 
 /** One line for all of them. */

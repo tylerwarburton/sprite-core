@@ -33,14 +33,19 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
         character: z.string().optional().describe("Character id to speak as (defaults to your connector's character)"),
         emotion: z.enum(EMOTIONS).optional(),
         image: z.string().url().optional().describe("Optional image URL to show with the message"),
+        urgent: z.string().min(1).max(80).optional()
+          .describe("Rings the user's phone like a call. Only for something they would want to be interrupted for right now. Say why in a few words, for example 'The server is down'. At most 3 a day, 10 minutes apart; otherwise it arrives as a normal message."),
       },
     },
-    async ({ text: t, character, emotion, image }) => {
+    async ({ text: t, character, emotion, image, urgent }) => {
       if (!hub.spendBudget(pair)) return { ...text("Daily notification budget used up; message not sent."), isError: true };
       const body: AgentMsgBody = { text: t, segments: [{ text: t, ...(emotion ? { emotion } : {}) }], summary: summarize(t) };
       if (image) body.attachments = [{ kind: "image", url: image }];
+      const rings = urgent !== undefined && hub.spendUrgent(pair);
+      if (rings) body.urgent = urgent;
       const env = sendToWrist("msg.agent", body, character);
-      return text({ messageId: env.id, delivered: hub.isOnline(pair.id, "device") ? "live" : "queued+push" });
+      const how = urgent === undefined ? {} : rings ? { urgent: "asked the phone to ring, if the user allows it for you" } : { urgent: "sent as a normal message: urgent is limited to 3 a day, 10 minutes apart" };
+      return text({ messageId: env.id, delivered: hub.isOnline(pair.id, "device") ? "live" : "queued+push", ...how });
     },
   );
 

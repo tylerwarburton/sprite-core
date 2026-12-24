@@ -21,13 +21,16 @@ enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
 class PhoneFinder(
     private val scope: CoroutineScope,
     /** the phone Wear OS lists as having OpenComs, or null */
-    private val listed: suspend () -> String?,
+    private val listed: suspend () -> Listed?,
     /** every phone in Bluetooth reach, with or without OpenComs */
     private val nearby: suspend () -> List<String>,
     /** asks a phone for its agents; OpenComs answers, a phone without it stays silent */
     private val ask: suspend (String) -> Unit,
+    /** Keep Wi-Fi on, or let the watch decide again. Without Bluetooth, Wear OS reaches the phone over the internet. */
+    private val wifi: (Boolean) -> Unit = {},
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    data class Listed(val node: String, val nearby: Boolean)
     private data class Heard(val node: String, val at: Long)
 
     private val _link = MutableStateFlow(PhoneLink.UNKNOWN)
@@ -35,6 +38,7 @@ class PhoneFinder(
 
     @Volatile private var heard: Heard? = null
     private var looking: Job? = null
+    private var held = false
 
     /** Look now, and keep looking until [close]. */
     @Synchronized
@@ -44,7 +48,8 @@ class PhoneFinder(
             var asked: String? = null // has its list of agents been asked for since this began?
             var misses = 0
             while (true) {
-                val node = safely { listed() }
+                val found = safely { listed() }
+                val node = found?.node
                 if (node != null) {
                     misses = 0
                     _link.value = PhoneLink.CONNECTED
@@ -57,6 +62,7 @@ class PhoneFinder(
                     // The first miss may only mean that Wear OS isn't done yet.
                     if (recent() != null) misses = 0 else if (++misses > 1) _link.value = PhoneLink.NONE
                 }
+                hold(if (found != null) !found.nearby else misses > 1)
                 delay(if (node != null) CALM_MS else LOOK_MS)
             }
         }
@@ -66,6 +72,16 @@ class PhoneFinder(
     fun close() {
         looking?.cancel()
         looking = null
+        hold(false)
+    }
+
+    /** Never after [close]: the loop may still be at its last step then. */
+    @Synchronized
+    private fun hold(on: Boolean) {
+        val want = on && looking != null
+        if (want == held) return
+        held = want
+        wifi(want)
     }
 
     /** A phone sent something, so it's there and has OpenComs. */
@@ -76,7 +92,7 @@ class PhoneFinder(
 
     /** Where to send to now, or null when no phone is in reach. */
     suspend fun node(): String? {
-        val node = safely { listed() } ?: recent()?.takeIf { it in safely { nearby() }.orEmpty() }
+        val node = safely { listed() }?.node ?: recent()?.takeIf { it in safely { nearby() }.orEmpty() }
         _link.value = if (node != null) PhoneLink.CONNECTED else PhoneLink.NONE
         return node
     }

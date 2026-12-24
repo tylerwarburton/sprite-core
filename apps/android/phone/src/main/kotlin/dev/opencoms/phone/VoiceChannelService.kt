@@ -77,7 +77,7 @@ class VoiceChannelService : WearableListenerService() {
             val heard = press.finish()
             Log.i(TAG, "heard ${press.millis} ms of speech as ${heard.getOrNull()?.length ?: 0} characters")
             heard.onSuccess { tell(HeardEvent(final = it)) }
-                .onFailure { Log.w(TAG, "speech to text failed: ${it.message}"); tell(HeardEvent(error = it.message ?: "failed")) }
+                .onFailure { Log.w(TAG, "speech to text failed: ${it.message}"); tell(HeardEvent(error = voice.problem.value ?: it.message ?: "No answer.")) }
         } finally {
             press.cancel()
         }

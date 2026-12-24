@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +23,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -126,7 +129,7 @@ internal fun actionLabel(action: String, b: WatchButton): String = when (action)
 
 /** One watch: where its buttons are and what each does in OpenComs. */
 @Composable
-internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onBack: () -> Unit) {
+internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onForget: () -> Unit = {}, onBack: () -> Unit) {
     val all by center.all.collectAsStateWithLifecycle()
     val choices by center.choices.collectAsStateWithLifecycle()
     val buttons = all[watch.id]?.buttons.orEmpty()
@@ -140,7 +143,11 @@ internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onBack: () -
             ButtonIcon(buttons.map { it.at }, Muted, 168.dp, lit = if (button != null) listOf(button.at) else buttons.filter { mine.of(it) != ButtonActions.NORMAL }.map { it.at })
         }
         if (button == null) {
-            CardGroup {
+            val version = (watch.version as? WatchVersion.Is)?.let { " · Version ${it.about.version}" }.orEmpty()
+            Text(watchLabel(watch.link) + version, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(20.dp))
+            if (buttons.isEmpty()) Heading("No buttons yet", "Open OpenComs on the watch once while it's connected to this phone.")
+            else CardGroup {
                 buttons.forEachIndexed { i, b ->
                     if (i > 0) RowDivider()
                     ListRow(b.name, actionLabel(mine.of(b), b), onClick = { if (!b.fixed) picking = b.id }, leading = { ButtonIcon(listOf(b.at), Ink) }) {
@@ -151,6 +158,10 @@ internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onBack: () -
                         if (!b.fixed) Icon(Glyph.NEXT, Muted, 18.dp)
                     }
                 }
+            }
+            if (watch.link == WatchLink.LOST) {
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Forget this watch", Bad, onForget) }
             }
         } else {
             val now = mine.of(button)

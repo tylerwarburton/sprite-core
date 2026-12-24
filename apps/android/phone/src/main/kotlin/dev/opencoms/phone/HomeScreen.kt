@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,7 +77,7 @@ import dev.opencoms.protocol.FileShelf
 
 private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
     WatchLink.NEARBY, WatchLink.ONLINE -> Good
-    WatchLink.NO_APP -> Warn
+    WatchLink.NO_APP, WatchLink.LOST -> Warn
     WatchLink.SILENT, WatchLink.CHECKING, null -> Muted
 }
 
@@ -90,7 +91,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
-    val contacts = remember(conns, agents, relayState) { hub.contacts() }
+    val writers = remember(messages) { messages.map { it.contactId }.toSet() }
+    val contacts = remember(conns, agents, relayState, writers) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openChat) {
@@ -210,7 +212,12 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
-        Composer(contact, accent, hub.files) { text, files ->
+        val context = LocalContext.current
+        val talk = {
+            hub.tts.stop()
+            context.startActivity(Intent(context, TalkActivity::class.java).putExtra(TalkActivity.EXTRA_CONTACT, contact.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        Composer(contact, accent, hub.files, onTalk = talk.takeIf { contact.id != Hub.DEMO }) { text, files ->
             hub.sendFromPhone(contact.id, text, files)
             if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -266,7 +273,7 @@ private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Co
 }
 
 @Composable
-private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, onSend: (String, List<Attachment>) -> Unit) {
+private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, onTalk: (() -> Unit)?, onSend: (String, List<Attachment>) -> Unit) {
     val name = contact.name
     var draft by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -313,11 +320,19 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, onSe
                 },
             )
             Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(if (ready) accent else Hairline).clickable(enabled = ready, onClickLabel = "Send", onClick = send)
-                    .semantics { contentDescription = "Send" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Glyph.SEND, if (ready) Bg else Muted, 20.dp) }
+            if (onTalk != null && draft.isBlank() && picked.isEmpty()) {
+                // Nothing to send yet, so the same spot offers to talk instead.
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Hairline).clickable(onClickLabel = "Talk", onClick = onTalk).semantics { contentDescription = "Talk to $name" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Glyph.MIC, Ink, 22.dp) }
+            } else {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(if (ready) accent else Hairline).clickable(enabled = ready, onClickLabel = "Send", onClick = send)
+                        .semantics { contentDescription = "Send" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Glyph.SEND, if (ready) Bg else Muted, 20.dp) }
+            }
         }
     }
 }
@@ -407,7 +422,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -441,6 +456,8 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
             Spacer(Modifier.height(12.dp))
             CardGroup {
+                ListRow("Urgent calls", "Who may ring you", onUrgent, leading = { Icon(Glyph.PHONE, Ink, 26.dp) }) { RowStatus(false) }
+                RowDivider()
                 ListRow("Connection details", "Where each agent runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
             }
         }

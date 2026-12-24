@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- An urgent message rings like a call (Urgent.kt). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For updating itself outside Google Play (Updates.kt). The Play build takes these out again (src/release). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -17,6 +20,10 @@
         <package android:name="com.google.android.apps.bard" />
         <package android:name="ai.x.grok" />
         <package android:name="com.github.android" />
+        <!-- The watch's own app, which reconnects it (WATCH_APPS). -->
+        <package android:name="com.samsung.android.app.watchmanager" />
+        <package android:name="com.google.android.apps.wear.companion" />
+        <package android:name="com.google.android.wearable.app" />
     </queries>
 
     <application
@@ -63,6 +70,16 @@
             android:resizeableActivity="true"
             android:taskAffinity="dev.opencoms.talk" />
 
+        <activity
+            android:name=".UrgentActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="dev.opencoms.urgent"
+            android:turnScreenOn="true" />
+        <receiver android:name=".UrgentLater" android:exported="false" />
+
         <receiver android:name=".AiWidget" android:exported="true" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -96,6 +113,15 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/opencoms" />
+            </intent-filter>
+        </service>
+
+        <!-- Wakes the app for a message that waits at the relay (Push.kt). -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
 

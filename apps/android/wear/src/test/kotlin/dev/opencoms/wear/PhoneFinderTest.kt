@@ -14,9 +14,11 @@ import org.junit.Test
 class PhoneFinderTest {
     private var listed: String? = null
     private var nearby = listOf<String>()
+    private var near = true
     private val asked = mutableListOf<String>()
+    private val wifi = mutableListOf<Boolean>()
 
-    private fun TestScope.finder() = PhoneFinder(backgroundScope, { listed }, { nearby }, { asked += it }, { currentTime })
+    private fun TestScope.finder() = PhoneFinder(backgroundScope, { listed?.let { PhoneFinder.Listed(it, near) } }, { nearby }, { asked += it }, { wifi += it }, { currentTime })
     private fun TestScope.after(ms: Long) { advanceTimeBy(ms); runCurrent() }
 
     @Test fun aPhoneListedLateIsStillFound() = runTest {
@@ -64,6 +66,23 @@ class PhoneFinderTest {
         listed = null
         after(PhoneFinder.CALM_MS + PhoneFinder.LOOK_MS)
         assertEquals(PhoneLink.NONE, f.link.value)
+    }
+
+    @Test fun wifiIsOnOnlyWhileBluetoothIsGone() = runTest {
+        val f = finder()
+        listed = "flip"
+        f.open(); runCurrent()
+        assertEquals(emptyList<Boolean>(), wifi)
+        listed = null; after(PhoneFinder.CALM_MS + PhoneFinder.LOOK_MS)
+        assertEquals(listOf(true), wifi)
+        // the phone is there again, over the internet: that still needs Wi-Fi
+        listed = "flip"; near = false; after(PhoneFinder.LOOK_MS)
+        assertEquals(PhoneLink.CONNECTED, f.link.value)
+        assertEquals(listOf(true), wifi)
+        near = true; after(PhoneFinder.CALM_MS)
+        assertEquals(listOf(true, false), wifi)
+        near = false; after(PhoneFinder.CALM_MS); f.close(); after(60_000)
+        assertEquals(listOf(true, false, true, false), wifi)
     }
 
     @Test fun closedMeansNoMoreLooking() = runTest {

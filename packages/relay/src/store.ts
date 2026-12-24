@@ -19,6 +19,8 @@ export interface PairRecord {
   pushTokens: string[];
   /** reach-out budget for MCP-originated pushes */
   budget: { day: string; used: number; limit: number };
+  /** when the latest urgent messages went out */
+  urgent?: number[];
 }
 
 interface Snapshot { pairs: PairRecord[]; mail: Record<string, { bridge: Envelope[]; device: Envelope[] }> }

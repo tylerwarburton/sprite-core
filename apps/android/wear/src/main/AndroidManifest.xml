@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To turn Wi-Fi on when Bluetooth to the phone is gone (WifiHold). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- Only for Samsung's Quick button, and only if its owner grants it over adb (docs/INSTALL.md). -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -58,6 +61,8 @@
             android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
+
+        <receiver android:name=".LaterReceiver" android:exported="false" />
 
         <service
             android:name=".WatchListenerService"

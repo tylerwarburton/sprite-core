@@ -471,7 +471,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     val buttons by hub.watchButtons.all.collectAsStateWithLifecycle()
     var buttonsOf by rememberSaveable { mutableStateOf<String?>(null) }
     watches.firstOrNull { it.id == buttonsOf }?.let { w ->
-        WatchButtonsScreen(hub.watchButtons, w) { buttonsOf = null }
+        WatchButtonsScreen(hub.watchButtons, w, onForget = { hub.watches.forget(w.id); buttonsOf = null }) { buttonsOf = null }
         return
     }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
@@ -489,8 +489,8 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 BigButton("How to install it") { openUrl(context, INSTALL_DOC) }
                 QuietButton("Later", onClick = onFinish)
             }
-            WatchLink.SILENT, WatchLink.CHECKING, null -> {
-                BigButton("Open my watch's app") { openWatchCompanion(context) }
+            WatchLink.LOST, WatchLink.SILENT, WatchLink.CHECKING, null -> {
+                BigButton(if (best == WatchLink.LOST) "Reconnect" else "Open my watch's app") { openWatchCompanion(context) }
                 QuietButton("Later", onClick = onFinish)
             }
         }
@@ -502,15 +502,21 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
             WatchLink.ONLINE -> Heading("$name connected", "It isn't near this phone.\nIt's connected over the internet.")
             WatchLink.CHECKING -> Heading("$name found", "Checking if it answers…")
             WatchLink.SILENT -> Heading("$name isn't answering", "Bring it near and open OpenComs on it.")
+            WatchLink.LOST -> Heading("$name lost its connection", "Reconnect it in your watch's app.\nThe rest happens by itself.")
             WatchLink.NO_APP -> Heading("$name found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
         }
-        val only = watches.singleOrNull()
-        val has = only?.let { buttons[it.id] }?.buttons.orEmpty()
-        if (only != null && has.isNotEmpty()) {
+        val only = watches.singleOrNull()?.takeIf { it.link != WatchLink.NO_APP }
+        if (only != null) {
+            val has = buttons[only.id]?.buttons.orEmpty()
             Spacer(Modifier.height(24.dp))
             CardGroup {
-                ListRow("Buttons", "${has.size} on this watch", onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) }) { Icon(Glyph.NEXT, Muted, 18.dp) }
+                ListRow(
+                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.size} on this watch",
+                    onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) },
+                ) { Icon(Glyph.NEXT, Muted, 18.dp) }
+                RowDivider()
+                PartRow("Watch app", watchStatus(only, versionLabel, BuildConfig.BUILD)) { Icon(Glyph.WATCH, Ink, 28.dp) }
             }
         }
         if (watches.size > 1) {
@@ -519,14 +525,17 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 watches.forEachIndexed { i, w ->
                     if (i > 0) RowDivider()
                     val install = w.link == WatchLink.NO_APP
-                    val n = buttons[w.id]?.buttons?.size ?: 0
                     ListRow(
-                        w.name, watchLabel(w.link) + if (n > 0) " · $n buttons" else "",
-                        onClick = { if (install) openUrl(context, INSTALL_DOC) else if (n > 0) buttonsOf = w.id },
+                        w.name, watchLabel(w.link) + ((w.version as? WatchVersion.Is)?.let { " · ${it.about.version}" } ?: ""),
+                        onClick = { if (install) openUrl(context, INSTALL_DOC) else buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
                     ) {
-                        if (install) Pill("Install", Brand) else if (w.link.connected) RowStatus(true)
-                        if (!install && n > 0) {
+                        when {
+                            install -> Pill("Install", Brand)
+                            w.link == WatchLink.LOST -> Box(Modifier.clip(CircleShape).clickable { openWatchCompanion(context) }) { Pill("Reconnect", Brand) }
+                            w.link.connected -> RowStatus(true)
+                        }
+                        if (!install) {
                             Spacer(Modifier.width(8.dp))
                             Icon(Glyph.NEXT, Muted, 18.dp)
                         }
@@ -558,9 +567,13 @@ internal fun readClipboard(context: Context): String? {
     return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 }
 
+/** Galaxy Wearable, Pixel Watch and Wear OS. Each must be under <queries> in the manifest too, or Android hides it from us. */
+internal val WATCH_APPS = listOf("com.samsung.android.app.watchmanager", "com.google.android.apps.wear.companion", "com.google.android.wearable.app")
+
+/** Only the watch's own app may bring back its Bluetooth link; Android has no way for others to do it. */
 private fun openWatchCompanion(context: Context) {
     val pm = context.packageManager
-    val launch = listOf("com.samsung.android.app.watchmanager", "com.google.android.apps.wear.companion", "com.google.android.wearable.app")
+    val launch = WATCH_APPS
         .firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
         ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=wear%20os%20companion"))
     runCatching { context.startActivity(launch) }

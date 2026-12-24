@@ -207,6 +207,20 @@ describe("remote MCP", () => {
     d.ws.close();
   });
 
+  it("notify_me can ring, and says when it couldn't", async () => {
+    const p = await pairUp();
+    const d = openWs(p.deviceToken);
+    await d.ready;
+    const c = await mcpClient(p.mcpUrl);
+    const ring = async () => ((await c.callTool({ name: "notify_me", arguments: { text: "Disk is full.", urgent: "The server is down" } })).content as { text: string }[])[0]!.text;
+    expect(JSON.parse(await ring()).urgent).toContain("ring");
+    expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBe("The server is down");
+    expect(JSON.parse(await ring()).urgent).toContain("normal message");
+    expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBeUndefined();
+    await c.close();
+    d.ws.close();
+  });
+
   it("ask_me returns the answer the watch sends", async () => {
     const p = await pairUp();
     const d = openWs(p.deviceToken);

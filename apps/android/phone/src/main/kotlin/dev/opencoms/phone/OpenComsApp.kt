@@ -20,6 +20,7 @@ class OpenComsApp : Application() {
         hub = Hub(this)
         VoiceCenter.get(this).tellWatch()
         Widgets.start(this, hub)
+        Push.start(this, hub.relay)
     }
 
     companion object {

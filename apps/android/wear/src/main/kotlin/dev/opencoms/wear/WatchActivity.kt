@@ -120,6 +120,8 @@ class WatchActivity : ComponentActivity() {
     )
 
     private lateinit var voice: VoiceInput
+    /** Why the last press gave no words, until it has been shown. */
+    private var notHeard: String? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -139,10 +141,13 @@ class WatchActivity : ComponentActivity() {
                 tooLong?.cancel()
                 level.value = 0f
                 heard.value = null
-                hub.sendText(currentAgent, text.orEmpty())
+                val why = notHeard
+                notHeard = null
+                if (text.isNullOrBlank() && why != null) hub.hint(currentAgent, why) else hub.sendText(currentAgent, text.orEmpty())
             },
             onLevel = { level.value = it },
             agent = { currentAgent },
+            onProblem = { notHeard = it },
         )
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -176,6 +181,7 @@ class WatchActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_ASK_ON_PHONE)?.let { hub.opener.ask(it) }
         intent?.getStringExtra(EXTRA_CHAT_ON_PHONE)?.let { hub.opener.chat(it) }
         val agent = intent?.getStringExtra(EXTRA_AGENT) ?: return
+        if (intent.action == WatchHub.ACTION_ANSWER) hub.stopRinging()
         requested.value = agent to System.currentTimeMillis()
         if (intent.getBooleanExtra(EXTRA_PLAY, false)) hub.play(agent)
     }
@@ -274,6 +280,7 @@ class WatchActivity : ComponentActivity() {
         }
         if (!voice.available) return
         heard.value = null
+        notHeard = null
         listening.value = true
         voice.start()
     }
