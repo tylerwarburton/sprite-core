@@ -33,8 +33,9 @@ it next to the running one, switch in a pause of 10 minutes, and go back if it
 doesn't connect. So:
 
 - A release that isn't tagged `opencoms-v<version>` or isn't built by
-  `release-bridge.yml` in this repository is refused. Before moving or renaming
-  the repository or workflow, ship a version that accepts both (`src/update/release.ts`).
+  `release-bridge.yml` in this repository is refused. Computers accept
+  `tylerwarburton/sprite-core` and `tylerwarburton/opencoms`. Before moving anywhere else or renaming the
+  workflow, ship a version that accepts both (`src/update/release.ts`).
 - To stop a bad release, run `npm deprecate opencoms@<version> "<why>"`, then
   publish a higher version. Computers never go to a lower version.
 - Newer versions must keep reading the `config.json` that older ones wrote, and

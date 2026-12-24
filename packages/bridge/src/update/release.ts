@@ -21,8 +21,8 @@ import { installed, isVersion, newer, versionDir, versionsDir } from "./versions
  * run is covered by that one signature.
  */
 const REGISTRY = "https://registry.npmjs.org/opencoms";
-/** If the project moves to another repository, first ship a version that accepts both. */
-const WORKFLOW = "https://github.com/tylerwarburton/sprite-core/.github/workflows/release-bridge.yml";
+/** Where releases are built: today's repository, and the one the project moves to. The old one goes once nothing is released from it. */
+const REPOSITORIES = ["tylerwarburton/sprite-core", "tylerwarburton/opencoms"];
 const ISSUER = "https://token.actions.githubusercontent.com";
 const PROVENANCE = "https://slsa.dev/provenance/v1";
 const MAX_TARBALL = 50 * 1024 * 1024;
@@ -78,15 +78,20 @@ export function shippedRoot(): TrustedRoot {
   return TrustedRoot.fromJSON(JSON.parse(Buffer.from(b64, "base64").toString()));
 }
 
+/** Who may have signed `version`: our release workflow, run on the tag of exactly that version. */
+export function signers(version: string): RegExp {
+  const quote = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^https://github\\.com/(?:${REPOSITORIES.map(quote).join("|")})/${quote(`.github/workflows/release-bridge.yml@refs/tags/opencoms-v${version}`)}$`);
+}
+
 /** Throws unless `integrity` is the package that our release workflow built from the tag of `version`. */
 export function checkProvenance(r: Pick<Release, "version" | "integrity">, attestations: unknown, root: TrustedRoot) {
   const list = (attestations as { attestations?: { predicateType: string; bundle: unknown }[] })?.attestations ?? [];
   const found = list.find((a) => a.predicateType === PROVENANCE);
   if (!found) throw new Error("this release isn't signed by our build");
   const bundle = bundleFromJSON(found.bundle);
-  const signer = `${WORKFLOW}@refs/tags/opencoms-v${r.version}`;
   new Verifier(toTrustMaterial(root)).verify(toSignedEntity(bundle), {
-    subjectAlternativeName: new RegExp(`^${signer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+    subjectAlternativeName: signers(r.version),
     extensions: { issuer: ISSUER },
   });
   if (bundle.content.$case !== "dsseEnvelope") throw new Error("unexpected signature format");
