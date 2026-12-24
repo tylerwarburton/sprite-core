@@ -117,7 +117,7 @@ class Hub(private val context: Context) {
         if (id !in unheard || p == null) return
         val s = StatusBody(StatusStates.WORKING, "Waiting for your computer", ref = id)
         _doing.update { it + (p.character to Doing(s.note!!, p.asked)) }
-        if (p.fromWatch) sendToWatch(Envelope.make(Types.STATUS, s, from = Senders.PHONE, agent = p.character), p.sourceNode)
+        if (p.fromWatch) watchSender.send(Envelope.make(Types.STATUS, s, from = Senders.PHONE, agent = p.character), p.sourceNode)
     }
 
     /** The watches in reach. Each is told our version and answers with its own. */
