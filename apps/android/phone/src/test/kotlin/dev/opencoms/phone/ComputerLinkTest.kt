@@ -91,6 +91,8 @@ class ComputerLinkTest {
     @Test fun opensOnlyTheVendorsOwnSignInPage() {
         assertEquals("https://github.com/login/device", signInUrl("copilot", "https://github.com/login/device"))
         assertEquals("https://accounts.x.ai/d?user_code=A", signInUrl("grok", "https://accounts.x.ai/d?user_code=A"))
+        assertEquals("https://cursor.com/api/auth/login?x=1", signInUrl("grok", "https://cursor.com/api/auth/login?x=1"))
+        assertNull(signInUrl("copilot", "https://cursor.com/api/auth/login?x=1"))
         for (bad in listOf("http://github.com/login", "https://github.com.evil.io/", "https://github.com@evil.io/", "https://evilgithub.com/", "javascript:alert(1)", "", null))
             assertNull(bad, signInUrl("copilot", bad))
         assertNull(signInUrl("claude", "https://claude.ai/"))

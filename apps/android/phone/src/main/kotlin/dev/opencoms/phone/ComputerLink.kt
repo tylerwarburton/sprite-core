@@ -130,8 +130,8 @@ class ComputerLink(
     }
 }
 
-/** Sign-in pages the phone will open for each AI. Anything else the computer names is ignored. */
-private val SIGN_IN_HOSTS = mapOf("copilot" to listOf("github.com"), "grok" to listOf("x.ai", "grok.com"))
+/** Sign-in pages the phone will open for each AI. Anything else the computer names is ignored. Cursor is Grok Build now. */
+private val SIGN_IN_HOSTS = mapOf("copilot" to listOf("github.com"), "grok" to listOf("x.ai", "grok.com", "cursor.com"))
 
 internal fun signInUrl(vendor: String, url: String?): String? {
     val u = runCatching { java.net.URI(url ?: return null) }.getOrNull() ?: return null

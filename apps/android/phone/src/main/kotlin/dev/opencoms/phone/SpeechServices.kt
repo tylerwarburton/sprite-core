@@ -39,8 +39,11 @@ import java.util.concurrent.TimeUnit
 
 data class VoiceOption(val id: String, val name: String, val note: String = "")
 
-/** A company's speech service, used with the user's own key for it. */
+/** A company's speech service, used with the user's own key for it. [KokoroSpeech] runs on the phone and needs none. */
 sealed class SpeechService(val id: String, val name: String, val keyUrl: String, val keyPrefix: String?) {
+    /** false = it only speaks, and another service does the listening. */
+    open val listens: Boolean get() = true
+
     /** Built-in voices; ElevenLabs instead lists the user's own (see [ElevenSpeech.loadVoices]). */
     abstract val voices: List<VoiceOption>
 
@@ -59,7 +62,7 @@ sealed class SpeechService(val id: String, val name: String, val keyUrl: String,
 
     companion object {
         // Lazy: the subclasses are objects of this class.
-        val all: List<SpeechService> by lazy { listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, ElevenSpeech) }
+        val all: List<SpeechService> by lazy { listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, ElevenSpeech, KokoroSpeech) }
         fun byId(id: String?): SpeechService? = all.firstOrNull { it.id == id }
     }
 }
@@ -136,11 +139,15 @@ internal val speechHttp: OkHttpClient by lazy {
 private val JSON = "application/json".toMediaType()
 
 /** POST and hand the body over as it arrives. Cancelling the coroutine drops the call. */
-private suspend fun postStreaming(request: Request, onBody: suspend (Response) -> Unit) = withContext(Dispatchers.IO) {
+private suspend fun postStreaming(
+    request: Request,
+    problem: (Int, String) -> String = { code, body -> "$code: ${Http.errorMessage(body)}" },
+    onBody: suspend (Response) -> Unit,
+) = withContext(Dispatchers.IO) {
     val call = speechHttp.newCall(request)
     val watcher = launch { try { awaitCancellation() } finally { call.cancel() } }
     call.execute().use { r ->
-        if (!r.isSuccessful) throw IOException("${r.code}: ${Http.errorMessage(r.body?.string().orEmpty())}")
+        if (!r.isSuccessful) throw IOException(problem(r.code, r.body?.string().orEmpty()))
         onBody(r)
     }
     watcher.cancel()
@@ -400,10 +407,16 @@ object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenl
     internal fun option(id: String, name: String, note: String = "") =
         VoiceOption(id, name.substringBefore(" - "), name.substringAfter(" - ", note))
 
+    private val PERMISSIONS = listOf("text_to_speech" to "Text to Speech", "speech_to_text" to "Speech to Text", "voices" to "Voices")
+
     internal fun problem(code: Int, body: String): String {
         val detail = runCatching { Protocol.json.parseToJsonElement(body).jsonObject }.getOrNull()?.obj("detail")
         return when {
-            detail?.str("status") == "missing_permissions" -> "This key needs access to Voices, Text to Speech and Speech to Text."
+            detail?.str("status") == "missing_permissions" -> {
+                // Its message names the permission by id.
+                val missing = PERMISSIONS.firstOrNull { (id, _) -> id in detail.str("message").orEmpty() }?.second
+                "This key needs access to ${missing ?: "Voices, Text to Speech and Speech to Text"}."
+            }
             code == 401 || code == 403 -> "That key was rejected. Copy it again."
             else -> detail?.str("message") ?: "ElevenLabs returned error $code."
         }
@@ -414,7 +427,7 @@ object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenl
             .addPathSegment(voice).addPathSegment("stream").addQueryParameter("output_format", "pcm_24000").build()
         val body = buildJsonObject { put("text", text); put("model_id", "eleven_flash_v2_5") }
         val req = Request.Builder().url(url).header("xi-api-key", key).post(body.toString().toRequestBody(JSON)).build()
-        postStreaming(req) { rawAudio(it, onAudio) }
+        postStreaming(req, ::problem) { rawAudio(it, onAudio) }
     }
 
     /** Like [speak], with a single-use pass instead of a key. Passes only open the WebSocket version. */

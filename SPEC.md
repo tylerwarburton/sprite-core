@@ -137,7 +137,7 @@ sources: `docs/subscriptions.md`.
 | **Bridge: OpenClaw** | both | Wherever OpenClaw runs | Pair with `openclaw qr --voice-node` scope or gateway token. |
 | **Bridge: Claude Code** | both | Yes | **Claude plan.** Unmodified `claude` CLI signed in by the person (linked from the phone). Headless `claude -p`; Channels later (custom channels need a dev flag during the preview). |
 | **Bridge: ChatGPT** | both | Yes (phone-only is a spike) | **ChatGPT Plus/Pro plan** via Sign in with ChatGPT plan usage, open to open-source local apps (linked from the phone). Or Codex CLI (`codex exec`). |
-| **Bridge: Grok Build** | both | Yes | **SuperGrok / X Premium+ plan** via xAI's `grok` CLI (`grok -p`). xAI API key remains a fallback. |
+| **Bridge: Grok Build** | both | Yes | **X Subscription, SuperGrok or Cursor plan** via xAI's `grok` CLI (`grok -p`). xAI API key remains a fallback. |
 | **Bridge: Copilot** | both | Yes | **GitHub Copilot plan** via GitHub's `copilot` CLI (`copilot -p`). |
 | Gemini, Microsoft Copilot | | | Plans can't be linked (vendor terms / no API). Gemini via AI Studio key. See docs/subscriptions.md. |
 | **Webhook / CLI** `npx opencoms say|ask` | agent/script → you | No | For cron jobs, CI, scripts. |
@@ -182,7 +182,7 @@ The phone app is where everything is set up. The computer needs one command, onc
 2. On your computer: `npx opencoms`. It prints a QR; scan it in the phone app. Bridge, phone and relay are now paired (single use, 10 min).
    - The QR is `opencoms://pair?r=&p=&c=&e=&k=&s=`. `k` is the bridge's public key and `s` is 32 random bytes (base64url). `s` is never sent to the relay.
    - After claiming, the phone sends `pair.accept` with `proof = HMAC-SHA256(s, "opencoms/pair1|<pair>|<bridgePub>|<devicePub>")`. The bridge trusts a device key only once its proof checks out, so a dishonest relay can't pair a key of its own. `s` works once and expires with the code. Codes without `s` exist only on unencrypted LAN pairings (`e=0`) and from older bridges.
-3. The phone links each AI on the computer with `setup.do`. Vendor sign-ins that offer a device code happen on the phone; the others (Claude, ChatGPT) open on the computer, because the vendor's own sign-in has to finish there. The bridge reports each agent with `vendor` + `auth` (`subscription` / `api-key` / `local`).
+3. The phone links each AI on the computer with `setup.do`. Vendor sign-ins that offer a device code, or a link that works on any device (Grok), happen on the phone; the others (Claude, ChatGPT) open on the computer, because the vendor's own sign-in has to finish there. The bridge reports each agent with `vendor` + `auth` (`subscription` / `api-key` / `local`).
 4. Optional: copy your personal MCP URL into Claude/ChatGPT as a connector.
 5. Notification permission asked in context the first time an agent wants to reach you.
 

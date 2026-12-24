@@ -12,16 +12,19 @@ import dev.opencoms.protocol.VoiceStateBody
 import dev.opencoms.protocol.VoiceWire
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
 
 /** What the user chose on the Voice screen. Keys are stored with it, wrapped by [Secrets]. */
 @Serializable
@@ -35,6 +38,8 @@ data class VoiceSettings(
     val elevenVoices: List<ElevenVoice> = emptyList(),
     /** The paired computer can get ElevenLabs passes, so no key is needed here. */
     val elevenFromComputer: Boolean = false,
+    /** Kokoro has been downloaded to this phone. */
+    val kokoro: Boolean = false,
     /** AI → service picked for it instead of the usual one. Never ElevenLabs, which has its own switch. */
     val choices: Map<String, String> = emptyMap(),
 )
@@ -56,15 +61,24 @@ object VoicePlan {
     }
 
     /** The company's own speech service, if it lets other apps use one. */
-    fun ownService(ai: String): SpeechService? = SpeechService.byId(ai)?.takeIf { it != ElevenSpeech }
+    fun ownService(ai: String): SpeechService? = SpeechService.byId(ai)?.takeIf { it in COMPANIES }
+
+    /** The AI companies' own services, each with a key from that company. */
+    val COMPANIES: List<SpeechService> get() = SpeechService.all.filter { it != ElevenSpeech && it != KokoroSpeech }
 
     /** What an AI can speak and listen with right now. */
     fun options(ready: Set<String>, elevenOn: Boolean): List<SpeechService> =
         SpeechService.all.filter { it.id in ready && (it != ElevenSpeech || elevenOn) }
 
-    /** The one picked for this AI; else ElevenLabs when turned on; else the AI's own; else another linked one (Claude has none of its own). */
-    fun serviceFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? {
-        val options = options(ready, elevenOn)
+    /** The one picked for this AI; else ElevenLabs when turned on; else the AI's own; else another linked one (Claude has none of its own); else Kokoro. */
+    fun serviceFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? =
+        pick(ai, options(ready, elevenOn), choice)
+
+    /** The same for listening, which not every service can do. */
+    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null): SpeechService? =
+        pick(ai, options(ready, elevenOn).filter { it.listens }, choice)
+
+    private fun pick(ai: String, options: List<SpeechService>, choice: String?): SpeechService? {
         options.firstOrNull { it.id == choice }?.let { return it }
         if (ElevenSpeech in options) return ElevenSpeech
         val own = options
@@ -92,18 +106,28 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     /** Replaced in tests, which have no accounts. */
     internal var tryService: suspend (SpeechService, String) -> VoiceCheck = { service, voice ->
-        tryOut(say = { text, onAudio -> say(service, voice, text, onAudio) }, open = { done, failed -> open(service, {}, done, failed) })
+        val listen: (((String) -> Unit, (String) -> Unit) -> Listening)? = if (service.listens) { done, failed -> open(service, {}, done, failed) } else null
+        tryOut(say = { text, onAudio -> say(service, voice, text, onAudio) }, open = listen)
+    }
+
+    /** The open voice on this phone. */
+    val kokoro = Kokoro(
+        File(context.filesDir, "kokoro"), scope,
+        soundList = { context.assets.open("kokoro/us.txt").use { it.readBytes() } },
+        http = speechHttp,
+        onReady = { there -> change { it.copy(kokoro = there) } },
+        log = { Log.i(TAG, it) },
+    ).also { k ->
+        KokoroSpeech.phone = k
+        // Restored from a backup, or removed by hand: what's on the phone counts.
+        val there = k.state.value == Kokoro.State.Ready
+        if (there != _settings.value.kokoro) _settings.value = _settings.value.copy(kokoro = there)
     }
 
     private val hub get() = OpenComsApp.instance.hub
 
     /** Passes from the paired computer, when the ElevenLabs key is kept there and not here. */
     val passes = VoicePasses(scope, SystemClock::elapsedRealtime) { hub.askForVoice(it) }
-
-    init {
-        // The watch must not count on speech that isn't there.
-        scope.launch { passes.down.drop(1).collect { tellWatch() } }
-    }
 
     private fun usesPasses(service: SpeechService) = service == ElevenSpeech && keyFor(service) == null
 
@@ -162,7 +186,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         (_settings.value.keys[service.id] ?: hub.connections.value.firstOrNull { it.vendor == service.id }?.apiKey)?.takeIf { it.isNotBlank() }
 
     fun ready(): Set<String> =
-        SpeechService.all.filter { keyFor(it) != null || (it == ElevenSpeech && _settings.value.elevenFromComputer && passes.down.value == null) }.map { it.id }.toSet()
+        SpeechService.all.filter { keyFor(it) != null || (it == KokoroSpeech && _settings.value.kokoro) || (it == ElevenSpeech && _settings.value.elevenFromComputer && passes.down.value == null) }.map { it.id }.toSet()
 
     /** "claude" for contact ids like "claude" and "pc:claude". */
     fun aiFor(contactId: String): String {
@@ -172,6 +196,18 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     }
 
     fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
+
+    /** What to ask when someone talks. ElevenLabs may be back by now, so it's tried even after it had no passes. */
+    fun serviceToTry(ai: String): SpeechService? =
+        serviceFor(ai)?.takeIf { it != KokoroSpeech } ?: _settings.value.let { VoicePlan.serviceFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
+
+    fun listenerFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai]) }
+
+    private fun listenerToTry(ai: String): SpeechService? =
+        listenerFor(ai) ?: _settings.value.let { VoicePlan.listenerFor(ai, setUp(), it.elevenOn, it.choices[ai]) }
+
+    /** Like [ready], but a problem of the moment doesn't count. */
+    private fun setUp(): Set<String> = ready() + listOfNotNull(ElevenSpeech.id.takeIf { _settings.value.elevenFromComputer })
 
     /** Picking ElevenLabs means going back to what its switch does for everyone. */
     fun chooseService(ai: String, service: SpeechService) =
@@ -208,6 +244,27 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     fun pickVoice(service: SpeechService, ai: String, voice: String) = change { it.copy(voices = it.voices + ("${service.id}/$ai" to voice)) }
 
+    private var sample: Job? = null
+    private val samplePlayer by lazy { PcmPlayer() }
+
+    /** Plays one voice, whoever uses it. */
+    fun play(service: SpeechService, voice: String) {
+        stopPlaying()
+        sample = scope.launch {
+            try {
+                say(service, voice, "Hi, this is how I sound. Your meeting moved to three, and Alex asked you to bring the new drawings.") { samplePlayer.write(it) }
+                samplePlayer.drain()
+            } catch (e: IOException) {
+                Log.w(TAG, "no sample of ${service.id}: ${e.message}")
+            }
+        }
+    }
+
+    fun stopPlaying() {
+        sample?.cancel()
+        samplePlayer.stop()
+    }
+
     /** Checks the key with the service before saving it. */
     suspend fun link(service: SpeechService, rawKey: String): Result<Unit> = runCatching {
         val key = rawKey.trim()
@@ -233,7 +290,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
         val ai = aiFor(agent)
-        val service = serviceFor(ai) ?: error("no speech service linked")
+        val service = serviceToTry(ai) ?: error("no speech service linked")
         val voice = voiceFor(service, ai) ?: error("no voice for $ai")
         val started = System.currentTimeMillis()
         var first = true
@@ -251,7 +308,15 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
                     throw e
                 }
             }
-            say(service, voice, text, play)
+            try {
+                say(service, voice, text, play)
+            } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (!first || listenerGone) throw e
+                // Nothing was said yet, so a dropped connection or a used-up pass costs one more try.
+                Log.i(TAG, "${service.id} failed after ${System.currentTimeMillis() - started} ms, trying again: ${e.message}")
+                say(service, voice, text, play)
+            }
             _problem.value = null
             note(service) { it.copy(talks = VoiceCheck.Works) }
         } catch (e: Exception) {
@@ -260,13 +325,17 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             if (!listenerGone && currentCoroutineContext().isActive) {
                 _problem.value = problemText(service, e.message)
                 note(service) { it.copy(talks = VoiceCheck.failed(e.message)) }
+                // Nothing was said yet, so the voice on this phone can still say all of it.
+                if (first && service != KokoroSpeech && KokoroSpeech.id in ready()) {
+                    return say(KokoroSpeech, voiceFor(KokoroSpeech, ai)!!, text, onAudio)
+                }
             }
             throw e
         }
     }
 
     private suspend fun say(service: SpeechService, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
-        val key = keyFor(service)
+        val key = if (service == KokoroSpeech) "" else keyFor(service)
         if (key != null) service.speak(key, voice, text, onAudio) else ElevenSpeech.speakWithPass(passes.take(Pass.SPEAK), voice, text, onAudio)
     }
 
@@ -278,7 +347,9 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     }
 
     fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
-        val service = serviceFor(aiFor(agent)) ?: return null
+        val ai = aiFor(agent)
+        if (serviceToTry(ai) == KokoroSpeech) kokoro.warm()
+        val service = listenerToTry(ai) ?: return null
         val done: (String) -> Unit = {
             _problem.value = null
             if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
@@ -294,13 +365,17 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     private fun problemText(service: SpeechService, why: String?) = "${service.name}: ${why?.takeIf { it.isNotBlank() } ?: "no answer"}"
 
-    /** Leaves a note the watch can read at any time: can the phone do speech? */
+    /** Leaves a note the watch can read at any time: is the phone set up for speech? */
     fun tellWatch() {
         scope.launch {
             try {
-                val on = VoicePlan.serviceFor("", ready(), _settings.value.elevenOn) != null
+                val elevenOn = _settings.value.elevenOn
+                val flags = VoiceFlags(
+                    stt = VoicePlan.listenerFor("", setUp(), elevenOn) != null,
+                    tts = VoicePlan.serviceFor("", setUp(), elevenOn) != null,
+                )
                 val req = PutDataMapRequest.create(VoiceWire.PATH_CONFIG)
-                req.dataMap.putString(VoiceWire.CONFIG_KEY, Protocol.json.encodeToString(VoiceFlags.serializer(), VoiceFlags(stt = on, tts = on)))
+                req.dataMap.putString(VoiceWire.CONFIG_KEY, Protocol.json.encodeToString(VoiceFlags.serializer(), flags))
                 Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()
             } catch (e: Exception) {
                 Log.w(TAG, "can't reach the watch", e)

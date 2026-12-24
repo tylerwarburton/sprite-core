@@ -12,7 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +79,8 @@ internal fun TalkPage(
     listening: Boolean,
     heard: String?,
     level: Float,
+    /** The phone's voice failed, so the watch is speaking itself. */
+    ownVoice: Boolean,
     pictures: List<ImageBitmap>,
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
@@ -175,6 +177,7 @@ internal fun TalkPage(
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
                     Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)
                 }
+                playing != null && ownVoice -> Footer("Watch's own voice", Color(0xFFF6AD55), d)
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Mic(accent, d * 0.062f)
                     Footer("Press and hold to talk", Muted, d)
@@ -208,7 +211,7 @@ internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?) {
         else -> 16
     }
     Column(
-        Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll, enabled = scroll.maxValue > 0), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
@@ -237,9 +240,15 @@ private fun Mic(color: Color, size: Dp) {
 
 private const val HOLD_MS = 180L
 
+/** How much longer a finger that is already moving gets to become a drag. */
+private const val SLOW_DRAG_MS = 250L
+
+/** A finger that went this far isn't resting. Less than any touch slop, which differs by where you ask. */
+private val MOVING = 2.dp
+
 /**
  * Hold = talk until released, quick tap = [onTap]. Moving before the hold starts
- * is a swipe between AIs, so it's left alone; once talking, movement is ignored.
+ * is a swipe or a drag along a side, so it's left alone; once talking, movement is ignored.
  */
 @Composable
 private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: () -> Unit): Modifier {
@@ -248,15 +257,30 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
     val tap by rememberUpdatedState(onTap)
     return pointerInput(Unit) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            var up: PointerInputChange? = null
-            var over = false
-            withTimeoutOrNull(HOLD_MS) {
-                up = waitForUpOrCancellation()
-                over = true
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var at = down.position
+            var up = false
+            // Until the finger lifts, or something else takes the touch.
+            suspend fun AwaitPointerEventScope.over() {
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    if (c == null || c.isConsumed) return
+                    if (!c.pressed) {
+                        up = true
+                        return
+                    }
+                    at = c.position
+                    // Main runs from the inside out, so a pager or a scroll shows only now.
+                    if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return
+                }
+            }
+            var over = withTimeoutOrNull(HOLD_MS) { over() } != null
+            // Drags along the sides often start slowly: don't take one for a hold.
+            if (!over && (at - down.position).getDistance() > MOVING.toPx()) {
+                over = withTimeoutOrNull(SLOW_DRAG_MS) { over() } != null
             }
             if (over) {
-                if (up != null) tap()
+                if (up) tap()
                 return@awaitEachGesture
             }
             start()

@@ -232,7 +232,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (settings.kokoro) "Using Kokoro" else "Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
                 when {
                     linked -> problem.orEmpty()
@@ -480,7 +480,7 @@ private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, o
         list.forEachIndexed { i, v ->
             if (i > 0) RowDivider()
             val trouble = problem(v)
-            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(connected && trouble == null) }
+            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }, below = { if (!connected) WayTags(v) }) { RowStatus(connected && trouble == null) }
         }
     }
 }

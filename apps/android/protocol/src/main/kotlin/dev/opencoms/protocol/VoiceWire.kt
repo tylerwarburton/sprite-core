@@ -10,9 +10,10 @@ import kotlinx.serialization.Serializable
  * - [PATH_STT]: the watch writes one [SpeechRequest] JSON line, then 16 kHz mono
  *   PCM16 until it closes its side. The phone answers with [HeardEvent] JSON lines.
  * - [PATH_TTS]: the watch writes one [SpeechRequest] JSON line. The phone answers
- *   [TTS_OK] and 24 kHz mono PCM16, or [TTS_FAILED].
+ *   [TTS_OK] and 24 kHz mono PCM16, or [TTS_FAILED] and the reason as UTF-8 text.
  * - [PATH_CONFIG]: a data item holding [VoiceFlags] JSON, so the watch knows
- *   before you press the button whether the phone can do speech.
+ *   before you press the button whether the phone is set up for speech. A short
+ *   problem doesn't change it: the watch asks, and hears the reason.
  */
 object VoiceWire {
     const val PATH_STT = "/opencoms/voice/stt"

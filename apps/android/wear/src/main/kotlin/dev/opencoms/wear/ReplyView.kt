@@ -83,7 +83,8 @@ internal fun Reply(body: MsgAgentBody, accent: Color, d: Dp, follow: Float?) {
         Words(styled(plain.spans, accent), Color.White, d, follow)
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
         ReplyText(blocks, body, accent, Modifier.fillMaxWidth().padding(start = d * 0.12f, end = d * 0.12f, top = d * 0.2f, bottom = d * 0.1f))
     }
 }
@@ -92,7 +93,8 @@ internal fun Reply(body: MsgAgentBody, accent: Color, d: Dp, follow: Float?) {
 @Composable
 internal fun PictureReply(pictures: List<ImageBitmap>, body: MsgAgentBody, accent: Color, d: Dp) {
     val blocks = remember(body.text) { Markdown.parse(body.text) }
-    Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
         pictures.forEachIndexed { i, p ->
             // Nearly square ones fill the round screen; long ones are shown whole.
             val fills = p.width.toFloat() / p.height in 0.7f..1.5f

@@ -122,6 +122,19 @@
       "surface": "#24292F",
       "fit": "contain",
       "scale": 0.6
+    },
+    "elevenlabs": {
+      "file": "vendor-kits/elevenlabs/elevenlabs-symbol.svg",
+      "brands": [
+        "elevenlabs"
+      ],
+      "owner": "ElevenLabs",
+      "terms": "https://elevenlabs.io/brand",
+      "allows": "Brand page offers the symbol for small spaces and circles, in black or white, unmodified, in a holder three times its height (the file has that space built in). It doesn't say whether other apps may use it, so ask before any store listing or marketing use. Tyler (project owner) asked for it on Dec 23 2026.",
+      "cleared": false,
+      "surface": "#FFFFFF",
+      "fit": "cover",
+      "scale": 1.0
     }
   },
   "none": {

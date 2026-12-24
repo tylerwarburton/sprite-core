@@ -98,7 +98,10 @@ class ScreenshotTest {
 
     @Test fun onboarding() {
         show(); shot("1-welcome")
-        tap("Get started"); tap("Claude"); tap("ChatGPT"); shot("2-pick")
+        tap("Get started")
+        rule.onAllNodesWithText("Your plan").assertCountEquals(4)
+        rule.onAllNodesWithText("Free API key").assertCountEquals(1)
+        tap("Claude"); tap("ChatGPT"); shot("2-pick")
         tap("Continue"); shot("3-first")
         tap("Claude"); shot("4-setup")
         tap("Use my Claude plan"); shot("5-command")
@@ -129,6 +132,9 @@ class ScreenshotTest {
         rule.onNodeWithText("Install GitHub Copilot on DESKTOP-1?").assertExists()
         computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/device", code = "ABCD-1234")); shot("13-sign-in-code")
         rule.onNodeWithText("ABCD-1234").assertExists()
+        // Grok's page needs no code
+        computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/link")); shot("13-sign-in-link")
+        rule.onNodeWithText("Open sign-in page").assertExists()
         // a page that isn't GitHub's is never offered
         computer(SetupJob("copilot", "sign_in", url = "https://github.com.evil.io/login", code = "ABCD-1234"))
         rule.onNodeWithText("Open sign-in page").assertDoesNotExist()

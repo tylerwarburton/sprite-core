@@ -101,11 +101,12 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
         "sign_in" -> {
             val url = signInUrl(v.id, mine.url)
             val code = mine.code
-            if (url != null && code != null) {
-                Step(v, Scene.SIGN_IN, 2, STEPS, "Sign in to ${v.name}", "Copy this code, then enter it on the page.", onBack, bottom = {
+            if (url != null) {
+                val how = if (code != null) "Copy this code, then enter it on the page." else "Then come back here."
+                Step(v, Scene.SIGN_IN, 2, STEPS, "Sign in to ${v.name}", how, onBack, bottom = {
                     BigButton("Open sign-in page") { openUrl(context, url) }
                     QuietButton("Cancel", onClick = cancel)
-                }) { CommandBox(code) }
+                }) { if (code != null) CommandBox(code) else Spinner(v) }
             } else {
                 Step(v, Scene.SIGN_IN, 2, STEPS, "Sign in on $computer", "${v.name}'s page is open in its browser.", onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
             }
