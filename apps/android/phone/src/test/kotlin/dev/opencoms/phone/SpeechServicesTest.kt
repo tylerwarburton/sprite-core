@@ -68,14 +68,19 @@ class SpeechServicesTest {
     }
 
     @Test fun `who has a voice of their own`() {
-        assertEquals(listOf("chatgpt", "gemini", "grok"), VoicePlan.AIS.filter { VoicePlan.ownService(it) != null })
+        assertEquals(listOf("chatgpt", "gemini", "grok"), Vendors.ais.map { it.id }.filter { VoicePlan.ownService(it) != null })
         assertNull(VoicePlan.ownService("elevenlabs"))
     }
 
     @Test fun `every default voice exists`() {
-        for (s in listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, KokoroSpeech)) for (ai in VoicePlan.AIS + "something-new") {
+        for (s in listOf(GrokSpeech, GeminiSpeech, OpenAiSpeech, KokoroSpeech)) for (ai in Vendors.ais.map { it.id } + "something-new") {
             assertTrue(s.voices.any { it.id == s.defaultVoice(ai) })
         }
+    }
+
+    @Test fun `each AI sounds different with the free voice`() {
+        val voices = Vendors.ais.map { KokoroSpeech.defaultVoice(it.id) }
+        assertEquals(voices.distinct(), voices)
     }
 
     @Test fun `Grok corrections replace earlier words`() {

@@ -51,20 +51,6 @@ internal fun computerHealth(relay: RelayState, reach: ComputerReach): Pair<Healt
 }
 
 object ConnectionDetails {
-    /** Pages where each vendor shows usage itself. */
-    private val planPages = mapOf(
-        "claude" to "https://claude.ai/settings/usage",
-        "chatgpt" to "https://chatgpt.com/settings/usage",
-        "copilot" to COPILOT_SETTINGS,
-    )
-    private val keyPages = mapOf(
-        "claude" to "https://console.anthropic.com/settings/usage",
-        "chatgpt" to "https://platform.openai.com/usage",
-        "gemini" to "https://aistudio.google.com/usage",
-        "grok" to "https://console.x.ai",
-        "openrouter" to "https://openrouter.ai/activity",
-    )
-
     /** AIs this phone calls itself, then everything that runs on the paired computer. */
     fun all(
         keys: List<Connection>, checks: Map<String, KeyCheck>,
@@ -90,7 +76,7 @@ object ConnectionDetails {
                 v.id == "openrouter" -> "OpenRouter didn't answer."
                 else -> "${v.name} doesn't share this with a normal API key."
             },
-            keyPages[v.id],
+            v.keyUsageUrl,
         )
     }
 
@@ -121,7 +107,7 @@ object ConnectionDetails {
                     a.vendor == "claude" -> "Claude reports this when it answers. Send it a message first."
                     else -> "$name didn't report this."
                 },
-                if (plan) planPages[a.vendor] else keyPages[a.vendor],
+                Vendors.byId(a.vendor)?.let { if (plan) it.planUsageUrl else it.keyUsageUrl },
             )
         }
     }

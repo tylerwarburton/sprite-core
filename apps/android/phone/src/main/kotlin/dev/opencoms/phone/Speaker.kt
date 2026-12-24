@@ -5,6 +5,8 @@ import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.SpeechPipeline
+import dev.opencoms.ui.BuiltInVoice
+import dev.opencoms.ui.PcmPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

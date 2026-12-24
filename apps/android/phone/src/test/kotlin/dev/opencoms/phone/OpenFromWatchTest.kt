@@ -30,7 +30,7 @@ class OpenFromWatchTest {
     private fun lock(on: Boolean) = shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(on)
 
     private fun installClaude() {
-        val pkg = AgentApps.packages.getValue("claude")
+        val pkg = Vendors.claude.app!!
         val pm = shadowOf(app.packageManager)
         pm.installPackage(PackageInfo().apply {
             packageName = pkg

@@ -24,6 +24,8 @@ export interface AccountStatus {
 
 export interface Account {
   id: VendorId;
+  /** other names people type for it */
+  aliases?: string[];
   name: string;
   /** which paid plans this links */
   plans: string;
@@ -71,6 +73,7 @@ async function toolStatus(bin: string, ask: () => Promise<ToolAccount | undefine
 export const ACCOUNTS: Account[] = [
   {
     id: "claude",
+    aliases: ["anthropic"],
     name: "Claude",
     plans: "Claude Pro, Max or Team",
     planLink: true,
@@ -95,6 +98,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "chatgpt",
+    aliases: ["openai"],
     name: "ChatGPT",
     plans: "ChatGPT Plus or Pro",
     planLink: true,
@@ -111,6 +115,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "grok",
+    aliases: ["xai"],
     name: "Grok",
     plans: "X Subscription, SuperGrok or Cursor",
     planLink: true,
@@ -130,6 +135,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "copilot",
+    aliases: ["github"],
     name: "GitHub Copilot",
     plans: "GitHub Copilot Free, Pro or Pro+",
     planLink: true,
@@ -144,6 +150,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "gemini",
+    aliases: ["google"],
     name: "Gemini",
     plans: "Google AI Pro or Ultra",
     planLink: false,
@@ -182,7 +189,7 @@ export const ACCOUNTS: Account[] = [
   },
 ];
 
-export const accountById = (id: string) => ACCOUNTS.find((a) => a.id === id || (id === "openai" && a.id === "chatgpt") || (id === "anthropic" && a.id === "claude") || (id === "xai" && a.id === "grok") || (id === "github" && a.id === "copilot") || (id === "google" && a.id === "gemini"));
+export const accountById = (id: string) => ACCOUNTS.find((a) => a.id === id || a.aliases?.includes(id));
 
 /** Run a command attached to this terminal (for installs and browser sign-ins). */
 export function runInteractive(s: Step): Promise<number> {
