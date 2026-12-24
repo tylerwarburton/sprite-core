@@ -267,6 +267,7 @@ class VoiceScreenTest {
         rule.onNodeWithText("Talia · ElevenLabs").assertExists()
     }
 
+    private fun tune(t: Kokoro.Tuning?) = force(VoiceCenter.get(app).kokoro, "_tuning", t)
     private fun kokoro(s: Kokoro.State) = force<Kokoro.State>(VoiceCenter.get(app).kokoro, "_state", s)
 
     @Test fun kokoroFromDownloadToVoices() {
@@ -276,7 +277,19 @@ class VoiceScreenTest {
         rule.onNodeWithText("Downloading 42%").performScrollTo().assertExists(); shot("35-voice-kokoro-downloading")
         kokoro(Kokoro.State.Ready); voices(VoiceSettings(kokoro = true)); settle()
         rule.onNodeWithText("Heart · Kokoro").assertExists()
-        tap("Kokoro"); shot("36-voice-kokoro-voices")
+        tune(Kokoro.Tuning(2, 6)); tap("Kokoro"); shot("36-voice-kokoro-voices")
+        rule.onNodeWithText("Finding the fastest setting, 2 of 6").assertExists()
+        force(VoiceCenter.get(app), "_sampling", VoiceCenter.Sample("af_heart")); settle()
+        rule.onNodeWithText("Getting ready…").assertExists()
+        force(VoiceCenter.get(app), "_sampling", VoiceCenter.Sample("af_heart", sounding = true, muted = true))
+        tune(Kokoro.Tuning(1, 0, listOf(Kokoro.Setup(Kokoro.MODEL, 4) to 1.4f))); settle(); shot("38-voice-kokoro-slow")
+        rule.onNodeWithText("Playing, but the volume is off").assertExists()
+        rule.onNodeWithText("Too slow on this phone").assertExists()
+        rule.onNodeWithText("Copy details").performScrollTo().performClick()
+        tune(Kokoro.Tuning(1, 0, listOf(Kokoro.Setup(Kokoro.MODEL, 4) to 0.6f))); settle()
+        rule.onNodeWithText("Fast enough on this phone").assertExists()
+        force<VoiceCenter.Sample?>(VoiceCenter.get(app), "_sampling", null)
+        tune(null)
         rule.onNodeWithText("Heart").assertExists()
     }
 
