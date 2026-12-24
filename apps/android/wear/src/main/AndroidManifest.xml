@@ -48,6 +48,12 @@
             android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS" />
 
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+
         <service
             android:name=".WatchListenerService"
             android:exported="true">

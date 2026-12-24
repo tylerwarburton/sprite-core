@@ -82,6 +82,22 @@ class SideButtonsTest {
         assertFalse(app.getSharedPreferences("opencoms_buttons", Context.MODE_PRIVATE).contains("quick_before"))
     }
 
+    /** The app was killed (crash, update) while it had the button. */
+    @Test fun quickButtonIsGivenBackAtTheNextStart() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+        val own = "com.samsung.example/com.samsung.example.Flashlight"
+        val mine = android.content.ComponentName(app, QuickButtonService::class.java).flattenToString()
+        app.getSharedPreferences("opencoms_buttons", Context.MODE_PRIVATE).edit().putString("quick_before", own).commit()
+        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, mine)
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        try {
+            SideButtons(app).recover()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(handler)
+        }
+        assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+    }
+
     @Test fun boundBottomButtonIsKeptAndSwipesStillLeave() {
         ShadowBuild.setManufacturer("samsung")
         ShadowBuild.setModel("SM-L500")

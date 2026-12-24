@@ -177,6 +177,19 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
         prefs.edit().remove(BEFORE).commit()
     }
 
+    /**
+     * At every start, before anything is on screen: still borrowed means the app didn't get to stop properly.
+     * A crash gives it back at once.
+     */
+    fun recover() {
+        giveQuickBack()
+        val next = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { giveQuickBack() }
+            next?.uncaughtException(t, e)
+        }
+    }
+
     private fun put(value: String): Boolean = try {
         Settings.Global.putString(context.contentResolver, SETTING, value)
     } catch (e: Exception) {
@@ -253,6 +266,11 @@ class QuickPresses(private val press: (Boolean) -> Unit) {
         const val LONG = 3
         const val MULTI = 5
     }
+}
+
+/** An update stops the app without warning. Starting it for this is enough: [SideButtons.recover] does the rest. */
+class UpdatedReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {}
 }
 
 /** The watch starts this for every Quick button event while OpenComs is on screen. */

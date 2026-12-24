@@ -85,6 +85,7 @@ class WatchApp : Application() {
         instance = this
         hub = WatchHub(this)
         buttons = SideButtons(this)
+        buttons.recover()
     }
 
     companion object {
