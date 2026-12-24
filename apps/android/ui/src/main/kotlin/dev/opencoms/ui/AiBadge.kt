@@ -1,4 +1,4 @@
-package dev.opencoms.phone
+package dev.opencoms.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -45,7 +45,7 @@ import dev.opencoms.protocol.AiBrand
  * Badge for an AI. With an official mark (characters/logos/) the vendor's
  * logo shows on its own disc (drawable logo_<id>); otherwise
  * our monogram: the initial on a soft brand-colour gradient. A ring in the
- * brand colour shows state. Same file in phone and wear.
+ * brand colour shows state.
  *
  * States: idle, listening (two ripples), thinking / working / focused
  * (sweeping arc), talking (gentle pulse + level ring), happy / done (glow),

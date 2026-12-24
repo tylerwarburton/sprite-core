@@ -16,6 +16,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
 | Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `Voice*.kt` and `Speech*.kt` the voices |
 | Watch app | `apps/android/wear/src/main/kotlin/dev/opencoms/wear/`: `WatchActivity.kt`, `WatchApp.kt`, `TalkPage.kt`, `ReplyView.kt`, `Viewer.kt` |
+| Drawn the same on phone and watch (`AiBadge`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |
 | CI and releases | `ci/build.sh`, `docs/RELEASING.md` |
 

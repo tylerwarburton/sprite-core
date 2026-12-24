@@ -77,6 +77,7 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.FileShelf
+import dev.opencoms.ui.AiBadge
 
 private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
     WatchLink.NEARBY, WatchLink.ONLINE -> Good

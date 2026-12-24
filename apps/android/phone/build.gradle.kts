@@ -97,6 +97,7 @@ android {
 
 dependencies {
     implementation(project(":protocol"))
+    implementation(project(":ui"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Runs the Kokoro voice (Kokoro.kt).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
