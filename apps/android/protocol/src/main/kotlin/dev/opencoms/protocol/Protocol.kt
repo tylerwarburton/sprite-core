@@ -417,12 +417,12 @@ data class SetupVendorInfo(
     /** linked, off, not_installed or unknown */
     val state: String,
     val detail: String? = null,
+    /** null when the vendor's own tool doesn't report it */
+    val usage: VendorUsage? = null,
     /** who the computer is signed in as, and that account's plan; null when the vendor's tool doesn't say */
     val account: String? = null,
     val plan: String? = null,
     val canSwitch: Boolean = false,
-    /** null when the vendor's own tool doesn't report it */
-    val usage: VendorUsage? = null,
 )
 
 @Serializable
