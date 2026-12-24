@@ -66,13 +66,16 @@ internal fun phoneStatus(version: String, build: Int, release: AppRelease?): Par
 internal fun watchStatus(watch: Watch, phoneVersion: String, phoneBuild: Int): PartStatus {
     if (watch.link == WatchLink.NO_APP) return PartStatus(PartState.UNKNOWN, "App not installed")
     // It may have been updated since, so nothing to act on.
-    if (watch.link == WatchLink.AWAY) return PartStatus(PartState.UNKNOWN, (watch.version as? WatchVersion.Is)?.let { "Version ${it.about.version}" } ?: "Not connected", "Not connected now")
+    if (watch.link == WatchLink.AWAY || watch.link == WatchLink.SILENT) {
+        val why = watchLabel(watch.link)
+        return (watch.version as? WatchVersion.Is)?.let { PartStatus(PartState.UNKNOWN, "Version ${it.about.version}", "$why now") } ?: PartStatus(PartState.UNKNOWN, why)
+    }
     val old = PartStatus(PartState.UPDATE, "Old version", "Update it to match this phone")
     return when (val v = watch.version) {
         WatchVersion.Asking -> PartStatus(PartState.UNKNOWN, "Checking…")
         WatchVersion.TooOld -> old
-        // Right next to the phone it would have answered. Far away, silence says nothing about its version.
-        WatchVersion.NoAnswer -> if (watch.link == WatchLink.NEARBY) old else PartStatus(PartState.UNKNOWN, "Not answering")
+        // Silence says nothing about its version.
+        WatchVersion.NoAnswer -> PartStatus(PartState.UNKNOWN, "Not answering")
         is WatchVersion.Is -> {
             val build = v.about.build ?: 0
             val detail = "Version ${v.about.version}"

@@ -48,7 +48,7 @@ class WatchesTest {
         assertEquals(mapOf("w7" to WatchLink.CHECKING), w.links())
         assertEquals(listOf("w7", "w7"), asked)
         list = emptyList(); after(Watches.LOOK_MS)
-        assertEquals(emptyMap<String, WatchLink>(), w.links())
+        assertEquals(mapOf("w7" to WatchLink.AWAY), w.links())
     }
 
     @Test fun nothingIsKeptOnceTheAppCloses() = runTest {
@@ -81,7 +81,13 @@ class WatchesTest {
         assertEquals(listOf(Watch("w8", "w8", WatchLink.AWAY, is8)), w.all.value)
         assertEquals("Not connected", watchLabel(w.all.value))
         assertEquals(PartStatus(PartState.UNKNOWN, "Version 0.1.140", "Not connected now"), watchStatus(w.all.value!!.single(), "0.1.150", 150))
+        // listed again, but it doesn't answer: its version stays too
         list = listOf(seen("w8")); after(Watches.LOOK_MS)
+        assertEquals(mapOf("w8" to WatchLink.CHECKING), w.links())
+        after(Watches.ANSWER_MS)
+        assertEquals(listOf(Watch("w8", "w8", WatchLink.SILENT, is8)), w.all.value)
+        assertEquals(PartStatus(PartState.UNKNOWN, "Version 0.1.140", "Not answering now"), watchStatus(w.all.value!!.single(), "0.1.150", 150))
+        w.onAnswer("w8", is8)
         assertEquals(mapOf("w8" to WatchLink.NEARBY), w.links())
         list = emptyList(); after(Watches.LOOK_MS)
         w.forget("w8")
@@ -108,12 +114,32 @@ class WatchesTest {
         assertEquals(mapOf("w7" to WatchVersion.NoAnswer, "w8" to is8), w.all.value!!.associate { it.id to it.version })
     }
 
+    /** Seen on a real phone: the watch had lost its link, and the phone still said it was connected. */
+    @Test fun aListedWatchThatDoesNotAnswerIsNotConnected() = runTest {
+        val w = watches()
+        list = listOf(seen("w8"))
+        w.open(); runCurrent()
+        assertEquals(mapOf("w8" to WatchLink.CHECKING), w.links())
+        after(Watches.ANSWER_MS)
+        assertEquals("Not answering", watchLabel(w.all.value))
+        // back, and later gone again without the list noticing
+        after(Watches.ASK_MS); w.onAnswer("w8", is8)
+        assertEquals(mapOf("w8" to WatchLink.NEARBY), w.links())
+        after(Watches.ASK_MS + Watches.LOOK_MS + Watches.ANSWER_MS)
+        assertEquals(mapOf("w8" to WatchLink.SILENT), w.links())
+    }
+
+    @Test fun aSingleWatchGoesByItsName() {
+        assertEquals("Galaxy Watch7", watchName(Watch("w7", "Galaxy Watch7", WatchLink.NEARBY, is7)))
+        assertEquals("Watch", watchName(null))
+    }
+
     @Test fun asksAgainWhenTold() = runTest {
         val w = watches()
         list = listOf(seen("w7"))
         w.open(); runCurrent(); w.onAnswer("w7", is7)
-        after(Watches.ASK_MS * 3)
-        assertEquals(1, asked.size) // nearby is certain enough
+        after(Watches.LOOK_MS * 2)
+        assertEquals(1, asked.size) // not at every look
         w.askAgain(); after(Watches.LOOK_MS)
         assertEquals(2, asked.size)
         assertEquals(is7, w.all.value!!.single().version)

@@ -3,7 +3,6 @@ package dev.opencoms.wear
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataItem
@@ -51,13 +50,12 @@ class PhoneVoice private constructor(private val context: Context) : SpeechSourc
         if (item.uri.path != VoiceWire.PATH_CONFIG) return
         val json = DataMapItem.fromDataItem(item).dataMap.getString(VoiceWire.CONFIG_KEY) ?: return
         flags = runCatching { Protocol.json.decodeFromString(VoiceFlags.serializer(), json) }.getOrDefault(VoiceFlags())
-        Log.i(TAG, "the phone is set up for listening=${flags.stt}, talking=${flags.tts}")
+        Log.i(TAG, "the phone last said it is set up for listening=${flags.stt}, talking=${flags.tts}")
     }
 
     suspend fun open(path: String): ChannelClient.Channel {
-        val nodes = Wearable.getCapabilityClient(context).getCapability(WatchHub.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-        val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: error("phone not reachable")
-        return channels.openChannel(node.id, path).await()
+        val node = WatchApp.instance.hub.phoneNode() ?: error("phone not reachable")
+        return channels.openChannel(node, path).await()
     }
 
     fun close(channel: ChannelClient.Channel) { channels.close(channel) }
