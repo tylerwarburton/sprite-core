@@ -28,6 +28,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "thread/start") return ok({ thread: { id: "t" + process.pid + "-" + ++threads } });
   if (m.method === "thread/resume") return p.threadId === "gone" ? out({ id: m.id, error: { code: -32600, message: "no rollout found" } }) : ok({ thread: { id: p.threadId } });
   if (m.method === "thread/inject_items") return ok({});
+  if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null } });
+  if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", isDefault: true, defaultReasoningEffort: "medium" }] });
   if (m.method === "thread/unsubscribe") return ok({ status: "unsubscribed" });
   const threadId = p?.threadId ?? asked?.threadId, turnId = p?.turnId ?? (m.method ? "u" + ++turns : asked?.turnId);
   const ev = (method, x) => out({ method, params: { threadId, turnId, ...x } });
@@ -42,6 +44,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "crash") { process.stderr.write("boom"); process.exit(2); }
   if (said === "hang") return;
   if (said === "login") return ev("error", { error: { message: "401 Unauthorized" }, willRetry: false }), end("failed", { message: "401 Unauthorized" });
+  if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>>"]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>>", phase: "final_answer" } }); return end(); }
+  if (said === "feel") return say("<<<happy>>>Hi.", "final_answer"), end();
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
   if (said === "work") {
     say("Let me look.", "commentary");
@@ -119,6 +123,31 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     expect(heard).toBe("Let me look.\nAnswer u1.");
   });
 
+  it("does real work with the person's own thinking setting, and quick questions with little", async () => {
+    const { a, dir, calls } = setup();
+    writeFileSync(join(dir, "xhigh"), "");
+    let heard = "";
+    const onText = (d: string) => (heard += d);
+    expect(await a.send(turn({ text: "build it", onText }), quiet)).toBe("Answer u2.");
+    expect(heard).toBe("Answer u2.");
+    await a.send(turn({ text: "next" }), quiet);
+    expect(calls("turn/start").map((p) => [p.input[0].text, p.effort])).toEqual([["build it", "low"], [expect.stringMatching(/^Go ahead/), "xhigh"], ["next", "low"]]);
+    expect(calls("thread/start")[0].developerInstructions).toContain("<<<work>>>");
+  });
+
+  it("without a setting of their own, real work gets the model's normal thinking", async () => {
+    const { a, calls } = setup();
+    await a.send(turn({ text: "build it" }), quiet);
+    expect(calls("turn/start").map((p) => p.effort)).toEqual(["low", "medium"]);
+  });
+
+  it("still sends a reply that opens with a feeling", async () => {
+    const { a } = setup();
+    let heard = "";
+    expect(await a.send(turn({ text: "feel", onText: (d) => (heard += d) }), quiet)).toBe("<<<happy>>>Hi.");
+    expect(heard).toBe("<<<happy>>>Hi.");
+  });
+
   it("thinks as long as the config says", async () => {
     const high = setup({ effort: "high" });
     await high.a.send(turn(), quiet);
@@ -126,6 +155,7 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     const own = setup({ effort: "config" });
     await own.a.send(turn(), quiet);
     expect(own.calls("turn/start")[0]).not.toHaveProperty("effort");
+    expect(own.calls("thread/start")[0].developerInstructions).not.toContain("<<<work>>>");
   });
 
   it("uses codex exec when app-server doesn't start", async () => {
@@ -135,7 +165,7 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     expect(await a.send(turn({ text: "next" }), quiet)).toBe("From exec.");
     expect(starts()).toEqual(["app-server", "exec", "exec"]);
     expect(log().at(-1).args.slice(-4)).toEqual(["resume", "x-1", "--", "next"]);
-    expect(log().at(-1).args).toContain('model_reasoning_effort="low"');
+    expect(log().at(-1).args.join()).not.toContain("model_reasoning_effort");
   });
 
   it("gives the reason when it fails, and starts again so a new sign-in counts", async () => {

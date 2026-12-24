@@ -4,7 +4,11 @@ import type { CliOptions } from "./claude-code.js";
 import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
 
 export interface CodexOptions extends CliOptions {
-  /** how long Codex thinks before it answers here: low, medium, high... "config" leaves it to the person's own Codex settings */
+  /**
+   * How long Codex thinks. By default briefly for a quick question, and as the
+   * person's own Codex settings say for real work. "config" always uses their
+   * setting; low, medium, high... always uses that.
+   */
   effort?: string;
 }
 
@@ -20,7 +24,16 @@ const DIRECT = [
   "When the answer depends on this computer or on current information, or the person asks you to do something, use all your tools and do the whole job.",
 ].join(" ");
 
-const instructions = (system: string) => `${system}\n\n${DIRECT}`;
+/** Codex's sign that a message is real work, which deserves the person's own setting. */
+const WORK = "<<<work>>>";
+const ASK_WORK = [
+  "Each message starts with little time to think.",
+  `When it asks for real work, such as writing or changing code or files, debugging, research or a job with several steps, don't begin: reply with only ${WORK}.`,
+  "That reply is the one exception to the rules above about how to reply.",
+  "You are then told to go ahead, with full time to think.",
+  `A quick look at something needs no ${WORK}.`,
+].join(" ");
+const GO = `Go ahead and do the whole job now. Don't reply ${WORK} again.`;
 
 /** What the phone shows while Codex is busy with something. */
 const DOING: Record<string, string> = {
@@ -44,6 +57,8 @@ interface Running {
   /** what it said last, and whether that was its answer */
   text: string;
   final: boolean;
+  /** the start of what it is saying, kept back while it could still be the sign for real work */
+  held?: string;
   /** some text already went to the person */
   spoke: boolean;
   error?: string;
@@ -123,8 +138,22 @@ export class CodexAdapter implements Adapter {
   }
 
   private get effort() {
-    const e = this.o.effort ?? "low";
-    return e === "config" ? undefined : e;
+    return this.o.effort === "config" ? undefined : this.o.effort;
+  }
+
+  private instructions(system: string) {
+    return [system, DIRECT, ...(this.o.effort ? [] : [ASK_WORK])].join("\n\n");
+  }
+
+  /**
+   * The person's own setting. It has to be named: Codex keeps the effort of the
+   * last message for the next one.
+   */
+  private async ownEffort(s: CodexServer): Promise<string | undefined> {
+    const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
+    if (config.model_reasoning_effort) return config.model_reasoning_effort;
+    const { data } = await s.request("model/list", {});
+    return data.find((m: any) => (config.model ? m.model === config.model : m.isDefault))?.defaultReasoningEffort;
   }
 
   private async answer(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
@@ -145,7 +174,11 @@ export class CodexAdapter implements Adapter {
         if (e instanceof ServerLost && !again) continue;
         throw new Error(`Codex failed: ${(e as Error).message.slice(0, 300)}`);
       }
-      return await this.ask(s, thread, turn, onStatus);
+      if (this.o.effort) return await this.ask(s, thread, turn, onStatus, turn.text, this.effort);
+      const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
+      if (!quick.includes(WORK)) return quick;
+      const own = await this.ownEffort(s).catch(() => undefined);
+      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium")).replaceAll(WORK, "").trim();
     }
     return this.exec(turn, onStatus);
   }
@@ -172,7 +205,7 @@ export class CodexAdapter implements Adapter {
 
   /** A new Codex thread. What it may do comes from the person's own settings; it can't stop to ask. */
   private async begin(s: CodexServer, system: string): Promise<string> {
-    const r = await s.request("thread/start", { cwd: this.o.cwd, approvalPolicy: "never", developerInstructions: instructions(system) });
+    const r = await s.request("thread/start", { cwd: this.o.cwd, approvalPolicy: "never", developerInstructions: this.instructions(system) });
     this.opened(s, r.thread.id);
     return r.thread.id;
   }
@@ -211,7 +244,7 @@ export class CodexAdapter implements Adapter {
     else this.opened(s, thread);
     // Codex ignores new instructions for a thread that exists, so they are added to it as a developer message.
     if (this.told.get(turn.thread) !== turn.system) {
-      const text = `These instructions from OpenComs replace the earlier ones:\n${instructions(turn.system)}`;
+      const text = `These instructions from OpenComs replace the earlier ones:\n${this.instructions(turn.system)}`;
       await s.request("thread/inject_items", { threadId: thread, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text }] }] }).catch((e) => {
         if (e instanceof ServerLost) throw e;
       }); // an older codex goes on with the earlier ones
@@ -220,7 +253,8 @@ export class CodexAdapter implements Adapter {
     return thread;
   }
 
-  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus): Promise<string> {
+  private ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string): Promise<string> {
+    if (turn.signal?.aborted) return Promise.reject(new Error("cancelled"));
     return new Promise<string>((resolve, reject) => {
       const interrupt = () => void s.request("turn/interrupt", { threadId: thread, turnId: r.turnId }).catch(() => {});
       const stop = (why: string) => {
@@ -245,7 +279,7 @@ export class CodexAdapter implements Adapter {
       };
       this.running.set(thread, r);
       turn.signal?.addEventListener("abort", onAbort);
-      s.request("turn/start", { threadId: thread, input: [{ type: "text", text: turn.text, text_elements: [] }], ...(this.effort ? { effort: this.effort } : {}) }).then(
+      s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(effort ? { effort } : {}) }).then(
         (x) => {
           const early = !!r.stopped && !r.turnId;
           r.turnId ??= x?.turn?.id;
@@ -263,13 +297,17 @@ export class CodexAdapter implements Adapter {
     if (!r || (r.turnId && turnId && turnId !== r.turnId)) return this.unasked(method, p);
     const item = p.item;
     if (method === "item/agentMessage/delta") {
-      r.spoke = true;
-      r.turn.onText?.(p.delta);
+      if (r.held === undefined) return this.say(r, p.delta);
+      r.held += p.delta;
+      if (!WORK.startsWith(r.held.trim().slice(0, WORK.length))) this.release(r);
     } else if (method === "item/started") {
       // A new message is a new paragraph, not more of the last sentence.
-      if (item?.type === "agentMessage" && r.spoke) r.turn.onText?.("\n");
-      else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });
+      if (item?.type === "agentMessage") {
+        if (r.spoke) r.turn.onText?.("\n");
+        r.held = "";
+      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });
     } else if (method === "item/completed") {
+      if (item?.type === "agentMessage" && !item.text?.includes(WORK)) this.release(r);
       if (item?.type === "agentMessage" && item.text && (!r.final || item.phase === "final_answer")) {
         r.text = item.text;
         r.final = item.phase === "final_answer";
@@ -285,6 +323,16 @@ export class CodexAdapter implements Adapter {
     }
   }
 
+  private say(r: Running, text: string) {
+    r.spoke = true;
+    r.turn.onText?.(text);
+  }
+
+  private release(r: Running) {
+    if (r.held) this.say(r, r.held);
+    r.held = undefined;
+  }
+
   /** Codex went on by itself, e.g. when something it was waiting for finished. */
   private unasked(method: string, p: any) {
     if (method !== "item/completed" || p.item?.type !== "agentMessage" || p.item.phase !== "final_answer" || !p.item.text) return;
@@ -292,10 +340,10 @@ export class CodexAdapter implements Adapter {
     if (thread) this.onMessage?.({ thread, text: p.item.text });
   }
 
-  /** One message with `codex exec --json`, which starts codex anew each time. */
+  /** One message with `codex exec --json`, which starts codex anew each time. It thinks as long as the person's settings say. */
   private async exec(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     const prev = this.sessions.get(turn.thread);
-    const args = ["exec", "--json", "--skip-git-repo-check", "-c", `developer_instructions=${JSON.stringify(instructions(turn.system))}`];
+    const args = ["exec", "--json", "--skip-git-repo-check", "-c", `developer_instructions=${JSON.stringify(`${turn.system}\n\n${DIRECT}`)}`];
     if (this.effort) args.push("-c", `model_reasoning_effort="${this.effort}"`);
     if (this.o.cwd) args.push("-C", this.o.cwd);
     if (prev) args.push("resume", prev);
@@ -321,6 +369,8 @@ export class CodexAdapter implements Adapter {
       },
     });
     if (!last) throw new Error(`Codex failed (exit ${r.code}): ${(error || r.stderr).slice(0, 300)}`);
+    // A conversation from before the fallback still knows the sign.
+    if (last.trim() === WORK && turn.text !== GO) return this.exec({ ...turn, text: GO }, onStatus);
     return last;
   }
 }

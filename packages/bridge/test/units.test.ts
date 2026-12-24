@@ -124,7 +124,7 @@ describe("CLI adapters (fake runner)", () => {
     expect(states).toEqual(["thinking", "working", "thinking"]);
     expect(calls[0]!.slice(0, 4)).toEqual(["exec", "--json", "--skip-git-repo-check", "-c"]);
     expect(calls[0]![4]).toMatch(/^developer_instructions="SYS/);
-    expect(calls[0]!.slice(5)).toEqual(["-c", 'model_reasoning_effort="low"', "-C", "/w", "--", turn().text]);
+    expect(calls[0]!.slice(5)).toEqual(["-C", "/w", "--", turn().text]);
     await a.send(turn({ text: "next" }), () => {});
     expect(calls[1]!.slice(-4)).toEqual(["resume", "th-9", "--", "next"]);
   });
