@@ -38,8 +38,8 @@ internal class Waiting(private val scope: CoroutineScope, private val awake: (Bo
 
     companion object {
         const val WAIT_MS = 120_000L
-        /** Android freezes an app about ten seconds after it was last needed. */
-        const val NUDGE_MS = 8_000L
+        /** Android freezes an app some seconds after it was last needed, ten by default. */
+        const val NUDGE_MS = 4_000L
     }
 }
 

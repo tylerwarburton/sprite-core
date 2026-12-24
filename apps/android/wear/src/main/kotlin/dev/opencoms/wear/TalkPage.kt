@@ -91,6 +91,8 @@ internal fun TalkPage(
     onTap: () -> Unit,
     /** Started with a side button, so there is no finger to lift. */
     byButton: Boolean = false,
+    /** Talking is over, but the last words aren't in yet. */
+    released: Boolean = false,
     /** Opens this chat on the phone. Null = no button for it. */
     onPhone: (() -> Unit)? = null,
     /** Whether the logo fills the screen, for what is drawn on top of it. */
@@ -178,6 +180,7 @@ internal fun TalkPage(
     LaunchedEffect(stage, listening) { if (stage != Stage.LOGO) chatting = true else if (!listening) chatting = false }
     LaunchedEffect(stage == Stage.LOGO) { onFace(stage == Stage.LOGO) }
     val ink = faceInk(brand)
+    val letGo = if (released) "Sending…" else if (byButton) "Press again to send" else "Let go to send"
 
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
     viewing = body != null
@@ -223,8 +226,8 @@ internal fun TalkPage(
             ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone)
         } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
-                stage == Stage.LOGO -> FaceLine(if (!listening) "Hold to talk to ${contact.name}" else if (byButton) "Press again to send" else "Let go to send", ink, d)
-                listening -> Footer(if (byButton) "Press again to send" else "Let go to send", accent, d)
+                stage == Stage.LOGO -> FaceLine(if (!listening) "Hold to talk to ${contact.name}" else letGo, ink, d)
+                listening -> Footer(letGo, accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
                     Footer(st.status?.takeIf { !it.startsWith("“") } ?: "Sending…", Muted, d)

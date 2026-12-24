@@ -154,6 +154,8 @@ class WatchHub(private val context: Context) {
                 if (open) emptyList() else held.toList().also { held.clear() }
             }
             now.forEach { it() }
+            // The phone's app listens meanwhile, and would be frozen in the middle of a longer message.
+            if (open) waiting.asked(MIC) else waiting.over(MIC)
         }
 
     private fun aloud(body: MsgAgentBody, agent: String, append: Boolean, first: Int) {
@@ -509,6 +511,7 @@ class WatchHub(private val context: Context) {
 
     companion object {
         const val TAG = "OpenComsWatch"
+        private const val MIC = "microphone"
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
         const val ASKS = "approvals"
