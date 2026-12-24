@@ -3,6 +3,7 @@ package dev.opencoms.wear
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -149,8 +150,9 @@ private fun Block(b: MdBlock, accent: Color) {
 @Composable
 private fun FileLine(a: Attachment, accent: Color) {
     val label = a.title ?: a.name ?: a.url ?: "File"
+    val open = LocalOpenOnPhone.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface).padding(horizontal = 10.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface).clickable(enabled = open != null) { open?.invoke() }.padding(horizontal = 10.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "$label. Open on phone" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

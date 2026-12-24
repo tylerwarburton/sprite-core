@@ -13,7 +13,7 @@ val privateKey: String? = System.getenv("OPENCOMS_KEYSTORE_BASE64")?.takeIf { it
 
 android {
     namespace = "dev.opencoms.wear"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // Phone and watch MUST share applicationId and signing key for the Wear Data Layer.
@@ -91,6 +91,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("androidx.wear:wear-remote-interactions:1.2.0")
     // Play services brings a Fragment version too old for the permission dialogs.
     constraints { implementation("androidx.fragment:fragment:1.8.5") }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

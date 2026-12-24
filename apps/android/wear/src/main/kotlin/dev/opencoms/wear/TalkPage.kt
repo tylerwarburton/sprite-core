@@ -261,6 +261,8 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // a button took it
+            if (down.isConsumed) return@awaitEachGesture
             var at = down.position
             var up = false
             // Until the finger lifts, or something else takes the touch.

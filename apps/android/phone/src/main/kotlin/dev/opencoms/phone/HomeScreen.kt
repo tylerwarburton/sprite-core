@@ -92,9 +92,11 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     val contacts = remember(conns, agents, relayState) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var reading by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openChat) {
         if (openChat != null) {
             selected = openChat
+            reading = null
             onChatOpened()
         }
     }
@@ -117,7 +119,6 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
 
     val approvals by hub.approvals.state.collectAsStateWithLifecycle()
     val answering by hub.approvals.sending.collectAsStateWithLifecycle()
-    var reading by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openAsk) {
         if (openAsk != null) {
             reading = openAsk
