@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
-import { GrokBuildAdapter } from "./adapters/cli-agents.js";
 import { isToolName } from "./adapters/grok-tools.js";
 import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
@@ -331,7 +330,8 @@ async function start(cfg: BridgeConfig) {
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
-  for (const a of every) if (a instanceof GrokBuildAdapter) a.allowedTools = () => loadConfig().tools?.[a.id] ?? [];
+  const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isToolName);
+  for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     const adapters = await linkedAdapters(every, loadConfig().accounts);
@@ -370,6 +370,7 @@ async function start(cfg: BridgeConfig) {
     allowed: mayDecide,
     openclaw,
     modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
+    tools: { get: allowedTools, set: (id, tools) => void updateConfig((c) => (c.tools = { ...c.tools, [id]: tools })) },
     log,
   });
   const models = new ModelDesk({

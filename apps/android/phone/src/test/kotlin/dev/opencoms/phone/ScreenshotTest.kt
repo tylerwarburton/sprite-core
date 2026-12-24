@@ -25,6 +25,8 @@ import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModel
 import dev.opencoms.protocol.AgentModels
+import dev.opencoms.protocol.AgentTool
+import dev.opencoms.protocol.AgentTools
 import dev.opencoms.protocol.ModelsSetBody
 import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
@@ -261,6 +263,33 @@ class ScreenshotTest {
         // Without a proven pairing there is nothing to choose.
         hub.computer.onState(SetupStateBody("s_1", "rescan")); settle()
         rule.onNodeWithText("Full auto").assertDoesNotExist()
+        hub.approvals.clear()
+    }
+
+    /** Grok can't ask first, so its connected tools are switched on one by one. */
+    @Test fun connectedTools() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("grok-build", "Grok", "grok", "grok", true, "grok", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("grok", "linked"))))
+        press("Settings"); tap("Grok")
+        rule.onNodeWithText("Connected tools").assertDoesNotExist()
+        fun tools(state: String, on: Set<String> = emptySet(), blocked: String? = null) {
+            val names = if (state == "idle") on.toList() else listOf("notes__delete_note", "notes__get_note", "notes__search_notes", "shop__cancel_order", "shop__list_orders")
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", state, names.map { AgentTool(it, it in on) }, blocked)))); settle()
+        }
+        tools("idle"); shot("42-tools-card")
+        rule.onNodeWithText("All blocked").assertExists()
+        tap("Connected tools"); shot("43-tools-looking")
+        rule.onNodeWithText("Looking for tools…").assertExists()
+        tools("ready"); tap("notes"); tap("search_notes")
+        assertTrue(hub.approvals.switching.value == mapOf(("grok-build" to "notes__search_notes") to true))
+        tools("ready", setOf("notes__search_notes")); shot("44-tools-list")
+        rule.onNodeWithText("1 of 3 on").assertExists()
+        tools("ready", setOf("notes__search_notes"), "version"); shot("45-tools-blocked")
+        rule.onNodeWithText("Off until OpenComs supports this version of Grok").assertExists()
+        tools("failed"); shot("46-tools-failed")
+        rule.onNodeWithText("Try again").assertExists()
         hub.approvals.clear()
     }
 

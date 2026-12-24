@@ -37,6 +37,33 @@ class Approvals(
     private val _choosing = MutableStateFlow<Map<String, String>>(emptyMap())
     val choosing: StateFlow<Map<String, String>> = _choosing.asStateFlow()
 
+    /** Agent id and tool to the switch just made, until the computer shows the same. */
+    private val _switching = MutableStateFlow<Map<Pair<String, String>, Boolean>>(emptyMap())
+    val switching: StateFlow<Map<Pair<String, String>, Boolean>> = _switching.asStateFlow()
+
+    /** Have the computer ask [agent]'s own app which connected tools it has. */
+    fun lookUpTools(agent: String) {
+        val s = _state.value ?: return refresh()
+        if (s.tools.none { it.agent == agent }) return
+        submit(ApprovalsDoBody(s.session, ApprovalActions.TOOLS, agent = agent))
+    }
+
+    /** May [agent] use this connected tool? It won't ask before it does. */
+    fun switchTool(agent: String, tool: String, on: Boolean) {
+        val s = _state.value ?: return refresh()
+        if (s.tools.firstOrNull { it.agent == agent }?.tools?.any { it.name == tool } != true) return
+        val key = agent to tool
+        _switching.update { it + (key to on) }
+        submit(ApprovalsDoBody(s.session, ApprovalActions.TOOL, agent = agent, tool = tool, to = if (on) "on" else "off"))
+        scope.launch {
+            delay(waitMs)
+            if (_switching.value[key] != on) return@launch
+            // Nothing came back: show what the computer last said, and ask it again.
+            _switching.update { it - key }
+            refresh()
+        }
+    }
+
     /** How much [agent] may do on the computer by itself. The computer keeps it and applies it. */
     fun choose(agent: String, mode: String) {
         val s = _state.value ?: return refresh()
@@ -97,19 +124,22 @@ class Approvals(
         val open = s.open.map { it.id }.toSet()
         _sending.update { m -> m.filterKeys { it in open } }
         _choosing.value = emptyMap()
+        // Several switches can be on their way at once, so each one waits for its own answer.
+        _switching.update { m -> m.filter { (k, on) -> s.tools.firstOrNull { it.agent == k.first }?.tools?.firstOrNull { it.name == k.second }?.on == !on } }
     }
 
     fun clear() {
+        _switching.value = emptyMap()
         _choosing.value = emptyMap()
         _state.value = null
         _sending.value = emptyMap()
     }
 
     companion object {
-        /** The watch gets open requests only, and no more than fits in one message to it (100 KB). */
+        /** The watch gets open requests only, no list of tools, and no more than fits in one message to it (100 KB). */
         fun forWatch(s: ApprovalsStateBody): ApprovalsStateBody {
             var left = 80_000
-            return s.copy(items = s.open.takeWhile {
+            return s.copy(tools = emptyList(), items = s.open.takeWhile {
                 left -= Protocol.json.encodeToString(Approval.serializer(), it).toByteArray().size
                 left >= 0
             })

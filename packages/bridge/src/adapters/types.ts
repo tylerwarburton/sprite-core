@@ -75,6 +75,12 @@ export interface Adapter {
   choice?: () => Choice;
   /** the person chose another one: use it for what is kept ready, too */
   choiceChanged?(): void;
+  /** exact names of the connected (MCP) tools it has now. Only for an agent that can't ask: it uses just the ones the person switched on */
+  listTools?(): Promise<string[]>;
+  /** set by the bridge: the ones that are switched on */
+  allowedTools?: () => string[];
+  /** why none of them can be used right now */
+  toolsBlocked?(): Promise<"version" | "many" | undefined>;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */
