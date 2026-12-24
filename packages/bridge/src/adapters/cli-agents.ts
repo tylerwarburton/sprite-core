@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { configDir } from "../config.js";
 import type { Adapter, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
-import { copilotAccount, grokAccount, GROK_ENV } from "../usage.js";
+import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
+import { grokVersion, toolNote, toolRules } from "./grok-tools.js";
 
 /**
  * GitHub's answer when the account may not use Copilot CLI: no plan, the CLI
@@ -96,7 +97,10 @@ export class GrokBuildAdapter implements Adapter {
   characterId = "grok";
   vendor = "grok";
   auth = "subscription" as const;
-  constructor(private o: CliOptions & { model?: string } = {}) {}
+  /** set by the bridge: the connected tools the person allowed, as "server__tool". Left out: none */
+  allowedTools?: () => string[];
+  private said?: string;
+  constructor(private o: CliOptions & { model?: string; version?: () => Promise<string | undefined>; log?: (m: string) => void } = {}) {}
 
   available() {
     return onPath(this.o.bin ?? "grok");
@@ -110,10 +114,13 @@ export class GrokBuildAdapter implements Adapter {
     onStatus({ state: "thinking" });
     const recent = turn.history.slice(-8).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.content}`).join("\n");
     const prompt = `${recent ? `Conversation so far:\n${recent}\n\n` : ""}User: ${turn.text}`;
-    const args = ["-p", prompt, "--rules", turn.system];
+    const allowed = this.allowedTools?.() ?? [];
+    const tools = toolRules(allowed, allowed.length ? await (this.o.version ?? grokVersion)() : undefined);
+    if (tools.closed && tools.closed !== this.said) (this.o.log ?? console.log)((this.said = tools.closed));
+    const args = ["-p", prompt, "--rules", `${turn.system}\n\n${toolNote(tools.open)}`, ...tools.args];
     const model = this.o.model ?? process.env.GROK_BUILD_MODEL;
     if (model) args.push("-m", model);
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: tools.open.length ? GROK_ENV : { ...GROK_ENV, ...GROK_NO_MCP }, timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       const why = cliReason(r.stderr || out).slice(0, 300);

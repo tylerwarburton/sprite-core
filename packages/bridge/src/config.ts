@@ -30,6 +30,8 @@ export interface BridgeConfig {
   accounts?: Record<string, "on" | "off">;
   /** how much each agent may do by itself, as chosen on the paired phone. Left out: it asks */
   modes?: Record<string, AgentMode>;
+  /** connected (MCP) tools an agent that can't ask may use, by agent id: ["server__tool"]. Left out: none */
+  tools?: Record<string, string[]>;
   /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
   openclawKey?: string;
 }
