@@ -164,6 +164,7 @@ class WatchActivity : ComponentActivity() {
                     byButton = byButton.value,
                     turns = turns,
                     onAsking = { asking = it },
+                    onSettings = { hub.updates.check(now = true) },
                 )
             }
         }
@@ -338,6 +339,7 @@ fun WatchScreen(
     byButton: Boolean = false,
     turns: Flow<Int> = emptyFlow(),
     onAsking: (Boolean) -> Unit = {},
+    onSettings: () -> Unit = {},
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
     val playing by hub.speaker.playing.collectAsStateWithLifecycle()
@@ -409,7 +411,8 @@ fun WatchScreen(
         }
     }
     LaunchedEffect(pager.currentPage, contacts) {
-        contacts.getOrNull(pager.currentPage)?.let { onPageAgent(it.id) }
+        val contact = contacts.getOrNull(pager.currentPage)
+        if (contact != null) onPageAgent(contact.id) else onSettings()
     }
     LaunchedEffect(ask == null) {
         onAsking(ask != null)

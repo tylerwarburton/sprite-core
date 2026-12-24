@@ -72,10 +72,10 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
 
     @Volatile private var checkedAt = 0L
 
-    /** Looks at most every few hours. */
-    fun check() {
+    /** Looks at most every few hours, or every minute when the person is on the page that shows it. */
+    fun check(now: Boolean = false) {
         if (BuildConfig.PLAY) return // Google Play updates that build, and doesn't allow an app to do it itself
-        if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < 6 * 3_600_000L) return
+        if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < if (now) 60_000L else 6 * 3_600_000L) return
         scope.launch(Dispatchers.IO) {
             try {
                 open(AppRelease.LATEST, null).use { _release.value = AppRelease.parse(it.readBytes().decodeToString()) }

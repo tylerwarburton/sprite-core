@@ -21,7 +21,7 @@ export interface AgentConfig {
   /** names: what to call its agents, by OpenClaw agent id */
   openclaw?: { url?: string; token?: string; agent?: string; names?: Record<string, string> };
   claudeCode?: { cwd?: string };
-  codex?: { cwd?: string };
+  codex?: { cwd?: string; effort?: string };
   chatgpt?: { model?: string };
   grokBuild?: { cwd?: string; model?: string };
   copilot?: { cwd?: string };
@@ -37,7 +37,7 @@ export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: 
   const list: Adapter[] = [
     new ClaudeCodeAdapter({ cwd: cfg.claudeCode?.cwd ?? workDir, filesDir }),
     new ChatGptAdapter({ model: cfg.chatgpt?.model }),
-    new CodexAdapter({ cwd: cfg.codex?.cwd ?? workDir }),
+    new CodexAdapter({ cwd: cfg.codex?.cwd ?? workDir, effort: cfg.codex?.effort }),
     new GrokBuildAdapter({ cwd: cfg.grokBuild?.cwd ?? workDir, model: cfg.grokBuild?.model }),
     new CopilotAdapter({ cwd: cfg.copilot?.cwd ?? workDir }),
     openClaw(cfg.openclaw),
