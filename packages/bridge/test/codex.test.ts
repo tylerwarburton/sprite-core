@@ -2,8 +2,9 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { describeCodex } from "../src/adapters/codex-actions.js";
 import { CodexAdapter } from "../src/index.js";
-import type { AgentTurn } from "../src/index.js";
+import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
 
 // Stands in for the real `codex` binary: `app-server` over JSON lines, and `exec --json`.
 const FAKE = `#!/usr/bin/env node
@@ -28,7 +29,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "thread/start") return ok({ thread: { id: "t" + process.pid + "-" + ++threads } });
   if (m.method === "thread/resume") return p.threadId === "gone" ? out({ id: m.id, error: { code: -32600, message: "no rollout found" } }) : ok({ thread: { id: p.threadId } });
   if (m.method === "thread/inject_items") return ok({});
-  if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null } });
+  if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null, ...(fs.existsSync(__dirname + "/config.json") ? JSON.parse(fs.readFileSync(__dirname + "/config.json", "utf8")) : {}) } });
   if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", isDefault: true, defaultReasoningEffort: "medium" }] });
   if (m.method === "thread/unsubscribe") return ok({ status: "unsubscribed" });
   const threadId = p?.threadId ?? asked?.threadId, turnId = p?.turnId ?? (m.method ? "u" + ++turns : asked?.turnId);
@@ -38,6 +39,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "turn/interrupt") return ok({}), setTimeout(() => end("interrupted"), 50);
   if (!m.method) return say("Told: " + JSON.stringify(m.result), "final_answer"), end();
   if (m.method !== "turn/start") return;
+  if (p.approvalsReviewer === "auto_review" && fs.existsSync(__dirname + "/old")) return out({ id: m.id, error: { code: -32600, message: "unknown variant \`auto_review\`" } });
   const said = p.input[0].text;
   ok({ turn: { id: turnId } });
   ev("turn/started", { turn: { id: turnId } });
@@ -46,6 +48,13 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "login") return ev("error", { error: { message: "401 Unauthorized" }, willRetry: false }), end("failed", { message: "401 Unauthorized" });
   if (said === "build it") { ev("item/started", { item: { type: "agentMessage" } }); for (const d of ["<<", "<wo", "rk>>>"]) ev("item/agentMessage/delta", { delta: d }); ev("item/completed", { item: { type: "agentMessage", text: "<<<work>>>", phase: "final_answer" } }); return end(); }
   if (said === "feel") return say("<<<happy>>>Hi.", "final_answer"), end();
+  if (said === "change") {
+    asked = { threadId, turnId };
+    ev("item/started", { item: { type: "fileChange", id: "f1", changes: [{ path: "/a.txt", kind: { type: "add" }, diff: "hello" }, { path: "/b.txt", kind: { type: "delete" }, diff: "bye" }] } });
+    return out({ id: 901, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId: "f1", reason: null } });
+  }
+  if (said === "run it") { asked = { threadId, turnId }; return out({ id: 902, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId, turnId, itemId: "c1", command: "rm -r old", cwd: "/w", reason: "Clean up?" } }); }
+  if (said === "never mind") { out({ id: 903, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "c2", command: "ls" } }); return setTimeout(() => { ev("serverRequest/resolved", { requestId: 903 }); say("Went on.", "final_answer"); end(); }, 50); }
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
   if (said === "work") {
     say("Let me look.", "commentary");
@@ -199,6 +208,88 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
   it("answers no when Codex asks for permission", async () => {
     const { a } = setup();
     expect(await a.send(turn({ text: "ask" }), quiet)).toBe('Told: {"decision":"decline"}');
+  });
+
+  const full = { sandbox_mode: "danger-full-access", approval_policy: "never" };
+  /** as the bridge sets it up */
+  const linked = (o: { chosen?: AgentMode; config?: object; answer?: ActionAnswer }) => {
+    const s = setup();
+    if (o.config) writeFileSync(join(s.dir, "config.json"), JSON.stringify(o.config));
+    const asked: ActionRequest[] = [];
+    let mode = o.chosen;
+    s.a.mode = () => mode ?? s.a.ownMode() ?? "ask";
+    s.a.onModeRefused = () => (mode = "ask");
+    s.a.askFirst = async (r) => (asked.push(r), o.answer ?? "allowed");
+    return { ...s, asked, mode: () => mode };
+  };
+
+  it("works as chosen on the phone, message by message", async () => {
+    const box = { sandbox_mode: "workspace-write", sandbox_workspace_write: { writable_roots: ["/more"], network_access: true } };
+    const { a, calls } = linked({ config: box });
+    let mode: AgentMode = "ask";
+    a.mode = () => mode;
+    for (mode of ["ask", "auto", "full"] as const) await a.send(turn(), quiet);
+    expect(calls("turn/start").map((p) => [p.approvalPolicy, p.approvalsReviewer, p.sandboxPolicy])).toEqual([
+      ["on-request", "user", { type: "readOnly", networkAccess: false }],
+      ["on-request", "auto_review", { type: "workspaceWrite", writableRoots: ["/more"], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false }],
+      ["never", undefined, { type: "dangerFullAccess" }],
+    ]);
+  });
+
+  it("until something is chosen, keeps doing everything only if the person's own Codex does", async () => {
+    const own = linked({ config: full });
+    await own.a.send(turn(), quiet);
+    expect(own.a.ownMode()).toBe("full");
+    expect(own.calls("turn/start")[0].sandboxPolicy).toEqual({ type: "dangerFullAccess" });
+    const half = linked({ config: { ...full, approval_policy: "on-request" } });
+    await half.a.send(turn(), quiet);
+    expect(half.calls("turn/start")[0].approvalsReviewer).toBe("user");
+    const chosen = linked({ config: full, chosen: "ask" });
+    await chosen.a.send(turn(), quiet);
+    expect(chosen.calls("turn/start")[0].sandboxPolicy.type).toBe("readOnly");
+  });
+
+  it("asks before it acts, with all of what it would do", async () => {
+    const yes = linked({});
+    expect(await yes.a.send(turn({ text: "run it" }), quiet)).toBe('Told: {"decision":"accept"}');
+    expect(yes.asked).toEqual([{ title: "Run a command", summary: "Clean up?", text: "rm -r old\n\nIn /w" }]);
+    const no = linked({ answer: "denied" });
+    expect(await no.a.send(turn({ text: "change" }), quiet)).toBe('Told: {"decision":"decline"}');
+    expect(no.asked).toEqual([{ title: "Change 2 files", summary: "/a.txt", text: "New file: /a.txt\nhello\n\nDelete: /b.txt\nbye" }]);
+  });
+
+  it("says no to what it can't show, without asking", async () => {
+    const { a, asked } = linked({});
+    expect(await a.send(turn({ text: "ask" }), quiet)).toBe('Told: {"decision":"decline"}');
+    expect(asked).toEqual([]);
+    const tool = { serverName: "gmail", mode: "form", message: "Send it?", requestedSchema: { type: "object", properties: {} } };
+    const meta = { codex_approval_kind: "mcp_tool_call", tool_params: { to: "sam" } };
+    expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: meta })?.ask).toEqual({ title: "Use gmail", summary: "Send it?", text: 'Send it?\n\n{\n  "to": "sam"\n}' });
+    expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: null })).toBeUndefined();
+    expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: meta, requestedSchema: { properties: { password: {} } } })).toBeUndefined();
+  });
+
+  it("takes the question back when Codex no longer waits", async () => {
+    const { a } = linked({});
+    let gone = false;
+    a.askFirst = (_, signal) => new Promise((done) => signal.addEventListener("abort", () => ((gone = true), done("cancelled"))));
+    expect(await a.send(turn({ text: "never mind" }), quiet)).toBe("Went on.");
+    expect(gone).toBe(true);
+  });
+
+  it("asks when this codex can't do what was chosen", async () => {
+    const { a, dir, calls, mode } = linked({ chosen: "auto" });
+    writeFileSync(join(dir, "old"), "");
+    expect(await a.send(turn(), quiet)).toMatch(/^Answer/);
+    expect(mode()).toBe("ask");
+    expect(calls("turn/start").map((p) => p.approvalsReviewer)).toEqual(["auto_review", "user"]);
+  });
+
+  it("codex exec can't ask, so there it only gets the chosen sandbox", async () => {
+    const { a, dir, log } = linked({ chosen: "ask" });
+    writeFileSync(join(dir, "no-server"), "");
+    await a.send(turn(), quiet);
+    expect(log().at(-1).args).toContain('sandbox_mode="read-only"');
   });
 
   it("passes on what it says later by itself", async () => {

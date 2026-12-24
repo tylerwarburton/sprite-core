@@ -193,8 +193,16 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
             // Older computers can't unlink one AI, only the whole computer.
             val one = setup?.control == "ok"
             val who = setup?.let { accountLine(it, v.id) }
-            Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
-                if (one) ModeCard(hub, sub.id, v.name)
+            val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+            // A newly linked agent isn't in what the computer said before.
+            LaunchedEffect(sub.id) { hub.approvals.refresh() }
+            val modes = if (one) agents.filter { it.vendor == v.id }.mapNotNull { a -> approvals?.modes?.firstOrNull { it.agent == a.id }?.let { it to if (a.id == sub.id) v.name else a.name } } else emptyList()
+            val first = modes.firstOrNull()
+            if (mode == "mode" && first != null) return ModeStep(hub, v, first.first, first.second, onBack = { mode = "sub" }, onDone = onDone)
+            // Just linked: how much it may do by itself is the last step.
+            val fresh = mode == "sub" && first != null
+            Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
+                if (!fresh) modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
                 if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
             }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
@@ -218,7 +226,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
 }
 
 @Composable
-private fun VendorHeader(v: Vendor, size: Dp) {
+internal fun VendorHeader(v: Vendor, size: Dp) {
     Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         AiBadge(Brands.of(v.id, v.name), "idle", Modifier.size(size))
     }
@@ -251,9 +259,9 @@ internal fun Step(
 }
 
 @Composable
-private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
+private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, next: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
     Page(onBack, bottom = {
-        BigButton("Done", onClick = onDone)
+        BigButton(if (next != null) "Next" else "Done", onClick = next ?: onDone)
         Spacer(Modifier.height(4.dp))
         QuietButton(unlink, Bad, onDisconnect)
     }) {

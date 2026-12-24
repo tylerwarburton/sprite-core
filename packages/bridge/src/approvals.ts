@@ -57,8 +57,9 @@ export class ApprovalDesk {
 
   /** Asking is what happens whenever anything else isn't certain. */
   mode(a: Adapter): AgentMode {
-    const chosen = this.o.allowed() ? this.o.modes?.get(a.id) : undefined;
-    return chosen && a.offers?.().includes(chosen) ? chosen : "ask";
+    const chosen = this.o.modes?.get(a.id);
+    if (!chosen) return a.ownMode?.() ?? "ask";
+    return this.o.allowed() && a.offers?.().includes(chosen) ? chosen : "ask";
   }
 
   /** The chosen mode doesn't work on this computer: ask again, and let the phone show that. */

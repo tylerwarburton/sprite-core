@@ -182,7 +182,7 @@ fun PhoneRoot(
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
                 Screen.Inbox -> InboxScreen(hub, back) {
                     picked = it
                     screen = Screen.Home

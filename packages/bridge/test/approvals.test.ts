@@ -128,6 +128,16 @@ describe("an agent's mode", () => {
     expect(saved["claude-code"]).toBe("full");
   });
 
+  it("starts from the person's own settings, which never undo a choice", () => {
+    const { d, a, saved, who } = make();
+    a.ownMode = () => "full";
+    expect(d.mode(a)).toBe("full");
+    saved["claude-code"] = "ask";
+    expect(d.mode(a)).toBe("ask");
+    who.allowed = false;
+    expect(d.mode(a)).toBe("ask");
+  });
+
   it("shows Ask again when a mode doesn't work", async () => {
     const { d, a, saved } = make({ saved: { "claude-code": "auto" } });
     const sent: ApprovalsState[] = [];

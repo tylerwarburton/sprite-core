@@ -1,4 +1,5 @@
-import type { Adapter, AgentTurn } from "./types.js";
+import type { Adapter, AgentMode, AgentTurn } from "./types.js";
+import { describeCodex, type FileChange } from "./codex-actions.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
 import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
@@ -43,6 +44,27 @@ const DOING: Record<string, string> = {
   mcpToolCall: "using a tool",
 };
 
+/** The mode's sandbox, by Codex's name for it. */
+const SANDBOX: Record<AgentMode, string> = { ask: "read-only", auto: "workspace-write", full: "danger-full-access" };
+
+/** The person's own limits for work in a folder, as Codex's config has them. */
+interface Workspace { writable_roots?: string[]; network_access?: boolean; exclude_tmpdir_env_var?: boolean; exclude_slash_tmp?: boolean }
+
+/**
+ * Codex's own choices for each mode. ask: it can look around, and the person
+ * allows everything else. auto: it works in its folder, and OpenAI's automatic
+ * review decides on anything beyond that. full: no limits.
+ */
+function access(mode: AgentMode, w: Workspace = {}) {
+  if (mode === "full") return { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } };
+  if (mode === "ask") return { approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly", networkAccess: false } };
+  const sandboxPolicy = {
+    type: "workspaceWrite", writableRoots: w.writable_roots ?? [], networkAccess: w.network_access ?? false,
+    excludeTmpdirEnvVar: w.exclude_tmpdir_env_var ?? false, excludeSlashTmp: w.exclude_slash_tmp ?? false,
+  };
+  return { approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy };
+}
+
 /** After app-server failed to start, how long to use `codex exec` before trying it again. */
 const EXEC_MS = 10 * 60_000;
 
@@ -62,6 +84,10 @@ interface Running {
   /** some text already went to the person */
   spoke: boolean;
   error?: string;
+  /** files it is about to change, by item */
+  changes: Map<string, FileChange[]>;
+  /** questions the person hasn't answered yet */
+  asking: Map<number | string, AbortController>;
   /** why it was stopped from here */
   stopped?: string;
   resolve: (t: string) => void;
@@ -69,9 +95,10 @@ interface Running {
 }
 
 /**
- * OpenAI Codex CLI, using the person's own ChatGPT login and their own Codex
- * settings for what it may do on this computer. One Codex thread per OpenComs
- * thread.
+ * OpenAI Codex CLI, using the person's own ChatGPT login. What it may do on
+ * this computer is the mode chosen on the phone. Until one is chosen, a Codex
+ * that the person set up to do everything without asking keeps doing so, and
+ * any other asks. One Codex thread per OpenComs thread.
  *
  * `codex app-server` stays open between messages, so its MCP servers load once
  * and replies are streamed. If this codex can't do that, each message runs
@@ -85,8 +112,15 @@ export class CodexAdapter implements Adapter {
   vendor = "chatgpt";
   auth = "subscription" as const;
   onMessage?: (m: { thread: string; text: string }) => void;
+  askFirst?: Adapter["askFirst"];
+  mode?: Adapter["mode"];
+  onModeRefused?: Adapter["onModeRefused"];
   readonly sessions = new Map<string, string>();
+  /** what the person's own Codex settings allow; read when codex starts */
+  private own?: AgentMode;
+  private workspace?: Workspace;
   private server?: CodexServer;
+  private settings?: Promise<void>;
   /** this codex's app-server didn't start: use `codex exec` until then, and always with a test runner */
   private execUntil = 0;
   /** Codex threads the running server has open */
@@ -104,6 +138,14 @@ export class CodexAdapter implements Adapter {
 
   available() {
     return onPath(this.o.bin ?? "codex");
+  }
+
+  offers(): AgentMode[] {
+    return ["ask", "auto", "full"];
+  }
+
+  ownMode() {
+    return this.own;
   }
 
   /** Messages in one conversation are answered one at a time. */
@@ -195,15 +237,26 @@ export class CodexAdapter implements Adapter {
           if (this.server !== s && this.server) return;
           for (const r of [...this.running.values()]) r.reject(e);
         },
+        (q) => this.onRequest(q),
       );
       this.server = s;
+      this.settings = s.ready.then(() => this.readSettings(s));
+      this.settings.catch(() => {});
     }
     const s = this.server;
-    await s.ready;
+    await this.settings;
     return s;
   }
 
-  /** A new Codex thread. What it may do comes from the person's own settings; it can't stop to ask. */
+  private async readSettings(s: CodexServer) {
+    const config = (await s.request("config/read", { cwd: this.o.cwd, includeLayers: false }).catch((e) => {
+      if (e instanceof ServerLost) throw e;
+    }))?.config;
+    this.own = config?.sandbox_mode === "danger-full-access" && config.approval_policy === "never" ? "full" : undefined;
+    this.workspace = config?.sandbox_workspace_write ?? undefined;
+  }
+
+  /** A new Codex thread. Each message says what it may do in it. */
   private async begin(s: CodexServer, system: string): Promise<string> {
     const r = await s.request("thread/start", { cwd: this.o.cwd, approvalPolicy: "never", developerInstructions: this.instructions(system) });
     this.opened(s, r.thread.id);
@@ -265,21 +318,31 @@ export class CodexAdapter implements Adapter {
         setTimeout(() => r.reject(new Error(why)), 3000).unref();
       };
       const ms = this.o.timeoutMs ?? 3_600_000;
-      const timer = setTimeout(() => stop(`Codex took longer than ${Math.round(ms / 1000)}s`), ms);
+      // Waiting for the person doesn't count.
+      const late = () => (r.asking.size ? void (timer = setTimeout(late, ms)) : stop(`Codex took longer than ${Math.round(ms / 1000)}s`));
+      let timer = setTimeout(late, ms);
       const onAbort = () => stop("cancelled");
       const done = () => {
         clearTimeout(timer);
+        for (const c of r.asking.values()) c.abort();
         turn.signal?.removeEventListener("abort", onAbort);
         if (this.running.get(thread) === r) this.running.delete(thread);
       };
       const r: Running = {
-        turn, onStatus, text: "", final: false, spoke: false,
+        turn, onStatus, text: "", final: false, spoke: false, changes: new Map(), asking: new Map(),
         resolve: (t) => (done(), resolve(t)),
         reject: (e) => (done(), reject(e)),
       };
       this.running.set(thread, r);
       turn.signal?.addEventListener("abort", onAbort);
-      s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(effort ? { effort } : {}) }).then(
+      const begin = (mode?: AgentMode): Promise<any> =>
+        s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace) : {}) }).catch((e: Error) => {
+          // An older codex, or a company's rules. Ask instead, never do more than was chosen.
+          if (!mode || mode === "ask" || e instanceof ServerLost || !/approv|sandbox|permission|unknown variant/i.test(e.message)) throw e;
+          this.onModeRefused?.(mode);
+          return begin("ask");
+        });
+      begin(this.mode?.()).then(
         (x) => {
           const early = !!r.stopped && !r.turnId;
           r.turnId ??= x?.turn?.id;
@@ -290,8 +353,21 @@ export class CodexAdapter implements Adapter {
     });
   }
 
+  /** Codex wants to do something it may not do by itself. */
+  private async onRequest({ id, method, params: p }: { id: number | string; method: string; params: any }): Promise<object | undefined> {
+    const r = this.running.get(p?.threadId);
+    const it = r && describeCodex(method, p, r.changes.get(p.itemId));
+    if (!r || !it || !this.askFirst || r.stopped) return;
+    const ctl = new AbortController();
+    r.asking.set(id, ctl);
+    const a = await this.askFirst(it.ask, ctl.signal).catch(() => "nobody" as const);
+    r.asking.delete(id);
+    return a === "allowed" ? it.yes : undefined;
+  }
+
   private onEvent({ method, params: p }: ServerEvent) {
     const r = p?.threadId && this.running.get(p.threadId);
+    if (method === "serverRequest/resolved") return r?.asking.get(p.requestId)?.abort();
     if (method === "turn/started" && r) r.turnId ??= p.turn?.id;
     const turnId = p?.turnId ?? p?.turn?.id;
     if (!r || (r.turnId && turnId && turnId !== r.turnId)) return this.unasked(method, p);
@@ -301,6 +377,7 @@ export class CodexAdapter implements Adapter {
       r.held += p.delta;
       if (!WORK.startsWith(r.held.trim().slice(0, WORK.length))) this.release(r);
     } else if (method === "item/started") {
+      if (item?.type === "fileChange") r.changes.set(item.id, item.changes ?? []);
       // A new message is a new paragraph, not more of the last sentence.
       if (item?.type === "agentMessage") {
         if (r.spoke) r.turn.onText?.("\n");
@@ -345,6 +422,9 @@ export class CodexAdapter implements Adapter {
     const prev = this.sessions.get(turn.thread);
     const args = ["exec", "--json", "--skip-git-repo-check", "-c", `developer_instructions=${JSON.stringify(`${turn.system}\n\n${DIRECT}`)}`];
     if (this.effort) args.push("-c", `model_reasoning_effort="${this.effort}"`);
+    // It can't ask this way, so what would need an OK doesn't happen.
+    const mode = this.mode?.();
+    if (mode) args.push("-c", `sandbox_mode="${SANDBOX[mode]}"`, "-c", 'approval_policy="never"');
     if (this.o.cwd) args.push("-C", this.o.cwd);
     if (prev) args.push("resume", prev);
     args.push("--", turn.text);

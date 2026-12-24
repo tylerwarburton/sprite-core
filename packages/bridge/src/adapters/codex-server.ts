@@ -5,6 +5,8 @@ import { start } from "./spawn.js";
 export class ServerLost extends Error {}
 
 export interface ServerEvent { method: string; params: any }
+/** Codex asks for something and waits. The answer is its result; undefined is a no. */
+export type OnRequest = (r: { id: number | string; method: string; params: any }) => Promise<object | undefined>;
 
 /**
  * One running `codex app-server`: JSON lines over stdin and stdout, the same
@@ -20,7 +22,7 @@ export class CodexServer {
   private buf = "";
   private stderr = "";
 
-  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void) {
+  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void, private onRequest: OnRequest = async () => undefined) {
     this.child = start(bin, ["app-server"], { cwd });
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
       this.buf += d;
@@ -84,7 +86,7 @@ export class CodexServer {
     } catch {
       return;
     }
-    if (m.method && m.id !== undefined) return this.refuse(m);
+    if (m.method && m.id !== undefined) return void this.answer(m);
     if (m.method) return this.onEvent(m);
     const w = this.waiting.get(m.id);
     this.waiting.delete(m.id);
@@ -92,10 +94,17 @@ export class CodexServer {
     else w?.resolve(m.result);
   }
 
-  /** Codex asks for something only a person at the computer could give. Like `codex exec`, say no right away. */
+  private async answer(m: { id: number | string; method: string; params: any }) {
+    const result = await this.onRequest(m).catch(() => undefined);
+    if (result) this.write({ id: m.id, result });
+    else this.refuse(m);
+  }
+
+  /** Nobody could or would allow it. */
   private refuse(m: { id: number | string; method: string }) {
     if (/^item\/(commandExecution|fileChange)\/requestApproval$/.test(m.method)) return this.write({ id: m.id, result: { decision: "decline" } });
     if (m.method === "mcpServer/elicitation/request") return this.write({ id: m.id, result: { action: "decline", content: null, _meta: null } });
+    if (m.method === "item/permissions/requestApproval") return this.write({ id: m.id, result: { permissions: {}, scope: "turn" } });
     this.write({ id: m.id, error: { code: -32601, message: "not supported by OpenComs" } });
   }
 }

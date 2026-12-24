@@ -245,10 +245,61 @@ class ScreenshotTest {
         assertTrue(hub.approvals.choosing.value.isEmpty())
         tap("Cancel"); rule.onNodeWithText("You decide each time").assertExists()
         mode("auto"); shot("38-mode-auto")
-        rule.onNodeWithText("You decide risky steps").assertExists()
+        rule.onNodeWithText("You decide only what its safety check stops").assertExists()
         // Without a proven pairing there is nothing to choose.
         hub.computer.onState(SetupStateBody("s_1", "rescan")); settle()
         rule.onNodeWithText("Full auto").assertDoesNotExist()
+        hub.approvals.clear()
+    }
+
+    /** How much it may do is the last step of linking, and nothing changes before the person continues. */
+    @Test fun modeInSetup() {
+        paired()
+        val all = listOf("ask", "auto", "full")
+        force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
+        show(); computer()
+        press("Settings"); tap("Claude"); tap("Use my Claude plan")
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"))); settle()
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", all)))); settle()
+        tap("Next"); shot("40-mode-step")
+        rule.onNodeWithText("What may Claude do by itself?").assertExists()
+        rule.onNodeWithText("Use Auto").assertExists()
+        tap("Full auto"); shot("40-mode-step-full")
+        rule.onNodeWithText("Use Full auto").assertExists()
+        assertTrue(hub.approvals.choosing.value.isEmpty())
+        tap("Auto"); tap("Use Auto")
+        assertTrue(hub.approvals.choosing.value == mapOf("claude-code" to "auto"))
+        hub.approvals.clear()
+    }
+
+    /** ChatGPT's page has the choice for Codex, which acts on the computer; plain ChatGPT has none. */
+    @Test fun codexMode() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription"),
+            AgentInfo("codex", "Codex", "openai", "codex", true, "chatgpt", "subscription"),
+        ))
+        show(); computer()
+        press("Settings"); tap("ChatGPT")
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("codex", "auto", listOf("ask", "auto", "full"))))); settle(); shot("41-mode-codex")
+        rule.onNodeWithText("Before Codex acts").assertExists()
+        rule.onNodeWithText("Its safety check decides risky steps").assertExists()
+        hub.approvals.clear()
+    }
+
+    /** From a request to the page where the agent can be told to ask less. */
+    @Test fun askLess() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
+        val a = Approval("1", "h", "claude-code", "Claude", "Run a command", "List files", text = "dir", expiresAt = System.currentTimeMillis() + 290_000, canAllow = true, state = "open")
+        fun mode(m: String) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", items = listOf(a), modes = listOf(AgentModeInfo("claude-code", m, listOf("ask", "auto", "full"))))); settle() }
+        mode("auto"); rule.onNodeWithText("Ask me less").assertDoesNotExist()
+        mode("ask"); shot("42-ask-less")
+        tap("Ask me less")
+        rule.onNodeWithText("Before Claude acts").assertExists()
         hub.approvals.clear()
     }
 
