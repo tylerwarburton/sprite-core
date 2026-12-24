@@ -170,9 +170,12 @@ const text = (key: "account" | "plan", x: unknown, max: number) => (typeof x ===
 /**
  * Don't load the person's Claude Code instructions, skills and hooks into Grok for OpenComs' own calls: they make every
  * message slower and bigger. Their own Grok sessions keep them. https://docs.grok.com/build/settings/reference
- * MCP servers stay on: they are tools the person counts on, and without one Grok spent three minutes looking for it.
+ * MCP servers aren't among them: see adapters/grok-tools.ts for which of their tools work.
  */
 export const GROK_ENV: Record<string, string> = Object.fromEntries(["SKILLS", "RULES", "AGENTS", "HOOKS"].map((x) => [`GROK_CLAUDE_${x}_ENABLED`, "false"]));
+
+/** With no connected tool allowed, don't start the servers either. They take time and thousands of tokens. */
+export const GROK_NO_MCP: Record<string, string> = { GROK_CLAUDE_MCPS_ENABLED: "false", GROK_CURSOR_MCPS_ENABLED: "false" };
 
 /** grok 2: `whoami` and `about` answer in JSON, `usage` only in text. Undefined for grok 1, which has no `whoami`. */
 export async function askGrok(bin = "grok", ask = run): Promise<ToolAccount | undefined> {

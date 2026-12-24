@@ -167,11 +167,20 @@ describe("CLI subscription agents", () => {
     await expect(refuse("no network")).rejects.toThrow("Copilot failed (exit 1): no network");
   });
 
-  it("Grok skips the person's Claude Code instructions, but keeps their MCP servers", async () => {
+  it("Grok skips the person's Claude Code instructions, and starts their servers only for allowed tools", async () => {
+    let args: string[] = [];
     let env: Record<string, string> = {};
-    await new GrokBuildAdapter({ runner: (async (_c: string, _a: string[], o: any) => ((env = o.env), { code: 0, stdout: "Hi", stderr: "" })) as any }).send(turn(), () => {});
-    expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false" });
+    const a = new GrokBuildAdapter({ version: async () => "2.0.25", runner: (async (_c: string, x: string[], o: any) => ((args = x), (env = o.env), { code: 0, stdout: "Hi", stderr: "" })) as any });
+    await a.send(turn(), () => {});
+    expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false", GROK_CLAUDE_MCPS_ENABLED: "false" });
+    expect(args.slice(-2)).toEqual(["--deny", "MCPTool(*)"]);
+    expect(args[args.indexOf("--rules") + 1]).toMatch(/^SYS[^]*none work here/);
+    a.allowedTools = () => ["kb__kb_search"];
+    await a.send(turn(), () => {});
     expect(env).not.toHaveProperty("GROK_CLAUDE_MCPS_ENABLED");
+    expect(args).toContain("MCPTool([!k]*)");
+    expect(args).not.toContain("MCPTool(*)");
+    expect(args[args.indexOf("--rules") + 1]).toContain("only these work here: kb__kb_search.");
   });
 
   it("Grok Build puts recent turns in a headless prompt", async () => {
@@ -182,7 +191,7 @@ describe("CLI subscription agents", () => {
     expect(calls[0]![1]).toContain("User: earlier");
     expect(calls[0]![1]).toContain("User: hi");
     expect(calls[0]![1]).not.toContain("SYS");
-    expect(calls[0]!.slice(2, 4)).toEqual(["--rules", "SYS"]);
+    expect(calls[0]![calls[0]!.indexOf("--rules") + 1]).toMatch(/^SYS\n/);
   });
 });
 
