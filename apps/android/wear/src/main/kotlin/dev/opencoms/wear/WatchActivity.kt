@@ -272,6 +272,7 @@ fun WatchScreen(
     var hintShownAt by remember { mutableLongStateOf(0L) }
     var hintNeeded by remember { mutableStateOf(hint.needed) }
     val bezel = remember { BezelTouch() }
+    val dial = remember { Dial() }
     var bezelTurns by remember { mutableIntStateOf(0) }
     /** [up] = part of the whole range. */
     fun changeVolume(up: Float) {
@@ -318,6 +319,8 @@ fun WatchScreen(
             .onRotaryScrollEvent { e ->
                 if (dragging != null || bezel.touching) return@onRotaryScrollEvent true
                 val side = bezel.side(SystemClock.uptimeMillis())
+                // An open answer scrolls. The left side stays the volume.
+                if (side != Side.LEFT && dial.onTurn?.invoke(e.verticalScrollPixels) == true) return@onRotaryScrollEvent true
                 rotaryAccum += e.verticalScrollPixels
                 val step = when {
                     rotaryAccum > ROTARY_STEP -> 1
@@ -397,7 +400,7 @@ fun WatchScreen(
                 else -> "idle"
             }
             val openChat = { hub.opener.chat(contact.id) }
-            CompositionLocalProvider(LocalOpenOnPhone provides openChat) {
+            CompositionLocalProvider(LocalOpenOnPhone provides openChat, LocalOpenLink provides hub.opener::link, LocalDial provides dial) {
                 TalkPage(
                     contact, st, emotion, speaking,
                     listening = current && listening, heard = heard, level = level,
@@ -420,7 +423,8 @@ fun WatchScreen(
             }
         }
         val onLogo = shown != null && faces[shown.id] != false
-        PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
+        // An open answer has the whole screen.
+        if (dial.onTurn == null) PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
