@@ -169,6 +169,16 @@ describe("CLI subscription agents", () => {
   });
 });
 
+describe("why a CLI failed", () => {
+  it("Grok's own reason comes without its startup lines", async () => {
+    // Grok 2.0.25 on Windows, Dec 24 2026
+    const stderr = "grok: still waiting for Grok's background service to start (5s)\r\nHooks loaded with 6 errors. See /hooks or grok inspect.\r\nError: You've hit your usage limit: Premium gives you more\r\n";
+    const refuse = (e: string) => new GrokBuildAdapter({ runner: (async () => ({ code: 1, stdout: "", stderr: e })) as any }).send(turn(), () => {});
+    await expect(refuse(stderr)).rejects.toThrow(/^Grok says: You've hit your usage limit: Premium gives you more$/);
+    await expect(refuse("Hooks loaded\nno network")).rejects.toThrow("Grok failed (exit 1): Hooks loaded\nno network");
+  });
+});
+
 describe("accounts", () => {
   it("lists subscriptions first and says which plans can't be linked", () => {
     expect(allAdapters({}).slice(0, 5).map((a) => a.id)).toEqual(["claude-code", "chatgpt", "codex", "grok-build", "copilot"]);
