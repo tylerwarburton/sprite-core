@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
-import { GrokBuildAdapter } from "./adapters/cli-agents.js";
 import { isToolName } from "./adapters/grok-tools.js";
 import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
@@ -127,6 +127,7 @@ async function main() {
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();
+    cfg.quick = true; // only on a computer that is new to OpenComs: nobody's AI changes with an update
     saveConfig(cfg);
   }
 
@@ -329,7 +330,8 @@ async function start(cfg: BridgeConfig) {
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
-  for (const a of every) if (a instanceof GrokBuildAdapter) a.allowedTools = () => loadConfig().tools?.[a.id] ?? [];
+  const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isToolName);
+  for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     const adapters = await linkedAdapters(every, loadConfig().accounts);
@@ -368,6 +370,13 @@ async function start(cfg: BridgeConfig) {
     allowed: mayDecide,
     openclaw,
     modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
+    tools: { get: allowedTools, set: (id, tools) => void updateConfig((c) => (c.tools = { ...c.tools, [id]: tools })) },
+    log,
+  });
+  const models = new ModelDesk({
+    allowed: mayDecide,
+    saved: { get: (id) => loadConfig().models?.[id], set: (id, c) => void updateConfig((x) => (x.models = { ...x.models, [id]: c })) },
+    quick: cfg.quick,
     log,
   });
   const bridge: Bridge = new Bridge({
@@ -381,6 +390,7 @@ async function start(cfg: BridgeConfig) {
     log,
     setup,
     approvals,
+    models,
     filesDir: filesDir(),
     memory: launcher?.init.memory as BridgeOptions["memory"],
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),

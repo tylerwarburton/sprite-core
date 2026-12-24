@@ -29,6 +29,11 @@ export type ActionAnswer = "allowed" | "denied" | "expired" | "cancelled" | "nob
 export const AGENT_MODES = ["ask", "auto", "full"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
+/** One model an agent can use, as its own tool names it (SPEC.md §3, `models.*`). */
+export interface ModelInfo { id: string; name: string; about?: string; efforts?: string[]; isDefault?: true; recommended?: true }
+/** Left out: as the person's own settings say. */
+export interface Choice { model?: string; effort?: string }
+
 export type AgentAuth = "subscription" | "api-key" | "local";
 
 export interface Adapter {
@@ -64,6 +69,18 @@ export interface Adapter {
   modeChanged?(): void;
   /** set by the bridge: this mode turned out not to work here */
   onModeRefused?: (mode: AgentMode) => void;
+  /** the models its own tool offers now, and how long each can think. Left out: the person can't choose */
+  models?(): Promise<ModelInfo[]>;
+  /** set by the bridge: the model and thinking to use right now */
+  choice?: () => Choice;
+  /** the person chose another one: use it for what is kept ready, too */
+  choiceChanged?(): void;
+  /** exact names of the connected (MCP) tools it has now. Only for an agent that can't ask: it uses just the ones the person switched on */
+  listTools?(): Promise<string[]>;
+  /** set by the bridge: the ones that are switched on */
+  allowedTools?: () => string[];
+  /** why none of them can be used right now */
+  toolsBlocked?(): Promise<"version" | "many" | undefined>;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */

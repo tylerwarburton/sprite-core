@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
-import type { ActionAnswer, ActionRequest, Adapter, AgentMode, AgentTurn } from "./types.js";
+import { model } from "../models.js";
+import type { ActionAnswer, ActionRequest, Adapter, AgentMode, AgentTurn, Choice, ModelInfo } from "./types.js";
 import { describeAction } from "./claude-actions.js";
 import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
@@ -70,6 +71,8 @@ class LiveSession {
   /** the mode it was last told to work in; it starts in "full" or "ask" */
   private mode: AgentMode;
   private asked = new Map<string, AgentMode>();
+  /** the model and thinking it was last told to use; it starts with the person's own settings */
+  private tuned: Choice = {};
   /** what claude is doing now, by the id it gave it */
   private doing = new Map<string, { tool: string; input: Record<string, unknown> }>();
   /** what its safety check stopped and the person was asked about, unless they allowed it */
@@ -225,6 +228,15 @@ class LiveSession {
     this.child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype: "set_permission_mode", mode: CLAUDE_MODE[m] } }) + "\n");
   }
 
+  /** Use this model and thinking from now on, for this process only. Left out: the person's own settings again. */
+  tune(c: Choice) {
+    if (this.dead || !this.child.stdin.writable) return;
+    const tell = (request: object) => this.child.stdin.write(JSON.stringify({ type: "control_request", request_id: randomUUID(), request }) + "\n");
+    if (c.model !== this.tuned.model) tell({ subtype: "set_model", ...(c.model ? { model: c.model } : {}) });
+    if (c.effort !== this.tuned.effort) tell({ subtype: "apply_flag_settings", settings: { effortLevel: c.effort ?? null } });
+    this.tuned = c;
+  }
+
   private refuse(m: AgentMode) {
     if (this.mode !== m) return;
     // claude never left the mode it was in, or can't do anything in this one.
@@ -309,6 +321,7 @@ export class ClaudeCodeAdapter implements Adapter {
   askFirst?: Adapter["askFirst"];
   mode?: Adapter["mode"];
   onModeRefused?: Adapter["onModeRefused"];
+  choice?: Adapter["choice"];
   readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
   /** the instructions each conversation has been given */
@@ -340,6 +353,15 @@ export class ClaudeCodeAdapter implements Adapter {
 
   available() {
     return onPath(this.o.bin ?? "claude");
+  }
+
+  choiceChanged() {
+    const c = this.choice?.() ?? {};
+    for (const s of [...this.live.values(), ...(this.spare ? [this.spare] : [])]) s.tune(c);
+  }
+
+  models() {
+    return askClaudeModels(this.o.bin, this.o.cwd);
   }
 
   /** Messages in one conversation are answered one at a time. */
@@ -393,6 +415,7 @@ export class ClaudeCodeAdapter implements Adapter {
     const fits = (s: LiveSession) => !s.dead && s.system === turn.system && s.full === (mode === "full");
     if (old && fits(old)) {
       old.use(mode);
+      old.tune(this.choice?.() ?? {});
       return old;
     }
     old?.close();
@@ -401,6 +424,7 @@ export class ClaudeCodeAdapter implements Adapter {
     if (!sid && s && fits(s)) {
       this.spare = undefined;
       s.use(mode);
+      s.tune(this.choice?.() ?? {});
     }
     else s = this.launch(turn.system, sid);
     // claude keeps the instructions a conversation began with, whatever a later start says.
@@ -427,6 +451,7 @@ export class ClaudeCodeAdapter implements Adapter {
     if (sid) args.push("--resume", sid);
     const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system, full);
     s.use(mode);
+    s.tune(this.choice?.() ?? {});
     s.onRefused = (m) => this.onModeRefused?.(m);
     s.askFirst = this.askFirst;
     s.onLimit = (info) => this.limits.add(info);
@@ -455,3 +480,54 @@ export class ClaudeCodeAdapter implements Adapter {
     }
   }
 }
+
+/**
+ * The models this Claude account may use, as Claude Code's own model menu has
+ * them. A claude of its own answers, so no conversation is touched, and
+ * without the person's MCP servers, which only make it slower to start.
+ */
+export function askClaudeModels(bin = "claude", cwd?: string, timeoutMs = 30_000): Promise<ModelInfo[]> {
+  return new Promise((resolve, reject) => {
+    const child = start(bin, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"], { cwd });
+    const got: Record<string, any> = {};
+    let buf = "";
+    const end = (e?: Error) => {
+      clearTimeout(timer);
+      child.stdin.end();
+      child.kill();
+      const list: any[] | undefined = got.list?.models;
+      if (!Array.isArray(list)) return reject(e ?? new Error("Claude Code didn't list its models"));
+      const usual = list.find((m) => m.value === "default");
+      const now = got.now?.applied?.model ?? usual?.resolvedModel;
+      const rest = list.filter((m) => m !== usual);
+      // Several names can stand for the model in use; one of them is enough.
+      const at = rest.findIndex((m) => now && (m.resolvedModel === now || m.value === now));
+      resolve(rest.flatMap((m, i) => model(m.value, m.displayName, aboutClaude(m.description), m.supportedEffortLevels, i === at)).map((m) => (m.id === "sonnet" ? { ...m, recommended: true as const } : m)));
+    };
+    const timer = setTimeout(() => end(new Error("no answer")), timeoutMs);
+    child.stdout.setEncoding("utf8").on("data", (d: string) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (!line.includes("control_response")) continue;
+        try {
+          const r = JSON.parse(line).response;
+          got[r.request_id] = r.response ?? {};
+        } catch {
+          continue;
+        }
+        if (got.list && got.now) end();
+      }
+    });
+    child.stderr.resume();
+    child.stdin.on("error", () => {});
+    child.on("error", end);
+    child.on("close", () => end());
+    for (const [id, subtype] of [["list", "initialize"], ["now", "get_settings"]]) child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype } }) + "\n");
+  });
+}
+
+/** Without the price per token, which a plan doesn't pay. */
+const aboutClaude = (s: unknown) => (typeof s === "string" ? s.split(" · ").filter((p) => !p.includes("$")).join(" · ") : undefined);

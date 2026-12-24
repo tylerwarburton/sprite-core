@@ -333,17 +333,32 @@ export interface SetupStateBody {
 export const AGENT_MODES = ["ask", "auto", "full"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
-/** Turn deciding from the phone on or off, answer one request, or choose an agent's mode. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, or look up and switch its connected tools. */
 export interface ApprovalsDoBody {
   /** `session` from the latest approvals.state; the bridge refuses any other */
   session: string;
-  action: "on" | "off" | "allow" | "deny" | "mode";
+  action: "on" | "off" | "allow" | "deny" | "mode" | "tools" | "tool";
   /** allow and deny: which request, and its `seen` exactly as shown */
   id?: string;
   seen?: string;
-  /** mode: which agent, and what it may do from now on */
+  /** mode, tools and tool: which agent */
   agent?: string;
+  /** mode: what it may do from now on */
   mode?: AgentMode;
+  /** tool: a `name` from that agent's `tools`, and whether the agent may use it */
+  tool?: string;
+  to?: "on" | "off";
+}
+
+/** The connected (MCP) tools of an agent that can't stop to ask. It may use only the ones that are on. */
+export interface AgentTools {
+  agent: string;
+  /** idle: not looked up since the bridge started. failed: the agent's own app couldn't list them */
+  state: "idle" | "looking" | "ready" | "failed";
+  /** `name` is the agent's own exact name, server and tool. The ones that are on are always there, also while idle */
+  tools: { name: string; on: boolean }[];
+  /** none can be used now, whatever is on. version: this version of the agent wasn't checked yet. many: too many are on */
+  blocked?: "version" | "many";
 }
 
 /** Something an agent wants to do that needs the person's OK. */
@@ -381,6 +396,8 @@ export interface ApprovalsStateBody {
   items: Approval[];
   /** agents whose mode the person can choose, and which ones each offers. Absent: none */
   modes?: { agent: string; mode: AgentMode; offers: AgentMode[] }[];
+  /** agents whose connected tools the person switches on one by one. Absent: none */
+  tools?: AgentTools[];
 }
 
 /** One model an agent can use, as its own tool names it. */

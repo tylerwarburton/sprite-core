@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeCodex } from "../src/adapters/codex-actions.js";
 import { CodexAdapter } from "../src/index.js";
 import { fakeCli } from "./fake-cli.js";
-import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
+import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn, Choice } from "../src/index.js";
 
 // Stands in for the real `codex` binary: `app-server` over JSON lines, and `exec --json`.
 const FAKE = `#!/usr/bin/env node
@@ -31,7 +31,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "thread/resume") return p.threadId === "gone" ? out({ id: m.id, error: { code: -32600, message: "no rollout found" } }) : ok({ thread: { id: p.threadId } });
   if (m.method === "thread/inject_items") return ok({});
   if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null, ...(fs.existsSync(__dirname + "/config.json") ? JSON.parse(fs.readFileSync(__dirname + "/config.json", "utf8")) : {}) } });
-  if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", isDefault: true, defaultReasoningEffort: "medium" }] });
+  if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", displayName: "Main", isDefault: true, defaultReasoningEffort: "medium" }, { model: "secret", hidden: true }, ...["gpt-6.1-sol", "gpt-6.2-sol"].map((model) => ({ model, defaultReasoningEffort: "medium", supportedReasoningEfforts: ["low", "medium", "high", "persistent"].map((reasoningEffort) => ({ reasoningEffort })) }))] });
   if (m.method === "thread/unsubscribe") return ok({ status: "unsubscribed" });
   const threadId = p?.threadId ?? asked?.threadId, turnId = p?.turnId ?? (m.method ? "u" + ++turns : asked?.turnId);
   const ev = (method, x) => out({ method, params: { threadId, turnId, ...x } });
@@ -93,6 +93,84 @@ function setup(o: { effort?: string; timeoutMs?: number; restMs?: number } = {})
 
 afterEach(() => {
   for (const a of open.splice(0)) a.close();
+});
+
+describe("Codex, with a model and thinking chosen on the phone", () => {
+  const told = (p: any) => [p.input[0].text.slice(0, 8), p.model, p.effort];
+  it("lists its models, and says which it uses now", async () => {
+    const { a, dir } = setup();
+    const sol = (id: string) => ({ id, name: id, efforts: ["low", "medium", "high"] });
+    const list = [{ id: "other", name: "other" }, { id: "main", name: "Main" }, sol("gpt-6.1-sol"), { ...sol("gpt-6.2-sol"), recommended: true }];
+    expect(await a.models()).toEqual(list.map((m) => (m.id === "main" ? { ...m, isDefault: true } : m)));
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ model: "other" }));
+    expect((await a.models()).filter((m) => m.isDefault).map((m) => m.id)).toEqual(["other"]);
+  });
+
+  it("thinks as long as chosen for real work, and names the person's own settings once the choice is gone", async () => {
+    const { a, calls, dir } = setup();
+    writeFileSync(join(dir, "xhigh"), "");
+    let c: Choice = { model: "gpt-6.2-sol", effort: "high" };
+    a.choice = () => c;
+    await a.send(turn({ text: "build it" }), quiet);
+    c = { model: "gpt-6.2-sol" };
+    await a.send(turn({ text: "build it" }), quiet); // its own level is one this model doesn't have
+    c = {};
+    await a.send(turn({ text: "build it" }), quiet);
+    await a.send(turn(), quiet);
+    expect(calls("turn/start").map(told)).toEqual([
+      ["build it", "gpt-6.2-sol", "low"], ["Go ahead", "gpt-6.2-sol", "high"],
+      ["build it", "gpt-6.2-sol", "low"], ["Go ahead", "gpt-6.2-sol", "high"],
+      ["build it", "main", "low"], ["Go ahead", undefined, "xhigh"],
+      ["hi", undefined, "low"],
+    ]);
+  });
+
+  it("does everything in one go when little thinking is chosen, and says so to a running conversation", async () => {
+    const { a, calls } = setup();
+    let c: Choice = {};
+    a.choice = () => c;
+    await a.send(turn(), quiet);
+    c = { effort: "low" };
+    await a.send(turn({ text: "next" }), quiet);
+    await a.send(turn({ text: "again" }), quiet);
+    expect(calls("thread/start")[0].developerInstructions).toContain("<<<work>>>");
+    expect(calls("thread/inject_items").map((p) => p.items[0].content[0].text)).toEqual([expect.not.stringContaining("<<<work>>>")]);
+    expect(calls("turn/start").map(told)).toEqual([["hi", undefined, "low"], ["next", undefined, "low"], ["again", undefined, "low"]]);
+  });
+
+  it("goes before the computer's config, which counts again afterwards", async () => {
+    const { a, calls } = setup({ effort: "config" });
+    let c: Choice = { effort: "low" };
+    a.choice = () => c;
+    await a.send(turn(), quiet);
+    c = {};
+    await a.send(turn(), quiet);
+    await a.send(turn(), quiet);
+    expect(calls("turn/start").map((p) => p.effort)).toEqual(["low", "medium", undefined]);
+  });
+
+  it("starts the waiting conversation again when the choice changes what it was told", async () => {
+    const { a, calls } = setup();
+    let c: Choice = {};
+    a.choice = () => c;
+    a.warm("SYS");
+    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1));
+    c = { model: "gpt-6.2-sol" };
+    a.choiceChanged();
+    c = { effort: "low" };
+    a.choiceChanged();
+    await a.send(turn(), quiet);
+    expect(calls("thread/start")).toHaveLength(2);
+    expect(calls("thread/start")[1].developerInstructions).not.toContain("<<<work>>>");
+  });
+
+  it("goes along with codex exec, too", async () => {
+    const { a, dir, log } = setup();
+    writeFileSync(join(dir, "no-server"), "");
+    a.choice = () => ({ model: "gpt-6.2-sol", effort: "high" });
+    await a.send(turn(), quiet);
+    expect(log().at(-1).args).toEqual(expect.arrayContaining(['model="gpt-6.2-sol"', 'model_reasoning_effort="high"']));
+  });
 });
 
 describe("Codex, kept open", () => {
