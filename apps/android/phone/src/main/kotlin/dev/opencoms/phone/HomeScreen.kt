@@ -90,7 +90,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
-    val contacts = remember(conns, agents, relayState) { hub.contacts() }
+    val writers = remember(messages) { messages.map { it.contactId }.toSet() }
+    val contacts = remember(conns, agents, relayState, writers) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openChat) {
@@ -407,7 +408,7 @@ private fun TypingDots(accent: Color, name: String) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -441,6 +442,8 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
             Spacer(Modifier.height(12.dp))
             CardGroup {
+                ListRow("Urgent calls", "Who may ring you", onUrgent, leading = { Icon(Glyph.PHONE, Ink, 26.dp) }) { RowStatus(false) }
+                RowDivider()
                 ListRow("Connection details", "Where each agent runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
             }
         }

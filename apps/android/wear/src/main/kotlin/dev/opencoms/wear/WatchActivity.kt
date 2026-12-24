@@ -176,6 +176,7 @@ class WatchActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_ASK_ON_PHONE)?.let { hub.opener.ask(it) }
         intent?.getStringExtra(EXTRA_CHAT_ON_PHONE)?.let { hub.opener.chat(it) }
         val agent = intent?.getStringExtra(EXTRA_AGENT) ?: return
+        if (intent.action == WatchHub.ACTION_ANSWER) hub.stopRinging()
         requested.value = agent to System.currentTimeMillis()
         if (intent.getBooleanExtra(EXTRA_PLAY, false)) hub.play(agent)
     }

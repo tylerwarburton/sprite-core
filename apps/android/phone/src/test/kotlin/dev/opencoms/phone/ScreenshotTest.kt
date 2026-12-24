@@ -446,6 +446,18 @@ class ScreenshotTest {
         assertTrue(hub.inbox.items.value.all { it.read })
     }
 
+    @Test fun urgentCalls() {
+        paired()
+        show(); press("Settings"); tap("Urgent calls"); tap("Claude"); shot("50-urgent-settings")
+        assertTrue(hub.urgent.allowed.value == setOf("pc:claude"))
+    }
+
+    @Test fun urgentCall() {
+        rule.setContent { OpenComsTheme { UrgentScreen("openclaw", "Claw", "The server is down", {}, {}) } }
+        shot("51-urgent-call")
+        rule.onNodeWithText("Answer").assertExists()
+    }
+
     /** Samsung's larger text setting on a narrow phone. */
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
     @Test fun largeText() {

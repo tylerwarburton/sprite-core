@@ -210,7 +210,8 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         val url = relayUrl ?: return@withContext false
         val p = pair ?: return@withContext false
         try {
-            val wire = if (secure) X1.seal(key() ?: error("no E2E key; pair again"), env) else env
+            // A connector agent picks its messages up at the relay, which has to read them for that (packages/relay/README.md).
+            val wire = if (secure && !Hub.isConnector(env.agent)) X1.seal(key() ?: error("no E2E key; pair again"), env) else env
             val text = wire.encode()
             ws?.let {
                 // Noted first: the relay's answer can come back before send() returns.

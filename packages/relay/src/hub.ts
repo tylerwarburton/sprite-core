@@ -5,6 +5,9 @@ import type { PairRecord, Side, Store } from "./store.js";
 
 /** Agent ids starting with this prefix are served by the relay's remote MCP endpoint, not the bridge. */
 export const MCP_AGENT_PREFIX = "mcp";
+/** Same as in packages/protocol. */
+const URGENT_PER_DAY = 3;
+const URGENT_GAP_MS = 10 * 60_000;
 export const isMcpAgent = (agent?: string) => !!agent && (agent === MCP_AGENT_PREFIX || agent.startsWith(MCP_AGENT_PREFIX + ":"));
 
 /** What the hub needs from a mailbox store (the Node Store, or a Durable Object's SQLite). */
@@ -199,6 +202,15 @@ export class Hub {
     if (pair.budget.day !== day) pair.budget = { ...pair.budget, day, used: 0 };
     if (pair.budget.used >= pair.budget.limit) return false;
     pair.budget.used++;
+    this.store.touch();
+    return true;
+  }
+
+  /** May a message ring now? The phone has the last word (SPEC.md §3); counting here too lets the agent know. */
+  spendUrgent(pair: PairRecord, now = Date.now()): boolean {
+    const sent = (pair.urgent ?? []).filter((t) => now - t < 86_400_000);
+    if (sent.length >= URGENT_PER_DAY || sent.some((t) => now - t < URGENT_GAP_MS)) return false;
+    pair.urgent = [...sent, now];
     this.store.touch();
     return true;
   }

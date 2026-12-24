@@ -56,7 +56,7 @@ export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: At
 export interface Segment { text: string; emotion?: string; audio?: AudioRef }
 /** A file is named here and fetched by id with file.get. */
 export interface Attachment { kind: "image" | "video" | "audio" | "file" | "link" | "card"; id?: string; name?: string; mime?: string; size?: number; title?: string; url?: string; [k: string]: unknown }
-export interface AgentMsgBody { text: string; segments: Segment[]; attachments?: Attachment[]; summary: string; replyTo?: string }
+export interface AgentMsgBody { text: string; segments: Segment[]; attachments?: Attachment[]; summary: string; replyTo?: string; urgent?: string }
 export interface AskBody { questionId: string; text: string; options?: string[]; allowFreeText: boolean; expiresAt: number; default?: string }
 export interface AnswerBody { questionId: string; choice?: string; text?: string }
 

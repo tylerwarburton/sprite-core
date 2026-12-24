@@ -78,6 +78,11 @@ class Hub(private val context: Context) {
 
     val notifier = Notifier(context)
 
+    /** Messages that ring like a call. */
+    val urgent = Urgent(context, notifier) {
+        scope.launch { sendToWatch(Envelope.make(Types.URGENT_STOP, EmptyBody(), from = Senders.PHONE), null) }
+    }
+
     internal val openFromWatch = OpenFromWatch(context, notifier, ::contacts)
 
     /** The AI whose chat is on screen now. */
@@ -196,6 +201,11 @@ class Hub(private val context: Context) {
             val name = if (a.kind == Vendors.openclaw.id) a.name else Vendors.byId(brandKey)?.name ?: Brands.of(brandKey, a.name).name
             out += Contact(PC + a.id, name, brandKey, detail, WatchAgents.isHelper(a, relayAgents), a.takes.orEmpty())
         }
+        // Agents that work somewhere else and wrote by themselves, through the relay's address for them.
+        for (id in inbox.items.value.map { it.contactId }.distinct().filter { isConnector(it.removePrefix(PC)) }) {
+            val kind = id.substringAfter(':').substringAfter(':', "")
+            out += Contact(id, if (kind.isEmpty()) "Agent" else Brands.of(kind).name, kind.ifEmpty { "agent" }, "writes by itself")
+        }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
         return out
     }
@@ -286,7 +296,13 @@ class Hub(private val context: Context) {
         return _agents.value.firstOrNull { PC + it.id == contactId }
     }
 
-    private fun characterForAgent(agentId: String?): String = PC + (agentId ?: "agent")
+    /** An agent that wrote through the relay's address ("mcp:openclaw") is the one we already know, if there is one. */
+    private fun characterForAgent(agentId: String?): String {
+        if (!isConnector(agentId)) return PC + (agentId ?: "agent")
+        val who = agentId!!.substringAfter(':', "")
+        val known = _agents.value.filter { who.isNotEmpty() && (it.id == who || it.vendor == who || it.kind == who) }
+        return PC + ((known.firstOrNull { it.id == who || it.primary == true } ?: known.firstOrNull())?.id ?: agentId)
+    }
 
     fun brainLabel(characterId: String): String =
         relayAgentFor(characterId)?.let { "on your computer" } ?: backendFor(characterId).label
@@ -351,9 +367,13 @@ class Hub(private val context: Context) {
                 inbox.dropPart(ChatItem.PART + body.replyTo)
                 val kind = Inbox.kindOf(body.replyTo)
                 val sent = body.attachments.orEmpty().map { it.copy(thumb = null) }
-                if (!arrived(ChatItem(env.id, character, false, body.text, "computer", reply = body.copy(attachments = null), kind = kind, attachments = sent), onWatch = p?.fromWatch == true)) return
+                val item = ChatItem(env.id, character, false, body.text, "computer", reply = body.copy(attachments = null), kind = kind, attachments = sent)
+                val why = body.urgent?.trim()?.take(80)?.ifEmpty { null }
+                var rang = false
+                if (!arrived(item, onWatch = p?.fromWatch == true, urgent = why, onRing = { rang = true })) return
                 files.expect(sent)
-                val out = env.copy(agent = character, from = Senders.PHONE)
+                // The watch rings only together with the phone, which knows who may.
+                val out = env.copy(agent = character, from = Senders.PHONE, body = if (rang) env.body else JsonObject(env.body.jsonObject - "urgent"))
                 val speaking = parts.hasSpoken(body.replyTo) && body.replyTo !in silent
                 val quiet = !speaking && nobodyWaits(body.replyTo, character)
                 body.replyTo?.let { silent -= it }
@@ -451,6 +471,7 @@ class Hub(private val context: Context) {
             Types.PING -> scope.launch {
                 sendToWatch(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
+            Types.URGENT_STOP -> urgent.stop(tellWatch = false)
             Types.ABOUT -> watches.onAnswer(sourceNode, WatchVersion.Is(env.bodyAs()))
             Types.UNSUPPORTED -> if (env.bodyAs<UnsupportedBody>().type != Types.APPROVALS_STATE) watches.onAnswer(sourceNode, WatchVersion.TooOld)
             else -> scope.launch {
@@ -471,6 +492,14 @@ class Hub(private val context: Context) {
         scope.launch {
             val relayAgent = relayAgentFor(agentId)
             val relayPair = relay.pair
+            // It reads this whenever it runs next, so nobody waits for the answer here.
+            if (relayPair != null && relayAgent == null && isConnector(agentId.removePrefix(PC)) &&
+                relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = agentId.removePrefix(PC)))
+            ) {
+                _busy.update { it - agentId }
+                if (fromWatch) sendToWatch(status(agentId, StatusStates.DONE, env.id), sourceNode)
+                return@launch
+            }
             if (relayAgent != null && relayPair != null) {
                 pending[env.id] = Pending(agentId, sourceNode, fromWatch)
                 // Tell the watch right away that the phone has it, so it doesn't give up waiting.
@@ -505,13 +534,19 @@ class Hub(private val context: Context) {
         Envelope.make(Types.STATUS, StatusBody(state = state, ref = ref), from = Senders.PHONE, agent = agent)
 
     /** Saves an AI's message, and says so unless the person sees or hears it already. False if it came before. */
-    private fun arrived(item: ChatItem, onWatch: Boolean = false): Boolean {
+    private fun arrived(item: ChatItem, onWatch: Boolean = false, urgent: String? = null, onRing: () -> Unit = {}): Boolean {
         // The watch shows a quick answer at once. A task's answer may come when nobody looks at it.
         val seen = showing.value == item.agent || (onWatch && item.kind == InboxKind.REPLY)
         if (!inbox.add(item, unread = !seen)) return false
         if (!seen) {
-            val name = contacts().firstOrNull { it.id == item.agent }?.name ?: Brands.of(item.agent.removePrefix(PC)).name
-            notifier.notify(item.agent, name, item.reply?.summary?.ifBlank { null } ?: item.text, Notifier.openChat(context, item.agent))
+            val contact = contacts().firstOrNull { it.id == item.agent }
+            val name = contact?.name ?: Brands.of(item.agent.removePrefix(PC)).name
+            val rings = urgent != null && contact != null && this.urgent.mayRing(item.agent)
+            notifier.notify(item.agent, name, item.reply?.summary?.ifBlank { null } ?: item.text, Notifier.openChat(context, item.agent), silent = rings)
+            if (rings) {
+                this.urgent.ring(contact!!, urgent!!)
+                onRing()
+            }
         }
         return true
     }
@@ -547,6 +582,9 @@ class Hub(private val context: Context) {
     }
 
     companion object {
+        /** "mcp" or "mcp:<name>": an agent that uses the relay's own address for agents. */
+        fun isConnector(agentId: String?) = agentId == "mcp" || agentId?.startsWith("mcp:") == true
+
         const val TAG = "OpenComsHub"
 
         /**

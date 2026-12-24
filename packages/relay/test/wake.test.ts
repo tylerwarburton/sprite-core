@@ -46,3 +46,11 @@ it("leaves a phone alone that confirms, and wakes one whose connection died unno
   await pause(90);
   expect(pusher.sent.map((s) => s.payload.id)).toEqual([lost.id]);
 });
+
+it("lets few messages ring", () => {
+  const { hub } = setup(true);
+  const pair = { id: "p_1" } as unknown as PairRecord;
+  const min = 60_000;
+  const at = [0, 5, 11, 22, 33, 24 * 60, 24 * 60 + 11].map((m) => hub.spendUrgent(pair, m * min));
+  expect(at).toEqual([true, false, true, true, false, true, true]);
+});
