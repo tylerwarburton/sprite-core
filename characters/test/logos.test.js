@@ -31,6 +31,19 @@ test("every agent has a mark or a reason it has none", () => {
   }
 });
 
+test("every agent's start screen has a text colour that stands out", () => {
+  const light = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const [id, m] of Object.entries(spec.marks)) {
+    if (id === "elevenlabs") continue; // lends voices, never talks itself
+    assert.ok(m.face, `${id}.face missing`);
+    const [lo, hi] = [light(m.face.ink), light(m.face.surface ?? m.surface)].sort((a, b) => a - b);
+    assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `${id}: ink is too close to the surface`);
+  }
+});
+
 // Windows installs Python as `python` or `py`, not `python3`.
 function python() {
   for (const cmd of ["python3", "python", "py"]) {

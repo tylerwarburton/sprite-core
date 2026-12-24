@@ -1,0 +1,57 @@
+package dev.opencoms.wear
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.AiBrand
+
+/** The colour for text and dots on top of [LogoFace]. */
+internal fun faceInk(brand: AiBrand): Color = brand.mark?.face?.let { Color(it.ink) }
+    ?: if (Color(brand.accent).luminance() > 0.35f) Color(0xFF15161A) else Color.White
+
+/** The start screen: the whole watch face is the agent's logo. [d] = the screen's height. */
+@Composable
+internal fun LogoFace(brand: AiBrand, d: Dp) {
+    val round = LocalConfiguration.current.isScreenRound
+    val mark = brand.mark
+    val image = mark?.let { faceRes(it.id) }
+    val shape = if (round) Modifier.clip(CircleShape) else Modifier
+    if (mark?.face != null && image != null) {
+        Box(Modifier.fillMaxSize().then(shape).background(Color(mark.face!!.surface))) {
+            Image(painterResource(image), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
+        return
+    }
+    // No official logo: the name's letters on the agent's own colour.
+    val accent = Color(brand.accent)
+    val text = brand.badgeText
+    Box(Modifier.fillMaxSize().then(shape), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Brush.verticalGradient(listOf(lerp(accent, Color.White, 0.12f), lerp(accent, Color.Black, 0.12f))))
+        }
+        val part = when (text.length) { 1 -> 0.56f; 2 -> 0.42f; else -> 0.3f }
+        Text(
+            text, color = faceInk(brand), fontWeight = FontWeight.SemiBold, maxLines = 1,
+            fontSize = with(LocalDensity.current) { (d * part).toSp() }, modifier = Modifier.offset(y = -d * 0.06f),
+        )
+    }
+}

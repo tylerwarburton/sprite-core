@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
@@ -291,6 +292,7 @@ fun WatchScreen(
         }
     }
     val shown = contacts.getOrNull(pager.currentPage)
+    val faces = remember { mutableStateMapOf<String, Boolean>() }
     // Once, on a calm screen, when there is a real AI to talk to.
     val showHint = hintNeeded && shown != null && !shown.isDemo && ask == null && !listening && playing == null &&
         (states[shown.id] ?: AgentState()).let { !it.thinking && it.last == null && it.status == null }
@@ -412,11 +414,13 @@ fun WatchScreen(
                     },
                     // tap = hear the last answer again, or stop it
                     onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
+                    onFace = { faces[contact.id] = it },
                     onPhone = openChat,
                 )
             }
         }
-        PageDots(pager.currentPage, contacts.size + 1)
+        val onLogo = shown != null && faces[shown.id] != false
+        PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
@@ -477,7 +481,7 @@ private fun SettingsPage(phone: PhoneLink, fallback: String?, onCheck: () -> Uni
 
 /** Dots that follow the bottom curve of the round screen. */
 @Composable
-private fun PageDots(current: Int, count: Int) {
+private fun PageDots(current: Int, count: Int, color: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2 - 6.dp.toPx()
         val step = 5.0
@@ -485,7 +489,7 @@ private fun PageDots(current: Int, count: Int) {
             // first page on the left
             val a = Math.toRadians(90 - (i - (count - 1) / 2.0) * step)
             val p = Offset(center.x + (r * kotlin.math.cos(a)).toFloat(), center.y + (r * kotlin.math.sin(a)).toFloat())
-            drawCircle(if (i == current) Color.White else Color(0xFF555B66), (if (i == current) 3.dp else 2.dp).toPx(), p)
+            drawCircle(if (i == current) color else color.copy(alpha = 0.38f), (if (i == current) 3.dp else 2.dp).toPx(), p)
         }
     }
 }

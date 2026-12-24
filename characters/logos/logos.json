@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "note": "Official vendor marks, unchanged, from vendor-kits/ (each kit's SOURCES.txt has the download URLs). `cleared` is true only where the vendor's published rules allow this use; the others are shown on the project owner's decision and need the vendor's OK before a store listing. Run tools/logos.py after any change.",
+  "note": "Official vendor marks, unchanged, from vendor-kits/ (each kit's SOURCES.txt has the download URLs). `cleared` is true only where the vendor's published rules allow this use; the others are shown on the project owner's decision and need the vendor's OK before a store listing. `face` is the watch's full-screen version: the mark's size and height as parts of the screen, and `ink`, a text colour that stands out on it. Run tools/logos.py after any change.",
   "marks": {
     "claude": {
       "file": "vendor-kits/claude/claude-logo.svg",
@@ -14,7 +14,12 @@
       "cleared": false,
       "surface": "#F5F4ED",
       "fit": "contain",
-      "scale": 0.58
+      "scale": 0.58,
+      "face": {
+        "size": 0.76,
+        "y": 0.44,
+        "ink": "#A8482A"
+      }
     },
     "chatgpt": {
       "file": "vendor-kits/openai/OpenAI-logos/OpenAI-logos/SVGs/OAI_OpenAI-Blossom_White.svg",
@@ -28,7 +33,12 @@
       "cleared": false,
       "surface": "#0D0D0D",
       "fit": "contain",
-      "scale": 1.0
+      "scale": 1.0,
+      "face": {
+        "size": 1.5,
+        "y": 0.44,
+        "ink": "#FFFFFF"
+      }
     },
     "codex": {
       "file": "vendor-kits/openai/OpenAI-logos/OpenAI-logos/SVGs/OAI_OpenAI-Blossom_Black.svg",
@@ -41,7 +51,12 @@
       "cleared": false,
       "surface": "#FFFFFF",
       "fit": "contain",
-      "scale": 1.0
+      "scale": 1.0,
+      "face": {
+        "size": 1.5,
+        "y": 0.44,
+        "ink": "#0D0D0D"
+      }
     },
     "gemini": {
       "file": "vendor-kits/gemini/gemini_sparkle_aurora_33f86dc0c0257da337c63.svg",
@@ -55,7 +70,12 @@
       "cleared": false,
       "surface": "#1E1F20",
       "fit": "contain",
-      "scale": 0.62
+      "scale": 0.62,
+      "face": {
+        "size": 0.82,
+        "y": 0.43,
+        "ink": "#8AB4F8"
+      }
     },
     "grok": {
       "file": "vendor-kits/grok/grok-favicon.svg",
@@ -69,7 +89,13 @@
       "cleared": false,
       "surface": "#000000",
       "fit": "cover",
-      "scale": 1.0
+      "scale": 1.0,
+      "face": {
+        "size": 0.86,
+        "y": 0.43,
+        "surface": "#050505",
+        "ink": "#FFFFFF"
+      }
     },
     "openrouter": {
       "file": "vendor-kits/openrouter/openrouter-logos/openrouter-logos/transparent/glyph/svg/glyph-grape.svg",
@@ -82,7 +108,12 @@
       "cleared": true,
       "surface": "#FFFFFF",
       "fit": "contain",
-      "scale": 0.6
+      "scale": 0.6,
+      "face": {
+        "size": 0.78,
+        "y": 0.45,
+        "ink": "#6420E0"
+      }
     },
     "openclaw": {
       "file": "vendor-kits/openclaw/openclaw-mascot.svg",
@@ -95,7 +126,12 @@
       "cleared": false,
       "surface": "#1A1A1F",
       "fit": "contain",
-      "scale": 0.74
+      "scale": 0.74,
+      "face": {
+        "size": 0.84,
+        "y": 0.45,
+        "ink": "#FF7A7A"
+      }
     },
     "hermes": {
       "file": "vendor-kits/hermes/icon-master-dark.svg",
@@ -108,7 +144,14 @@
       "cleared": false,
       "surface": "#000000",
       "fit": "cover",
-      "scale": 1.0
+      "scale": 1.0,
+      "face": {
+        "size": 1.0,
+        "y": 0.5,
+        "surface": "#0D1117",
+        "shade": true,
+        "ink": "#FFFFFF"
+      }
     },
     "github": {
       "file": "vendor-kits/github/GitHub_Logos/GitHub Logos/SVG/GitHub_Invertocat_White.svg",
@@ -117,11 +160,16 @@
       ],
       "owner": "GitHub",
       "terms": "https://brand.github.com/foundations/logo",
-      "allows": "\"Use a permitted GitHub logo to inform others that your project integrates with GitHub.\" Not more prominent than our own name, unmodified, never as our app icon.",
-      "cleared": true,
+      "allows": "\"Use a permitted GitHub logo to inform others that your project integrates with GitHub.\" Not more prominent than our own name, unmodified, never as our app icon. The watch's start screen fills the whole face with it, which goes past \"not more prominent\", so ask GitHub before any store listing.",
+      "cleared": false,
       "surface": "#24292F",
       "fit": "contain",
-      "scale": 0.6
+      "scale": 0.6,
+      "face": {
+        "size": 0.74,
+        "y": 0.44,
+        "ink": "#FFFFFF"
+      }
     },
     "elevenlabs": {
       "file": "vendor-kits/elevenlabs/elevenlabs-symbol.svg",

@@ -105,7 +105,7 @@ class WatchScreenshotTest {
 
     /** Logo, then your words, then the answer, then the logo again. */
     private fun conversation(prefix: String) {
-        show(); sees("Press and hold to talk"); shot("${prefix}1-logo")
+        show(); sees("Hold to talk to Claude"); shot("${prefix}1-logo")
         listening = true; settle(); sees("Let go to send")
         heard = "What's left on my calendar today?"; settle(); sees(heard!!); shot("${prefix}2-you")
         listening = false; heard = null
@@ -148,7 +148,7 @@ class WatchScreenshotTest {
         repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
         sees("Deny"); sees("Allow"); shot("approval2-end")
         rule.onNodeWithText("Later").performClick(); settle()
-        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Press and hold to talk")
+        rule.onNodeWithText("Allow").assertDoesNotExist(); sees("Hold to talk to Claude")
         force("_approvals", ApprovalsStateBody("none", "unavailable"))
     }
 
@@ -440,4 +440,24 @@ class WatchScreenshotTest {
 
     @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xhdpi")
     @Test fun squareHint() { hintSeen(false); show(); hint().assertIsDisplayed(); shot("14-hint-square") }
+
+    /** Light and dark logos, one without a logo, and a long name. */
+    @Test fun faces() {
+        val all = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "codex" to "Codex", "gemini" to "Gemini", "grok" to "Grok", "hermes" to "Hermes",
+            "openclaw" to "Ronnie", "openrouter" to "OpenRouter", "copilot" to "Copilot", "computer" to "My computer")
+        force("_contacts", all.map { (kind, name) -> Contact("pc:$kind", name, kind) })
+        show()
+        for ((kind, name) in all) { sees("Hold to talk to $name"); shot("face-$kind"); next() }
+    }
+
+    /** Pressing again in the middle of a conversation doesn't bring the big logo back. */
+    @Test fun conversationKeepsTheLogoAway() {
+        show()
+        claude(AgentState(last = r)); sees(r.text)
+        listening = true; settle(); sees("Let go to send"); shot("17-again")
+        rule.onNodeWithText("Hold to talk to Claude").assertDoesNotExist()
+        listening = false; settle()
+        rule.mainClock.advanceTimeBy(20_000); settle(); sees(r.text)
+        rule.mainClock.advanceTimeBy(12_000); settle(); sees("Hold to talk to Claude")
+    }
 }

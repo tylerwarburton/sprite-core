@@ -15,3 +15,17 @@ internal fun logoRes(markId: String): Int? = when (markId) {
     "openrouter" -> R.drawable.logo_openrouter
     else -> null
 }
+
+/** The same mark filling the whole screen, or null. */
+internal fun faceRes(markId: String): Int? = when (markId) {
+    "chatgpt" -> R.drawable.face_chatgpt
+    "claude" -> R.drawable.face_claude
+    "codex" -> R.drawable.face_codex
+    "gemini" -> R.drawable.face_gemini
+    "github" -> R.drawable.face_github
+    "grok" -> R.drawable.face_grok
+    "hermes" -> R.drawable.face_hermes
+    "openclaw" -> R.drawable.face_openclaw
+    "openrouter" -> R.drawable.face_openrouter
+    else -> null
+}
