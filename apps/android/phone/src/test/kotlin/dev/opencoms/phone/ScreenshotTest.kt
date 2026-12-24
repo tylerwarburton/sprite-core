@@ -378,6 +378,31 @@ class ScreenshotTest {
         rule.onNodeWithText("What's left on my calendar today?").assertDoesNotExist()
     }
 
+    @Test fun reportAnAnswer() {
+        chatting(); show()
+        rule.onAllNodesWithText("Report").assertCountEquals(1)
+        tap("Report"); shot("60-report")
+        rule.onNodeWithText("Send report").assertIsNotEnabled()
+        tap("Harmful or dangerous")
+        rule.onNodeWithText("Send report").assertIsEnabled()
+        press("Back")
+        rule.onNodeWithText("Send report").assertDoesNotExist()
+    }
+
+    @Test fun deleteAllChats() {
+        chatting(); show()
+        press("Settings")
+        repeat(5) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.15f) }; settle() }
+        tap("Privacy")
+        tap("Delete all chats"); shot("61-delete-chats")
+        tap("Keep them")
+        rule.onNodeWithText("Delete every message?").assertDoesNotExist()
+        tap("Delete all chats"); tap("Delete")
+        rule.waitUntil(5_000) { hub.items.value.isEmpty() }
+        settle()
+        rule.onNodeWithText("No chats on this phone").assertExists()
+    }
+
     private var next = 0
     private fun attachment(kind: String, name: String, mime: String, w: Int? = null, h: Int? = null, write: (java.io.File) -> Unit): Attachment {
         val id = "01JFAAAAAAAAAAAAAAAAAAAAG" + next++

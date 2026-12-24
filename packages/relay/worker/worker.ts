@@ -12,13 +12,17 @@ import { makeEnvelope, validateEnvelope, type Envelope } from "../src/envelope.j
 import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
+import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, ReportGate } from "../src/reports.js";
 import {
-  authInPair, claimCode, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode,
+  authInPair, claimCode, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode, removeDevice,
   type PairRecord, type Side,
 } from "../src/store.js";
 
 export interface Env {
   PAIRS: DurableObjectNamespace<PairRoom>;
+  REPORTS: DurableObjectNamespace<ReportBox>;
+  /** Lets the project owner read the reports. Without it nobody can. */
+  REPORTS_TOKEN?: string;
   ALLOW_INSECURE?: string;
   FCM_SERVICE_ACCOUNT?: string;
   /** Overrides the advertised base URL (defaults to the request origin). */
@@ -28,6 +32,7 @@ export interface Env {
 
 const VERSION = "0.1.0";
 const MAX_BODY = 2 * 1024 * 1024;
+const MAX_REPORT = 32 * 1024;
 const ORIGIN_HEADER = "x-opencoms-origin";
 const PAIR_HEADER = "x-opencoms-pair";
 
@@ -73,6 +78,8 @@ export default {
       return json(200, { ok: true, service: "opencoms-relay", version: VERSION, host: "cloudflare" });
     }
 
+    if (url.pathname === "/v0/reports") return env.REPORTS.get(env.REPORTS.idFromName("reports")).fetch(req);
+
     let pairId: string | null = null;
     if (req.method === "POST" && parts.length === 2 && parts[0] === "v0" && parts[1] === "pairs") pairId = newPairId();
     else if (url.pathname === "/v0/ws") pairId = pairIdFromToken(url.searchParams.get("token") ?? bearer(req));
@@ -99,6 +106,7 @@ class DoStore implements MailStore {
 
   enqueue(_pairId: string, side: Side, env: Envelope) {
     this.sql.exec("INSERT OR IGNORE INTO mail (side, id, ts, json) VALUES (?, ?, ?, ?)", side, env.id, env.ts, JSON.stringify(env));
+    this.room.sweepLater();
     this.sql.exec(
       "DELETE FROM mail WHERE side = ? AND seq NOT IN (SELECT seq FROM mail WHERE side = ? ORDER BY seq DESC LIMIT ?)",
       side, side, MAILBOX_LIMIT,
@@ -114,6 +122,10 @@ class DoStore implements MailStore {
     for (const id of ids) this.sql.exec("DELETE FROM mail WHERE side = ? AND id = ?", side, id);
   }
 
+  clear(_pairId: string, side: Side) {
+    this.sql.exec("DELETE FROM mail WHERE side = ?", side);
+  }
+
   /** The hub mutated the pair record (budget, push tokens): persist it. */
   touch() {
     this.room.savePair();
@@ -121,7 +133,7 @@ class DoStore implements MailStore {
 }
 
 class DoHubState implements HubState {
-  constructor(private sql: SqlStorage) {}
+  constructor(private sql: SqlStorage, private room: PairRoom) {}
   private get<T>(k: string): T | undefined {
     const row = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = ?", k).toArray()[0];
     return row ? (JSON.parse(row.v) as T) : undefined;
@@ -144,8 +156,10 @@ class DoHubState implements HubState {
     return this.get<Envelope[]>("inbox") ?? [];
   }
   setInbox(_pairId: string, list: Envelope[]) {
-    if (list.length) this.put("inbox", list);
-    else this.sql.exec("DELETE FROM kv WHERE k = 'inbox'");
+    if (list.length) {
+      this.put("inbox", list);
+      this.room.sweepLater();
+    } else this.sql.exec("DELETE FROM kv WHERE k = 'inbox'");
   }
 }
 
@@ -156,6 +170,55 @@ class DoSockets implements Sockets {
   }
   closeAll() {
     for (const ws of this.ctx.getWebSockets()) ws.close(1001, "relay shutting down");
+  }
+}
+
+/** Answers that people reported in the app, for the project owner. Each is deleted after 90 days. */
+export class ReportBox extends DurableObject<Env> {
+  private sql = this.ctx.storage.sql;
+  private gate = new ReportGate();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, json TEXT NOT NULL)");
+  }
+
+  private prune() {
+    this.sql.exec("DELETE FROM reports WHERE ts < ?", Date.now() - REPORT_TTL_MS);
+  }
+
+  async alarm() {
+    this.prune();
+    const oldest = this.sql.exec<{ ts: number | null }>("SELECT MIN(ts) AS ts FROM reports").one().ts;
+    if (oldest !== null) await this.ctx.storage.setAlarm(oldest + REPORT_TTL_MS + 1000);
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    if (req.method === "POST") {
+      if (!this.gate.allow(req.headers.get("cf-connecting-ip") ?? "")) return json(429, { error: "too many reports, try again later" });
+      if (Number(req.headers.get("content-length") ?? 0) > MAX_REPORT) return json(413, { error: "report too large" });
+      const text = await req.text();
+      if (text.length > MAX_REPORT) return json(413, { error: "report too large" });
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // refused below
+      }
+      const report = parseReport(body);
+      if (!report) return json(400, { error: "reason and text required" });
+      this.prune();
+      // Full means someone is flooding it: keep what is there.
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM reports").one().n >= REPORT_LIMIT) return json(503, { error: "can't take more reports now" });
+      this.sql.exec("INSERT INTO reports (ts, json) VALUES (?, ?)", report.ts, JSON.stringify(report));
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(report.ts + REPORT_TTL_MS + 1000);
+      return json(201, { ok: true });
+    }
+    if (!this.env.REPORTS_TOKEN || !sameSecret(bearer(req), this.env.REPORTS_TOKEN)) return json(401, { error: "bad token" });
+    if (req.method !== "GET") return json(404, { error: "not found" });
+    this.prune();
+    const rows = this.sql.exec<{ id: number; json: string }>("SELECT id, json FROM reports ORDER BY id DESC").toArray();
+    return json(200, { reports: rows.map((r) => ({ id: r.id, ...(JSON.parse(r.json) as object) })) });
   }
 }
 
@@ -181,7 +244,19 @@ export class PairRoom extends DurableObject<Env> {
         console.log("FCM_SERVICE_ACCOUNT is not valid JSON; push is off");
       }
     }
-    this.hub = new Hub(new DoStore(this.sql, this), pusher, (m) => console.log(m), new DoSockets(ctx), new DoHubState(this.sql));
+    this.hub = new Hub(new DoStore(this.sql, this), pusher, (m) => console.log(m), new DoSockets(ctx), new DoHubState(this.sql, this));
+  }
+
+  /** Nobody may ever come back for a message, so it can't wait for a visit to be deleted. */
+  sweepLater() {
+    const plan = async () => {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
+    };
+    this.ctx.waitUntil(plan());
+  }
+
+  async alarm() {
+    if (this.pair && this.hub.sweep(this.pair.id)) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
   }
 
   savePair() {
@@ -296,6 +371,16 @@ export class PairRoom extends DurableObject<Env> {
       const b = (await readJson(req)) as { token?: string } | undefined;
       if (!b?.token) return json(400, { error: "token required" });
       if (!pair.pushTokens.includes(b.token)) pair.pushTokens = [...pair.pushTokens.slice(-4), b.token];
+      this.savePair();
+      return json(200, { ok: true });
+    }
+
+    if (req.method === "POST" && action === "leave" && auth.device) {
+      const b = (await readJson(req)) as { pushToken?: string } | undefined;
+      if (removeDevice(pair, auth.device, b?.pushToken)) {
+        this.hub.store.clear(pair.id, "device");
+        this.hub.drainMcpInbox(pair.id);
+      }
       this.savePair();
       return json(200, { ok: true });
     }

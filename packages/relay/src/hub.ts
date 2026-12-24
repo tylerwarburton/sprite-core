@@ -11,12 +11,15 @@ const URGENT_GAP_MS = 10 * 60_000;
 export const isMcpAgent = (agent?: string) => !!agent && (agent === MCP_AGENT_PREFIX || agent.startsWith(MCP_AGENT_PREFIX + ":"));
 
 /** What the hub needs from a mailbox store (the Node Store, or a Durable Object's SQLite). */
-export type MailStore = Pick<Store, "enqueue" | "pending" | "ack" | "touch">;
+export type MailStore = Pick<Store, "enqueue" | "pending" | "ack" | "clear" | "touch">;
 
 /** A live connection the hub can push frames to. */
 export interface Conn {
   send(data: string): void;
 }
+
+/** How long a message to a connector waits for its agent to fetch it. */
+export const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Where live connections are tracked: in memory (Node) or by the Workers runtime (hibernatable sockets). */
 export interface Sockets {
@@ -247,6 +250,15 @@ export class Hub {
       }, ms);
       list.push(done);
     });
+  }
+
+  /** Drop what waited too long. True when something is still waiting. */
+  sweep(pairId: string, now = Date.now()): boolean {
+    this.state.pruneAsks(now - 3600_000);
+    const inbox = this.state.getInbox(pairId).filter((e) => now - e.ts < INBOX_TTL_MS);
+    this.state.setInbox(pairId, inbox);
+    // Reading a mailbox drops its old messages.
+    return [this.store.pending(pairId, "bridge"), this.store.pending(pairId, "device"), inbox].some((l) => l.length > 0);
   }
 
   drainMcpInbox(pairId: string): Envelope[] {

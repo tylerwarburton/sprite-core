@@ -97,6 +97,10 @@ internal fun WelcomeScreen(onStart: () -> Unit) {
         Text("Your agents, on your wrist", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.weight(1f))
         BigButton("Get started", onClick = onStart)
+        PRIVACY_POLICY?.let { page ->
+            val context = LocalContext.current
+            QuietButton("Privacy policy") { openUrl(context, page) }
+        }
         Spacer(Modifier.height(12.dp))
     }
 }
