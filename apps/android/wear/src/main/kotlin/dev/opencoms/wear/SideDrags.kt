@@ -218,6 +218,8 @@ internal fun VolumeArc(level: Float) {
             val inset = w / 2 + 3.dp.toPx()
             val box = Size(size.width - 2 * inset, size.height - 2 * inset)
             val line = Stroke(w, cap = StrokeCap.Round)
+            // Dark behind it, so it shows on a light logo too.
+            drawArc(Color.Black.copy(alpha = 0.75f), 140f, 80f, false, Offset(inset, inset), box, style = Stroke(w + 6.dp.toPx(), cap = StrokeCap.Round))
             // bottom left, up along the edge
             drawArc(Color(0xFF39414E), 140f, 80f, false, Offset(inset, inset), box, style = line)
             if (level > 0f) drawArc(Color.White, 140f, 80f * level, false, Offset(inset, inset), box, style = line)

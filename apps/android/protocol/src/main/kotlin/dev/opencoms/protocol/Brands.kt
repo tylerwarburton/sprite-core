@@ -7,7 +7,10 @@ package dev.opencoms.protocol
  * disc colour (ARGB). [cleared] is true only where the vendor's published rules
  * allow this use; the rest are shown on the project owner's decision.
  */
-data class BrandMark(val id: String, val surface: Long, val cleared: Boolean)
+data class BrandMark(val id: String, val surface: Long, val cleared: Boolean, val face: BrandFace? = null)
+
+/** The mark filling a whole watch screen (drawable `face_<id>`): its background and a text colour that stands out on it. */
+data class BrandFace(val surface: Long, val ink: Long)
 
 /**
  * How an AI is shown in the apps: its own product name, a colour and, only
