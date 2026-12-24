@@ -28,7 +28,7 @@ identify the service you connected.
 ![watch](previews/badges-watch.png)
 
 `logos/vendor-kits/<vendor>/` holds each company's official logo files exactly as downloaded from its own brand page or
-site, with `SOURCES.txt` listing every URL. `logos/logos.json` picks the file each badge uses, the disc colour behind it
+site (zips unpacked), with `SOURCES.txt` listing every URL. `logos/logos.json` picks the file each badge uses, the disc colour behind it
 and how it fits, and records the owner, the brand terms and what they say. `python3 tools/logos.py` renders each file
 unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in both apps, and writes `BrandMarks.kt` and
 `LogoRes.kt`. The tests fail if anything generated is stale or an agent has neither a logo nor a reason under `none`.
@@ -46,7 +46,7 @@ unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in both app
 | GitHub Copilot | GitHub Invertocat, white | Yes, for "integrates with GitHub" |
 | ElevenLabs (voices, not an AI) | ElevenLabs symbol, black on white | Not stated: the page has usage rules but no permission for other apps |
 
-Tyler (project owner) approved showing all of them on Dec 22 2026. `cleared: false` marks need the vendor's OK before a
+The project owner approved showing all of them on Dec 22 2026. `cleared: false` marks need the vendor's OK before a
 Play Store listing or marketing use. To change one, edit `logos.json`, run `python3 tools/logos.py` (needs node and
 Playwright), run the tests.
 

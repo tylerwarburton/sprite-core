@@ -1,10 +1,10 @@
-# Set up a Windows laptop for OpenComs development
+# Set up a Windows PC for OpenComs development
 
-Follow this top to bottom on a fresh Windows 10/11 laptop. It takes about
+Follow this top to bottom on a fresh Windows 10/11 computer. It takes about
 30 minutes, most of it downloads. Every command goes in **PowerShell**
 (Start menu > type `PowerShell` > Enter) unless it says Git Bash.
 
-When you finish you will have the same layout as the desktop:
+When you finish you will have this layout (any folder works; the commands below use this one):
 
 ```
 C:\Users\<you>\Desktop\AI\OpenComs\
@@ -38,26 +38,15 @@ adb version
 ### Only if you want to build the Android apps yourself
 
 You don't need this to test: CI builds fresh APKs on every push (see
-step 6). To build locally, install a JDK 17 and Android Studio, then open
-Android Studio once so it downloads the Android SDK (API 35):
+step 4). To build locally, install a JDK 17 and Android Studio, then open
+Android Studio once so it downloads the Android SDK (API 36):
 
 ```powershell
 winget install --id EclipseAdoptium.Temurin.17.JDK -e
 winget install --id Google.AndroidStudio -e
 ```
 
-## 2. Install Claude Code and sign in
-
-```powershell
-irm https://claude.ai/install.ps1 | iex
-claude --version
-```
-
-Run `claude` once and sign in with the same Claude account you use on the
-desktop. If you use the Claude desktop app instead, install it from
-https://claude.ai/download and sign in there.
-
-## 3. Sign in to Git and GitHub
+## 2. Sign in to Git and GitHub
 
 ```powershell
 git config --global user.name "Your Name"
@@ -68,41 +57,23 @@ gh auth login       # pick GitHub.com > HTTPS > Login with a web browser
 No GitHub CLI? Git for Windows asks you to sign in through the browser the
 first time you push. That's fine too.
 
-## 4. Make the workspace and clone the repo
+## 3. Make the workspace and clone the repo
 
 ```powershell
 $ws = "$env:USERPROFILE\Desktop\AI\OpenComs"
 New-Item -ItemType Directory -Force "$ws\repos", "$ws\builds", "$ws\notes" | Out-Null
 cd "$ws\repos"
-git clone https://github.com/tylerwarburton/sprite-core.git
+git clone -b claude/project-thread-wgjjcl https://github.com/<you>/sprite-core.git   # your fork
 cd sprite-core
-git checkout claude/project-thread-wgjjcl
 pnpm install
 pnpm test
 ```
 
-`pnpm test` runs the protocol, relay and bridge tests. They should all pass.
-If they do, the laptop is ready for code work.
+They should all pass. If they do, the computer is ready for code work.
 
 To get the latest changes later: `git pull` inside `repos\sprite-core`.
 
-## 5. Let Claude reach the laptop
-
-1. Install the Claude desktop app from https://claude.ai/download and sign in
-   with the same account as the desktop. Leave it running.
-2. In the app: **Settings > Claude Code > Remote Control > Add folder**, and
-   pick `C:\Users\<you>\Desktop\AI\OpenComs`.
-3. In the Claude project, ask Claude to use the laptop and approve the card
-   that appears.
-
-If the app doesn't show those Remote Control settings, use the terminal
-instead: open PowerShell in that folder, run `claude remote-control`, sign
-in if asked, and leave the window open.
-
-From then on, project threads can run builds, adb and the bridge on the
-laptop the same way they do on the desktop.
-
-## 6. Get the latest APKs
+## 4. Get the latest APKs
 
 Download the newest CI build into `builds\`, keeping the version in the
 file names (e.g. `opencoms-phone-v0.1.90.apk`):
@@ -119,10 +90,10 @@ Every build also has its own permanent release, so an older version stays
 downloadable: `https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-v0.1.N/opencoms-phone-v0.1.N.apk`
 (same for `opencoms-watch-v0.1.N.apk`; the newest 20 builds are kept).
 
-## 7. Pair the phone and watch with adb (wireless)
+## 5. Pair the phone and watch with adb (wireless)
 
-The laptop, phone and watch must be on the **same Wi-Fi**. Turn off any VPN
-on the laptop while pairing.
+The computer, phone and watch must be on the **same Wi-Fi**. Turn off any VPN
+on the computer while pairing.
 
 **Watch** (Galaxy Watch / Pixel Watch):
 
@@ -136,7 +107,7 @@ on the laptop while pairing.
 tap **Build number** 7 times. Then Settings > Developer options >
 **Wireless debugging** > on > **Pair device with pairing code**.
 
-**On the laptop**, for each device:
+**On the computer**, for each device:
 
 ```powershell
 adb pair 192.168.1.42:37123 123456   # IP:port and code from the pairing screen
@@ -159,7 +130,7 @@ pairing is remembered, so next time you only need `adb connect`.
 Prefer a guided version for the watch? `scripts\install-opencoms.ps1` does
 the download and adb steps with prompts.
 
-## 8. Connect the laptop's agents to the phone
+## 6. Connect the computer's agents to the phone
 
 ```powershell
 cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\sprite-core"
@@ -175,10 +146,10 @@ account needed.
 Without a clone, `npx.cmd opencoms` does the same thing (npm version 0.1.1 or
 newer).
 
-## 9. Relay deploys (only when you change the relay)
+## 7. Relay deploys (only when you change the relay)
 
 The hosted relay is already live. You only need this to deploy relay
-changes from the laptop, and it uses **your** Cloudflare account, which
+changes yourself, and it uses **your** Cloudflare account, which
 end users never need:
 
 ```powershell
@@ -189,12 +160,11 @@ pnpm worker:deploy
 
 Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
 
-## Working from both the desktop and the laptop
+## Working from two computers
 
-- **Code:** both computers have their own clone. Before you start on one,
-  `git pull`. Before you switch away, commit and `git push` (or let Claude
-  open a PR). Never edit the same branch on both without pulling first.
-- **adb:** each computer pairs with the phone and watch once (step 7). After
+- **Code:** each computer has its own clone. Before you start on one,
+  `git pull`. Before you switch away, commit and `git push`. Never edit the same branch on both without pulling first.
+- **adb:** each computer pairs with the phone and watch once (step 5). After
   that, `adb connect <ip:port>` is enough. The watch can only use one
   computer's adb at a time, so disconnect on one (`adb disconnect`) before
   connecting from the other. The watch's IP:port can change after a reboot.
@@ -203,14 +173,13 @@ Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
   instead (turn on **USB debugging**, plug in, accept the prompt, then
   `adb install -r opencoms-phone.apk`).
 - **Bridge:** the phone app is paired with one computer at a time. Scanning
-  the QR from the laptop's bridge replaces the desktop's pairing, and scanning the
-  desktop's QR again switches it back. Each computer keeps its own settings in
+  the other computer's QR replaces the pairing, and scanning the first one's QR
+  again switches it back. Each computer keeps its own settings in
   `%USERPROFILE%\.opencoms\`.
 
 ## Checklist
 
-- [ ] `git`, `node`, `pnpm`, `adb`, `claude` all print versions
+- [ ] `git`, `node`, `pnpm`, `adb` all print versions
 - [ ] Repo cloned on `claude/project-thread-wgjjcl`, `pnpm test` passes
-- [ ] Claude can reach `Desktop\AI\OpenComs` on the laptop
 - [ ] Phone and watch show up in `adb devices` and have the latest APKs
-- [ ] Bridge QR scanned, phone shows the laptop's agents
+- [ ] Bridge QR scanned, phone shows the computer's agents

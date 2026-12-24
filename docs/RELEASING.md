@@ -2,9 +2,7 @@
 
 The phone app tells people to run `npx opencoms` (`npx.cmd opencoms` on Windows). That downloads the
 `opencoms` package from npm, which the release workflow
-(`.github/workflows/release-bridge.yml`) publishes. The workflow file is kept at
-`ci/release-bridge.yml` because Claude can't add files under `.github/workflows`;
-the owner copies it in once (step 4 below).
+(`.github/workflows/release-bridge.yml`) publishes.
 
 ## One-time setup (owner)
 
@@ -16,15 +14,6 @@ the owner copies it in once (step 4 below).
    exist yet; after the first release you can narrow it to `opencoms`). Copy it.
 3. GitHub: the sprite-core repo > Settings > Secrets and variables > Actions >
    New repository secret. Name `NPM_TOKEN`, paste the token, Add secret.
-4. Turn on the workflow: copy `ci/release-bridge.yml` to
-   `.github/workflows/release-bridge.yml` on the OpenComs base branch and commit.
-   From a clone (Git Bash):
-   ```bash
-   git checkout claude/project-thread-wgjjcl && git pull
-   mkdir -p .github/workflows && cp ci/release-bridge.yml .github/workflows/
-   git add .github/workflows/release-bridge.yml
-   git commit -m "Enable npm release workflow" && git push
-   ```
 
 ## Each release
 
@@ -84,10 +73,11 @@ scan, and any typed keys again. Do it once, and give Play the same key.
    ```
    Keep a copy of the file and its password in a password manager. Losing it means
    another reinstall for everyone who uses the GitHub builds.
-2. GitHub > Settings > Secrets and variables > Actions: add `OPENCOMS_KEYSTORE_PASSWORD`,
-   and `OPENCOMS_KEYSTORE_BASE64` with the output of `base64 -w0 opencoms.keystore`.
-3. Copy `ci/workflow.yml` over `.github/workflows/ci.yml`. **The next build uses the
-   new key**, for GitHub and for Play.
+2. If `.github/workflows/ci.yml` doesn't mention `OPENCOMS_KEYSTORE_BASE64` yet, copy
+   `ci/workflow.yml` over it.
+3. GitHub > Settings > Secrets and variables > Actions: add `OPENCOMS_KEYSTORE_PASSWORD`
+   first, then `OPENCOMS_KEYSTORE_BASE64` with the output of `base64 -w0 opencoms.keystore`.
+   **The next build uses the new key**, for GitHub and for Play.
 4. That build's GitHub release also has `opencoms-phone-play-*.aab` and
    `opencoms-watch-play-*.aab`. In Play Console, **before the first upload is rolled
    out**: Protected with Play > Play Store distribution > Play Store protection >
