@@ -82,7 +82,9 @@ const KEEP_OPEN = 3;
  * own instructions and tools alone can be 30,000.
  */
 const BIG = 80_000;
-const REST_MS = 60_000;
+/** A summary takes over a minute, so it waits until the person has really stopped, and longer after one that was cut short. */
+const REST_MS = 5 * 60_000;
+const REST_AGAIN = 12;
 
 /** A conversation Codex is summarizing. */
 interface Shrinking { turnId?: string; stop?: boolean; done: Promise<void>; over: () => void }
@@ -155,6 +157,8 @@ export class CodexAdapter implements Adapter {
   private size = new Map<string, number>();
   private resting = new Map<string, NodeJS.Timeout>();
   private shrinking = new Map<string, Shrinking>();
+  /** Codex threads whose last summary was cut short */
+  private cutShort = new Set<string>();
   /** summaries we no longer wait for */
   private dropped = new Set<string>();
   constructor(private o: CodexOptions = {}) {
@@ -355,7 +359,7 @@ export class CodexAdapter implements Adapter {
       this.shrinking.set(thread, { done, over });
       s.request("thread/compact/start", { threadId: thread }).catch(() => this.shrunk(thread));
     };
-    this.resting.set(thread, setTimeout(go, this.o.restMs ?? REST_MS).unref());
+    this.resting.set(thread, setTimeout(go, (this.o.restMs ?? REST_MS) * (this.cutShort.has(thread) ? REST_AGAIN : 1)).unref());
   }
 
   /** The person wrote again: they come first, and the summary is made another time. */
@@ -365,6 +369,7 @@ export class CodexAdapter implements Adapter {
     const w = this.shrinking.get(thread);
     if (!w) return;
     w.stop = true;
+    this.cutShort.add(thread);
     if (w.turnId) this.interrupt(s, thread, w.turnId);
     const late = setTimeout(() => this.shrunk(thread), 3000);
     await w.done;
@@ -388,6 +393,7 @@ export class CodexAdapter implements Adapter {
       if (w.stop && w.turnId && this.server) this.interrupt(this.server, p.threadId, w.turnId);
     } else if (method === "item/completed" && p.item?.type === "contextCompaction") {
       this.size.delete(p.threadId);
+      this.cutShort.delete(p.threadId);
       // Instructions that were added along the way may be gone.
       for (const [conversation, id] of this.sessions) if (id === p.threadId) this.told.delete(conversation);
     } else if (method === "turn/completed") this.shrunk(p.threadId);
