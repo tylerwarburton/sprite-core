@@ -201,7 +201,7 @@ class WatchScreenshotTest {
 
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun opensOnPhoneFromSmallWatch() {
-        show(); onPhone(OnPhone.Phase.LOCKED, "ChatGPT"); sees("Unlock your phone"); sees("ChatGPT app"); shot("small-20-phone-locked")
+        show(); onPhone(OnPhone.Phase.LOCKED, "ChatGPT", OpenRequest("1", chat = "pc:chatgpt")); sees("Unlock your phone"); sees("ChatGPT app"); shot("small-20-phone-locked")
         hub.opener.close()
     }
 

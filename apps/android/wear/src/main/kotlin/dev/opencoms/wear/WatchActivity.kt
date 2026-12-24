@@ -417,6 +417,7 @@ fun WatchScreen(
                     },
                     // tap = hear the last answer again, or stop it
                     onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
+                    onFace = { faces[contact.id] = it },
                     onPhone = openChat,
                     onFace = { faces[contact.id] = it },
                 )

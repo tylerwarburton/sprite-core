@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -182,7 +183,7 @@ internal fun OnPhonePage(now: OnPhone, brand: AiBrand?, onApp: () -> Unit, onClo
     val good = now.phase == OnPhone.Phase.OPENING || now.phase == OnPhone.Phase.OPEN
     Column(
         Modifier.fillMaxSize().background(Color.Black)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = onClose).padding(horizontal = 24.dp),
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = onClose).padding(horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         PhoneIcon(if (now.phase == OnPhone.Phase.OPENING) Muted else if (good) Color(0xFF68D391) else Color(0xFFF6AD55), 48.dp)
@@ -191,11 +192,11 @@ internal fun OnPhonePage(now: OnPhone, brand: AiBrand?, onApp: () -> Unit, onClo
         if (now.app != null && brand != null) {
             Spacer(Modifier.height(12.dp))
             Row(
-                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Color(0xFF181D25)).clickable(onClick = onApp).padding(start = 8.dp, end = 18.dp),
+                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Color(0xFF181D25)).clickable(onClick = onApp).padding(start = 6.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AiBadge(brand, "idle", Modifier.size(38.dp))
-                Text("${now.app} app", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text("${now.app} app", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

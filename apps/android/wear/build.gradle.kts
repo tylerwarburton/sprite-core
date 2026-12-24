@@ -67,6 +67,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Two libraries carry the same bundle description, which Android never reads.
+    packaging.resources { excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF" }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
