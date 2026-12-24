@@ -124,7 +124,7 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PartRow(name: String, s: PartStatus, icon: @Composable () -> Unit) {
+internal fun PartRow(name: String, s: PartStatus, icon: @Composable () -> Unit) {
     val color = when (s.state) {
         PartState.GOOD -> Good
         PartState.UPDATE, PartState.BUSY -> Brand

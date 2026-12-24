@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 /** A watch as Wear OS lists it. It lists watches it reaches over the internet too, and those can be anywhere. */
 data class SeenWatch(val id: String, val name: String, val nearby: Boolean, val hasApp: Boolean)
 
 /** How the phone reaches one watch, best last. */
 enum class WatchLink {
+    /** was here before, can't be reached now */
+    AWAY,
     NO_APP,
     /** listed, but it hasn't answered */
     SILENT,
@@ -28,9 +31,13 @@ enum class WatchLink {
 
 data class Watch(val id: String, val name: String, val link: WatchLink, val version: WatchVersion)
 
+/** A watch that has answered once, and what it said last. */
+@Serializable
+data class KnownWatch(val id: String, val name: String, val about: AboutBody)
+
 /**
- * The watches this phone can reach now. Several can be there at once. Looks only while the app is open and
- * forgets everything when it closes, so nothing old is ever shown.
+ * The watches this phone can reach now, and those it knows from before, marked as not connected.
+ * Looks only while the app is open and forgets every connection when it closes, so an old one is never shown.
  */
 class Watches(
     private val scope: CoroutineScope,
@@ -38,6 +45,8 @@ class Watches(
     /** Asks one watch for its version. Throws when it can't be sent. */
     private val ask: suspend (String) -> Unit,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private var known: List<KnownWatch> = emptyList(),
+    private val save: (List<KnownWatch>) -> Unit = {},
 ) {
     private class Talk(var askedAt: Long, var nearby: Boolean, var version: WatchVersion = WatchVersion.Asking, var timer: Job? = null)
 
@@ -131,7 +140,21 @@ class Watches(
     fun onAnswer(id: String?, version: WatchVersion) {
         val talk = talks[id] ?: return
         talk.timer?.cancel()
+        if (version is WatchVersion.Is) seen?.firstOrNull { it.id == id }?.let { keep(known.filter { k -> k.id != id } + KnownWatch(it.id, it.name, version.about)) }
         settle(id!!, talk, version)
+    }
+
+    private fun keep(new: List<KnownWatch>) {
+        if (new.toSet() == known.toSet()) return
+        known = new
+        save(new)
+    }
+
+    /** For a watch that's gone for good. One that answers again comes back. */
+    @Synchronized
+    fun forget(id: String) {
+        keep(known.filter { it.id != id })
+        show()
     }
 
     @Synchronized
@@ -142,10 +165,12 @@ class Watches(
     }
 
     private fun show() {
-        _all.value = seen?.map { w ->
+        val here = seen?.map { w ->
             val version = talks[w.id]?.version ?: WatchVersion.Asking
             Watch(w.id, w.name, link(w, version), version)
-        }?.sortedWith(compareByDescending<Watch> { it.link }.thenBy { it.name })
+        }
+        val away = known.filter { k -> here.orEmpty().none { it.id == k.id } }.map { Watch(it.id, it.name, WatchLink.AWAY, WatchVersion.Is(it.about)) }
+        _all.value = here?.let { it + away }?.sortedWith(compareByDescending<Watch> { it.link }.thenBy { it.name })
     }
 
     companion object {
@@ -176,6 +201,7 @@ internal fun watchLabel(link: WatchLink) = when (link) {
     WatchLink.CHECKING -> "Checking…"
     WatchLink.SILENT -> "Not answering"
     WatchLink.NO_APP -> "App not installed"
+    WatchLink.AWAY -> "Not connected"
 }
 
 /** One line for all of them. */
