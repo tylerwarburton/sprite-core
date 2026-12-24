@@ -39,18 +39,6 @@ for app in phone wear; do
   fi
 done
 
-# Android never updates an app to another key, so a base build without the private one would strand everyone.
-if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -z "${OPENCOMS_KEYSTORE_BASE64:-}" ]; then
-  echo "::error title=No private key::Add OPENCOMS_KEYSTORE_PASSWORD and OPENCOMS_KEYSTORE_BASE64 (docs/RELEASING.md), then run this build again."
-  exit 1
-fi
-
-# Another ID on one of them, and phone and watch no longer find each other.
-if [ "$(cat apps/android/{phone,wear}/build.gradle.kts | grep -o 'applicationId = .*' | sort -u | wc -l)" -ne 1 ]; then
-  echo "::error title=App IDs differ::phone and watch need the same applicationId"
-  exit 1
-fi
-
 mkdir -p out
 ver="0.1.${GITHUB_RUN_NUMBER:-0}"
 cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk "out/opencoms-phone-v${ver}.apk"

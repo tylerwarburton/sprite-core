@@ -67,7 +67,7 @@ No Android SDK? Say so in the pull request and let CI build the apps. To try a w
 
 ## Don't break people's updates
 
-Installed apps and computers update themselves from this repo. Don't rename or move these without reading `docs/RELEASING.md`: the repository, the base branch, `.github/workflows/release-bridge.yml`, the tags `opencoms-dev` and `opencoms-v*`, the APK names, the app id `io.github.tylerwarburton.app` (the Kotlin packages stay `dev.opencoms`), and `apps/android/debug.keystore` (public on purpose, for test builds).
+Installed apps and computers update themselves from this repo. Don't rename or move these without reading `docs/RELEASING.md`: the repository, the base branch, `.github/workflows/release-bridge.yml`, the tags `opencoms-dev` and `opencoms-v*`, the APK names, the app id `dev.opencoms`, and `apps/android/debug.keystore` (public on purpose, for test builds).
 
 Every push to the base branch publishes new test builds to everyone's phone. Only the owner merges there and publishes to npm.
 

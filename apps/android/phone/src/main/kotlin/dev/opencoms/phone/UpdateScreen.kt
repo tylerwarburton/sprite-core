@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
-private const val PLAY_PAGE = "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}"
+private const val PLAY_PAGE = "https://play.google.com/store/apps/details?id=dev.opencoms"
 
 /** Phone, watches (by name) and computer as they are now. What isn't there is left out. */
 internal data class Parts(val phone: PartStatus, val watches: List<Pair<String, PartStatus>>, val computer: PartStatus?) {

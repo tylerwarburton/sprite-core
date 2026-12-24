@@ -67,12 +67,6 @@ private key. Android never updates an app to a different key, so on the day the
 key is switched each phone and watch needs one uninstall and reinstall, a new QR
 scan, and any typed keys again. Do it once, and give Play the same key.
 
-The app ID changes from `dev.opencoms` to `io.github.tylerwarburton.app` in the same build, so there
-is only one reinstall. To Android that is a different app: it installs next to the old
-one, which can't update itself any more. Uninstall the old one on both devices.
-Add the secrets first and merge that change right after: a base build without the
-private key stops before it publishes anything.
-
 1. On the owner's computer, not in this repo (Java's `keytool`; it asks for a password):
    ```bash
    keytool -genkeypair -v -keystore opencoms.keystore -storetype PKCS12 -alias opencoms \
@@ -92,7 +86,7 @@ private key stops before it publishes anything.
    Watch file: Test and release > Advanced settings > Form factors > add Wear OS
    (it wants a watch screenshot), then its own track.
 
-The package name in Play Console has to be `io.github.tylerwarburton.app`. It can't be changed later.
+The package name in Play Console has to be `dev.opencoms`. It can't be changed later.
 
 Before a public listing: every vendor logo marked `cleared: false` in
 `characters/logos/` needs that vendor's OK first.
