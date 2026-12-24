@@ -34,7 +34,7 @@ doesn't connect. So:
 
 - A release that isn't tagged `opencoms-v<version>` or isn't built by
   `release-bridge.yml` in this repository is refused. Computers accept
-  `tylerwarburton/sprite-core` and `tylerwarburton/opencoms`. Before moving anywhere else or renaming the
+  `tylerwarburton/sprite-core` and `tylerwarburton/OpenComs` (spelled exactly like that). Before moving anywhere else or renaming the
   workflow, ship a version that accepts both (`src/update/release.ts`).
 - To stop a bad release, run `npm deprecate opencoms@<version> "<why>"`, then
   publish a higher version. Computers never go to a lower version.

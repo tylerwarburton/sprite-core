@@ -91,11 +91,11 @@ describe("getting a release", () => {
   it("accepts our workflow in this repository and in the one we move to, and nothing that looks like it", () => {
     const by = (repo: string, tag = "opencoms-v0.2.0", file = "release-bridge.yml") => signers("0.2.0").test(`https://github.com/${repo}/.github/workflows/${file}@refs/tags/${tag}`);
     expect(by("tylerwarburton/sprite-core")).toBe(true);
-    expect(by("tylerwarburton/opencoms")).toBe(true);
-    for (const repo of ["someone/opencoms", "tylerwarburton/opencoms-x", "tylerwarburton/other", "x/tylerwarburton/opencoms"]) expect(by(repo), repo).toBe(false);
-    expect(by("tylerwarburton/opencoms", "opencoms-v0.2.01")).toBe(false);
-    expect(by("tylerwarburton/opencoms", "opencoms-v0x2.0")).toBe(false);
-    expect(by("tylerwarburton/opencoms", undefined, "ci.yml")).toBe(false);
+    expect(by("tylerwarburton/OpenComs")).toBe(true);
+    for (const repo of ["someone/OpenComs", "tylerwarburton/OpenComs-x", "tylerwarburton/opencoms", "tylerwarburton/other", "x/tylerwarburton/OpenComs"]) expect(by(repo), repo).toBe(false);
+    expect(by("tylerwarburton/OpenComs", "opencoms-v0.2.01")).toBe(false);
+    expect(by("tylerwarburton/OpenComs", "opencoms-v0x2.0")).toBe(false);
+    expect(by("tylerwarburton/OpenComs", undefined, "ci.yml")).toBe(false);
   });
 
   it("refuses archives that write outside their folder", () => {
