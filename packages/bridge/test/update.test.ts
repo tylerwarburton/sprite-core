@@ -102,7 +102,7 @@ describe("getting a release", () => {
     const dir = join(home, "x");
     mkdirSync(join(dir, "package"), { recursive: true });
     writeFileSync(join(dir, "evil"), "x");
-    const pack = (...args: string[]) => execFileSync("tar", ["-cz", ...args], { cwd: join(dir, "package") });
+    const pack = (...args: string[]) => execFileSync("tar", ["-czf", "-", ...args], { cwd: join(dir, "package") });
     writeFileSync(join(dir, "package", "a.txt"), "a");
     expect(() => untar(pack("-P", "../evil"))).toThrow(/unexpected path/);
     expect(() => untar(pack("a.txt"))).toThrow(/unexpected path/);

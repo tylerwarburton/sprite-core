@@ -281,11 +281,13 @@ async function start(cfg: BridgeConfig) {
   }
 
   // A pairing is tied to one relay; make a new one if the relay or encryption choice changed.
+  // Shown once this can answer: finding the AIs takes a few seconds, and whoever scans the code expects a reply.
+  let link: string | undefined;
   const pairAnew = async () => {
     const p = await createPair(relayUrl, { secure, bridgePub: cfg.keys!.pub });
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl, claim: p.claim };
     saveConfig(cfg);
-    showQr(p.link);
+    link = p.link;
   };
   if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
     await pairAnew();
@@ -302,9 +304,10 @@ async function start(cfg: BridgeConfig) {
     if (code) {
       cfg.pairing.claim = code.claim;
       saveConfig(cfg);
-      showQr(code.link);
+      link = code.link;
     } else await pairAnew();
   }
+  if (link) log("Getting ready to pair…");
   const pairing = cfg.pairing!;
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
@@ -377,6 +380,7 @@ async function start(cfg: BridgeConfig) {
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
   log(`MCP connector URL: ${pairing.mcpUrl}`);
+  if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
 
   const rl = createInterface({ input: process.stdin });

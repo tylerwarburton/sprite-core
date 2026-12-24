@@ -14,7 +14,7 @@ Fork the repo on GitHub, then:
 git clone -b claude/project-thread-wgjjcl https://github.com/<you>/sprite-core.git
 cd sprite-core
 pnpm install
-pnpm test        # under a minute, should all pass
+pnpm test        # about a minute, should all pass
 ```
 
 ## Try it without a phone or watch
@@ -28,10 +28,10 @@ pnpm --filter opencoms dev --local --agent echo --no-browser
 Copy the `opencoms://pair?...` link it prints. A second terminal plays the phone:
 
 ```bash
-pnpm --filter opencoms dev simulate "opencoms://pair?..."
+pnpm --filter opencoms dev simulate --agent echo "opencoms://pair?..."
 ```
 
-Type a message and press Enter. If you also use OpenComs on this computer, set `OPENCOMS_HOME` to another folder in both terminals first, so your real pairing stays untouched.
+Type a message and press Enter. Without `--agent echo` it talks to a real AI on this computer, on your plan. If you also use OpenComs on this computer, set `OPENCOMS_HOME` to another folder in both terminals first, so your real pairing stays untouched.
 
 ## The Android apps
 

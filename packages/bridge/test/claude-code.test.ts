@@ -1,10 +1,11 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SentenceStream } from "../src/emotion.js";
 import { ClaudeCodeAdapter } from "../src/index.js";
 import type { AgentMode, AgentTurn } from "../src/index.js";
+import { fakeCli } from "./fake-cli.js";
 
 // Stands in for the real `claude` binary and speaks its stream-json format.
 const FAKE = `#!/usr/bin/env node
@@ -74,9 +75,7 @@ afterEach(() => open.splice(0).forEach((a) => a.close()));
 
 function make(o: ConstructorParameters<typeof ClaudeCodeAdapter>[0] = {}) {
   const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
-  const bin = join(dir, "claude.cjs");
-  writeFileSync(bin, FAKE);
-  chmodSync(bin, 0o755);
+  const bin = fakeCli(dir, "claude", FAKE);
   const a = new ClaudeCodeAdapter({ bin, ...o });
   open.push(a);
   const starts = () => readFileSync(join(dir, "starts.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
@@ -85,8 +84,7 @@ function make(o: ConstructorParameters<typeof ClaudeCodeAdapter>[0] = {}) {
 }
 const none = () => {};
 
-// The fake is a script with a #! line, which Windows can't start directly.
-describe.skipIf(process.platform === "win32")("Claude Code, kept running", () => {
+describe("Claude Code, kept running", () => {
   it("streams text and answers follow-ups from the same process", async () => {
     const { a, starts } = make();
     const deltas: string[] = [];
