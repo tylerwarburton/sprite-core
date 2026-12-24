@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.hasMore
 import kotlinx.coroutines.delay
 
 internal val Muted = Color(0xFF8B95A5)
@@ -87,6 +88,8 @@ internal fun TalkPage(
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
     onTap: () -> Unit,
+    /** Opens this chat on the phone. Null = no button for it. */
+    onPhone: (() -> Unit)? = null,
 ) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -106,7 +109,10 @@ internal fun TalkPage(
 
     // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
     val answer: Any? = if (st.thinking) null else st.last ?: st.status
-    val text = if (st.thinking) "" else st.last?.let { it.text.ifBlank { it.summary } } ?: st.status.orEmpty()
+    // What is said out loud comes first, in large type. "More" opens all of it.
+    val more = remember(st.last) { st.last?.let { it.hasMore || it.others.isNotEmpty() } == true }
+    var open by remember(answer) { mutableStateOf(false) }
+    val text = if (st.thinking) "" else st.last?.let { (if (open) it.text else it.spoken).ifBlank { it.summary } } ?: st.status.orEmpty()
     // A tap brings the answer back, also one that has nothing to say out loud.
     var taps by remember { mutableIntStateOf(0) }
     val tap = {
@@ -117,13 +123,17 @@ internal fun TalkPage(
     val now = Triple(answer, pictures.size, taps)
     var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now) }
     var showing by remember { mutableStateOf(false) }
-    LaunchedEffect(now, playing != null) {
+    LaunchedEffect(now, playing != null, open) {
         if (answer == null) {
             showing = false
             seen = null
             return@LaunchedEffect
         }
-        if (playing != null || now != seen) showing = true
+        if (playing != null || now != seen) {
+            // brought back by a tap: short again
+            if (!showing) open = false
+            showing = true
+        }
         seen = now
         if (playing == null && showing) {
             delay(readingTimeMs(text) + pictures.size * 5_000L)
@@ -167,13 +177,19 @@ internal fun TalkPage(
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
                         val body = st.last
-                        if (body == null || body.text.isBlank() && body.others.isEmpty()) Words(AnnotatedString(text), Color.White, d, follow = null)
-                        else Reply(body, accent, d, follow = at?.coerceIn(0f, 1f))
+                        Box(Modifier.fillMaxSize().padding(bottom = if (more || onPhone != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
+                            if (open && body != null) Reply(body, accent, d, follow = null)
+                            else Words(AnnotatedString(text), Color.White, d, follow = at?.coerceIn(0f, 1f))
+                        }
                     }
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
+        val showMore = more && !open
+        val actions = stage == Stage.REPLY && st.last != null && (showMore || onPhone != null) && !(playing != null && ownVoice)
+        if (actions) {
+            ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone)
+        } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
                 listening -> Footer("Let go to send", accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,7 +247,7 @@ private fun LevelRing(level: Float, accent: Color) {
 }
 
 @Composable
-private fun Mic(color: Color, size: Dp) {
+internal fun Mic(color: Color, size: Dp) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val line = w * 0.1f
@@ -261,6 +277,8 @@ private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: (
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // a button under the finger
+            if (down.isConsumed) return@awaitEachGesture
             var at = down.position
             var up = false
             // Until the finger lifts, or something else takes the touch.

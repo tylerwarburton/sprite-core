@@ -34,6 +34,7 @@ import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
+import dev.opencoms.protocol.short
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -163,10 +164,62 @@ class WatchScreenshotTest {
         show()
         val md = "## Two good ones\n- **Pixel Buds** last longer\n- Galaxy Buds fit better\n\n| Model | Price |\n|---|---|\n| Pixel Buds | $229 |\n| Galaxy Buds | $249 |"
         val body = MsgAgentBody(md, listOf(Segment("Two good ones.")), listOf(Attachment("file", id = ID, name = "compare.md", size = 900)), "Two good ones.")
-        claude(AgentState(last = body)); sees("Two good ones"); shot("8-formatted")
+        claude(AgentState(last = body)); sees("Two good ones."); shot("8-formatted-short")
+        more(); sees("Two good ones"); shot("8-formatted")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f, durationMillis = 100) }; settle() }
         sees("compare.md"); assertEquals(emptyList<String>(), events); shot("9-table-and-file")
         rule.onNodeWithText("Open on phone").assertExists()
+    }
+
+    private fun more() { rule.onNodeWithText("More").performClick(); settle() }
+
+    private val long = "The dentist moved you to 3. That clashes with your call with Sam. Want me to move the call to 4? " +
+        "The dentist's office wrote at 9 this morning. Their other free times are Monday at 10 and Tuesday at 2. " +
+        "Sam's calendar is open from 4 to 6 today, and all of tomorrow morning."
+
+    /** Only the first sentences are shown and spoken. The rest is behind "More", and then the logo returns. */
+    @Test fun longAnswerStartsShort() {
+        show()
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply(long), from = Senders.PHONE, agent = "pc:claude")); settle()
+        val short = "The dentist moved you to 3. That clashes with your call with Sam. Want me to move the call to 4?"
+        assertEquals(3, hub.states.value["pc:claude"]!!.last!!.segments.size)
+        sees(short); shot("15-short")
+        // the button takes the touch: no talking, however long it's held
+        touch { down(Offset(width * 0.55f, height * 0.85f)) }
+        rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
+        assertEquals(emptyList<String>(), events)
+        sees(long); rule.onNodeWithText("More").assertDoesNotExist(); shot("16-more")
+        // holding anywhere else still talks
+        touch { down(center) }; rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
+        assertEquals(listOf("start pc:claude", "end pc:claude"), events)
+        rule.mainClock.advanceTimeBy(90_000); settle()
+        rule.onNodeWithText(long).assertDoesNotExist()
+        // next time it starts short again
+        touch { down(center); up() }; settle(); sees(short)
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun shortAnswerOnSmallWatch() {
+        show(); claude(AgentState(last = Emotions.reply(long).short())); sees("More"); shot("small-15-short")
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun bothButtonsFitASmallWatch() {
+        val pressed = mutableListOf<String>()
+        rule.setContent {
+            MaterialTheme {
+                TalkPage(
+                    Contact("pc:claude", "Claude", "claude"), AgentState(last = Emotions.reply(long).short()), "idle", Speaker.Playing("pc:claude", "talking", 0),
+                    false, null, 0f, false, emptyList(), { events += "start" }, { events += "end" }, { events += "tap" }, onPhone = { pressed += "phone" },
+                )
+            }
+        }
+        settle(); sees("More"); shot("small-17-both")
+        rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
+        assertEquals(listOf("phone"), pressed); assertEquals(emptyList<String>(), events)
+        more()
+        // still there under the whole answer
+        rule.onNodeWithContentDescription("Open on phone").assertIsDisplayed()
     }
 
     /** The message comes first and its picture right after. */
@@ -285,6 +338,7 @@ class WatchScreenshotTest {
     @Test fun longReplyScrolls() {
         show()
         claude(AgentState(last = MsgAgentBody((1..12).joinToString("\n") { "- Point number $it" }, listOf(Segment("Points.")), emptyList(), "Points")))
+        more()
         repeat(6) { drag(0.85f, 0.7f, -0.5f); touch { up() }; settle() }
         page("Claude"); sees("Point number 12"); assertEquals(5, loud)
         drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()

@@ -35,4 +35,33 @@ class PartsTest {
         t.onPart(p(1, "Second.", "m4"))
         assertEquals("First. Second.", t.onFinal("m4", "First. Second."))
     }
+
+    @Test fun shortStopsInTimeAndTheFinalAddsNothing() {
+        val t = PartTracker(short = true)
+        assertEquals(listOf("One. Two."), t.onPart(p(0, "One. Two."))!!.speak.map { it.text })
+        val u = t.onPart(p(1, "Three. Four."))!!
+        assertEquals(listOf("Three."), u.speak.map { it.text })
+        assertEquals("One. Two. Three.", u.shown)
+        assertEquals(2, u.before)
+        assertEquals(emptyList(), t.onPart(p(2, "Five."))!!.speak)
+        assertEquals("", t.onFinal("m1", Emotions.reply("One. Two. Three. Four. Five. Six.").short().spoken))
+    }
+
+    /** "Let me check." and then a tool: only the text after it is in the final. */
+    @Test fun answerAfterAPauseIsStillSaid() {
+        val t = PartTracker(short = true)
+        t.onPart(p(0, "Let me check."))
+        t.onPause("m1")
+        assertEquals("It's at 3.", t.onFinal("m1", "It's at 3."))
+
+        t.onPart(p(0, "Let me check.", "m2"))
+        t.onPause("m2")
+        assertEquals(1, t.onPart(p(1, "It's at 3.", "m2"))!!.before)
+        assertEquals("Shall I move it?", t.onFinal("m2", "It's at 3. Shall I move it?"))
+
+        // the pause can overtake the last words before it
+        t.onPause("m3")
+        t.onPart(p(0, "Let me check.", "m3"))
+        assertEquals("It's at 3.", t.onFinal("m3", "It's at 3."))
+    }
 }
