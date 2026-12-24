@@ -24,6 +24,7 @@ export const MESSAGE_TYPES = [
   "ping",
   "pong",
   "mood",
+  "urgent.stop",
   "setup.get",
   "setup.do",
   "setup.state",
@@ -163,6 +164,8 @@ export interface MsgAgentBody {
   /** plain, never empty, ≤ 120 chars, shown in notifications and on the watch */
   summary: string;
   replyTo?: string;
+  /** why this can't wait: the phone may ring like a call and shows this line. Only when the person would want to be interrupted */
+  urgent?: string;
 }
 
 /**
@@ -468,6 +471,7 @@ export interface BodyByType {
   ping: Record<string, never>;
   pong: Record<string, never>;
   mood: MoodBody;
+  "urgent.stop": Record<string, never>;
   "setup.get": Record<string, never>;
   "setup.do": SetupDoBody;
   "setup.state": SetupStateBody;
@@ -504,5 +508,11 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 10;
 /** Max notification/watch summary length. */
 export const MAX_SUMMARY_CHARS = 120;
+/** Longest reason on an urgent message. */
+export const MAX_URGENT_CHARS = 80;
+/** The phone rings at most this often in 24 hours, whoever asks... */
+export const URGENT_PER_DAY = 3;
+/** ...and not again within this time. */
+export const URGENT_GAP_MS = 10 * 60_000;
 /** Wear OS Data Layer message path used between phone and watch. */
 export const WEAR_PATH = "/opencoms/v0/env";
