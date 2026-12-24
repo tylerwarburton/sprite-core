@@ -31,6 +31,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Kokoro, an open voice (Apache-2.0) that runs on the phone itself: no account, no key, and it works
@@ -43,6 +44,7 @@ class Kokoro(
     private val http: OkHttpClient,
     private val from: String = SOURCE,
     private val voiceNames: List<String> = VOICES,
+    private val setups: List<Setup> = setups(fastCores()),
     private val onReady: (Boolean) -> Unit = {},
     private val log: (String) -> Unit = {},
 ) {
@@ -65,9 +67,24 @@ class Kokoro(
     private val _pace = MutableStateFlow<Pace?>(null)
     val pace: StateFlow<Pace?> = _pace.asStateFlow()
 
-    private var download: Job? = null
+    /** One way to run the model. Which one is fastest differs a lot between phones, so each phone tries them. */
+    data class Setup(val model: String, val threads: Int, val shortWaits: Boolean = false) {
+        val name get() = "${if (model == SMALL) "small" else "full"} $threads${if (shortWaits) "w" else ""}"
+    }
 
-    private fun complete() = File(dir, MODEL).isFile && voiceNames.all { File(dir, "$it.bin").length() == VOICE_BYTES }
+    data class Tuning(val step: Int, val of: Int, val results: List<Pair<Setup, Float>> = emptyList()) {
+        val running get() = step <= of
+        val best get() = results.minByOrNull { it.second }
+    }
+
+    private val _tuning = MutableStateFlow(savedTuning())
+    /** The try-out of every [Setup]; null = not done on this phone yet. */
+    val tuning: StateFlow<Tuning?> = _tuning.asStateFlow()
+
+    private var download: Job? = null
+    private var tuner: Job? = null
+
+    private fun complete() = (File(dir, MODEL).isFile || File(dir, SMALL).isFile) && voiceNames.all { File(dir, "$it.bin").length() == VOICE_BYTES }
 
     // ------------------------------------------------ getting it
 
@@ -83,6 +100,7 @@ class Kokoro(
                 if (!complete()) throw IOException("The download wasn't complete.")
                 _state.value = State.Ready
                 onReady(true)
+                tune()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -102,11 +120,13 @@ class Kokoro(
     fun remove() {
         pause()
         scope.launch(Dispatchers.IO) {
+            tuner?.cancelAndJoin()
             engine.withLock {
                 close()
                 dir.deleteRecursively()
                 _state.value = State.Missing
                 _pace.value = null
+                _tuning.value = null
             }
             onReady(false)
         }
@@ -171,6 +191,75 @@ class Kokoro(
         return hash.digest().joinToString("") { "%02x".format(it) }
     }
 
+    // ------------------------------------------------ finding the fastest way to run it
+
+    private fun savedTuning(): Tuning? = runCatching {
+        val results = File(dir, SPEEDS).readLines().map { line ->
+            val (model, threads, waits, ratio) = line.split(' ')
+            Setup(model, threads.toInt(), waits.toBoolean()) to ratio.toFloat()
+        }
+        Tuning(1, 0, results)
+    }.getOrNull()?.takeIf { it.results.isNotEmpty() }
+
+    /** Says the same sentence with every setup and keeps the fastest. Takes under a minute or two, once. */
+    fun tune(again: Boolean = false) {
+        synchronized(this) {
+            if (_state.value != State.Ready || _tuning.value.let { it != null && (it.running || !again) }) return
+            _tuning.value = Tuning(1, setups.size)
+        }
+        tuner = scope.launch(Dispatchers.Default) {
+            val results = mutableListOf<Pair<Setup, Float>>()
+            try {
+                for ((i, s) in setups.withIndex()) {
+                    _tuning.value = Tuning(i + 1, setups.size, results.toList())
+                    val soFar = results.minOfOrNull { it.second }
+                    if (s.model == SMALL) {
+                        // Another 92 MB, so only where the full model can't keep up.
+                        if (soFar != null && soFar < COMFORTABLE) continue
+                        fetch("onnx/$SMALL", File(dir, SMALL)) { }
+                    }
+                    if (!File(dir, s.model).isFile) continue
+                    try {
+                        val ratio = engine.withLock { measure(s) }
+                        log("Kokoro ${s.name}: ratio ${"%.2f".format(Locale.US, ratio)}")
+                        results += s to ratio
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log("Kokoro ${s.name} failed: $e")
+                    }
+                }
+            } catch (e: IOException) {
+                log("Kokoro: no small model to try: $e")
+            } finally {
+                engine.withLock {
+                    close()
+                    val best = results.minByOrNull { it.second }?.first
+                    if (best == null) {
+                        _tuning.value = null
+                    } else {
+                        File(dir, SPEEDS).writeText(results.joinToString("\n") { (s, r) -> "${s.model} ${s.threads} ${s.shortWaits} $r" })
+                        if (best.model != SMALL) File(dir, SMALL).delete()
+                        _tuning.value = Tuning(1, 0, results)
+                    }
+                }
+            }
+        }
+    }
+
+    /** The better of two tries, after one that doesn't count. */
+    private suspend fun measure(setup: Setup): Float {
+        close()
+        open(setup)
+        val style = style(voiceNames.first())
+        val ids = KokoroText.ids(text!!.pieces(TRIAL).first())
+        return (0..2).map {
+            val t = System.nanoTime()
+            val pcm = make(ids, style)
+            (System.nanoTime() - t) / 1e9f / maxOf(pcm.size / 2f / RATE, 0.1f)
+        }.drop(1).min()
+    }
+
     // ------------------------------------------------ speaking
 
     /** One sentence at a time, and nobody closes the model while it speaks. */
@@ -218,14 +307,24 @@ class Kokoro(
         log("Kokoro: first sound after ${pace.firstMs} ms, ${samples / RATE} s of speech, ratio ${"%.2f".format(pace.ratio)}")
     }
 
-    private fun open(): OrtSession {
+    private fun chosen(): Setup = _tuning.value?.takeIf { !it.running }?.best?.first?.takeIf { File(dir, it.model).isFile }
+        ?: Setup(if (File(dir, MODEL).isFile) MODEL else SMALL, 4)
+
+    private fun open(setup: Setup = chosen()): OrtSession {
         rest?.cancel()
         if (text == null) text = KokoroText(SoundList(soundList()))
         return model ?: OrtSession.SessionOptions().use { o ->
-            o.setIntraOpNumThreads(minOf(4, Runtime.getRuntime().availableProcessors()))
+            o.setIntraOpNumThreads(minOf(setup.threads, Runtime.getRuntime().availableProcessors()))
+            // Numbers too small to hear can be many times slower to calculate with.
+            o.addConfigEntry("session.set_denormal_as_zero", "1")
+            if (setup.shortWaits) {
+                // What ONNX Runtime suggests for phones, where not all cores are equally fast.
+                o.addConfigEntry("session.intra_op.spin_duration_us", "1000")
+                o.addConfigEntry("session.intra_op.spin_backoff_max", "8")
+            }
             // Every sentence has another length, so a plan made for the last one only holds on to memory.
             o.setMemoryPatternOptimization(false)
-            OrtEnvironment.getEnvironment().createSession(File(dir, MODEL).path, o)
+            OrtEnvironment.getEnvironment().createSession(File(dir, setup.model).path, o)
         }.also { model = it }
     }
 
@@ -279,7 +378,27 @@ class Kokoro(
     companion object {
         /** Fixed to one version of the files, so nothing changes under the app. */
         const val SOURCE = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231"
-        private const val MODEL = "model.onnx"
+        internal const val MODEL = "model.onnx"
+        /** The same voice with rounded numbers: 92 MB. */
+        internal const val SMALL = "model_quantized.onnx"
+        private const val SPEEDS = "speeds.txt"
+        /** Quick enough to stay ahead of the listener, with some room for a warm phone. */
+        const val COMFORTABLE = 0.75f
+        private const val TRIAL = "Your meeting moved to three, and Alex has the new drawings."
+
+        internal fun setups(fastCores: Int): List<Setup> = listOf(
+            Setup(MODEL, 4), Setup(MODEL, 4, shortWaits = true), Setup(MODEL, fastCores.coerceIn(2, 6), shortWaits = true), Setup(MODEL, 2),
+            Setup(SMALL, 4, shortWaits = true), Setup(SMALL, 2),
+        ).distinct()
+
+        /** Phones mix fast and slow cores. All but the slowest kind count. */
+        internal fun fastCores(root: File = File("/sys/devices/system/cpu")): Int {
+            val speeds = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull { i ->
+                runCatching { File(root, "cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
+            }
+            return speeds.count { it > speeds.min() }.takeIf { it > 0 } ?: 4
+        }
+
         private const val RATE = 24_000
         private const val STYLE = 256
         private const val STYLE_ROWS = 510

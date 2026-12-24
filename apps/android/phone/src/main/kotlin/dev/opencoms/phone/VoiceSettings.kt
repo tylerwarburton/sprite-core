@@ -1,5 +1,7 @@
 package dev.opencoms.phone
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -175,7 +177,10 @@ private fun KokoroMark() = Text("心", color = Ink, fontSize = 20.sp, fontWeight
 
 @Composable
 private fun KokoroVoices(center: VoiceCenter, onBack: () -> Unit) {
-    val pace by center.kokoro.pace.collectAsStateWithLifecycle()
+    val tuning by center.kokoro.tuning.collectAsStateWithLifecycle()
+    // Downloaded before the app could do this.
+    LaunchedEffect(Unit) { center.kokoro.tune() }
+    val sampling by center.sampling.collectAsStateWithLifecycle()
     fun leave() { center.stopPlaying(); onBack() }
     BackHandler { leave() }
     Page(::leave, title = "Kokoro", bottom = { QuietButton("Remove", Bad) { leave(); center.kokoro.remove() } }) {
@@ -183,15 +188,32 @@ private fun KokoroVoices(center: VoiceCenter, onBack: () -> Unit) {
         CardGroup {
             KokoroSpeech.voices.forEachIndexed { i, v ->
                 if (i > 0) RowDivider()
-                ListRow(v.name, v.note.ifBlank { null }, onClick = { center.play(KokoroSpeech, v.id) }, leading = { Icon(Glyph.PLAY, Ink, 20.dp) }) { }
+                val now = sampling?.takeIf { it.voice == v.id }
+                val detail = when {
+                    now == null -> v.note.ifBlank { null }
+                    now.problem != null -> now.problem
+                    now.sounding -> if (now.muted) "Playing, but the volume is off" else "Playing"
+                    else -> "Getting ready…"
+                }
+                ListRow(v.name, detail, onClick = { center.play(KokoroSpeech, v.id) }, leading = { Icon(Glyph.PLAY, Ink, 20.dp) }) { }
             }
         }
-        pace?.let { p ->
-            val slow = p.ratio > 1f
-            Text(
-                if (slow) "Too slow on this phone" else "Starts in %.1f seconds".format(p.firstMs / 1000f),
-                color = if (slow) Warn else Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            )
+        val context = LocalContext.current
+        tuning?.let { t ->
+            val best = t.best?.second
+            val (text, color) = when {
+                t.running -> "Finding the fastest setting, ${t.step} of ${t.of}" to Brand
+                best == null -> return@let
+                best > 1f -> "Too slow on this phone" to Warn
+                else -> "Fast enough on this phone" to Good
+            }
+            Text(text, color = color, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+            if (!t.running) {
+                QuietButton("Copy details", Brand) { 
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kokoro", center.kokoroDetails()))
+                }
+                QuietButton("Test again", Brand) { center.kokoro.tune(again = true) }
+            }
         }
     }
 }
