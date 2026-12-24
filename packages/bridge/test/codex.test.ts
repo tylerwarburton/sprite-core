@@ -407,6 +407,10 @@ describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
     expect(await a.send(turn({ text: "next" }), quiet)).toMatch(/^Answer/);
     expect(Date.now() - before).toBeLessThan(1500);
     expect(calls("turn/interrupt")).toHaveLength(1);
+    // It isn't tried again at the next short rest, which would only use up the plan.
+    await new Promise((r) => setTimeout(r, 120));
+    expect(calls("thread/compact/start")).toHaveLength(1);
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(2));
     // Someone who keeps writing isn't interrupted by it either.
     const busy = setup({ restMs: 300 });
     for (let i = 0; i < 3; i++) await busy.a.send(turn({ text: "big " + i }), quiet);
