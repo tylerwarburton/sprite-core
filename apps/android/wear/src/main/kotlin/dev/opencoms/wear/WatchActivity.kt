@@ -424,7 +424,8 @@ fun WatchScreen(
             }
         }
         val onLogo = shown != null && faces[shown.id] != false
-        PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
+        // An open answer has the whole screen.
+        if (dial.onTurn == null) PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }

@@ -232,7 +232,7 @@ internal fun TalkPage(
             }
         }
         AnimatedVisibility(body != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(260))) {
-            st.last?.let { Viewer(viewer, pictures, it, accent, d, onBack = if (open) ({ open = false }) else null) }
+            st.last?.let { Viewer(viewer, pictures, it, accent, d, onPhone, onBack = if (open) ({ open = false }) else null) }
         }
     }
 }

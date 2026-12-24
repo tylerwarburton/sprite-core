@@ -41,7 +41,7 @@ import kotlin.math.hypot
 
 /** Gives the dial to whatever is open. [onTurn] says whether it used the turn; if not, the dial goes to the next agent. */
 internal class Dial {
-    var onTurn: ((Float) -> Boolean)? = null
+    var onTurn by mutableStateOf<((Float) -> Boolean)?>(null)
 }
 
 internal val LocalDial = staticCompositionLocalOf { Dial() }
@@ -97,7 +97,7 @@ internal class ViewerState {
  * for each thing the agent sent. The dial scrolls, and holding still talks.
  */
 @Composable
-internal fun Viewer(state: ViewerState, pictures: List<ImageBitmap>, body: MsgAgentBody, accent: Color, d: Dp, onBack: (() -> Unit)?) {
+internal fun Viewer(state: ViewerState, pictures: List<ImageBitmap>, body: MsgAgentBody, accent: Color, d: Dp, onPhone: (() -> Unit)?, onBack: (() -> Unit)?) {
     val dial = LocalDial.current
     DisposableEffect(state) {
         val mine: (Float) -> Boolean = state::turn
@@ -107,7 +107,6 @@ internal fun Viewer(state: ViewerState, pictures: List<ImageBitmap>, body: MsgAg
     BackHandler(state.zoomed != null || onBack != null) { if (state.zoomed != null) state.look(null) else onBack?.invoke() }
 
     val cards = remember(body.text) { Cards.of(body.text) }
-    val onPhone = LocalOpenOnPhone.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().verticalScroll(state.scroll, enabled = state.scroll.maxValue > 0)) {
             pictures.forEachIndexed { i, p ->
