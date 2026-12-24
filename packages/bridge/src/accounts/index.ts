@@ -13,6 +13,8 @@ export interface AccountStatus {
   detail: string;
   /** the vendor's own tool says nobody is signed in (not just "couldn't tell") */
   signedOut?: boolean;
+  /** installed, but this tool can't say whether anyone is signed in */
+  unchecked?: boolean;
 }
 
 export interface Account {
@@ -41,7 +43,7 @@ const npmInstall = (pkg: string): Step => ({ display: `npm install -g ${pkg}`, c
 
 async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; detail: string; signedOut?: boolean }>): Promise<AccountStatus> {
   if (!(await onPath(bin))) return { linked: false, installed: false, detail: `\`${bin}\` isn't installed` };
-  if (!check) return { linked: false, installed: true, detail: "installed (sign-in is checked when you link)" };
+  if (!check) return { linked: false, installed: true, unchecked: true, detail: "installed (sign-in is checked when you link)" };
   try {
     return { installed: true, ...(await check()) };
   } catch (e) {
@@ -123,7 +125,7 @@ export const ACCOUNTS: Account[] = [
       const s = await cliStatus("copilot");
       const a = s.installed ? await copilotAccount() : undefined;
       if (!a) return s; // an older CLI: only a test message can tell
-      return a.signedIn ? { ...s, linked: true, detail: "signed in with your GitHub account" } : { ...s, signedOut: true, detail: "installed, not signed in" };
+      return a.signedIn ? { linked: true, installed: true, detail: "signed in with your GitHub account" } : { linked: false, installed: true, signedOut: true, detail: "installed, not signed in" };
     },
   },
   {

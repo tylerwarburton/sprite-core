@@ -6,7 +6,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type AgentsListResultBody, type Envelope, type Relay } from "@opencoms/relay";
 import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pairProof, parsePairingUrl, SetupHost } from "../src/index.js";
 import { deriveKey } from "@opencoms/relay";
-import { ACCOUNTS, type Account, type AccountStatus } from "../src/accounts/index.js";
+import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { linkedAdapters } from "../src/adapters/index.js";
 import { findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
@@ -230,6 +230,24 @@ describe("sign-in codes", () => {
     expect(seen.find((s) => s.job!.url)!.job).toEqual({ vendor: "grok", step: "sign_in", url: "https://cursor.com/api/auth/login?x=1" });
   });
 
+  it("says when a code ran out, and trying again gives a new one", async () => {
+    const seen: SetupState[] = [];
+    let n = 0;
+    const run: RunStep = async (_s, o) => {
+      const code = `ABCD-000${++n}`;
+      o.onOutput(`Enter code ${code} at https://github.com/login/device`);
+      return { code: 1, output: "Login failed: Device code expired before authorization completed" };
+    };
+    const { h, go } = host({ runStep: run, installed: async () => true });
+    h.onChange = (s) => void seen.push(s);
+    for (const code of ["ABCD-0001", "ABCD-0002"]) {
+      seen.length = 0;
+      await go({ action: "link", vendor: "copilot" });
+      await vi.waitFor(() => expect(seen.at(-1)!.job).toEqual({ vendor: "copilot", step: "failed", note: "The code ran out. Try again for a new one." }));
+      expect(seen.find((s) => s.job!.code)!.job!.code).toBe(code);
+    }
+  });
+
   it.skipIf(process.platform === "win32")("cancelling also stops what the command started", async () => {
     const secs = String(600 + Math.random()); // finds our own sleep in the process list
     const running = () => execFileSync("ps", ["-eo", "stat,args"], { encoding: "utf8" }).split("\n").some((l) => l.endsWith(`sleep ${secs}`) && !l.startsWith("Z"));
@@ -247,6 +265,20 @@ it("linkedAdapters leaves out what the person unlinked", async () => {
   const b = new FakeAdapter("echo");
   expect(await linkedAdapters([a, b], { chatgpt: "off" })).toEqual([b]);
   expect(await linkedAdapters([a, b], {})).toEqual([a, b]);
+});
+
+it("linkedAdapters leaves out what is only installed", async () => {
+  const copilot = new FakeAdapter("copilot");
+  const status = vi.spyOn(accountById("copilot")!, "status");
+  cleanups.push(() => status.mockRestore());
+  status.mockResolvedValue({ linked: false, installed: true, signedOut: true, detail: "" });
+  expect(await linkedAdapters([copilot], { copilot: "on" })).toEqual([]);
+  // the tool can't say: only once it has answered a test message
+  status.mockResolvedValue({ linked: false, installed: true, unchecked: true, detail: "" });
+  expect(await linkedAdapters([copilot])).toEqual([]);
+  expect(await linkedAdapters([copilot], { copilot: "on" })).toEqual([copilot]);
+  status.mockResolvedValue({ linked: true, installed: true, detail: "" });
+  expect(await linkedAdapters([copilot])).toEqual([copilot]);
 });
 
 describe("pairing proof", () => {

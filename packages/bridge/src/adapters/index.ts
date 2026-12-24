@@ -54,7 +54,9 @@ export async function detectAdapters(list: Adapter[]): Promise<{ adapter: Adapte
 
 /**
  * The agents to offer right now: found on this computer, not unlinked by the
- * person, and not known to be signed out (a CLI that's only installed can't answer).
+ * person, and signed in (a CLI that's only installed can't answer). Where the
+ * CLI can't say, it counts once it has answered a test message, which is what
+ * linking it does.
  */
 export async function linkedAdapters(list: Adapter[], choices: Record<string, "on" | "off"> = {}): Promise<Adapter[]> {
   const found = (await detectAdapters(list)).filter((f) => f.ok).map((f) => f.adapter);
@@ -63,7 +65,9 @@ export async function linkedAdapters(list: Adapter[], choices: Record<string, "o
       const account = ACCOUNTS.find((x) => x.planLink && x.agents.includes(a.id));
       if (!account) return true;
       if (choices[account.id] === "off") return false;
-      return !(await account.status().catch(() => undefined))?.signedOut;
+      const s = await account.status().catch(() => undefined);
+      if (s?.unchecked) return choices[account.id] === "on";
+      return !s?.signedOut;
     }),
   );
   return found.filter((_, i) => keep[i]).flatMap((a) => [a, ...(a.siblings?.() ?? [])]);
