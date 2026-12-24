@@ -463,6 +463,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     val seen by hub.watches.all.collectAsStateWithLifecycle()
     val watches = seen.orEmpty()
     val best = watches.firstOrNull()?.link
+    val name = watchName(watches.firstOrNull())
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -497,11 +498,11 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
         if (onboarding) Progress(2, 3)
         Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) { WatchHero(kinds, 240.dp) }
         when (best) {
-            WatchLink.NEARBY -> Heading("Watch connected", "Turn the dial to pick an agent.\nHold to talk, let go to send.")
-            WatchLink.ONLINE -> Heading("Watch connected", "It isn't near this phone.\nIt's connected over the internet.")
-            WatchLink.CHECKING -> Heading("Watch found", "Checking if it answers…")
-            WatchLink.SILENT -> Heading("Watch not answering", "Bring it near this phone, or turn on its Wi-Fi.")
-            WatchLink.NO_APP -> Heading("Watch found", "Now install OpenComs on it.")
+            WatchLink.NEARBY -> Heading("$name connected", "Turn the dial to pick an agent.\nHold to talk, let go to send.")
+            WatchLink.ONLINE -> Heading("$name connected", "It isn't near this phone.\nIt's connected over the internet.")
+            WatchLink.CHECKING -> Heading("$name found", "Checking if it answers…")
+            WatchLink.SILENT -> Heading("$name isn't answering", "Bring it near and open OpenComs on it.")
+            WatchLink.NO_APP -> Heading("$name found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
         }
         val only = watches.singleOrNull()

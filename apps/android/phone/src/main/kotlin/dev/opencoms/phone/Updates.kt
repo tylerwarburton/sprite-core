@@ -69,8 +69,8 @@ internal fun watchStatus(watch: Watch, phoneVersion: String, phoneBuild: Int): P
     return when (val v = watch.version) {
         WatchVersion.Asking -> PartStatus(PartState.UNKNOWN, "Checking…")
         WatchVersion.TooOld -> old
-        // Right next to the phone it would have answered. Far away, silence says nothing about its version.
-        WatchVersion.NoAnswer -> if (watch.link == WatchLink.NEARBY) old else PartStatus(PartState.UNKNOWN, "Not answering")
+        // Silence says nothing about its version.
+        WatchVersion.NoAnswer -> PartStatus(PartState.UNKNOWN, "Not answering")
         is WatchVersion.Is -> {
             val build = v.about.build ?: 0
             val detail = "Version ${v.about.version}"

@@ -68,7 +68,7 @@ class WatchScreenshotTest {
     @Before fun freeze() {
         rule.mainClock.autoAdvance = false
         force("_contacts", listOf(Contact("pc:claude", "Claude", "claude"), Contact("pc:chatgpt", "ChatGPT", "chatgpt")))
-        force("_phone", PhoneLink.CONNECTED)
+        force("_link", PhoneLink.CONNECTED, hub.finder)
         hintSeen(true)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
     }
@@ -104,6 +104,17 @@ class WatchScreenshotTest {
     private fun next() { rule.onRoot().performTouchInput { swipeLeft(durationMillis = 100) }; settle() }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/watch-$name.png")
     private fun sees(text: String) = rule.onNodeWithText(text).assertIsDisplayed()
+
+    /** Known before you talk, so nothing you say is lost. */
+    @Test fun phoneOutOfReach() {
+        assertFalse(hub.outOfReach("pc:claude"))
+        force("_link", PhoneLink.NONE, hub.finder)
+        assertTrue(hub.outOfReach("pc:claude"))
+        show(); hub.sayOutOfReach("pc:claude"); settle(); shot("out-of-reach")
+        sees(WatchHub.NO_PHONE)
+        force("_contacts", listOf(Contact("demo", "Demo", "mock")))
+        assertFalse(hub.outOfReach("demo")) // answers on the watch itself
+    }
 
     /** Logo, then your words, then the answer, then the logo again. */
     private fun conversation(prefix: String) {
