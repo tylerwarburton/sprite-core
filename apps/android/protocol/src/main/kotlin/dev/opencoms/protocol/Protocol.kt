@@ -387,7 +387,11 @@ object SetupActions {
 
 /** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
 @Serializable
-data class SetupDoBody(val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null)
+data class SetupDoBody(
+    val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null,
+    /** link: sign in again with another account; only where [SetupVendorInfo.canSwitch] */
+    val switch: Boolean? = null,
+)
 
 /** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
 @Serializable
@@ -413,6 +417,10 @@ data class SetupVendorInfo(
     /** linked, off, not_installed or unknown */
     val state: String,
     val detail: String? = null,
+    /** who the computer is signed in as, and that account's plan; null when the vendor's tool doesn't say */
+    val account: String? = null,
+    val plan: String? = null,
+    val canSwitch: Boolean = false,
     /** null when the vendor's own tool doesn't report it */
     val usage: VendorUsage? = null,
 )

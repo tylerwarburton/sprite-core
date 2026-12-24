@@ -34,9 +34,9 @@ export interface SetupState {
   update?: UpdateState;
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean; switch?: true }
 
-const DO_KEYS = ["session", "action", "vendor", "install"];
+const DO_KEYS = ["session", "action", "vendor", "install", "switch"];
 
 /** Strict on purpose: an unknown action, vendor or field means the request is dropped. */
 export function parseSetupDo(body: unknown): SetupDo | null {
@@ -45,10 +45,11 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
   if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update") return null;
-  if (b.action === "update") return b.vendor === undefined && b.install === undefined ? (b as unknown as SetupDo) : null;
+  if (b.action === "update") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
   if (b.action !== "cancel" && b.vendor === undefined) return null;
   if (b.install !== undefined && typeof b.install !== "boolean") return null;
+  if (b.switch !== undefined && (b.switch !== true || b.action !== "link")) return null;
   return b as unknown as SetupDo;
 }
 

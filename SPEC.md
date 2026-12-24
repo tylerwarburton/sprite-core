@@ -88,8 +88,8 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 | `thread.new` | device → bridge | `{agent}` → returns `thread` |
 | `pair.accept` | phone → bridge | `{devicePub, proof}`, see §6 |
 | `setup.get` | phone → bridge | `{}` → returns `setup.state` |
-| `setup.do` | phone → bridge | `{session, action: "link"|"unlink"|"cancel"|"update", vendor?, install?}` |
-| `setup.state` | bridge → phone | `{session, control, computer?, vendors: [{id, state, detail?, usage?}], job?, update?: {state, version?, note?}}`. Sent as an answer and whenever something changes. |
+| `setup.do` | phone → bridge | `{session, action: "link"|"unlink"|"cancel"|"update", vendor?, install?, switch?}` |
+| `setup.state` | bridge → phone | `{session, control, computer?, vendors: [{id, state, detail?, account?, plan?, canSwitch?, usage?}], job?, update?: {state, version?, note?}}`. Sent as an answer and whenever something changes. |
 | `voice.get` | phone → bridge | `{listen?, speak?, voices?}`: how many speech passes, and whether to send the voice list |
 | `voice.state` | bridge → phone | `{ref, available, listen?: string[], speak?: string[], expiresIn?, voices?: [{id, name}], note?}` |
 | `approvals.get` | phone → bridge | `{}` → returns `approvals.state` |
@@ -110,6 +110,7 @@ Rules
 - `setup.*` lets the phone run setup on the paired computer. The request names an action and a vendor from fixed lists and nothing else: the bridge maps them to commands it ships with, and must never run text that arrived in a message.
 - The bridge honours `setup.do` only when all of these hold: the pairing is encrypted and its `pair.accept` proof checked out, the body is `x1`, `from` is `phone`, and `session` is the bridge's current one (random per start, so a stored or replayed request does nothing). A pairing without a checked proof gets `control: "rescan"` and nothing runs.
 - `link` never installs software on its own. If the vendor's CLI is missing, the job stops at `confirm_install` with the exact command, and continues only on a second `link` with `install: true`. Only one job runs at a time.
+- `account` and `plan` say who the vendor's own tool is signed in as, linked or not, so a wrong account shows. They go only to a phone with a proven pairing and never into a log. `link` with `switch: true` signs that tool out on the computer and in again, with whichever account the person picks. The bridge offers it with `canSwitch`; the phone says first that it signs out the tool on the computer too.
 - `unlink` makes OpenComs stop using that account. It deletes sign-ins OpenComs made itself (ChatGPT) and leaves the person's own CLI sign-ins alone.
 - `update` asks the bridge to update itself now. It carries no version, address or command: the bridge finds the newest release and verifies it itself. The same checks as for `link` apply, and it waits for a running job. The bridge sends `setup.state` with `update.state: "updating"` before it restarts. A bridge that can't update itself leaves `update` out, and the phone then offers none.
 - `approvals.*` lets the person allow or deny what an agent wants to do. For OpenClaw it's off until they turn it on, and OpenClaw must accept the computer as well. Claude on the computer asks this way too, as its `mode` says; `access` is only about OpenClaw, so requests can be there while it's `off` or `unavailable`. The same checks as for `setup.do` apply; the watch answers through the phone.

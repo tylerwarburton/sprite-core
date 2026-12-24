@@ -51,6 +51,8 @@ class ProtocolTest {
                     assertEquals("ABCD-1234", s.job?.code)
                     assertEquals(81.5, s.vendors[0].usage?.limits?.first()?.usedPercent)
                     assertEquals(null, s.vendors[1].usage)
+                    assertEquals(SetupVendorInfo("chatgpt", "off", account = "me@example.com", plan = "Free", canSwitch = true), s.vendors[1])
+                    assertEquals(false, s.vendors[0].canSwitch)
                     assertEquals(SetupUpdate("waiting", "0.2.1"), s.update)
                 }
             }
