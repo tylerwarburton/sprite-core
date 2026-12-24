@@ -3,7 +3,6 @@ package dev.opencoms.wear
 import android.content.Context
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonChoices
@@ -13,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -67,6 +67,9 @@ class SideButtonsTest {
         assertEquals(listOf(true, false), log)
     }
 
+    /** Not made visible: the logo on it never stops moving, so a drawn screen would keep the test waiting for ever. */
+    private fun opened() = Robolectric.buildActivity(WatchActivity::class.java).create().start().resume()
+
     /** The Quick button is ours only while the app is on screen. */
     @Test fun quickButtonIsGivenBack() {
         ShadowBuild.setManufacturer("samsung")
@@ -74,11 +77,10 @@ class SideButtonsTest {
         shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
         val own = "com.samsung.example/com.samsung.example.Flashlight"
         Settings.Global.putString(app.contentResolver, SideButtons.SETTING, own)
-        ActivityScenario.launch(WatchActivity::class.java).use { s ->
-            assertTrue(Settings.Global.getString(app.contentResolver, SideButtons.SETTING).endsWith("QuickButtonService"))
-            s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-            assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
-        }
+        val screen = opened()
+        assertTrue(Settings.Global.getString(app.contentResolver, SideButtons.SETTING).endsWith("QuickButtonService"))
+        screen.pause()
+        assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
         assertFalse(app.getSharedPreferences("opencoms_buttons", Context.MODE_PRIVATE).contains("quick_before"))
     }
 
@@ -101,16 +103,11 @@ class SideButtonsTest {
     @Test fun boundBottomButtonIsKeptAndSwipesStillLeave() {
         ShadowBuild.setManufacturer("samsung")
         ShadowBuild.setModel("SM-L500")
-        ActivityScenario.launch(WatchActivity::class.java).use { s ->
-            s.onActivity { a ->
-                app.buttons.choices = ButtonChoices(mapOf("back" to ButtonActions.NEXT))
-                val at = android.os.SystemClock.uptimeMillis()
-                fun key(action: Int, flags: Int) = a.dispatchKeyEvent(KeyEvent(at, at, action, KeyEvent.KEYCODE_BACK, 0, 0, 1, 0, flags))
-                key(KeyEvent.ACTION_DOWN, 0); key(KeyEvent.ACTION_UP, 0)
-                assertFalse(a.isFinishing)
-                key(KeyEvent.ACTION_DOWN, KeyEvent.FLAG_VIRTUAL_HARD_KEY); key(KeyEvent.ACTION_UP, KeyEvent.FLAG_VIRTUAL_HARD_KEY)
-                assertTrue(a.isFinishing)
-            }
-        }
+        val a = opened().get()
+        fun press(flags: Int = 0) = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).map { a.sideButton(KeyEvent(0, 0, it, KeyEvent.KEYCODE_BACK, 0, 0, 1, 0, flags)) }
+        assertEquals("goes back until something is chosen", listOf(false, false), press())
+        app.buttons.choices = ButtonChoices(mapOf("back" to ButtonActions.NEXT))
+        assertEquals(listOf(true, true), press())
+        assertEquals("a swipe", listOf(false, false), press(KeyEvent.FLAG_VIRTUAL_HARD_KEY))
     }
 }

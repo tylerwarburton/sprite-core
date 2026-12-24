@@ -189,15 +189,17 @@ class WatchActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /** Swiping back sends the same key as a button, but marked as not coming from one. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = sideButton(event) || super.dispatchKeyEvent(event)
+
+    /** True if OpenComs used the press. Swiping back sends the same key as a button, but marked as not coming from one. */
+    internal fun sideButton(event: KeyEvent): Boolean {
         val id = KnownWatches.idOf(event.keyCode, buttons.all)
         Log.i(SideButtons.TAG, "key ${event.keyCode} action ${event.action} flags ${event.flags} device ${event.deviceId} scan ${event.scanCode} -> $id")
-        if (id == null || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0) return super.dispatchKeyEvent(event)
+        if (id == null || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0) return false
         val down = event.action == KeyEvent.ACTION_DOWN
         // A press belongs to whoever got its start.
         if (down && event.repeatCount == 0) taken = if (asking || buttons.action(id) == ButtonActions.NORMAL) null else id
-        if (taken != id) return super.dispatchKeyEvent(event)
+        if (taken != id) return false
         if (event.repeatCount == 0) press(id, down)
         return true
     }
