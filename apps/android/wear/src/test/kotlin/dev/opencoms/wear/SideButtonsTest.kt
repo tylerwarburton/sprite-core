@@ -37,7 +37,8 @@ class SideButtonsTest {
         val classic = KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true)
         assertEquals("back", KnownWatches.idOf(KeyEvent.KEYCODE_BACK, classic))
         assertEquals("back", KnownWatches.idOf(KeyEvent.KEYCODE_STEM_PRIMARY, classic))
-        assertNull(KnownWatches.idOf(KeyEvent.KEYCODE_STEM_1, classic))
+        assertEquals("quick", KnownWatches.idOf(KeyEvent.KEYCODE_STEM_1, classic))
+        assertNull(KnownWatches.idOf(KeyEvent.KEYCODE_STEM_1, KnownWatches.buttons("samsung", "SM-L310", emptyList(), false, false)))
         assertNull(KnownWatches.idOf(KeyEvent.KEYCODE_BACK, KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false)))
     }
 
