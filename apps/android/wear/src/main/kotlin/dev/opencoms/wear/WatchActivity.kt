@@ -35,6 +35,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -109,7 +110,7 @@ class WatchActivity : ComponentActivity() {
             onLevel = { level.value = it },
             agent = { currentAgent },
         )
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme {
                 WatchScreen(
@@ -135,6 +136,8 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ASK_ON_PHONE)?.let { hub.opener.ask(it) }
+        intent?.getStringExtra(EXTRA_CHAT_ON_PHONE)?.let { hub.opener.chat(it) }
         val agent = intent?.getStringExtra(EXTRA_AGENT) ?: return
         requested.value = agent to System.currentTimeMillis()
         if (intent.getBooleanExtra(EXTRA_PLAY, false)) hub.play(agent)
@@ -219,6 +222,9 @@ class WatchActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_PLAY = "play"
+        const val ACTION_ON_PHONE = "dev.opencoms.wear.ON_PHONE"
+        const val EXTRA_CHAT_ON_PHONE = "chat_on_phone"
+        const val EXTRA_ASK_ON_PHONE = "ask_on_phone"
     }
 }
 
@@ -244,6 +250,7 @@ fun WatchScreen(
     // An open request comes before everything else, except while you're talking.
     val ask = approvals.open.firstOrNull { it.id !in later && !listening }
     val pictures by hub.pictures.collectAsStateWithLifecycle()
+    val onPhone by hub.opener.state.collectAsStateWithLifecycle()
     // one page per AI, then settings
     val pager = rememberPagerState { contacts.size + 1 }
     val scope = rememberCoroutineScope()
@@ -389,24 +396,28 @@ fun WatchScreen(
                 st.mood != null -> st.mood
                 else -> "idle"
             }
-            TalkPage(
-                contact, st, emotion, speaking,
-                listening = current && listening, heard = heard, level = level,
-                ownVoice = fallback != null,
-                pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
-                onPressStart = {
-                    pressing = true
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    onPressStart(contact.id)
-                },
-                onPressEnd = {
-                    pressing = false
-                    onPressEnd(contact.id)
-                },
-                // tap = hear the last answer again, or stop it
-                onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
-                onFace = { faces[contact.id] = it },
-            )
+            val openChat = { hub.opener.chat(contact.id) }
+            CompositionLocalProvider(LocalOpenOnPhone provides openChat) {
+                TalkPage(
+                    contact, st, emotion, speaking,
+                    listening = current && listening, heard = heard, level = level,
+                    ownVoice = fallback != null,
+                    pictures = st.last?.attachments.orEmpty().mapNotNull { pictures[it.id] },
+                    onPressStart = {
+                        pressing = true
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onPressStart(contact.id)
+                    },
+                    onPressEnd = {
+                        pressing = false
+                        onPressEnd(contact.id)
+                    },
+                    // tap = hear the last answer again, or stop it
+                    onTap = { if (speaking != null) hub.speaker.stop() else hub.play(contact.id) },
+                    onFace = { faces[contact.id] = it },
+                    onPhone = openChat,
+                )
+            }
         }
         val onLogo = shown != null && faces[shown.id] != false
         PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
@@ -417,7 +428,11 @@ fun WatchScreen(
             val others = listOf(1, -1).map { contacts[(pager.currentPage + it).mod(contacts.size)] }.filter { it.id != shown.id }.distinct()
             SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }
-        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onLater = { later = later + ask.id })
+        if (ask != null) ApprovalPage(ask, answers[ask.id], onAnswer = { hub.answer(ask, it) }, onPhone = { hub.opener.ask(ask.id) }, onLater = { later = later + ask.id })
+        onPhone?.let { now ->
+            val brand = contacts.firstOrNull { it.id == now.request.chat }?.let { Brands.of(it.kind, it.name) }
+            OnPhonePage(now, brand, onApp = { now.request.chat?.let { hub.opener.chat(it, app = true) } }, onClose = hub.opener::close)
+        }
     }
 }
 

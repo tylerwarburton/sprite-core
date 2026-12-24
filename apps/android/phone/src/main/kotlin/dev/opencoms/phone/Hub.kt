@@ -78,6 +78,8 @@ class Hub(private val context: Context) {
 
     val notifier = Notifier(context)
 
+    internal val openFromWatch = OpenFromWatch(context, notifier, ::contacts)
+
     /** The AI whose chat is on screen now. */
     private val showing = MutableStateFlow<String?>(null)
 

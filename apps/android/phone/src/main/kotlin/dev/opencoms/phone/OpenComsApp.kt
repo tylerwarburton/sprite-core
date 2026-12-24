@@ -2,8 +2,12 @@ package dev.opencoms.phone
 
 import android.app.Application
 import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.OpenAnswer
+import dev.opencoms.protocol.OpenRequest
+import dev.opencoms.protocol.OpenWire
 import dev.opencoms.protocol.Protocol
 
 class OpenComsApp : Application() {
@@ -27,6 +31,7 @@ class OpenComsApp : Application() {
 /** Receives envelopes from the watch over the Wear Data Layer. */
 class PhoneListenerService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == OpenWire.PATH) return onOpen(event)
         if (event.path != Protocol.WEAR_PATH) return
         val env = try {
             Envelope.decode(event.data)
@@ -35,5 +40,17 @@ class PhoneListenerService : WearableListenerService() {
             return
         }
         OpenComsApp.instance.hub.handle(env, event.sourceNodeId)
+    }
+
+    /** Only the watch that asked hears back. */
+    private fun onOpen(event: MessageEvent) {
+        try {
+            val answer = OpenComsApp.instance.hub.openFromWatch.onRequest(Protocol.json.decodeFromString(OpenRequest.serializer(), event.data.decodeToString()))
+            Wearable.getMessageClient(applicationContext)
+                .sendMessage(event.sourceNodeId, OpenWire.ANSWER_PATH, Protocol.json.encodeToString(OpenAnswer.serializer(), answer).encodeToByteArray())
+                .addOnFailureListener { android.util.Log.w("OpenComs", "can't answer the watch", it) }
+        } catch (e: Exception) {
+            android.util.Log.w("OpenComs", "bad open request from ${event.sourceNodeId}", e)
+        }
     }
 }
