@@ -441,7 +441,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         CardGroup {
             val all = watches.orEmpty()
             if (all.size < 2) {
-                ListRow("Watch", watchLabel(watches), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(all.any { it.link.connected }) }
+                ListRow(watchName(all.firstOrNull()), watchLabel(watches), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(all.any { it.link.connected }) }
             } else all.forEachIndexed { i, w ->
                 if (i > 0) RowDivider()
                 ListRow(w.name, watchLabel(w.link), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(w.link.connected) }

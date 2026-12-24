@@ -70,8 +70,6 @@ data class AgentState(
     val mood: String? = null,
 )
 
-enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
-
 /** Someone you can talk to, as the phone reported it (e.g. "Claude" wearing the sage face). */
 data class Contact(val id: String, val name: String, val kind: String) {
     val isDemo: Boolean get() = kind == "mock"
@@ -109,8 +107,11 @@ class WatchHub(private val context: Context) {
     private val _states = MutableStateFlow(Cast.all.associate { it.id to AgentState() })
     val states: StateFlow<Map<String, AgentState>> = _states.asStateFlow()
 
-    private val _phone = MutableStateFlow(PhoneLink.UNKNOWN)
-    val phone: StateFlow<PhoneLink> = _phone.asStateFlow()
+    internal val finder = PhoneFinder(
+        scope, listed = ::listedPhone, nearby = { Wearable.getNodeClient(context).connectedNodes.await().filter { it.isNearby }.map { it.id } },
+        ask = { send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), it) },
+    )
+    val phone: StateFlow<PhoneLink> = finder.link
 
     /** Emits an agent id whenever a fresh reply should be shown and played. */
     private val _replies = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -185,13 +186,21 @@ class WatchHub(private val context: Context) {
     private fun setState(agent: String, f: (AgentState) -> AgentState) =
         _states.update { m -> m + (agent to f(m[agent] ?: AgentState())) }
 
-    fun refreshPhone() {
-        scope.launch {
-            val node = phoneNode()
-            _phone.value = if (node != null) PhoneLink.CONNECTED else PhoneLink.NONE
-            if (node != null) send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), node)
-        }
+    /** Look for the phone now, and keep an eye on it while the app is open. */
+    fun lookForPhone() = finder.open()
+
+    fun stopLooking() = finder.close()
+
+    /** Known before anything is said: only the phone can answer, and it's out of reach. */
+    fun outOfReach(agentId: String) = phone.value == PhoneLink.NONE && _contacts.value.firstOrNull { it.id == agentId }?.isDemo != true
+
+    fun sayOutOfReach(agentId: String) {
+        setState(agentId) { it.copy(status = NO_PHONE, thinking = false, mood = "sad", last = null) }
+        buzz()
     }
+
+    /** Where to reach the phone right now, or null. */
+    suspend fun phoneNode(): String? = finder.node()
 
     fun hint(agentId: String, text: String) = setState(agentId) { it.copy(status = text, thinking = false, last = null) }
 
@@ -206,11 +215,9 @@ class WatchHub(private val context: Context) {
         scope.launch {
             val node = phoneNode()
             if (node == null) {
-                _phone.value = PhoneLink.NONE
                 localReply(agentId, clean, env.id, "Phone not connected, demo reply")
                 return@launch
             }
-            _phone.value = PhoneLink.CONNECTED
             timeouts[env.id] = scope.launch {
                 delay(ACK_TIMEOUT_MS)
                 timeouts.remove(env.id)
@@ -227,7 +234,7 @@ class WatchHub(private val context: Context) {
     private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
         if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo != true) {
             val why = if (note.startsWith("Phone didn't answer")) "Phone didn't answer. Open OpenComs on your phone and try again."
-            else PhoneListener.PHONE_AWAY
+            else NO_PHONE
             setState(agentId) { it.copy(status = why, thinking = false, mood = "sad", last = null) }
             buzz()
             return
@@ -237,7 +244,9 @@ class WatchHub(private val context: Context) {
         deliver(agentId, body, note)
     }
 
-    fun onEnvelope(env: Envelope) {
+    /** [node]: the phone it came from. */
+    fun onEnvelope(env: Envelope, node: String? = null) {
+        node?.let(finder::onHeard)
         val agent = env.agent ?: "demo"
         when (env.type) {
             Types.STATUS -> {
@@ -291,7 +300,6 @@ class WatchHub(private val context: Context) {
                 _contacts.value = list.map { Contact(it.characterId, it.name, it.kind) }
                     .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
                 _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.characterId == id }?.kind ?: st.kind) } }
-                _phone.value = PhoneLink.CONNECTED
             }
             Types.APPROVALS_STATE -> onApprovals(env.bodyAs())
             Types.FILE_PART -> {
@@ -300,7 +308,7 @@ class WatchHub(private val context: Context) {
                 val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return
                 _pictures.update { m -> (m + (part.id to picture)).let { all -> if (all.size > PICTURES) all - all.keys.first() else all } }
             }
-            Types.PONG -> _phone.value = PhoneLink.CONNECTED
+            Types.PONG -> {}
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
             Types.ABOUT -> reply(Envelope.make(Types.ABOUT, AboutBody(BuildConfig.VERSION_NAME.removeSuffix("-dev"), BuildConfig.BUILD), from = Senders.WATCH))
@@ -383,7 +391,7 @@ class WatchHub(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
-    private suspend fun phoneNode(): String? = try {
+    private suspend fun listedPhone(): String? = try {
         val nodes = Wearable.getCapabilityClient(context)
             .getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
         (nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull())?.id
@@ -406,6 +414,7 @@ class WatchHub(private val context: Context) {
         const val TAG = "OpenComsWatch"
         const val PHONE_CAPABILITY = "opencoms_phone"
         const val CHANNEL = "replies"
+        const val NO_PHONE = "Can't reach your phone. Is Bluetooth on?"
         const val ACK_TIMEOUT_MS = 10_000L
         /** each takes under 1 MB once unpacked */
         private const val PICTURES = 12
@@ -418,7 +427,7 @@ class WatchListenerService : WearableListenerService() {
         val hub = WatchApp.instance.hub
         try {
             when (event.path) {
-                Protocol.WEAR_PATH -> hub.onEnvelope(Envelope.decode(event.data))
+                Protocol.WEAR_PATH -> hub.onEnvelope(Envelope.decode(event.data), event.sourceNodeId)
                 OpenWire.ANSWER_PATH -> hub.opener.onAnswer(event.data)
             }
         } catch (e: Exception) {

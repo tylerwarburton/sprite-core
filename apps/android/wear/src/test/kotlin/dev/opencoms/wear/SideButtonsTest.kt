@@ -33,6 +33,12 @@ class SideButtonsTest {
         assertTrue(KnownWatches.buttons("samsung", "SM-L500", emptyList(), false, false)[1].locked)
     }
 
+    /** WearableButtons fails on a real watch without it, which no test here would notice. */
+    @Test fun manifestAsksForTheButtonLibrary() {
+        val lib = Regex("<uses-library[^>]*>").find(java.io.File("src/main/AndroidManifest.xml").readText())?.value.orEmpty()
+        assertTrue(lib, "\"com.google.android.wearable\"" in lib && "required=\"false\"" in lib)
+    }
+
     @Test fun keysOnlyCountForButtonsThatExist() {
         val classic = KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true)
         assertEquals("back", KnownWatches.idOf(KeyEvent.KEYCODE_BACK, classic))

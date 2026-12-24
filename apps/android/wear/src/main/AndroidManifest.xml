@@ -27,6 +27,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenComs">
 
+        <!-- Without this, asking which side buttons the watch has fails. Not every watch has it. -->
+        <uses-library
+            android:name="com.google.android.wearable"
+            android:required="false" />
+
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="false" />

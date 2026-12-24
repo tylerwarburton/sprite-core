@@ -64,7 +64,7 @@ class PhoneListener(
                 talkToPhone()
             } catch (e: PhoneAway) {
                 Log.w(TAG, "phone speech to text failed: ${e.message}")
-                problem = PHONE_AWAY
+                problem = WatchHub.NO_PHONE
                 // Nobody is there to hear it, so say so now and not after a long message.
                 finish(null)
                 return@launch
@@ -196,7 +196,6 @@ class PhoneListener(
     companion object {
         private const val TAG = "OpenComsVoice"
         private const val TAIL_MS = 300L
-        internal const val PHONE_AWAY = "Can't reach your phone. Is Bluetooth on?"
         private const val MIC_BUSY = "The microphone is busy. Try again."
     }
 }

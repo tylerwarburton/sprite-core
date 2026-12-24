@@ -236,11 +236,12 @@ class WatchActivity : ComponentActivity() {
         buttons.onQuick = { down -> if (!asking) press(KnownWatches.QUICK, down) }
         buttons.open(this)
         hub.foreground = true
-        hub.refreshPhone()
+        hub.lookForPhone()
     }
 
     override fun onPause() {
         hub.foreground = false
+        hub.stopLooking()
         buttons.onQuick = null
         buttons.giveQuickBack()
         tooLong?.cancel()
@@ -268,6 +269,10 @@ class WatchActivity : ComponentActivity() {
         currentAgent = agent
         pressStartedAt = System.currentTimeMillis()
         hub.speaker.stop()
+        if (hub.outOfReach(agent)) {
+            hub.sayOutOfReach(agent)
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -487,7 +492,7 @@ fun WatchScreen(
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(sides)) { page ->
             val contact = contacts.getOrNull(page)
             if (contact == null) {
-                SettingsPage(phone, fallback, onCheck = { hub.refreshPhone() })
+                SettingsPage(phone, fallback, onCheck = { hub.lookForPhone() })
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
