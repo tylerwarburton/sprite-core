@@ -176,10 +176,11 @@ export const askCopilotModels = (bin = "copilot", timeoutMs = 15_000) => withCop
 const text = (key: "account" | "plan", x: unknown, max: number) => (typeof x === "string" && x.trim() ? { [key]: x.trim().slice(0, max) } : {});
 
 /**
- * Don't load the person's Claude Code setup (instructions, skills, MCP servers, hooks) into Grok for OpenComs' own
- * calls: it makes every message slower and bigger. Their own Grok sessions keep it. https://docs.grok.com/build/settings/reference
+ * Don't load the person's Claude Code instructions, skills and hooks into Grok for OpenComs' own calls: they make every
+ * message slower and bigger. Their own Grok sessions keep them. https://docs.grok.com/build/settings/reference
+ * MCP servers stay on: they are tools the person counts on, and without one Grok spent three minutes looking for it.
  */
-export const GROK_ENV: Record<string, string> = Object.fromEntries(["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"].map((x) => [`GROK_CLAUDE_${x}_ENABLED`, "false"]));
+export const GROK_ENV: Record<string, string> = Object.fromEntries(["SKILLS", "RULES", "AGENTS", "HOOKS"].map((x) => [`GROK_CLAUDE_${x}_ENABLED`, "false"]));
 
 /** grok 2: `whoami` and `about` answer in JSON, `usage` only in text. Undefined for grok 1, which has no `whoami`. */
 export async function askGrok(bin = "grok", ask = run): Promise<ToolAccount | undefined> {

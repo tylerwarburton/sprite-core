@@ -167,10 +167,11 @@ describe("CLI subscription agents", () => {
     await expect(refuse("no network")).rejects.toThrow("Copilot failed (exit 1): no network");
   });
 
-  it("Grok runs without the person's Claude Code setup", async () => {
+  it("Grok skips the person's Claude Code instructions, but keeps their MCP servers", async () => {
     let env: Record<string, string> = {};
     await new GrokBuildAdapter({ runner: (async (_c: string, _a: string[], o: any) => ((env = o.env), { code: 0, stdout: "Hi", stderr: "" })) as any }).send(turn(), () => {});
-    expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false", GROK_CLAUDE_MCPS_ENABLED: "false" });
+    expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false" });
+    expect(env).not.toHaveProperty("GROK_CLAUDE_MCPS_ENABLED");
   });
 
   it("Grok Build puts recent turns in a headless prompt", async () => {
