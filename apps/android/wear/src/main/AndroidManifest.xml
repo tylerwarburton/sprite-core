@@ -45,6 +45,7 @@
 
         <activity
             android:name=".WatchActivity"
+            android:screenOrientation="nosensor"
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="">
