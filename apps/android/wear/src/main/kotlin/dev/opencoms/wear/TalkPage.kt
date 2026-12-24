@@ -2,7 +2,6 @@ package dev.opencoms.wear
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,10 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -68,12 +66,12 @@ import kotlinx.coroutines.delay
 
 internal val Muted = Color(0xFF8B95A5)
 
-/** What fills the screen: the AI's logo, what you said, or what the AI (or the app) says back. */
-private enum class Stage { LOGO, YOU, REPLY }
+/** What fills the screen: the agent's logo, a small one while there are no words yet, what you said, or what the agent (or the app) says back. */
+private enum class Stage { LOGO, WAIT, YOU, REPLY }
 
 /**
- * One AI. The logo fills the screen; press and hold anywhere to talk. The logo
- * turns into your words as you speak, then into the reply, then comes back.
+ * One agent. At the start the whole screen is its logo; press and hold anywhere to talk.
+ * Then the conversation takes over, and the logo comes back once it has been quiet for a while.
  */
 @Composable
 internal fun TalkPage(
@@ -92,6 +90,8 @@ internal fun TalkPage(
     onTap: () -> Unit,
     /** Opens this chat on the phone. Null = no button for it. */
     onPhone: (() -> Unit)? = null,
+    /** Whether the logo fills the screen, for what is drawn on top of it. */
+    onFace: (Boolean) -> Unit = {},
 ) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -156,17 +156,23 @@ internal fun TalkPage(
         }
         seen = now
         if (playing == null && showing) {
-            delay(readingTimeMs(text) + pictures.size * 5_000L)
+            delay(if (st.last != null) readingTimeMs(text).coerceAtLeast(QUIET_MS) + pictures.size * 5_000L else readingTimeMs(text))
             showing = false
         }
     }
 
+    // In the middle of a conversation the big logo stays away, also when you press again.
+    var chatting by remember { mutableStateOf(false) }
     val stage = when {
-        listening -> if (heard.isNullOrBlank()) Stage.LOGO else Stage.YOU
-        st.thinking -> if (said.isEmpty()) Stage.LOGO else Stage.YOU
+        listening -> if (!heard.isNullOrBlank()) Stage.YOU else if (chatting) Stage.WAIT else Stage.LOGO
+        st.thinking -> if (said.isEmpty()) Stage.WAIT else Stage.YOU
         showing && text.isNotEmpty() -> Stage.REPLY
         else -> Stage.LOGO
     }
+
+    LaunchedEffect(stage, listening) { if (stage != Stage.LOGO) chatting = true else if (!listening) chatting = false }
+    LaunchedEffect(stage == Stage.LOGO) { onFace(stage == Stage.LOGO) }
+    val ink = faceInk(brand)
 
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
     viewing = body != null
@@ -180,19 +186,21 @@ internal fun TalkPage(
         },
     ) {
         val d = maxHeight
-        if (listening) LevelRing(level, accent)
+        AnimatedVisibility(
+            stage == Stage.LOGO, enter = fadeIn(tween(320)) + scaleIn(tween(320), initialScale = 0.7f), exit = fadeOut(tween(260)) + scaleOut(tween(260), targetScale = 0.6f),
+        ) { LogoFace(brand, d) }
+        if (listening) LevelRing(level, if (stage == Stage.LOGO) ink else accent)
         AnimatedContent(
             stage, label = "stage",
             transitionSpec = {
-                (fadeIn(tween(260, 90)) + scaleIn(tween(320), initialScale = 0.8f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.7f)) using SizeTransform(clip = false)
+                (fadeIn(tween(260, 90)) + scaleIn(tween(320), initialScale = 0.8f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.7f))
             },
             modifier = Modifier.fillMaxWidth().height(d * 0.8f).align(Alignment.TopCenter),
         ) { s ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (s) {
-                    // The badge draws its disc at 76% of its box, so this disc is 74% of the screen: from just under
-                    // the top edge to just above the line at the bottom, with the rim free on both sides.
-                    Stage.LOGO -> AiBadge(brand, emotion, Modifier.offset(y = d * 0.015f).requiredSize(d * 0.974f), snug = true)
+                    Stage.LOGO -> {} // fills the screen, below this
+                    Stage.WAIT -> AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f).size(d * 0.6f))
                     Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
@@ -210,6 +218,7 @@ internal fun TalkPage(
             ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone)
         } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
+                stage == Stage.LOGO -> FaceLine(if (listening) "Let go to send" else "Hold to talk to ${contact.name}", ink, d)
                 listening -> Footer("Let go to send", accent, d)
                 st.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
@@ -228,12 +237,25 @@ internal fun TalkPage(
     }
 }
 
+/** An answer stays at least this long, so a conversation isn't cut up by the logo. */
+private const val QUIET_MS = 30_000L
+
 private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtMost(90_000L)
 
 /** Sized from the screen, because the round edge leaves this line no room to grow. */
 @Composable
 private fun Footer(text: String, color: Color, d: Dp) {
     Text(text, color = color, fontSize = with(LocalDensity.current) { (d * 0.053f).toSp() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** The line on top of the logo. The longer it is, the smaller, so the round edge never cuts it. */
+@Composable
+private fun FaceLine(text: String, color: Color, d: Dp) {
+    val size = (1.16f / text.length).coerceIn(0.043f, 0.056f)
+    Text(
+        text, color = color, fontSize = with(LocalDensity.current) { (d * size).toSp() }, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = d * 0.62f),
+    )
 }
 
 /** Big when short, smaller when long, scrolls when it doesn't fit. [follow] = how far through to keep in view. */

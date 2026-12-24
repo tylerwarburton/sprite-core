@@ -22,6 +22,10 @@ class ShortReplyTest {
         assertTrue(body.hasMore)
     }
 
+    @Test fun numbersEndSentencesButDontStartThem() {
+        assertEquals(listOf("It moved to 3.", "OK?", "1. Call Sam.", "2. Go."), ShortReply.sentences("It moved to 3. OK? 1. Call Sam. 2. Go.").toList())
+    }
+
     @Test fun longSentencesStopEarlier() {
         val s = "word ".repeat(40).trim() + "."
         assertEquals(s, said("$s $s"))
