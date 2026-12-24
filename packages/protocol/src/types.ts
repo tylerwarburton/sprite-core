@@ -228,6 +228,8 @@ export interface SetupDoBody {
   vendor?: SetupVendor;
   /** link: the person agreed to install the vendor's official CLI */
   install?: boolean;
+  /** link: sign in again, with another account. Only where the vendor says `canSwitch`. */
+  switch?: true;
 }
 
 /** linked: in use. off: installed or possible, not linked. unknown: installed, but only a test message can tell. */
@@ -279,6 +281,12 @@ export interface SetupVendorInfo {
   id: SetupVendor;
   state: SetupVendorState;
   detail?: string;
+  /** who the computer is signed in as, in any state, as the vendor's own tool says it */
+  account?: string;
+  /** that account's plan, in the vendor's words */
+  plan?: string;
+  /** the bridge can sign this vendor in again with another account */
+  canSwitch?: true;
   /** absent when the vendor's own tool doesn't report it. `at`: when the vendor said so, ms since 1970 */
   usage?: { at: number; limits: UsageLimit[] };
 }

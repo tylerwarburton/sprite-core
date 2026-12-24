@@ -982,6 +982,9 @@
         },
         "install": {
           "type": "boolean"
+        },
+        "switch": {
+          "const": true
         }
       },
       "allOf": [
@@ -1014,6 +1017,20 @@
             "properties": {
               "vendor": false,
               "install": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "switch"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "link"
+              }
             }
           }
         }
@@ -1073,6 +1090,19 @@
               "detail": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "account": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "plan": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "canSwitch": {
+                "const": true
               },
               "usage": {
                 "type": "object",
