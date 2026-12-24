@@ -30,6 +30,9 @@ Manual steps:
 6. Turn Wireless debugging off afterwards to save battery.
 7. Two watches: do steps 2 to 6 on each one, with its own IP:port. Both work with the same phone. Galaxy watches take
    turns on Bluetooth: Galaxy Wearable switches to the one you put on (**Settings > Auto switch**).
+8. From then on the watch updates itself: open OpenComs on it, go to the last page and tap **Update**. It downloads over Wi-Fi
+   (over Bluetooth it takes minutes) and closes when it's done. The first time, allow OpenComs to install apps. If your watch has
+   no switch for that (Samsung may open its general settings instead), run this once, with the watch connected as above: `adb shell appops set dev.opencoms REQUEST_INSTALL_PACKAGES allow`.
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.

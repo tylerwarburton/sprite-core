@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.AboutBody
+import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import org.junit.Assert.assertEquals
@@ -15,16 +16,18 @@ class UpdatesTest {
         """{"version":"0.1.120","build":120,"phone":{"url":"$url","sha256":"$hash","size":10},"watch":{"url":"${base}watch.apk","sha256":"$sha","size":10},"later":1}"""
 
     @Test fun readsOnlyReleasesOfThisProject() {
-        assertNotNull(parseRelease(json()))
-        assertNull(parseRelease(json(url = "https://github.com/someone/else/releases/download/x/phone.apk")))
-        assertNull(parseRelease(json(url = base + "../../../../../else/phone.apk")))
-        assertNull(parseRelease(json(url = "http://github.com/tylerwarburton/sprite-core/releases/download/x.apk")))
-        assertNull(parseRelease(json(hash = "")))
-        assertNull(parseRelease("<html>not found</html>"))
+        assertNotNull(AppRelease.parse(json()))
+        assertNotNull(AppRelease.parse(json(url = "https://github.com/tylerwarburton/OpenComs/releases/download/opencoms-v0.1.120/phone.apk")))
+        assertNull(AppRelease.parse(json(url = "https://github.com/tylerwarburton/OpenComs-x/releases/download/x/phone.apk")))
+        assertNull(AppRelease.parse(json(url = "https://github.com/someone/else/releases/download/x/phone.apk")))
+        assertNull(AppRelease.parse(json(url = base + "../../../../../else/phone.apk")))
+        assertNull(AppRelease.parse(json(url = "http://github.com/tylerwarburton/sprite-core/releases/download/x.apk")))
+        assertNull(AppRelease.parse(json(hash = "")))
+        assertNull(AppRelease.parse("<html>not found</html>"))
     }
 
     @Test fun offersOnlyNewerPhoneApps() {
-        val r = parseRelease(json())
+        val r = AppRelease.parse(json())
         assertEquals(PartState.UPDATE, phoneStatus("0.1.119", 119, r).state)
         assertEquals(PartState.GOOD, phoneStatus("0.1.120", 120, r).state)
         assertEquals(PartState.GOOD, phoneStatus("0.1.121", 121, r).state)
