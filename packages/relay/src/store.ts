@@ -21,6 +21,8 @@ export interface PairRecord {
   budget: { day: string; used: number; limit: number };
   /** when the latest urgent messages went out */
   urgent?: number[];
+  /** Until a phone joins: when this pairing goes. Pairings without it (joined, or from before this existed) stay. */
+  unclaimedUntil?: number;
 }
 
 interface Snapshot { pairs: PairRecord[]; mail: Record<string, { bridge: Envelope[]; device: Envelope[] }> }
@@ -28,6 +30,13 @@ interface Snapshot { pairs: PairRecord[]; mail: Record<string, { bridge: Envelop
 export const MAILBOX_LIMIT = 500;
 export const MAIL_TTL_MS = 24 * 60 * 60 * 1000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
+/** A pairing no computer ever connected to. */
+export const UNUSED_TTL_MS = 24 * 60 * 60 * 1000;
+/** A computer that still waits for its first phone, counted from when it was last here. */
+export const WAITING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** New pairings from one address. */
+export const NEW_PAIRS_PER_MINUTE = 10;
+export const TOO_MANY_PAIRS = "too many new pairings from this network, try again in a minute";
 
 /**
  * Tokens carry their pair id ("b_<pair>.<secret>") so a stateless front end
@@ -51,6 +60,7 @@ export function newPairRecord(opts: { secure: boolean; bridgePub?: string; daily
     bridgeToken: makeToken("b", id),
     code: randomToken(9),
     codeExpiresAt: Date.now() + CODE_TTL_MS,
+    unclaimedUntil: Date.now() + UNUSED_TTL_MS,
     devices: [],
     mcpSecret: randomToken(18),
     pushTokens: [],
@@ -61,7 +71,18 @@ export function newPairRecord(opts: { secure: boolean; bridgePub?: string; daily
 export function refreshCode(p: PairRecord) {
   p.code = randomToken(9);
   p.codeExpiresAt = Date.now() + CODE_TTL_MS;
+  keepWaiting(p);
 }
+
+/** The computer is here, so a pairing without a phone gets its full time again. True when that changed the record. */
+export function keepWaiting(p: PairRecord, now = Date.now(), ttl = WAITING_TTL_MS): boolean {
+  if (p.unclaimedUntil === undefined) return false;
+  p.unclaimedUntil = now + ttl;
+  return true;
+}
+
+/** No phone ever joined and the computer hasn't been back. A pairing a phone once joined never gets here. */
+export const isAbandoned = (p: PairRecord, now = Date.now()) => p.unclaimedUntil !== undefined && p.unclaimedUntil <= now;
 
 /** Constant-time string compare for secrets (tokens, codes, MCP secrets). Works on Node and Workers. */
 export function sameSecret(a: string | undefined | null, b: string | undefined | null): boolean {
@@ -78,6 +99,7 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
   p.devices.push(d);
   p.code = undefined;
   p.codeExpiresAt = undefined;
+  p.unclaimedUntil = undefined;
   return d;
 }
 
@@ -154,6 +176,17 @@ export class Store {
     this.pairs.delete(pairId);
     this.mail.delete(pairId);
     this.touch();
+  }
+
+  /** Forget the pairings that never got a phone. [online]: the computer is connected now. */
+  dropAbandoned(online: (pairId: string) => boolean, now = Date.now()): string[] {
+    const gone: string[] = [];
+    for (const p of this.pairs.values()) {
+      if (online(p.id)) keepWaiting(p, now);
+      else if (isAbandoned(p, now)) gone.push(p.id);
+    }
+    for (const id of gone) this.deletePair(id);
+    return gone;
   }
 
   clear(pairId: string, side: Side) {

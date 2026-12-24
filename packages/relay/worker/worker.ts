@@ -9,18 +9,22 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { makeEnvelope, validateEnvelope, type Envelope } from "../src/envelope.js";
+import { Gate, network } from "../src/gate.js";
 import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
-import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, ReportGate } from "../src/reports.js";
+import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import {
-  authInPair, claimCode, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode, removeDevice,
+  authInPair, claimCode, isAbandoned, keepWaiting, MAIL_TTL_MS, sameSecret, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken, refreshCode,
+  removeDevice, TOO_MANY_PAIRS,
   type PairRecord, type Side,
 } from "../src/store.js";
 
 export interface Env {
   PAIRS: DurableObjectNamespace<PairRoom>;
   REPORTS: DurableObjectNamespace<ReportBox>;
+  /** New pairings a minute from one address (wrangler.toml). */
+  NEW_PAIRS: RateLimit;
   /** Lets the project owner read the reports. Without it nobody can. */
   REPORTS_TOKEN?: string;
   ALLOW_INSECURE?: string;
@@ -28,6 +32,8 @@ export interface Env {
   /** Overrides the advertised base URL (defaults to the request origin). */
   PUBLIC_URL?: string;
   ASK_WAIT_MS?: string;
+  /** Tests only: how long a pairing waits for its first phone. */
+  WAITING_MS?: string;
 }
 
 const VERSION = "0.1.0";
@@ -81,7 +87,11 @@ export default {
     if (url.pathname === "/v0/reports") return env.REPORTS.get(env.REPORTS.idFromName("reports")).fetch(req);
 
     let pairId: string | null = null;
-    if (req.method === "POST" && parts.length === 2 && parts[0] === "v0" && parts[1] === "pairs") pairId = newPairId();
+    if (req.method === "POST" && parts.length === 2 && parts[0] === "v0" && parts[1] === "pairs") {
+      const { success } = await env.NEW_PAIRS.limit({ key: network(req.headers.get("cf-connecting-ip") ?? "") });
+      if (!success) return json(429, { error: TOO_MANY_PAIRS });
+      pairId = newPairId();
+    }
     else if (url.pathname === "/v0/ws") pairId = pairIdFromToken(url.searchParams.get("token") ?? bearer(req));
     else if (parts[0] === "v0" && parts[1] === "pairs" && parts[2]) pairId = parts[2];
     else if (parts[0] === "mcp" && parts[1]) pairId = parts[1];
@@ -176,7 +186,7 @@ class DoSockets implements Sockets {
 /** Answers that people reported in the app, for the project owner. Each is deleted after 90 days. */
 export class ReportBox extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
-  private gate = new ReportGate();
+  private gate = new Gate(REPORTS_PER_HOUR, 3_600_000);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -195,7 +205,7 @@ export class ReportBox extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     if (req.method === "POST") {
-      if (!this.gate.allow(req.headers.get("cf-connecting-ip") ?? "")) return json(429, { error: "too many reports, try again later" });
+      if (!this.gate.allow(network(req.headers.get("cf-connecting-ip") ?? ""))) return json(429, { error: "too many reports, try again later" });
       if (Number(req.headers.get("content-length") ?? 0) > MAX_REPORT) return json(413, { error: "report too large" });
       const text = await req.text();
       if (text.length > MAX_REPORT) return json(413, { error: "report too large" });
@@ -249,14 +259,32 @@ export class PairRoom extends DurableObject<Env> {
 
   /** Nobody may ever come back for a message, so it can't wait for a visit to be deleted. */
   sweepLater() {
-    const plan = async () => {
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
-    };
-    this.ctx.waitUntil(plan());
+    this.ctx.waitUntil(this.wakeBy(Date.now() + MAIL_TTL_MS + 1000));
+  }
+
+  /** There is one alarm for everything, so it goes off for whatever comes first. */
+  private async wakeBy(at: number) {
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
 
   async alarm() {
-    if (this.pair && this.hub.sweep(this.pair.id)) await this.ctx.storage.setAlarm(Date.now() + MAIL_TTL_MS + 1000);
+    const pair = this.pair;
+    if (!pair) return;
+    if (this.hub.isOnline(pair.id, "bridge")) this.stillWaiting();
+    if (isAbandoned(pair)) return this.forget();
+    if (pair.unclaimedUntil !== undefined) await this.wakeBy(pair.unclaimedUntil + 1000);
+    if (this.hub.sweep(pair.id)) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
+  }
+
+  /** The computer is here, waiting for its first phone. */
+  private stillWaiting() {
+    if (this.pair && keepWaiting(this.pair, Date.now(), Number(this.env.WAITING_MS) || undefined)) this.savePair();
+  }
+
+  private async forget() {
+    this.pair = null;
+    await this.ctx.storage.deleteAll();
   }
 
   savePair() {
@@ -287,7 +315,9 @@ export class PairRoom extends DurableObject<Env> {
       if (!secure && this.env.ALLOW_INSECURE !== "1") return json(400, { error: "this relay requires end-to-end encrypted pairs" });
       if (secure && !b?.bridgePub) return json(400, { error: "bridgePub required for secure pairs" });
       this.pair = newPairRecord({ secure, bridgePub: b?.bridgePub, id: pairId });
+      if (this.env.WAITING_MS) this.stillWaiting();
       this.savePair();
+      await this.wakeBy(this.pair.unclaimedUntil! + 1000);
       const p = this.pair;
       return json(201, { pair: p.id, bridgeToken: p.bridgeToken, code: p.code, codeExpiresAt: p.codeExpiresAt, mcpUrl: mcpUrl(p), secure });
     }
@@ -313,6 +343,7 @@ export class PairRoom extends DurableObject<Env> {
       if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "expected a WebSocket upgrade" });
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, [auth.side]);
+      if (auth.side === "bridge") this.stillWaiting();
       this.hub.flushTo(pair.id, auth.side, server);
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -401,8 +432,7 @@ export class PairRoom extends DurableObject<Env> {
 
     if (req.method === "DELETE" && !action) {
       for (const ws of this.ctx.getWebSockets()) ws.close(4001, "unlinked");
-      this.pair = null;
-      await this.ctx.storage.deleteAll();
+      await this.forget();
       return json(200, { ok: true });
     }
 

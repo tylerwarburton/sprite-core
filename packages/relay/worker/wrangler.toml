@@ -21,6 +21,12 @@ new_sqlite_classes = ["PairRoom"]
 tag = "v2"
 new_sqlite_classes = ["ReportBox"]
 
+# New pairings from one address, counted per Cloudflare location. The id only has to be unique in the account.
+[[ratelimits]]
+name = "NEW_PAIRS"
+namespace_id = "8787"
+simple = { limit = 10, period = 60 }
+
 [vars]
 # "1" lets bridges create plaintext (e=0) pairings. Keep "0" on a public relay.
 ALLOW_INSECURE = "0"

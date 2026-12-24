@@ -2,10 +2,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
+import { Gate, network } from "./gate.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
 import { MemoryPusher, type Pusher } from "./push.js";
-import { removeDevice, sameSecret, Store } from "./store.js";
+import { keepWaiting, NEW_PAIRS_PER_MINUTE, removeDevice, sameSecret, Store, TOO_MANY_PAIRS } from "./store.js";
 
 export interface RelayOptions {
   port?: number;
@@ -18,6 +19,8 @@ export interface RelayOptions {
   /** Allow pairs whose bodies are not end-to-end encrypted (local/dev only). */
   allowInsecure?: boolean;
   askWaitMs?: number;
+  /** New pairings a minute from one address. Without it, this computer itself has no limit. */
+  newPairsPerMinute?: number;
   log?: (m: string) => void;
 }
 
@@ -34,11 +37,13 @@ export interface Relay {
 }
 
 const MAX_BODY = 2 * 1024 * 1024;
+const LOOPBACK = /^(::1$|(::ffff:)?127\.)/;
 
 export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   const log = opts.log ?? ((m: string) => console.log(`[relay] ${m}`));
   const store = new Store(opts.dataFile);
   const hub = new Hub(store, opts.pusher ?? new MemoryPusher(), log);
+  const newPairs = new Gate(opts.newPairsPerMinute ?? NEW_PAIRS_PER_MINUTE, 60_000);
   const allowInsecure = opts.allowInsecure ?? false;
   let publicUrl = opts.publicUrl ?? "";
 
@@ -78,6 +83,8 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
       const secure = b?.secure !== false;
       if (!secure && !allowInsecure) return send(res, 400, { error: "this relay requires end-to-end encrypted pairs" });
       if (secure && !b?.bridgePub) return send(res, 400, { error: "bridgePub required for secure pairs" });
+      const from = req.socket.remoteAddress ?? "";
+      if ((opts.newPairsPerMinute !== undefined || !LOOPBACK.test(from)) && !newPairs.allow(network(from))) return send(res, 429, { error: TOO_MANY_PAIRS });
       const p = store.createPair({ secure, bridgePub: b?.bridgePub });
       log(`pair created ${p.id} (${secure ? "e2e" : "plaintext/dev"})`);
       return send(res, 201, {
@@ -239,7 +246,12 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
       ws.send(JSON.stringify(err ? { ctl: "nack", id: (msg as Envelope)?.id, error: err } : { ctl: "accepted", id: (msg as Envelope).id }));
     });
     hub.attach(pairId, side, ws);
+    if (side === "bridge" && keepWaiting(store.pairs.get(pairId)!)) store.touch();
   }
+
+  const dropAbandoned = () => store.dropAbandoned((id) => hub.isOnline(id, "bridge")).forEach((id) => log(`pair ${id} never got a phone, removed`));
+  const cleaning = setInterval(dropAbandoned, 60 * 60_000);
+  cleaning.unref();
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -267,6 +279,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     store,
     server,
     async close() {
+      clearInterval(cleaning);
       hub.closeAll();
       wss.close();
       await new Promise<void>((r) => server.close(() => r()));

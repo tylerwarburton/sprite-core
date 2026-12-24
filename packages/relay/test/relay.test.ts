@@ -1,4 +1,4 @@
-import { sameSecret } from "../src/store.js";
+import { claimCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -288,5 +288,40 @@ describe("sameSecret", () => {
     expect(sameSecret("", "")).toBe(false);
     expect(sameSecret(undefined, undefined)).toBe(false);
     expect(sameSecret("abc", null)).toBe(false);
+  });
+});
+
+describe("pairings nobody uses", () => {
+  const later = (ms: number) => Date.now() + ms + 1000;
+  const gone = (s: Store, ms: number, online = false) => s.dropAbandoned(() => online, later(ms));
+
+  it("go after a day, or 30 days after the computer was last there", () => {
+    const s = new Store();
+    const unused = s.createPair({ secure: false });
+    const waiting = s.createPair({ secure: false });
+    s.newCode(waiting.id);
+    expect(gone(s, UNUSED_TTL_MS)).toEqual([unused.id]);
+    expect(gone(s, WAITING_TTL_MS, true)).toEqual([]);
+    expect(gone(s, WAITING_TTL_MS)).toEqual([]);
+    expect(gone(s, 2 * WAITING_TTL_MS)).toEqual([waiting.id]);
+    expect(s.pairs.size).toBe(0);
+  });
+
+  it("stay forever once a phone joined, and when they are from before this rule", () => {
+    const s = new Store();
+    const [paired, left, old] = [s.createPair({ secure: false }), s.createPair({ secure: false }), s.createPair({ secure: false })];
+    for (const p of [paired, left]) claimCode(p, p.code!, { name: "phone" });
+    removeDevice(left, left.devices[0]!);
+    s.newCode(left.id);
+    delete old.unclaimedUntil;
+    s.newCode(old.id);
+    expect(gone(s, 1000 * WAITING_TTL_MS)).toEqual([]);
+  });
+
+  it("can't be made without end", async () => {
+    const r = await startRelay({ port: 0, host: "127.0.0.1", allowInsecure: true, newPairsPerMinute: 2, log: () => {} });
+    const make = () => fetch(`${r.url}/v0/pairs`, { method: "POST", body: JSON.stringify({ secure: false }) }).then((x) => x.status);
+    expect([await make(), await make(), await make()]).toEqual([201, 201, 429]);
+    await r.close();
   });
 });
