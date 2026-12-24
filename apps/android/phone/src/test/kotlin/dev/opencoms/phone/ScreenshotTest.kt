@@ -318,6 +318,13 @@ class ScreenshotTest {
         rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
         tap("Samsung shortcut"); rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
         press("Back"); press("Back"); rule.onNodeWithText("$name connected").assertExists()
+        // out of reach: still all there, and it says so
+        watches(watch(WatchLink.LOST, name = name)); settle(); shot("44-watch-away")
+        rule.onNodeWithText("$name lost its connection").assertExists()
+        rule.onNodeWithText("Version $versionLabel").assertExists()
+        tap("Buttons"); shot("45-buttons-away")
+        rule.onNodeWithText("Middle button").assertExists()
+        rule.onNodeWithText("Forget this watch").assertExists()
     }
 
     @Test fun updates() {

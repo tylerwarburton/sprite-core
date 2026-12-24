@@ -67,6 +67,34 @@ class WatchesTest {
         assertNull(w.links())
     }
 
+    /** Shown as not connected until it's back, also after the phone app was closed and opened again. */
+    @Test fun aKnownWatchStaysWhileItIsAway() = runTest {
+        var saved = emptyList<KnownWatch>()
+        fun again() = Watches(backgroundScope, { look() }, { asked += it }, { currentTime }, saved, { saved = it }, { 0 })
+        val first = again()
+        list = listOf(seen("w8"))
+        first.open(); runCurrent(); first.onAnswer("w8", is8)
+        list = emptyList(); after(Watches.LOOK_MS)
+        assertEquals(mapOf("w8" to WatchLink.LOST), first.links())
+        first.close(); assertNull(first.links())
+        val w = again()
+        w.open(); runCurrent()
+        assertEquals(listOf(Watch("w8", "w8", WatchLink.LOST, is8)), w.all.value)
+        assertEquals("Not connected", watchLabel(w.all.value))
+        assertEquals(PartStatus(PartState.UNKNOWN, "Version 0.1.140", "Not connected now"), watchStatus(w.all.value!!.single(), "0.1.150", 150))
+        // listed again, but it doesn't answer: its version stays too
+        list = listOf(seen("w8")); after(Watches.LOOK_MS)
+        assertEquals(mapOf("w8" to WatchLink.CHECKING), w.links())
+        after(Watches.ANSWER_MS)
+        assertEquals(listOf(Watch("w8", "w8", WatchLink.SILENT, is8)), w.all.value)
+        assertEquals(PartStatus(PartState.UNKNOWN, "Version 0.1.140", "Not answering now"), watchStatus(w.all.value!!.single(), "0.1.150", 150))
+        w.onAnswer("w8", is8)
+        assertEquals(mapOf("w8" to WatchLink.NEARBY), w.links())
+        list = emptyList(); after(Watches.LOOK_MS)
+        w.forget("w8")
+        assertEquals(emptyMap<String, WatchLink>(), w.links()); assertEquals(emptyList<KnownWatch>(), saved)
+    }
+
     @Test fun eachWatchKeepsItsOwnVersion() = runTest {
         val w = watches()
         list = listOf(seen("w7", nearby = false), seen("w8"), seen("new", hasApp = false))

@@ -30,9 +30,9 @@ enum class WatchLink {
     val connected get() = this >= ONLINE
 }
 
-/** A watch that has answered, kept so the app can tell a lost link from no watch at all. [at]: when it last answered. */
+/** A watch that has answered, kept so the app can tell a lost link from no watch at all. [at]: when it last answered, [about]: what it said. */
 @Serializable
-data class KnownWatch(val id: String, val name: String, val at: Long)
+data class KnownWatch(val id: String, val name: String, val at: Long, val about: AboutBody? = null)
 
 data class Watch(val id: String, val name: String, val link: WatchLink, val version: WatchVersion)
 
@@ -142,17 +142,25 @@ class Watches(
     fun onAnswer(id: String?, version: WatchVersion) {
         val talk = talks[id] ?: return
         talk.timer?.cancel()
-        remember(id!!)
+        remember(id!!, (version as? WatchVersion.Is)?.about)
         settle(id, talk, version)
     }
 
-    private fun remember(id: String) {
+    private fun remember(id: String, about: AboutBody?) {
         val name = seen?.firstOrNull { it.id == id }?.name ?: return
         val old = known.firstOrNull { it.id == id }
-        if (old != null && old.name == name && date() - old.at < DAY_MS) return
+        if (old != null && old.name == name && old.about == about && date() - old.at < DAY_MS) return
         // A watch that was reset comes back under a new id.
-        known = known.filter { it.id != id && it.name != name } + KnownWatch(id, name, date())
+        known = known.filter { it.id != id && it.name != name } + KnownWatch(id, name, date(), about)
         keep(known)
+    }
+
+    /** For a watch that's gone for good. One that answers again comes back. */
+    @Synchronized
+    fun forget(id: String) {
+        known = known.filter { it.id != id }
+        keep(known)
+        show()
     }
 
     @Synchronized
@@ -165,10 +173,12 @@ class Watches(
     private fun show() {
         val here = seen?.map { w ->
             val version = talks[w.id]?.version ?: WatchVersion.Asking
-            Watch(w.id, w.name, link(w, version), version)
+            // Listed but silent: what it said last is still the best guess.
+            val last = if (version == WatchVersion.NoAnswer) known.firstOrNull { it.id == w.id }?.about else null
+            Watch(w.id, w.name, link(w, version), last?.let { WatchVersion.Is(it) } ?: version)
         }
         val lost = known.filter { k -> seen.orEmpty().none { it.id == k.id || it.name == k.name } }
-            .map { Watch(it.id, it.name, WatchLink.LOST, WatchVersion.NoAnswer) }
+            .map { Watch(it.id, it.name, WatchLink.LOST, it.about?.let { a -> WatchVersion.Is(a) } ?: WatchVersion.NoAnswer) }
         _all.value = here?.plus(lost)?.sortedWith(compareByDescending<Watch> { it.link }.thenBy { it.name })
     }
 

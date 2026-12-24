@@ -471,7 +471,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
     val buttons by hub.watchButtons.all.collectAsStateWithLifecycle()
     var buttonsOf by rememberSaveable { mutableStateOf<String?>(null) }
     watches.firstOrNull { it.id == buttonsOf }?.let { w ->
-        WatchButtonsScreen(hub.watchButtons, w) { buttonsOf = null }
+        WatchButtonsScreen(hub.watchButtons, w, onForget = { hub.watches.forget(w.id); buttonsOf = null }) { buttonsOf = null }
         return
     }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
@@ -506,12 +506,17 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
             WatchLink.NO_APP -> Heading("$name found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
         }
-        val only = watches.singleOrNull()
-        val has = only?.let { buttons[it.id] }?.buttons.orEmpty()
-        if (only != null && has.isNotEmpty()) {
+        val only = watches.singleOrNull()?.takeIf { it.link != WatchLink.NO_APP }
+        if (only != null) {
+            val has = buttons[only.id]?.buttons.orEmpty()
             Spacer(Modifier.height(24.dp))
             CardGroup {
-                ListRow("Buttons", "${has.size} on this watch", onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) }) { Icon(Glyph.NEXT, Muted, 18.dp) }
+                ListRow(
+                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.size} on this watch",
+                    onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) },
+                ) { Icon(Glyph.NEXT, Muted, 18.dp) }
+                RowDivider()
+                PartRow("Watch app", watchStatus(only, versionLabel, BuildConfig.BUILD)) { Icon(Glyph.WATCH, Ink, 28.dp) }
             }
         }
         if (watches.size > 1) {
@@ -520,15 +525,17 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 watches.forEachIndexed { i, w ->
                     if (i > 0) RowDivider()
                     val install = w.link == WatchLink.NO_APP
-                    val lost = w.link == WatchLink.LOST
-                    val n = buttons[w.id]?.buttons?.size ?: 0
                     ListRow(
-                        w.name, watchLabel(w.link) + if (n > 0) " · $n buttons" else "",
-                        onClick = { if (install) openUrl(context, INSTALL_DOC) else if (lost) openWatchCompanion(context) else if (n > 0) buttonsOf = w.id },
+                        w.name, watchLabel(w.link) + ((w.version as? WatchVersion.Is)?.let { " · ${it.about.version}" } ?: ""),
+                        onClick = { if (install) openUrl(context, INSTALL_DOC) else buttonsOf = w.id },
                         leading = { Icon(Glyph.WATCH, Ink, 28.dp) },
                     ) {
-                        if (install) Pill("Install", Brand) else if (lost) Pill("Reconnect", Brand) else if (w.link.connected) RowStatus(true)
-                        if (!install && !lost && n > 0) {
+                        when {
+                            install -> Pill("Install", Brand)
+                            w.link == WatchLink.LOST -> Box(Modifier.clip(CircleShape).clickable { openWatchCompanion(context) }) { Pill("Reconnect", Brand) }
+                            w.link.connected -> RowStatus(true)
+                        }
+                        if (!install) {
                             Spacer(Modifier.width(8.dp))
                             Icon(Glyph.NEXT, Muted, 18.dp)
                         }
