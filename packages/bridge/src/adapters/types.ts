@@ -85,6 +85,8 @@ export interface Adapter {
   allowedTools?: () => string[];
   /** why none of them can be used right now */
   toolsBlocked?(): Promise<"version" | "many" | undefined>;
+  /** runs commands and changes files without asking, so the person decides whether it may. Set by the bridge; not set means no */
+  mayAct?: () => boolean;
   /** get ready for a first message with these instructions, so it doesn't wait for a slow start */
   warm?(system: string): void;
   /** how much of the plan is used, if the vendor's tool reports it */

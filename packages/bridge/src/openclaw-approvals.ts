@@ -50,6 +50,8 @@ export interface AgentTools {
   state: "idle" | "looking" | "ready" | "failed";
   tools: { name: string; on: boolean }[];
   blocked?: "version" | "many";
+  /** may it run commands and change files? */
+  acts?: boolean;
 }
 
 export type ApprovalsDo =
@@ -57,9 +59,10 @@ export type ApprovalsDo =
   | { session: string; action: "allow" | "deny"; id: string; seen: string }
   | { session: string; action: "mode"; agent: string; mode: AgentMode }
   | { session: string; action: "tools"; agent: string }
-  | { session: string; action: "tool"; agent: string; tool: string; to: "on" | "off" };
+  | { session: string; action: "tool"; agent: string; tool: string; to: "on" | "off" }
+  | { session: string; action: "acts"; agent: string; to: "on" | "off" };
 
-const DO_KEYS: Record<string, string[]> = { on: [], off: [], allow: ["id", "seen"], deny: ["id", "seen"], mode: ["agent", "mode"], tools: ["agent"], tool: ["agent", "tool", "to"] };
+const DO_KEYS: Record<string, string[]> = { on: [], off: [], allow: ["id", "seen"], deny: ["id", "seen"], mode: ["agent", "mode"], tools: ["agent"], tool: ["agent", "tool", "to"], acts: ["agent", "to"] };
 
 /** Strict on purpose, like setup.do: anything unexpected means the request is dropped. */
 export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
@@ -69,7 +72,7 @@ export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
   const needs = DO_KEYS[b.action]!;
   if (Object.keys(b).some((k) => k !== "session" && k !== "action" && !needs.includes(k)) || needs.some((k) => typeof b[k] !== "string")) return null;
   if (b.action === "mode" && !AGENT_MODES.includes(b.mode as AgentMode)) return null;
-  if (b.action === "tool" && b.to !== "on" && b.to !== "off") return null;
+  if (needs.includes("to") && b.to !== "on" && b.to !== "off") return null;
   return b as unknown as ApprovalsDo;
 }
 

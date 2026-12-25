@@ -106,6 +106,29 @@ class ApprovalsTest {
         assertEquals(3, answers().size)
     }
 
+    @Test fun letsAnAgentActOnlyWhereTheComputerHasTheSwitch() = runBlocking {
+        val a = link(waitMs = 50)
+        fun acts(on: Boolean?) = state().copy(tools = listOf(AgentTools("grok-build", "idle", acts = on)))
+        a.onState(acts(null))
+        a.letAct("grok-build", true)
+        a.onState(acts(false))
+        a.letAct("chatgpt", true)
+        assertEquals(emptyList<ApprovalsDoBody>(), answers())
+        a.letAct("grok-build", true)
+        assertEquals(listOf(ApprovalsDoBody("a_1", "acts", agent = "grok-build", to = "on")), answers())
+        // Something else changed meanwhile: the switch stays where the person put it until its own answer.
+        a.onState(acts(false))
+        assertEquals(mapOf("grok-build" to true), a.acting.value)
+        a.onState(acts(true))
+        assertTrue(a.acting.value.isEmpty())
+        // No answer: back to what the computer said.
+        a.letAct("grok-build", false)
+        withTimeout(5_000) { a.acting.first { it.isEmpty() } }
+        assertEquals(Types.APPROVALS_GET, sent.last().first)
+        a.fromWatch(ApprovalsDoBody("a_1", "acts", agent = "grok-build", to = "on"))
+        assertEquals(2, answers().size)
+    }
+
     @Test fun offersTheButtonsAgainWhenTheComputerStaysSilent() = runBlocking {
         val a = link(waitMs = 50)
         a.onState(state(ask()))

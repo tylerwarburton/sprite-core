@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
+import { CANT_HOLD, COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { ChatGptAdapter, CopilotAdapter, GrokBuildAdapter, readResponseStream, allAdapters } from "../src/adapters/index.js";
 import { buildAuthorizeUrl, chatGptAccessToken, chatGptLinked, loadStore, signInWithChatGpt } from "../src/accounts/chatgpt-auth.js";
 import { ACCOUNTS, accountById } from "../src/accounts/index.js";
+import { keepActing, saveConfig, updateConfig } from "../src/config.js";
 import type { AgentTurn } from "../src/index.js";
 import type { RunResult } from "../src/adapters/spawn.js";
 
@@ -181,6 +182,52 @@ describe("CLI subscription agents", () => {
     expect(args).toContain("MCPTool([!k]*)");
     expect(args).not.toContain("MCPTool(*)");
     expect(args[args.indexOf("--rules") + 1]).toContain("only these work here: kb__kb_search.");
+  });
+
+  it("Grok can't run commands or change files until the person allows it", async () => {
+    const calls: string[][] = [];
+    const a = new GrokBuildAdapter({ runner: runner(calls, "Sure.") });
+    const said = () => calls.at(-1)![calls.at(-1)!.indexOf("--rules") + 1]!;
+    await a.send(turn(), () => {});
+    for (const kind of ["Bash", "Edit", "Write"]) expect(calls[0]!.join(" ")).toContain(`--deny ${kind}`);
+    const after = (flag: string) => calls[0]![calls[0]!.indexOf(flag) + 1];
+    expect(after("--disallowed-tools")).toBe("Execute,EditNotebook");
+    expect(after("--tools")).toBe("read_file,list_dir,grep,web_search,web_fetch,todo_write");
+    expect(said()).toContain("can't run commands or change files");
+    a.mayAct = () => true;
+    await a.send(turn(), () => {});
+    expect(calls).toHaveLength(2); // nothing to check when it may act
+    expect(calls[1]!.filter((x) => x === "--deny")).toHaveLength(1); // only the connected tools
+    for (const flag of ["--tools", "--disallowed-tools", "--no-subagents"]) expect(calls[1]).not.toContain(flag);
+    expect(said()).not.toContain("can't run commands");
+  });
+
+  it("doesn't start a Grok that could still change things while the switch is off", async () => {
+    const calls: string[][] = [], said: string[] = [];
+    let version = "2.1.0", got: string[] | undefined = ["Read", "Shell"], looks = 0;
+    const a = new GrokBuildAdapter({ runner: runner(calls, "Sure."), version: async () => version, offers: async () => (looks++, got), log: (m) => said.push(m) });
+    a.mayAct = () => false;
+    await expect(a.send(turn(), () => {})).rejects.toThrow(CANT_HOLD);
+    expect(said).toEqual([expect.stringContaining("Grok 2.1.0 would still have Shell")]);
+    got = undefined; // it didn't get far enough to tell
+    await expect(a.send(turn(), () => {})).rejects.toThrow(CANT_HOLD);
+    expect(calls).toEqual([]);
+    got = ["Read", "Grep", "CallMcpTool"];
+    await a.send(turn(), () => {});
+    await a.send(turn(), () => {});
+    expect([looks, calls.length]).toEqual([3, 2]); // once is enough for one version
+    version = "2.0.25"; // tried by hand
+    await a.send(turn(), () => {});
+    expect(looks).toBe(3);
+  });
+
+  it("an agent that was in use keeps acting after the update, decided once; a new computer starts without", () => {
+    saveConfig({ pairing: { deviceName: "Phone" } as any });
+    expect(keepActing(["grok-build"]).acts).toEqual(["grok-build"]);
+    updateConfig((c) => (c.acts = [])); // switched off on the phone
+    expect(keepActing(["grok-build"]).acts).toEqual([]);
+    saveConfig({ acts: [] }); // what a first start writes
+    expect(keepActing(["grok-build"]).acts).toEqual([]);
   });
 
   it("Grok Build puts recent turns in a headless prompt", async () => {

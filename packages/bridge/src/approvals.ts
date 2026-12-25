@@ -21,6 +21,8 @@ export interface ApprovalDeskOptions {
   modes?: { get: (agent: string) => AgentMode | undefined; set: (agent: string, mode: AgentMode) => void };
   /** connected tools the person switched on, for agents that can't ask */
   tools?: { get: (agent: string) => string[]; set: (agent: string, tools: string[]) => void };
+  /** may an agent that can't ask run commands and change files? */
+  acts?: { get: (agent: string) => boolean; set: (agent: string, on: boolean) => void };
   log?: (m: string) => void;
 }
 
@@ -107,6 +109,12 @@ export class ApprovalDesk {
     this.lookups.set(a.id, { names: latest?.names ?? [], state: latest?.state ?? "idle", blocked });
   }
 
+  private switchActs(a: Adapter, on: boolean) {
+    if (!this.o.acts) return this.log("ignored a switch this computer doesn't have");
+    this.o.acts.set(a.id, on);
+    this.log(`${a.name}: the phone turned commands and file changes ${on ? "on" : "off"}`);
+  }
+
   private tools(): AgentTools[] {
     if (!this.o.tools || !this.o.allowed()) return [];
     let left = MAX_TOOL_BYTES;
@@ -116,7 +124,7 @@ export class ApprovalDesk {
       // The ones that are on come first, so a list that's too long never hides one.
       const all = [...on, ...names.filter((n) => !on.has(n))].map((name) => ({ name, on: on.has(name) }));
       const tools = all.slice(0, 1000).filter((t) => (left -= Buffer.byteLength(JSON.stringify(t)) + 1) >= 0).sort((x, y) => (x.name < y.name ? -1 : 1));
-      return { agent: a.id, state, tools, ...(blocked ? { blocked } : {}) };
+      return { agent: a.id, state, tools, ...(blocked ? { blocked } : {}), ...(this.o.acts ? { acts: this.o.acts.get(a.id) } : {}) };
     });
   }
 
@@ -136,10 +144,11 @@ export class ApprovalDesk {
   async do(body: unknown): Promise<ApprovalsState> {
     const d = parseApprovalsDo(body);
     const item = d?.action === "allow" || d?.action === "deny" ? this.items.get(d.id) : undefined;
-    if (d?.action === "tools" || d?.action === "tool") {
+    if (d?.action === "tools" || d?.action === "tool" || d?.action === "acts") {
       const a = this.agents().find((x) => x.id === d.agent && x.listTools);
       if (d.session !== this.session || !this.o.allowed() || !this.o.tools || !a) this.log("ignored an approvals request that wasn't valid");
       else if (d.action === "tools") void this.lookUp(a);
+      else if (d.action === "acts") this.switchActs(a, d.to === "on");
       else await this.switchTool(a, d.tool, d.to === "on");
     } else if (d && (item || d.action === "mode")) {
       if (d.session !== this.session || !this.o.allowed()) this.log("ignored an approvals request that wasn't valid");

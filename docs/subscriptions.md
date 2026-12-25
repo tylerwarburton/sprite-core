@@ -91,6 +91,10 @@ Checked December 23, 2026.
   combining accounts. Combining is permanent, so never tell anyone to do it just
   to use OpenComs.
 - Grok Bot is a separate app. OpenComs doesn't use it.
+- Commands and file changes: `grok -p` runs them without asking, so OpenComs
+  refuses them (`--deny`) and offers it only tools that look things up
+  (`--tools`) until the person allows more on Grok's page in the phone app. Why
+  both: `NO_ACTING` in `packages/bridge/src/adapters/grok-tools.ts`.
 - Connected (MCP) tools: `grok -p` uses them without asking (seen with one that
   reads, so assume it of all). It loads servers from the Claude and Cursor
   settings and from the account. So OpenComs refuses all of them except the ones
@@ -99,7 +103,9 @@ Checked December 23, 2026.
   `grok mcp list-tools` name; servers from the account are in neither.
   `--permission-mode dontAsk` doesn't hold them back, and a refusal beats every
   `--allow` (tried with grok 2.0.25, December 24, 2026). From grok 2.1 on, nothing
-  is opened until its patterns were checked. The person's own Grok sessions are
+  is opened until its patterns were checked. The refusals cover tools, not
+  reading a server's resources: once one tool is allowed the servers run, and
+  Grok can read what they offer that way. The person's own Grok sessions are
   untouched. Code: `packages/bridge/src/adapters/grok-tools.ts`.
 
 ## Usage, only where the vendor reports it

@@ -8,7 +8,8 @@ import type { Adapter, AgentMode, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
-import { grokVersion, listGrokTools, toolNote, toolRules } from "./grok-tools.js";
+import { grokOffers, onlyLooks } from "./grok-offers.js";
+import { grokVersion, listGrokTools, toolNote, NO_ACTING, NO_ACTING_NOTE, toolRules } from "./grok-tools.js";
 
 /**
  * GitHub's answer when the account may not use Copilot CLI: no plan, the CLI
@@ -16,6 +17,8 @@ import { grokVersion, listGrokTools, toolNote, toolRules } from "./grok-tools.js
  * signed in, so signing in again doesn't help.
  */
 export const COPILOT_BLOCKED = "GitHub doesn't let this account use Copilot CLI. Check the plan and Copilot CLI in your Copilot settings: https://github.com/settings/copilot";
+/** The switch is off, but this grok could change things all the same. */
+export const CANT_HOLD = "OpenComs can't keep this version of Grok from changing things on your computer yet. Update OpenComs, or allow it on Grok's page.";
 const blocked = (output: string) => /denied by (copilot )?policy|not authorized to use this copilot feature/i.test(output);
 
 /** Set to true it would allow everything in every mode, also where Copilot itself says it asks. Empty turns it off. */
@@ -160,9 +163,10 @@ export class GrokBuildAdapter implements Adapter {
   vendor = "grok";
   auth = "subscription" as const;
   allowedTools?: () => string[];
+  mayAct?: () => boolean;
   private said?: string;
   choice?: Adapter["choice"];
-  constructor(private o: CliOptions & { model?: string; version?: () => Promise<string | undefined>; log?: (m: string) => void } = {}) {}
+  constructor(private o: CliOptions & { model?: string; version?: () => Promise<string | undefined>; offers?: () => Promise<string[] | undefined>; log?: (m: string) => void } = {}) {}
 
   available() {
     return onPath(this.o.bin ?? "grok");
@@ -181,6 +185,19 @@ export class GrokBuildAdapter implements Adapter {
     return toolRules(allowed, allowed.length ? await (this.o.version ?? (() => grokVersion(this.o.bin)))() : undefined);
   }
 
+  private looked = new Map<string, Promise<boolean>>();
+
+  /** With the switch off, is there really nothing left that could change something? Looked at once for each version. */
+  private async held() {
+    const { bin = "grok", runner = run, log = console.log } = this.o;
+    const version = await (this.o.version ?? (() => grokVersion(bin)))();
+    const key = version ?? "";
+    let ok = this.looked.get(key);
+    if (!ok) this.looked.set(key, (ok = onlyLooks(version, this.o.offers ?? (() => grokOffers(runner, bin, NO_ACTING)), log)));
+    if (!(await ok)) this.looked.delete(key); // it may have been a bad moment
+    return ok;
+  }
+
   listTools() {
     return listGrokTools((args) => (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: 40_000 }), this.o.log ?? console.log);
   }
@@ -194,7 +211,11 @@ export class GrokBuildAdapter implements Adapter {
     const prompt = `${soFar(turn.history)}User: ${turn.text}`;
     const tools = await this.rules();
     if (tools.closed && tools.closed !== this.said) (this.o.log ?? console.log)((this.said = tools.closed));
-    const args = ["-p", prompt, "--rules", `${turn.system}\n\n${toolNote(tools)}`, ...tools.args];
+    const acts = !!this.mayAct?.();
+    // The test message when linking comes from OpenComs itself, and then there is no switch yet.
+    if (this.mayAct && !acts && !(await this.held())) throw new Error(CANT_HOLD);
+    const rules = [turn.system, ...(acts ? [] : [NO_ACTING_NOTE]), toolNote(tools)].join("\n\n");
+    const args = ["-p", prompt, "--rules", rules, ...(acts ? [] : NO_ACTING), ...tools.args];
     const c = this.choice?.() ?? {};
     const model = c.model ?? this.o.model ?? process.env.GROK_BUILD_MODEL;
     if (model) args.push("-m", model);
