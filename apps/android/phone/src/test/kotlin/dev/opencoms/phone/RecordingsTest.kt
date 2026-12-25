@@ -161,7 +161,8 @@ class RecordingsTest {
         assertEquals("2026-12-25T09:00:00-05:00", d.s("startedAt"))
         val last = d["lines"]!!.jsonArray[1].jsonObject
         assertEquals("an hour's pause before it", "2026-12-25T10:00:01-05:00", last.s("time"))
-        assertEquals("Dana", last.s("name")); assertEquals("true", last.s("highlight")); assertEquals("40.5", last.s("lat"))
+        assertEquals("Dana", last.s("name")); assertEquals("true", last.s("highlight")); assertEquals("40.5", d["lines"]!!.jsonArray[0].jsonObject.s("lat"))
+        assertEquals("after the pause it may be anywhere", null, last["lat"])
         assertEquals("true", d["speakers"]!!.jsonArray[0].jsonObject.s("me"))
         assertEquals("measured before it began", "2026-12-25T08:59:50-05:00", d["places"]!!.jsonArray[0].jsonObject.s("time"))
         assertEquals("2026-12-25T09:00:09-05:00", d["events"]!!.jsonArray[0].jsonObject.s("time")); assertEquals("stopped by the person", d["events"]!!.jsonArray[1].jsonObject.s("why"))
