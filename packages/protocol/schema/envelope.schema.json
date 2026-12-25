@@ -1004,7 +1004,8 @@
             "link",
             "unlink",
             "cancel",
-            "update"
+            "update",
+            "startup"
           ]
         },
         "vendor": {
@@ -1024,6 +1025,9 @@
         },
         "switch": {
           "const": true
+        },
+        "on": {
+          "type": "boolean"
         }
       },
       "allOf": [
@@ -1042,6 +1046,29 @@
             "required": [
               "vendor"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "startup"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "on"
+            ],
+            "properties": {
+              "vendor": false,
+              "install": false
+            }
+          },
+          "else": {
+            "properties": {
+              "on": false
+            }
           }
         },
         {
@@ -1268,6 +1295,21 @@
             "version": {
               "type": "string",
               "maxLength": 32
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "startup": {
+          "type": "object",
+          "required": [
+            "on"
+          ],
+          "properties": {
+            "on": {
+              "type": "boolean"
             },
             "note": {
               "type": "string",

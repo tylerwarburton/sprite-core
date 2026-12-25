@@ -222,7 +222,7 @@ export const LOCAL_VENDORS = ["openclaw", "hermes", "ollama", "lmstudio"] as con
 export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", ...LOCAL_VENDORS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
-export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update"] as const;
+export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update", "startup"] as const;
 export type SetupAction = (typeof SETUP_ACTIONS)[number];
 
 /** Everything the phone may ask of the computer. There is deliberately no field for a command, path or argument. */
@@ -236,6 +236,8 @@ export interface SetupDoBody {
   install?: boolean;
   /** link: sign in again, with another account. Only where the vendor says `canSwitch`. */
   switch?: true;
+  /** startup, required there and only there: start OpenComs when the person signs in to the computer, or stop doing that */
+  on?: boolean;
 }
 
 /** linked: in use. off: installed or possible, not linked. not_installed: for LOCAL_VENDORS, not running there. unknown: installed, but only a test message can tell. */
@@ -327,6 +329,11 @@ export interface SetupStateBody {
   job?: SetupJob;
   /** absent when this bridge can't update itself, so the phone offers no update */
   update?: SetupUpdate;
+  /**
+   * does OpenComs start when the person signs in to the computer? Absent when this one can't, so the phone offers no switch.
+   * `note`: why the last change didn't work, in plain words
+   */
+  startup?: { on: boolean; note?: string };
 }
 
 /**
