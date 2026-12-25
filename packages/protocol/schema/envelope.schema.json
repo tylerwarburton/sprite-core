@@ -1479,7 +1479,8 @@
             "deny",
             "mode",
             "tools",
-            "tool"
+            "tool",
+            "acts"
           ]
         },
         "id": {
@@ -1548,7 +1549,8 @@
                 "enum": [
                   "mode",
                   "tools",
-                  "tool"
+                  "tool",
+                  "acts"
                 ]
               }
             }
@@ -1593,13 +1595,33 @@
           },
           "then": {
             "required": [
-              "tool",
+              "tool"
+            ]
+          },
+          "else": {
+            "properties": {
+              "tool": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "tool",
+                  "acts"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
               "to"
             ]
           },
           "else": {
             "properties": {
-              "tool": false,
               "to": false
             }
           }
@@ -1794,6 +1816,9 @@
                   "version",
                   "many"
                 ]
+              },
+              "acts": {
+                "type": "boolean"
               }
             }
           }
