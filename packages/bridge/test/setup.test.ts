@@ -1,7 +1,8 @@
 import { COPILOT_BLOCKED } from "../src/adapters/cli-agents.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -318,15 +319,21 @@ describe("sign-in codes", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("cancelling also stops what the command started", async () => {
-    const secs = String(600 + Math.random()); // finds our own sleep in the process list
-    const running = () => execFileSync("ps", ["-eo", "stat,args"], { encoding: "utf8" }).split("\n").some((l) => l.endsWith(`sleep ${secs}`) && !l.startsWith("Z"));
+  it("cancelling also stops what the command started", async () => {
+    // The command starts a second process, which holds a connection to us for as long as it lives.
+    const server = createServer().listen(0, "127.0.0.1");
+    cleanups.push(() => server.close());
+    await once(server, "listening");
+    const inner = `require("node:net").connect(${(server.address() as AddressInfo).port}, "127.0.0.1").on("error", () => {})`;
+    const outer = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { stdio: "ignore" }); setInterval(() => {}, 1000)`;
+    const connected = once(server, "connection");
     const ctl = new AbortController();
-    const p = runStep({ display: "", cmd: "bash", args: ["-c", `sleep ${secs} & wait`] }, { signal: ctl.signal, timeoutMs: 60_000, onOutput: () => {} });
-    await vi.waitFor(() => expect(running()).toBe(true));
+    const p = runStep({ display: "", cmd: process.execPath, args: ["-e", outer] }, { signal: ctl.signal, timeoutMs: 60_000, onOutput: () => {} });
+    const socket = (await connected)[0] as Socket;
+    const gone = new Promise((r) => socket.on("error", () => {}).on("close", r).resume());
     ctl.abort();
     await p;
-    await vi.waitFor(() => expect(running()).toBe(false));
+    await gone;
   });
 });
 

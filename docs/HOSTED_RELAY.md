@@ -42,8 +42,7 @@ otherwise rely on WebSocket or the FCM push.
    ```
 3. Check it: open `https://opencoms-relay.<you>.workers.dev/healthz`. It
    should say `"service":"opencoms-relay"`.
-4. Put that URL in `HOSTED_RELAY_URL` in `packages/bridge/src/relay-choice.ts`
-   (live since Dec 20, 2026: `https://opencoms-relay.tylerw9954.workers.dev`)
+4. Put that URL in `HOSTED_RELAY_URL` in `packages/bridge/src/relay-choice.ts`, which holds the live one now,
    and release the bridge (docs/RELEASING.md). From then on, `npx opencoms`
    uses it by default.
 
