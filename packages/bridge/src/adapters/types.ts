@@ -52,6 +52,8 @@ export interface Adapter {
   takes?: string[];
   /** it works with the files on this computer, so its replies can send them. cwd: where it works */
   localFiles?: { cwd: string };
+  /** found by looking around on this computer: offered only once the person linked it */
+  optIn?: boolean;
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { isToolName } from "./adapters/grok-tools.js";
-import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { allAdapters, detectAdapters, linkedAdapters, lookAgain, openClawGateway } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
@@ -23,6 +23,7 @@ import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
+import { localAddress } from "./accounts/local.js";
 import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.js";
 import { launch, LAUNCHED } from "./update/launcher.js";
 import { Updater } from "./update/updater.js";
@@ -35,7 +36,8 @@ Usage
                                 Keep it running while you use the AIs on this computer.
 
 Without the phone
-  npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
+  npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot,
+                                or an agent here: openclaw | hermes | ollama | lmstudio
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink <account> Stop using that subscription
   npx opencoms setup            Show a new pairing code, then run
@@ -73,6 +75,11 @@ Your subscriptions (no API keys, uses the plan you already pay for):
   Grok         X, SuperGrok or Cursor  Grok Build CLI (\`grok login\`)
   Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
   Gemini       not possible: Google forbids other apps using its subscription sign-in; use an AI Studio key
+
+Agents that run on this computer (link them in the phone app or with \`link\`):
+  Hermes       its API server on 127.0.0.1:8642 (API_SERVER_ENABLED and API_SERVER_KEY in Hermes' .env)
+  Ollama       127.0.0.1:11434 or OLLAMA_HOST
+  LM Studio    its server on 127.0.0.1:1234 (\`lms server start\`)
 
 Also found automatically:
   OpenClaw     gateway on 127.0.0.1:18789 with chatCompletions enabled (OPENCLAW_GATEWAY_URL/TOKEN)
@@ -170,13 +177,14 @@ async function main() {
     }
     case "unlink": {
       const a = accountById(positionals[1] ?? "");
-      if (a?.planLink) updateConfig((c) => (c.accounts = { ...c.accounts, [a.id]: "off" }));
+      if (a?.planLink || a?.local) updateConfig((c) => (c.accounts = { ...c.accounts, [a.id]: "off" }));
       if (a?.id === "chatgpt") {
         unlinkChatGpt();
         return console.log("ChatGPT sign-in removed from this computer. To fully revoke it: ChatGPT > Settings > Security and login > Login connections > OpenComs > Disconnect.");
       }
       if (a?.login) return console.log(`OpenComs won't use ${a.name} any more. You're still signed in to ${a.name}'s own app on this computer.`);
-      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot>");
+      if (a?.local) return console.log(`OpenComs won't use ${a.name} any more. ${a.name} itself is unchanged.`);
+      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|openclaw|hermes|ollama|lmstudio>");
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
@@ -347,6 +355,7 @@ async function start(cfg: BridgeConfig) {
   for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
+    lookAgain(every, cfg.agents);
     const adapters = await linkedAdapters(every, loadConfig().accounts);
     assignCharacters(adapters, chars);
     log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
@@ -368,7 +377,8 @@ async function start(cfg: BridgeConfig) {
     version: BRIDGE_VERSION,
     log,
   });
-  const claw = openClawGateway(cfg.agents?.openclaw);
+  const gateway = localAddress("openclaw", cfg.agents);
+  const claw = gateway.optIn || openClawGateway(cfg.agents?.openclaw) ? { url: gateway.url, token: gateway.key } : undefined;
   const mayDecide = () => secure && !!loadConfig().pairing?.verified;
   const openclaw = claw && secure ? new OpenClawApprovals({
     ...claw,

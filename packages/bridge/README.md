@@ -28,7 +28,7 @@ phone with a code; Claude and ChatGPT open in this computer's browser, because
 those sign-ins have to finish there.
 
 The phone can only ask for a fixed set of actions: link, unlink or cancel, for
-one of the accounts below. It can't send a command to run. The bridge takes
+one of the accounts or local agents below. It can't send a command to run. The bridge takes
 these only over an encrypted pairing whose phone has proved it read the QR.
 
 | Account | Plan it uses | How OpenComs connects | Command |
@@ -41,7 +41,26 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 | Gemini | AI Pro, Ultra | **Not possible.** Google's terms forbid other apps from using Gemini/Antigravity CLI sign-in. Use a free AI Studio key in the phone app. | |
 | Microsoft Copilot | M365, Copilot Pro | **Not possible.** No public way for apps to use it. | |
 
-The computer has to be on for these (the CLIs run there). Details and sources:
+Agents that already run on this computer can be linked too, in the phone app or
+with `npx opencoms link <name>`. Nothing gets installed or signed in: OpenComs
+finds the agent here and sends it a test message. Its key stays on this computer.
+
+| Agent | Where OpenComs looks | What it needs |
+|---|---|---|
+| OpenClaw (`openclaw`) | `OPENCLAW_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN`, else port and token in `~/.openclaw/openclaw.json` | `openclaw config set gateway.http.endpoints.chatCompletions.enabled true` |
+| Hermes (`hermes`) | `127.0.0.1:8642`, key and port from Hermes' own `.env` | `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` in that file, then `hermes gateway` |
+| Ollama (`ollama`) | `127.0.0.1:11434`, or `OLLAMA_HOST` | a downloaded model |
+| LM Studio (`lmstudio`) | `127.0.0.1:1234` | `lms server start` and a downloaded model |
+
+For another address, add it to `~/.opencoms/config.json`, for example
+`"agents": { "ollama": { "url": "http://192.168.1.20:11434" } }`. `openclaw`
+also takes `token`; `hermes` and `lmstudio` take `apiKey`.
+
+Hermes and OpenClaw can use the tools you gave them there. Hermes refuses
+commands it finds dangerous when they come this way, unless you changed its
+`approvals.unattended_mode`.
+
+The computer has to be on for all of these (they run there). Details and sources:
 [docs/subscriptions.md](../../docs/subscriptions.md).
 
 ## Pairing (no cloud)

@@ -14,7 +14,10 @@ export interface OpenAICompatOptions {
   auth?: "subscription" | "api-key" | "local";
   baseUrl: string;
   apiKey?: string;
-  model: string;
+  /** left out: the first chat model the endpoint lists */
+  model?: string;
+  /** answers without a key, so whether it's there takes a look */
+  local?: boolean;
   headers?: Record<string, string>;
   /** extra JSON fields per request (e.g. OpenClaw's `user` for session continuity) */
   extra?: (turn: AgentTurn) => Record<string, unknown>;
@@ -51,14 +54,23 @@ export class OpenAICompatAdapter implements Adapter {
   }
 
   async available() {
+    if (this.o.local) return this.list(/./).then(() => true, () => false);
     return !!this.o.apiKey;
   }
 
   private async list(which: RegExp) {
-    const r = await (this.o.fetchImpl ?? fetch)(`${this.o.baseUrl.replace(/\/$/, "")}/models`, { headers: { authorization: `Bearer ${this.o.apiKey}` }, signal: AbortSignal.timeout(15_000) });
+    const r = await (this.o.fetchImpl ?? fetch)(`${this.o.baseUrl.replace(/\/$/, "")}/models`, { headers: this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}, signal: AbortSignal.timeout(this.o.local ? 3000 : 15_000) });
     if (!r.ok) throw new Error(`${this.name} returned ${r.status}`);
     const { data } = (await r.json()) as { data?: { id?: string }[] };
-    return (data ?? []).filter((m) => which.test(m.id ?? "")).flatMap((m) => model(m.id, undefined, undefined, undefined, m.id === this.o.model));
+    if (!Array.isArray(data)) throw new Error(`${this.name} listed no models`);
+    const ids = data.map((m) => m.id ?? "").filter((id) => which.test(id));
+    return ids.flatMap((id) => model(id, undefined, undefined, undefined, id === (this.o.model ?? ids[0])));
+  }
+
+  private async firstModel() {
+    const first = (await this.list(this.o.choose ?? /./))[0]?.id;
+    if (!first) throw new Error(`${this.name} has no model to talk to yet`);
+    return first;
   }
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
@@ -67,6 +79,7 @@ export class OpenAICompatAdapter implements Adapter {
     const seen = pictures(turns);
     const files = !!this.o.takes?.includes("video"); // only OpenRouter takes more than pictures
     const asIs = (f: ChatFile) => files && (f.mime === "application/pdf" || f.kind === "video") && readable(f);
+    const use = this.choice?.().model ?? this.o.model ?? (await this.firstModel());
     const messages = [
       { role: "system", content: turn.system },
       ...turns.map((m) => {
@@ -90,7 +103,7 @@ export class OpenAICompatAdapter implements Adapter {
         ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}),
         ...this.o.headers,
       },
-      body: JSON.stringify({ model: this.choice?.().model ?? this.o.model, messages, ...(this.o.extra?.(turn) ?? {}) }),
+      body: JSON.stringify({ model: use, messages, ...(this.o.extra?.(turn) ?? {}) }),
     }).catch((e: Error) => {
       throw e.name === "TimeoutError" ? new Error(`${this.name} took too long, so I stopped waiting`) : e;
     });
