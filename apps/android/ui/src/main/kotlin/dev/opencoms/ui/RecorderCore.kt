@@ -1,19 +1,24 @@
 package dev.opencoms.ui
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.RequiresApi
+import dev.opencoms.protocol.Happened
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Resumed
+import dev.opencoms.protocol.SoundSource
 import dev.opencoms.protocol.adtsMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,10 +33,18 @@ class RecordingFiles(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
 
+    /** Written aside first: going off in the middle must not leave half a page. */
     fun save(r: Recording) {
         dir.mkdirs()
-        meta(r.id).writeText(Protocol.json.encodeToString(Recording.serializer(), r))
+        val tmp = File(dir, "${r.id}.tmp")
+        tmp.writeText(Protocol.json.encodeToString(Recording.serializer(), r))
+        if (!tmp.renameTo(meta(r.id))) Log.w(RecorderCore.TAG, "can't save the page of a recording")
     }
+
+    private fun read(id: String): Recording? = runCatching { Protocol.json.decodeFromString(Recording.serializer(), meta(id).readText()) }.getOrNull()
+
+    /** Sound whose page is missing or broken is still somebody's meeting. */
+    private fun fromSound(id: String): Recording = sound(id).let { Recording(id, startedAt = it.lastModified() - adtsMillis(it), device = Build.MODEL) }
 
     fun delete(id: String) {
         sound(id).delete()
@@ -39,16 +52,21 @@ class RecordingFiles(private val dir: File) {
     }
 
     /** Finished ones, oldest first. One that the device went off in is finished as far as its sound goes. [running] isn't. */
-    fun waiting(running: String? = null): List<Recording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
-        val r = runCatching { Protocol.json.decodeFromString(Recording.serializer(), f.readText()) }.getOrNull() ?: return@mapNotNull null
-        val sound = sound(r.id)
+    fun waiting(running: String? = null): List<Recording> = dir.listFiles { f -> f.extension == "json" || f.extension == "aac" }.orEmpty().map { it.nameWithoutExtension }.distinct().mapNotNull { id ->
+        if (id == running) return@mapNotNull null
+        val sound = sound(id)
+        if (sound.length() == 0L) { delete(id); return@mapNotNull null }
+        val r = read(id) ?: fromSound(id)
         when {
-            r.id == running -> null
-            sound.length() == 0L -> { delete(r.id); null }
             r.ended -> r
-            else -> r.copy(durationMs = adtsMillis(sound), ended = true).also(::save)
+            else -> adtsMillis(sound).let { r.copy(durationMs = it, ended = true).with(Happened(Happened.ENDED, it, sound.lastModified(), why = CUT_OFF)) }.also(::save)
         }
     }.sortedBy { it.startedAt }
+
+    private companion object {
+        /** the battery was empty, or Android closed the app */
+        const val CUT_OFF = "cut off"
+    }
 }
 
 /**
@@ -80,7 +98,11 @@ class RecorderCore(
     @Synchronized
     fun begin(onBroken: () -> Unit) {
         if (mic != null) return
-        val r = Recording(UUID.randomUUID().toString(), System.currentTimeMillis(), zone = TimeZone.getDefault().id, device = Build.MODEL)
+        val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+        val r = Recording(
+            UUID.randomUUID().toString(), System.currentTimeMillis(), zone = TimeZone.getDefault().id, device = Build.MODEL,
+            source = SoundSource("MIC", RATE, BIT_RATE, app = app), format = Recording.FORMAT,
+        )
         val file = files.sound(r.id).also { it.parentFile?.mkdirs() }
         val m = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         try {
@@ -89,8 +111,8 @@ class RecorderCore(
             m.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             m.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             m.setAudioChannels(1)
-            m.setAudioSamplingRate(16_000)
-            m.setAudioEncodingBitRate(32_000)
+            m.setAudioSamplingRate(RATE)
+            m.setAudioEncodingBitRate(BIT_RATE)
             m.setOutputFile(file.path)
             m.setOnErrorListener { _, what, _ ->
                 Log.w(TAG, "microphone error $what")
@@ -100,36 +122,70 @@ class RecorderCore(
             m.prepare()
             if (Build.VERSION.SDK_INT >= 29) m.registerAudioRecordingCallback({ main.post(it) }, object : AudioManager.AudioRecordingCallback() {
                 override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
-                    if (mic === m) heard(configs.none { it.isClientSilenced })
+                    if (mic !== m) return
+                    configs.firstOrNull()?.let(::learn)
+                    heard(configs.none { it.isClientSilenced })
                 }
             })
             m.start()
+            files.save(r)
         } catch (e: Exception) {
             m.release()
             file.delete()
             throw e
         }
         mic = m
-        files.save(r)
         _problem.value = null
         _now.value = RecordingNow(r, 0, SystemClock.elapsedRealtime())
         changed()
     }
 
-    private fun heard(sound: Boolean) { _problem.value = if (sound) null else deaf(inCall) }
+    /** [since] is how long ago it began. */
+    @Synchronized
+    private fun heard(sound: Boolean, since: Long = 0) {
+        _problem.value = if (sound) null else deaf(inCall)
+        val n = _now.value ?: return
+        val last = n.recording.events.lastOrNull { it.kind == Happened.SILENCED || it.kind == Happened.HEARD }?.kind
+        if (sound == (last != Happened.SILENCED) || n.recording.events.size >= MAX_EVENTS) return
+        note(n, n.recording.with(Happened(if (sound) Happened.HEARD else Happened.SILENCED, (elapsed - since).coerceAtLeast(0), System.currentTimeMillis() - since)))
+    }
+
+    /** What Android really does with the microphone. It says so once recording runs. */
+    @RequiresApi(29)
+    @Synchronized
+    private fun learn(c: AudioRecordingConfiguration) {
+        val n = _now.value ?: return
+        val old = n.recording.source ?: return
+        val new = old.copy(
+            microphone = c.audioDevice?.let { if (it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "built-in" else it.productName?.toString() } ?: old.microphone,
+            microphoneRate = c.format.sampleRate,
+            effects = (c.effects + c.clientEffects).map {
+                when (it.type) {
+                    AudioEffect.EFFECT_TYPE_AGC -> "automatic gain"
+                    AudioEffect.EFFECT_TYPE_NS -> "noise suppression"
+                    AudioEffect.EFFECT_TYPE_AEC -> "echo cancelling"
+                    else -> it.name
+                }
+            }.distinct(),
+        )
+        if (new != old) note(n, n.recording.copy(source = new))
+    }
+
+    private fun note(n: RecordingNow, r: Recording) {
+        files.save(r)
+        _now.value = n.copy(recording = r)
+    }
 
     /** How much has been recorded, without the pauses. */
     val elapsed: Long get() = _now.value?.at(SystemClock.elapsedRealtime()) ?: 0
 
-    /** False when nothing was marked: two taps in one go are one highlight. */
+    /** [by] is the device it was pressed on. False when nothing was marked: two taps in one go are one highlight. */
     @Synchronized
-    fun mark(): Boolean {
+    fun mark(by: String): Boolean {
         val n = _now.value ?: return false
         val at = elapsed
         if (n.paused || n.recording.marks.lastOrNull()?.let { at - it < DOUBLE_MS } == true) return false
-        val r = n.recording.copy(marks = n.recording.marks + at)
-        files.save(r)
-        _now.value = n.copy(recording = r)
+        note(n, n.recording.copy(marks = n.recording.marks + at).with(Happened(Happened.HIGHLIGHT, at, System.currentTimeMillis(), by = by)))
         changed()
         return true
     }
@@ -143,7 +199,9 @@ class RecorderCore(
             return
         }
         val at = elapsed
-        val r = if (on) n.recording else n.recording.copy(resumed = n.recording.resumed + Resumed(at, System.currentTimeMillis())).also(files::save)
+        val time = System.currentTimeMillis()
+        val r = if (on) n.recording.with(Happened(Happened.PAUSE, at, time)) else n.recording.copy(resumed = n.recording.resumed + Resumed(at, time)).with(Happened(Happened.RESUME, at, time))
+        files.save(r)
         _now.value = n.copy(recording = r, elapsedMs = at, since = SystemClock.elapsedRealtime(), paused = on)
         if (on) _problem.value = null
         changed()
@@ -151,16 +209,15 @@ class RecorderCore(
 
     /** Where it is now. Without a word to the other screens: they don't show it while it runs. */
     @Synchronized
-    fun place(lat: Double, lon: Double, accuracy: Float?) {
+    fun place(lat: Double, lon: Double, accuracy: Float?, time: Long) {
         val n = _now.value ?: return
         if (n.recording.places.size >= MAX_PLACES) return
-        val r = n.recording.copy(places = n.recording.places + Place(elapsed, lat, lon, accuracy))
-        files.save(r)
-        _now.value = n.copy(recording = r)
+        note(n, n.recording.copy(places = n.recording.places + Place(elapsed, lat, lon, accuracy, time)))
     }
 
+    /** [why] for whoever reads it later: [STOPPED], or what went wrong. */
     @Synchronized
-    fun end() {
+    fun end(why: String) {
         val n = _now.value ?: return
         val took = elapsed
         val m = mic
@@ -168,7 +225,7 @@ class RecorderCore(
         // stop() throws when nothing was recorded yet.
         runCatching { m?.stop() }
         m?.release()
-        files.save(n.recording.copy(durationMs = took, ended = true))
+        files.save(n.recording.copy(durationMs = took, ended = true).with(Happened(Happened.ENDED, took, System.currentTimeMillis(), why = why)))
         _now.value = null
         changed()
     }
@@ -178,7 +235,7 @@ class RecorderCore(
     fun finished(): List<Recording> = files.waiting(_now.value?.recording?.id)
 
     /** Runs as long as the recording. Ends a forgotten one, and one that would fill the device. */
-    suspend fun lookAfter(id: String, onEnd: () -> Unit) {
+    suspend fun lookAfter(id: String, onEnd: (why: String) -> Unit) {
         var silent = 0
         while (true) {
             delay(CHECK_MS)
@@ -186,21 +243,30 @@ class RecorderCore(
             // Older Androids don't tell that they silence us. A live microphone is never exactly zero.
             val loud = synchronized(this) { runCatching { mic?.maxAmplitude }.getOrNull() ?: 0 }
             silent = if (loud == 0 && !n.paused) silent + 1 else 0
-            if (silent >= 2) heard(false) else if (loud > 0) heard(true)
+            if (silent >= 2) heard(false, silent * CHECK_MS) else if (loud > 0) heard(true)
             val free = files.sound(id).parentFile?.usableSpace ?: Long.MAX_VALUE
-            val why = if (SystemClock.elapsedRealtime() - n.since + n.elapsedMs > MAX_MS) "Stopped after 12 hours." else if (free < MIN_FREE) "Stopped: storage is full." else null
+            val why = if (SystemClock.elapsedRealtime() - n.since + n.elapsedMs > MAX_MS) TOO_LONG else if (free < MIN_FREE) FULL else null
             if (why != null) {
                 say(why)
-                onEnd()
+                onEnd(why)
                 return
             }
         }
     }
 
     companion object {
+        private const val TOO_LONG = "Stopped after 12 hours."
+        private const val FULL = "Stopped: storage is full."
         const val TAG = "OpenComsRecorder"
         const val MIC_BUSY = "The microphone is busy. Try again."
         const val MAX_MS = 12 * 3_600_000L
+        const val STOPPED = "stopped by the person"
+        const val BROKEN = "microphone error"
+        const val CLOSED = "Android closed the recorder"
+        private const val RATE = 16_000
+        private const val BIT_RATE = 32_000
+        /** only for silence that comes and goes; the rest is always noted */
+        private const val MAX_EVENTS = 2_000
         private const val MAX_PLACES = 1_000
         private const val DOUBLE_MS = 600L
         private const val CHECK_MS = 5_000L

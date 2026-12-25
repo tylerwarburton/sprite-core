@@ -5,10 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.Happened
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.Resumed
+import dev.opencoms.protocol.SoundSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -93,15 +95,19 @@ class RecordingsTest {
     }
 
     @Test fun dataSaysWhoWhenAndWhere() {
-        val rec = Recording("x", 1_798_207_200_000, 30_000, listOf(15_000), true, listOf(Resumed(9_000, 1_798_210_800_000)), listOf(Place(0, 40.5, -74.25, 12f)), "America/New_York", "SM-L500")
+        val rec = Recording("x", 1_798_207_200_000, 30_000, listOf(15_000), true, listOf(Resumed(9_000, 1_798_210_800_000)), listOf(Place(0, 40.5, -74.25, 12f, 1_798_207_190_000)), "America/New_York", "SM-L500",
+            listOf(Happened(Happened.PAUSE, 9_000, 1_798_207_209_000), Happened(Happened.ENDED, 30_000, 1_798_210_821_000, why = "stopped by the person")), SoundSource("MIC", 16_000, 32_000, effects = listOf("automatic gain")))
         val r = SavedRecording(rec, listOf(TranscriptLine(0, "Hi", 1, 400), TranscriptLine(10_000, "Friday it is", 2, 11_000)), names = mapOf(2 to "Dana"), me = setOf(1))
-        val d = r.asData(ElevenTranscriber.read(body(word("Hi", 0.0, 0.4))).raw!!.let { Protocol.json.parseToJsonElement(it).jsonObject["words"] })
+        val d = r.asData(ElevenTranscriber.read(body(word("Hi", 0.0, 0.4))).raw!!.let { Protocol.json.parseToJsonElement(it).jsonObject })
         fun JsonObject.s(k: String) = get(k)!!.jsonPrimitive.content
         assertEquals("2026-12-25T09:00:00-05:00", d.s("startedAt"))
         val last = d["lines"]!!.jsonArray[1].jsonObject
         assertEquals("an hour's pause before it", "2026-12-25T10:00:01-05:00", last.s("time"))
         assertEquals("Dana", last.s("name")); assertEquals("true", last.s("highlight")); assertEquals("40.5", last.s("lat"))
         assertEquals("true", d["speakers"]!!.jsonArray[0].jsonObject.s("me"))
+        assertEquals("measured before it began", "2026-12-25T08:59:50-05:00", d["places"]!!.jsonArray[0].jsonObject.s("time"))
+        assertEquals("2026-12-25T09:00:09-05:00", d["events"]!!.jsonArray[0].jsonObject.s("time")); assertEquals("stopped by the person", d["events"]!!.jsonArray[1].jsonObject.s("why"))
+        assertEquals("automatic gain", d["recordedWith"]!!.jsonObject["effects"]!!.jsonArray[0].jsonPrimitive.content)
         assertEquals("Hi", d["words"]!!.jsonArray[0].jsonObject.s("text"))
     }
 
@@ -123,12 +129,14 @@ class RecordingsTest {
         runBlocking { c.writeAll() }
         c.name("back", 1, "Dana")
         val before = c.shelf.all().single { it.id == "back" }
+        c.shelf.facts("back").writeText("{\"new\":1}")
         val out = java.io.ByteArrayOutputStream()
         writeAllTo(c.shelf, listOf(before), out)
         c.delete("back")
         assertEquals(1, readAllFrom(c.shelf, out.toByteArray().inputStream()))
         assertEquals(before, c.shelf.all().single { it.id == "back" })
         assertEquals("s", c.shelf.sound("back").readText()); assertEquals("{}", c.shelf.words("back").readText())
+        assertEquals("{\"new\":1}", c.shelf.facts("back").readText())
         c.delete("back")
     }
 
@@ -198,5 +206,17 @@ class RecordingsTest {
         c.delete("two")
         assertFalse(c.shelf.sound("two").exists() || c.shelf.words("two").exists())
         assertTrue(c.shelf.all().isEmpty())
+    }
+
+    @Test fun soundWithABrokenPageIsNotLost() {
+        val dir = java.nio.file.Files.createTempDirectory("rec").toFile()
+        val files = dev.opencoms.ui.RecordingFiles(dir)
+        File(dir, "a.aac").writeText("sound"); File(dir, "a.json").writeText("{\"id\":\"a")
+        File(dir, "b.aac").writeText("sound")
+        File(dir, "c.aac").writeText("sound"); File(dir, "d.aac").writeText("")
+        val found = files.waiting(running = "c")
+        assertEquals(setOf("a", "b"), found.map { it.id }.toSet())
+        assertTrue(found.all { it.ended && it.events.single().why == "cut off" })
+        assertEquals("the same the next time", found.toSet(), files.waiting(running = "c").toSet())
     }
 }

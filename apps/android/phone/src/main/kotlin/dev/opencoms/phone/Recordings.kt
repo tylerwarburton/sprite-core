@@ -101,11 +101,15 @@ internal const val ME = "Me"
 
 private const val LATE_MS = 2_000L
 
-/** The recordings on this phone: `<id>.aac` with its `<id>.json`, and `<id>.words` with every single word once it is written down. */
+/**
+ * The recordings on this phone: `<id>.aac` with its `<id>.json`, `<id>.words` with every single word once
+ * it is written down, and `<id>.facts` as the watch or a saved file put it, for what only a newer app understands.
+ */
 class RecordingShelf(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
     fun words(id: String) = File(dir, "$id.words")
+    fun facts(id: String) = File(dir, "$id.facts")
 
     /** Newest first. */
     fun all(): List<SavedRecording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
@@ -121,25 +125,32 @@ class RecordingShelf(private val dir: File) {
     }
 
     /** From the watch. The same one can come twice, when the watch didn't hear that it arrived. */
-    fun keep(r: Recording, part: File) {
+    fun keep(r: Recording, part: File, said: String? = null) {
         dir.mkdirs()
-        if (!part.renameTo(sound(r.id))) throw IOException("can't save the recording")
-        if (!meta(r.id).exists()) save(SavedRecording(r))
+        said?.let { facts(r.id).writeText(it) }
+        // The page first: sound that lies here without one would never show up.
+        val new = !has(r.id)
+        if (new) save(SavedRecording(r))
+        if (part.renameTo(sound(r.id))) return
+        if (new) meta(r.id).delete()
+        throw IOException("can't save the recording")
     }
 
     fun has(id: String) = meta(id).exists()
 
     /** Back from a file. Its page comes last, so one that broke off in the middle isn't there at all. */
-    fun load(r: SavedRecording, words: String?, sound: java.io.InputStream?) {
+    fun load(r: SavedRecording, words: String?, facts: String, sound: java.io.InputStream?) {
         dir.mkdirs()
         if (sound != null) sound(r.id).outputStream().use { sound.copyTo(it) }
         words?.let { words(r.id).writeText(it) }
+        facts(r.id).writeText(facts)
         save(r)
     }
 
     fun delete(id: String) {
         sound(id).delete()
         words(id).delete()
+        facts(id).delete()
         meta(id).delete()
     }
 
@@ -280,7 +291,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     fun tell(watch: String?, what: String) {
         if (watch == null) {
             when (what) {
-                RecorderWire.MARK -> core.mark()
+                RecorderWire.MARK -> core.mark("phone")
                 RecorderWire.PAUSE -> core.pause(true)
                 RecorderWire.RESUME -> core.pause(false)
                 RecorderWire.STOP -> context.startService(Intent(context, PhoneRecorderService::class.java).setAction(what))

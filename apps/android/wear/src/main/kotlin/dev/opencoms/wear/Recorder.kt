@@ -116,7 +116,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
         }
     }
 
-    fun mark() { if (core.mark()) buzz(60) }
+    fun mark(by: String = "watch") { if (core.mark(by)) buzz(60) }
 
     fun pause(on: Boolean) {
         core.pause(on)
@@ -124,10 +124,10 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     /** Also from the phone, on another thread. */
-    fun stop() { service?.let { Handler(Looper.getMainLooper()).post(it::finish) } }
+    fun stop() { service?.let { Handler(Looper.getMainLooper()).post { it.finish(RecorderCore.STOPPED) } } }
 
     fun onDo(what: String) = when (what) {
-        RecorderWire.MARK -> mark()
+        RecorderWire.MARK -> mark("phone")
         RecorderWire.PAUSE -> pause(true)
         RecorderWire.RESUME -> pause(false)
         RecorderWire.STOP -> stop()
@@ -135,7 +135,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun tellPhone() {
-        val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
+        val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList(), events = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
         scope.launch {
             try {
                 val waiting = withContext(Dispatchers.IO) { core.finished().size }

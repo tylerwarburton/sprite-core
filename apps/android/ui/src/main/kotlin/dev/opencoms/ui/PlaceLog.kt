@@ -14,7 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 
 /** Notes where a recording is made: the first fix, then every move of [STEP_M] meters, at most once a minute. */
-class PlaceLog(private val context: Context, private val onPlace: (lat: Double, lon: Double, accuracy: Float?) -> Unit) {
+class PlaceLog(private val context: Context, private val onPlace: (lat: Double, lon: Double, accuracy: Float?, time: Long) -> Unit) {
     private val manager = context.getSystemService(LocationManager::class.java)
     private var last: Location? = null
 
@@ -46,7 +46,7 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
     private fun note(l: Location) {
         if (last?.let { it.distanceTo(l) < STEP_M } == true) return
         last = l
-        onPlace(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null)
+        onPlace(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time)
     }
 
     /** The one that saves the most battery, among those that exist and are on. */

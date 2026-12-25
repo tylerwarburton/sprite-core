@@ -68,10 +68,10 @@ class PhoneRecorderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            RecorderWire.MARK -> core.mark()
+            RecorderWire.MARK -> core.mark("phone")
             RecorderWire.PAUSE -> core.pause(true)
             RecorderWire.RESUME -> core.pause(false)
-            RecorderWire.STOP -> finish()
+            RecorderWire.STOP -> finish(RecorderCore.STOPPED)
             else -> begin()
         }
         // A button of an old notification, with nothing running.
@@ -84,7 +84,7 @@ class PhoneRecorderService : Service() {
         try {
             where = center.places.value && PlaceLog.allowed(this)
             show(null)
-            core.begin(onBroken = ::finish)
+            core.begin(onBroken = { finish(RecorderCore.BROKEN) })
             if (where) places.start()
             val id = core.now.value?.recording?.id ?: return
             awake.acquire(RecorderCore.MAX_MS + 60_000)
@@ -97,10 +97,10 @@ class PhoneRecorderService : Service() {
         }
     }
 
-    private fun finish() {
+    private fun finish(why: String) {
         if (core.now.value == null) return
         places.stop()
-        core.end()
+        core.end(why)
         if (awake.isHeld) awake.release()
         center.collect()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -108,7 +108,7 @@ class PhoneRecorderService : Service() {
     }
 
     override fun onDestroy() {
-        finish()
+        finish(RecorderCore.CLOSED)
         scope.cancel()
         super.onDestroy()
     }

@@ -36,9 +36,41 @@ object RecorderWire {
 @Serializable
 data class Resumed(val at: Long, val time: Long)
 
-/** Where it was from [at] ms into the sound on. [accuracy] in meters. */
+/** Where it was from [at] ms into the sound on. [accuracy] in meters. [time] is when that was measured: maybe in a pause, or shortly before the start. */
 @Serializable
-data class Place(val at: Long, val lat: Double, val lon: Double, val accuracy: Float? = null)
+data class Place(val at: Long, val lat: Double, val lon: Double, val accuracy: Float? = null, val time: Long? = null)
+
+/**
+ * Something that happened [at] ms into the sound, when the wall clock said [time]. [kind] is one of the words below;
+ * a newer app may know more. [by] is the device a highlight was pressed on, "watch" or "phone"; [why] is what ended it.
+ */
+@Serializable
+data class Happened(val kind: String, val at: Long, val time: Long, val by: String? = null, val why: String? = null) {
+    companion object {
+        const val HIGHLIGHT = "highlight"
+        const val PAUSE = "pause"
+        const val RESUME = "resume"
+        /** From here Android gave silence, such as during a call, until [HEARD]. Nobody may have been quiet. */
+        const val SILENCED = "silenced"
+        const val HEARD = "heard"
+        const val ENDED = "ended"
+    }
+}
+
+/** How the sound was made. Someone who measures loudness must know whether [effects] such as "automatic gain" changed it. */
+@Serializable
+data class SoundSource(
+    val source: String,
+    val sampleRate: Int,
+    val bitRate: Int,
+    /** "built-in", or the name of what was plugged in or connected */
+    val microphone: String? = null,
+    /** what the microphone itself ran at */
+    val microphoneRate: Int? = null,
+    /** null when Android didn't say */
+    val effects: List<String>? = null,
+    val app: String? = null,
+)
 
 /** [marks] are highlights, in milliseconds from the start. The sound is AAC with a header on every frame, so it plays up to wherever it ends. */
 @Serializable
@@ -57,15 +89,27 @@ data class Recording(
     val zone: String? = null,
     /** what recorded it, such as SM-L500 */
     val device: String? = null,
+    /** everything that happened, in order. Highlights and ends of pauses are in [marks] and [resumed] too, for older apps. */
+    val events: List<Happened> = emptyList(),
+    val source: SoundSource? = null,
+    /** 1 has no [events] and no [source] */
+    val format: Int = 1,
 ) {
     /** The wall clock at [at] ms into the sound. */
     fun timeOf(at: Long): Long = resumed.lastOrNull { it.at <= at }?.let { it.time + at - it.at } ?: (startedAt + at)
 
-    /** Where [at] was said. The first fix takes a moment, so what came before it counts as there too. */
-    fun placeOf(at: Long): Place? = places.lastOrNull { it.at <= at } ?: places.firstOrNull()
+    /** Where [at] was said. The first fix takes a moment, so what came just before it counts as there too. */
+    fun placeOf(at: Long): Place? = places.lastOrNull { it.at <= at } ?: places.firstOrNull()?.takeIf { it.at - at <= FIRST_FIX_MS }
+
+    fun with(what: Happened) = copy(events = events + what)
 
     /** It becomes a file name. */
     val safe: Boolean get() = id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }
+
+    companion object {
+        const val FORMAT = 2
+        private const val FIRST_FIX_MS = 120_000L
+    }
 }
 
 /**
@@ -112,9 +156,13 @@ object AudioLane {
         return readLine(input) == OK
     }
 
-    /** Phone side. [keep] gets the whole sound and must have saved it when it returns, because then the watch deletes its copy. */
-    fun receive(dir: File, input: InputStream, output: OutputStream, keep: (Recording, File) -> Unit) {
-        val offer = Protocol.json.decodeFromString(AudioOffer.serializer(), readLine(input))
+    /**
+     * Phone side. [keep] gets the whole sound and must have saved it when it returns, because then the watch deletes its copy. It
+     * also gets the watch's own words, an [AudioOffer] as text: a newer watch may say more than this app understands.
+     */
+    fun receive(dir: File, input: InputStream, output: OutputStream, keep: (Recording, File, String) -> Unit) {
+        val said = readLine(input)
+        val offer = Protocol.json.decodeFromString(AudioOffer.serializer(), said)
         require(offer.recording.safe && offer.bytes >= 0) { "bad recording" }
         dir.mkdirs()
         val part = File(dir, "${offer.recording.id}.part")
@@ -130,7 +178,7 @@ object AudioLane {
                 have += n
             }
         }
-        keep(offer.recording, part)
+        keep(offer.recording, part, said)
         writeLine(output, OK)
     }
 

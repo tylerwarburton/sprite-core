@@ -40,7 +40,7 @@ class RecorderService : Service() {
         try {
             val where = recorder.places && PlaceLog.allowed(this)
             show(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or if (where) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0, "Recording")
-            recorder.core.begin(onBroken = ::finish)
+            recorder.core.begin(onBroken = { finish(RecorderCore.BROKEN) })
             if (where) places.start()
             awake.set(true)
             recorder.service = this
@@ -56,9 +56,9 @@ class RecorderService : Service() {
     }
 
     /** Stops recording and stays until the phone has it, or can't be reached. */
-    fun finish() {
+    fun finish(why: String) {
         if (!running) return
-        end()
+        end(why)
         try {
             show(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE, "Sending to phone")
         } catch (e: Exception) {
@@ -75,16 +75,16 @@ class RecorderService : Service() {
         }
     }
 
-    private fun end() {
+    private fun end(why: String) {
         places.stop()
-        recorder.core.end()
+        recorder.core.end(why)
         recorder.service = null
         recorder.buzz(300)
         awake.set(false)
     }
 
     override fun onDestroy() {
-        if (running) end()
+        if (running) end(RecorderCore.CLOSED)
         scope.cancel()
         super.onDestroy()
     }

@@ -7,7 +7,8 @@ import android.text.format.DateFormat
 import androidx.core.content.FileProvider
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
-import kotlinx.serialization.json.JsonElement
+import dev.opencoms.protocol.SoundSource
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -37,23 +38,31 @@ private fun Recording.fileName(ending: String) =
 
 /**
  * Everything known about a recording, for other software. Moments are milliseconds into the sound (`at`, `end`) and the
- * wall clock with its offset (`time`). [words] is the speech service's own list, with seconds, or null for older recordings.
+ * wall clock with its offset (`time`). [answer] is what the speech service said, its words with seconds, or null for older
+ * recordings.
  */
-internal fun SavedRecording.asData(words: JsonElement?): JsonObject {
+internal fun SavedRecording.asData(answer: JsonObject?): JsonObject {
     val zone = recording.zoneId()
-    fun time(at: Long) = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(recording.timeOf(at)).truncatedTo(ChronoUnit.MILLIS).atZone(zone))
-    fun JsonObjectBuilder.moment(at: Long) { put("at", at); put("time", time(at)) }
+    fun wall(ms: Long) = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(ms).truncatedTo(ChronoUnit.MILLIS).atZone(zone))
+    fun time(at: Long) = wall(recording.timeOf(at))
+    fun JsonObjectBuilder.moment(at: Long, wall: Long? = null) { put("at", at); put("time", if (wall != null) wall(wall) else time(at)) }
+    val words = answer?.get("words")
+    // Its names for the speakers, which it counts like we do: by who talks first.
+    val labels = (words as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { w -> w.str("type") == "word" }?.str("speaker_id") }.distinct()
     val stars = highlighted
     return buildJsonObject {
         put("format", "opencoms-recording"); put("version", 1)
         put("id", recording.id)
         put("startedAt", time(0)); put("timeZone", zone.id); put("durationMs", recording.durationMs)
         recording.device?.let { put("device", it) }
+        recording.source?.let { put("recordedWith", Protocol.json.encodeToJsonElement(SoundSource.serializer(), it)) }
+        answer?.str("language_code")?.let { put("language", it) }
         put("sound", recording.fileName("aac"))
         putJsonArray("speakers") {
             speakers.forEach { s ->
                 addJsonObject {
                     put("speaker", s)
+                    labels.getOrNull(s - 1)?.let { put("label", it) }
                     val name = known(s)
                     val guess = guesses[s]
                     if (name != null) put("name", name) else if (guess != null) put("guess", guess)
@@ -62,8 +71,12 @@ internal fun SavedRecording.asData(words: JsonElement?): JsonObject {
             }
         }
         putJsonArray("highlights") { recording.marks.forEach { addJsonObject { moment(it) } } }
+        // Pauses, silence that Android gave, and why it ended. A gap in the talk may be one of these.
+        putJsonArray("events") {
+            recording.events.forEach { e -> addJsonObject { put("kind", e.kind); moment(e.at, e.time); e.by?.let { put("by", it) }; e.why?.let { put("why", it) } } }
+        }
         putJsonArray("places") {
-            recording.places.forEach { p -> addJsonObject { moment(p.at); put("lat", p.lat); put("lon", p.lon); p.accuracy?.let { put("accuracyMeters", it) } } }
+            recording.places.forEach { p -> addJsonObject { moment(p.at, p.time); put("lat", p.lat); put("lon", p.lon); p.accuracy?.let { put("accuracyMeters", it) } } }
         }
         putJsonArray("lines") {
             lines.orEmpty().forEachIndexed { i, l ->
@@ -93,7 +106,7 @@ internal fun textToShare(context: Context, r: SavedRecording): Intent {
 internal fun soundToShare(context: Context, sound: File, r: Recording): Intent = lend(context, sound, r.fileName("aac"), "audio/aac")
 
 private fun data(shelf: RecordingShelf, r: SavedRecording): String =
-    r.asData(runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject["words"] }.getOrNull()).toString()
+    r.asData(runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject }.getOrNull()).toString()
 
 /** Every recording, sound and data, in one file that stays when the app goes. Returns how many had no sound to save. */
 internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: OutputStream): Int = ZipOutputStream(out.buffered()).use { zip ->
@@ -112,6 +125,7 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
         // For the app itself, to load it again. Before the sound, see [readAllFrom].
         text(SAVED, Protocol.json.encodeToString(SavedRecording.serializer(), r))
         shelf.words(r.id).takeIf { it.exists() }?.let { text(WORDS, it.readText()) }
+        shelf.facts(r.id).takeIf { it.exists() }?.let { text(FACTS, it.readText()) }
         val sound = shelf.sound(r.id)
         if (sound.exists()) {
             zip.putNextEntry(ZipEntry(folder + r.recording.fileName("aac")))
@@ -128,10 +142,12 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
 internal fun readAllFrom(shelf: RecordingShelf, input: InputStream): Int = ZipInputStream(input.buffered()).use { zip ->
     var next: SavedRecording? = null
     var words: String? = null
+    /** without the watch's own, the page as it was written: it may be from a newer app */
+    var facts = ""
     var loaded = 0
     /** One without sound still has its text. */
     fun finish() {
-        next?.let { shelf.load(it, words, null); loaded++ }
+        next?.let { shelf.load(it, words, facts, null); loaded++ }
         next = null
         words = null
     }
@@ -142,11 +158,13 @@ internal fun readAllFrom(shelf: RecordingShelf, input: InputStream): Int = ZipIn
             name == END -> break
             name == SAVED -> {
                 finish()
-                next = Protocol.json.decodeFromString(SavedRecording.serializer(), zip.readBytes().decodeToString()).takeIf { it.recording.safe && !shelf.has(it.id) }
+                facts = zip.readBytes().decodeToString()
+                next = Protocol.json.decodeFromString(SavedRecording.serializer(), facts).takeIf { it.recording.safe && !shelf.has(it.id) }
             }
             name == WORDS -> words = zip.readBytes().decodeToString()
+            name == FACTS -> facts = zip.readBytes().decodeToString()
             name.endsWith(".aac") -> next?.let { r ->
-                shelf.load(r, words, zip)
+                shelf.load(r, words, facts, zip)
                 next = null
                 words = null
                 loaded++
@@ -159,6 +177,7 @@ internal fun readAllFrom(shelf: RecordingShelf, input: InputStream): Int = ZipIn
 
 private const val SAVED = "opencoms.json"
 private const val WORDS = "opencoms.words"
+private const val FACTS = "opencoms.facts"
 private const val END = "opencoms.end"
 
 internal fun sharedDir(context: Context) = File(context.cacheDir, "shared")
