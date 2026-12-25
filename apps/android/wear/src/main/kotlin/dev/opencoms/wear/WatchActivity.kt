@@ -150,24 +150,26 @@ class WatchActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme {
-                WatchScreen(
-                    hub = hub,
-                    requested = requested.value,
-                    wanted = wanted.value,
-                    listening = listening.value,
-                    heard = heard.value,
-                    level = level.value,
-                    onPageAgent = { currentAgent = it },
-                    onPressStart = ::touchTalking,
-                    onPressEnd = ::stopTalking,
-                    byButton = byButton.value,
-                    released = released.value,
-                    turns = turns,
-                    onAsking = { asking = it },
-                    onSettings = { hub.updates.check(now = true) },
-                    onRecord = ::record,
-                    onRecording = ::showRecording,
-                )
+                Upright {
+                    WatchScreen(
+                        hub = hub,
+                        requested = requested.value,
+                        wanted = wanted.value,
+                        listening = listening.value,
+                        heard = heard.value,
+                        level = level.value,
+                        onPageAgent = { currentAgent = it },
+                        onPressStart = ::touchTalking,
+                        onPressEnd = ::stopTalking,
+                        byButton = byButton.value,
+                        released = released.value,
+                        turns = turns,
+                        onAsking = { asking = it },
+                        onSettings = { hub.updates.check(now = true) },
+                        onRecord = ::record,
+                        onRecording = ::showRecording,
+                    )
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= 33 &&

@@ -50,6 +50,7 @@
         <activity
             android:name=".WatchActivity"
             android:screenOrientation="nosensor"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="">
@@ -62,6 +63,7 @@
         <activity
             android:name=".RecordingActivity"
             android:screenOrientation="nosensor"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="dev.opencoms.recording" />

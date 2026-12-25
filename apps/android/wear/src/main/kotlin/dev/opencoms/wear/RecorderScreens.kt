@@ -111,10 +111,12 @@ class RecordingActivity : ComponentActivity() {
         )
         setContent {
             MaterialTheme {
-                val now by recorder.now.collectAsStateWithLifecycle()
-                val problem by recorder.problem.collectAsStateWithLifecycle()
-                now?.let { n ->
-                    RecordingScreen(n, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onPause = recorder::pause, onStop = recorder::stop, onDim = ::dim)
+                Upright {
+                    val now by recorder.now.collectAsStateWithLifecycle()
+                    val problem by recorder.problem.collectAsStateWithLifecycle()
+                    now?.let { n ->
+                        RecordingScreen(n, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onPause = recorder::pause, onStop = recorder::stop, onDim = ::dim)
+                    }
                 }
             }
         }
