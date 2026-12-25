@@ -109,7 +109,7 @@ on the computer while pairing.
    **Wireless debugging**.
 3. Tap **Pair new device**. Note the IP:port and the 6-digit code.
 
-**Phone** (Galaxy Z Flip): Settings > About phone > Software information >
+**Phone** (Samsung; other brands have **Build number** under About phone too): Settings > About phone > Software information >
 tap **Build number** 7 times. Then Settings > Developer options >
 **Wireless debugging** > on > **Pair device with pairing code**.
 

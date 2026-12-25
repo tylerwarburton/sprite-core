@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ProblemsTest {
     private fun title(raw: String, vendor: String = "claude", name: String = "Claude", way: Way = Way.PLAN) = Problems.of(vendor, name, raw, way).title
 
-    /** What Tyler's watch showed on Dec 24, from a computer on 0.1.6. */
+    /** What a watch showed on Dec 24 2026, from a computer on 0.1.6. */
     private val grok = "Grok failed (exit 1): Hooks loaded with 6 errors. See /hooks or grok inspect.\nError: You've hit your usage limit: Premium gives you more Agent usage, plus Grok Bot, Grok, and X."
 
     @Test fun grokRefusal() {

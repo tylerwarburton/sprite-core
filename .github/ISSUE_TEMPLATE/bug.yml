@@ -27,7 +27,7 @@ body:
     id: devices
     attributes:
       label: Your phone, watch and computer
-      placeholder: Galaxy Z Flip, Galaxy Watch 7, Windows 11
+      placeholder: Pixel 10, Galaxy Watch 8, Windows 11
   - type: input
     id: agent
     attributes:
