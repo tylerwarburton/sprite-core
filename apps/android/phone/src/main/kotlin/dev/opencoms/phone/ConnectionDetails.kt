@@ -33,8 +33,6 @@ data class ConnectionDetail(
     /** null: it runs on the computer by itself */
     val signIn: String?,
     val model: String? = null,
-    /** several agents behind one connection, each with its model if it says */
-    val agents: List<Pair<String, String?>> = emptyList(),
     val health: Health,
     val status: String,
     val usage: List<UsageRow> = emptyList(),
@@ -42,6 +40,8 @@ data class ConnectionDetail(
     val usageNote: String? = null,
     /** the vendor's own usage page */
     val usageUrl: String? = null,
+    /** several agents behind one connection, each with its model if it says */
+    val agents: List<Pair<String, String?>> = emptyList(),
 )
 
 /** What a provider said about the key saved on this phone. */
@@ -126,8 +126,8 @@ object ConnectionDetails {
         val one = agents.singleOrNull()
         return ConnectionDetail(
             "pc:${v.id}", v.id, v.name, v.id, computer, null, one?.let(::modelOf),
-            if (one == null) agents.sortedByDescending { it.primary == true }.map { it.name to modelOf(it) } else emptyList(),
             if (problem != null) Health.BAD else health, problem?.title ?: status,
+            agents = if (one == null) agents.sortedByDescending { it.primary == true }.map { it.name to modelOf(it) } else emptyList(),
         )
     }
 
