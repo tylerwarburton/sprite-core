@@ -31,9 +31,6 @@ data class AiBrand(
 }
 
 object Brands {
-    /** NOT FOR MERGE: letters instead of vendor logos, for contest pictures and video. */
-    private const val LETTERS_ONLY = true
-
     private val table = listOf(
         AiBrand("claude", "Claude", 0xFFE07A5F),
         AiBrand("claude-code", "Claude Code", 0xFFE07A5F, monogram = "C"),
@@ -65,5 +62,5 @@ object Brands {
     val demo: AiBrand get() = of("mock")
 
     /** Official mark for a brand kind, or null when the vendor hasn't allowed one. */
-    fun markFor(kind: String?): BrandMark? = if (LETTERS_ONLY) null else kind?.lowercase()?.let { BrandMarks.byBrand[it] }
+    fun markFor(kind: String?): BrandMark? = kind?.lowercase()?.let { BrandMarks.byBrand[it] }
 }
