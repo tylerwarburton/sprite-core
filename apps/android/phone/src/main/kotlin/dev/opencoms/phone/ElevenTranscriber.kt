@@ -22,16 +22,17 @@ internal object ElevenTranscriber {
     /** The answer only comes once all of it is written down. */
     private val http: OkHttpClient by lazy { speechHttp.newBuilder().writeTimeout(2, TimeUnit.MINUTES).readTimeout(20, TimeUnit.MINUTES).build() }
 
-    suspend fun transcribe(key: String, sound: File, pauses: List<Long> = emptyList(), url: String = "https://api.elevenlabs.io/v1/speech-to-text"): WrittenDown = withContext(Dispatchers.IO) {
+    suspend fun transcribe(key: String, sound: File, pauses: List<Long> = emptyList(), people: Int? = null, url: String = "https://api.elevenlabs.io/v1/speech-to-text"): WrittenDown = withContext(Dispatchers.IO) {
+        val settings = if (people == null) SETTINGS else SETTINGS + ("num_speakers" to "$people")
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("model_id", MODEL)
-            .apply { SETTINGS.forEach { (k, v) -> addFormDataPart(k, v) } }
+            .apply { settings.forEach { (k, v) -> addFormDataPart(k, v) } }
             .addFormDataPart("file", "recording.aac", sound.asRequestBody("audio/aac".toMediaType()))
             .build()
         http.newCall(Request.Builder().url(url).header("xi-api-key", key).post(body).build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw java.io.IOException(ElevenSpeech.problem(r.code, text))
-            read(text, pauses).copy(by = WrittenBy("ElevenLabs", MODEL, System.currentTimeMillis(), SETTINGS))
+            read(text, pauses).copy(by = WrittenBy("ElevenLabs", MODEL, System.currentTimeMillis(), settings))
         }
     }
 

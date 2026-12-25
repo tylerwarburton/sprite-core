@@ -84,7 +84,7 @@ private fun stars(n: Int) = if (n == 1) "1 highlight" else "$n highlights"
 
 /** Records with this phone, shows a recording that runs here or on the watch, and lists the finished ones. */
 @Composable
-internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: () -> Unit, onBack: () -> Unit) {
+internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, agents: List<Hub.Contact> = emptyList(), onAsk: (Hub.Contact, String, List<Pair<String, String>>) -> Unit = { _, _, _ -> }, onVoice: () -> Unit, onBack: () -> Unit) {
     val on by center.on.collectAsStateWithLifecycle()
     val all by center.all.collectAsStateWithLifecycle()
     val watches by center.running.collectAsStateWithLifecycle()
@@ -115,7 +115,7 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
         return
     }
     all.firstOrNull { it.id == opened }?.let {
-        RecordingPage(center, it, linked, writing == it.id, onVoice) { opened = null }
+        RecordingPage(center, it, linked, writing == it.id, agents, onAsk, onVoice) { opened = null }
         return
     }
     // A watch doesn't count: it may have run empty in the middle, and the phone can always record by itself.
@@ -292,7 +292,7 @@ internal fun RecordingPill(center: RecorderCenter, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boolean, writing: Boolean, onVoice: () -> Unit, onBack: () -> Unit) {
+private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boolean, writing: Boolean, agents: List<Hub.Contact>, onAsk: (Hub.Contact, String, List<Pair<String, String>>) -> Unit, onVoice: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     /** the speaker who gets a name right now */
     var naming by rememberSaveable(r.id) { mutableStateOf<Int?>(null) }
@@ -300,6 +300,11 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
     val sound = remember(r.id) { SoundOf(center.shelf.sound(r.id)) }
     DisposableEffect(sound) { onDispose { sound.close() } }
     var asking by remember { mutableStateOf(false) }
+    var analyzing by rememberSaveable(r.id) { mutableStateOf(false) }
+    if (analyzing) {
+        AnalyzePage(center, r, linked, agents, onAsk) { analyzing = false }
+        return
+    }
     naming?.let { who ->
         NamePage(r, who, center.people(), sound, onName = { center.name(r.id, who, it); naming = null }) { naming = null }
         return
@@ -313,6 +318,10 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
             item {
                 Spacer(Modifier.height(12.dp))
                 BigButton(if (sound.playing) "Stop" else "Play ${clock(r.recording.durationMs)}") { if (sound.playing) sound.stop() else sound.play(0) }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!r.lines.isNullOrEmpty()) item {
+                CardGroup { ListRow("Look closer", "Ask an AI, tone of voice, who is speaking", onClick = { sound.stop(); analyzing = true }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) } }
                 Spacer(Modifier.height(12.dp))
             }
             if (r.speakers.isNotEmpty()) item {
@@ -355,7 +364,7 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
                 else -> itemsIndexed(lines) { i, l ->
                     val place = r.recording.placeOf(l.at)
                     if (place != null && (i == 0 || r.recording.placeOf(lines[i - 1].at) != place)) PlaceLine(place)
-                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars, r.speakers.map { it to r.label(it) }, { center.correct(r.id, i, it) }) { sound.play(l.at) }
+                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars, r.speakers.map { it to r.label(it) }, { center.correct(r.id, i, it) }, r.tones[i]?.notes.orEmpty()) { sound.play(l.at) }
                 }
             }
             item {
@@ -377,7 +386,7 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
 
 /** The first letter of a name, or a question mark. */
 @Composable
-private fun Face(label: String, known: Boolean) {
+internal fun Face(label: String, known: Boolean) {
     val color = if (known) Brand else Muted
     Box(Modifier.size(40.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
         Text(if (known) label.take(1).uppercase() else "?", color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -404,11 +413,11 @@ private fun NamePage(r: SavedRecording, who: Int, people: List<String>, sound: S
             keyboardActions = KeyboardActions(onDone = { if (typed.isNotBlank()) pick(typed) }), modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(16.dp))
-        val offers = (listOf(ME) + listOfNotNull(r.guesses[who]) + people).distinct().take(MAX_OFFERS)
+        val offers = (listOf(ME) + listOfNotNull(r.voices[who], r.guesses[who]) + people).distinct().take(MAX_OFFERS)
         CardGroup {
             offers.forEachIndexed { i, name ->
                 if (i > 0) RowDivider()
-                val detail = if (name == r.guesses[who] && name !in people) "Heard in the talk" else null
+                val detail = if (name == r.voices[who]) "Sounds like them" else if (name == r.guesses[who] && name !in people) "Heard in the talk" else null
                 ListRow(name, detail, onClick = { pick(name) }, leading = { Face(name, true) }) { if (r.known(who) == name) RowStatus(true) }
             }
         }
@@ -466,7 +475,7 @@ private fun ShareItem(title: String, detail: String, onClick: () -> Unit) = Drop
 
 /** Tap = hear it from here. Tap on the name = it was someone else: one of [speakers], or a new one. */
 @Composable
-private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, speakers: List<Pair<Int, String>> = emptyList(), onSpeaker: (Int) -> Unit = {}, onClick: () -> Unit) {
+private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, speakers: List<Pair<Int, String>> = emptyList(), onSpeaker: (Int) -> Unit = {}, tone: List<String> = emptyList(), onClick: () -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (star) Gold.copy(alpha = 0.10f) else Color.Transparent)
@@ -486,6 +495,7 @@ private fun Line(at: Long, time: String, speaker: String?, text: String, star: B
                 }
             }
             Text(text, color = Ink, fontSize = 15.sp, lineHeight = 21.sp)
+            if (tone.isNotEmpty()) Text(tone.joinToString(", ") + " than usual", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
     }
 }
