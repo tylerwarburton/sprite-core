@@ -193,14 +193,14 @@ class WatchScreenshotTest {
 
     /** Who it goes to and the whole text come before the buttons. */
     @Test fun approve() {
-        val a = Approval("1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,
+        val a = Approval("1", "h", "openclaw:mail", "Mail", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), 1,
             "Hi Sam, are we still on for Saturday at 9? I'll bring the coffee if you bring the map.", System.currentTimeMillis() + 290_000, true, "open")
         show()
         force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(a))); settle()
-        sees("Ronnie needs your OK"); sees("Send an email"); shot("approval1-top")
+        sees("Mail needs your OK"); sees("Send an email"); shot("approval1-top")
         rule.onNodeWithContentDescription("Open on phone").performClick(); settle()
         assertEquals("1", hub.opener.state.value?.request?.ask)
-        hub.opener.close(); settle(); sees("Ronnie needs your OK")
+        hub.opener.close(); settle(); sees("Mail needs your OK")
         repeat(3) { rule.onRoot().performTouchInput { swipeUp() }; settle() }
         sees("Deny"); sees("Allow"); shot("approval2-end")
         rule.onNodeWithText("Later").performClick(); settle()
@@ -574,7 +574,7 @@ class WatchScreenshotTest {
     /** Light and dark logos, one without a logo, and a long name. */
     @Test fun faces() {
         val all = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "codex" to "Codex", "gemini" to "Gemini", "grok" to "Grok", "hermes" to "Hermes",
-            "openclaw" to "Ronnie", "openrouter" to "OpenRouter", "copilot" to "Copilot", "computer" to "My computer")
+            "openclaw" to "OpenClaw", "openrouter" to "OpenRouter", "copilot" to "Copilot", "computer" to "My computer")
         force("_contacts", all.map { (kind, name) -> Contact("pc:$kind", name, kind) })
         show()
         for ((kind, name) in all) { sees("Hold to talk to $name"); shot("face-$kind"); next() }
