@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.ui.PlaceLog
 import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,10 @@ class PhoneRecorderService : Service() {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "opencoms:recorder").apply { setReferenceCounted(false) }
     }
 
+    private val places by lazy { PlaceLog(this, core::place) }
+    /** Fixed for one recording: Android wants the same reason each time the notification changes. */
+    private var where = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -77,8 +82,10 @@ class PhoneRecorderService : Service() {
     private fun begin() {
         if (core.now.value != null) return
         try {
+            where = center.places.value && PlaceLog.allowed(this)
             show(null)
             core.begin(onBroken = ::finish)
+            if (where) places.start()
             val id = core.now.value?.recording?.id ?: return
             awake.acquire(RecorderCore.MAX_MS + 60_000)
             scope.launch { core.lookAfter(id, ::finish) }
@@ -92,6 +99,7 @@ class PhoneRecorderService : Service() {
 
     private fun finish() {
         if (core.now.value == null) return
+        places.stop()
         core.end()
         if (awake.isHeld) awake.release()
         center.collect()
@@ -130,7 +138,9 @@ class PhoneRecorderService : Service() {
             b.addAction(button(RecorderWire.PAUSE, "Pause"))
         }
         b.addAction(button(RecorderWire.STOP, "Stop"))
-        ServiceCompat.startForeground(this, ID, b.build(), if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        val mic = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val location = if (where && Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        ServiceCompat.startForeground(this, ID, b.build(), mic or location)
     }
 
     companion object {

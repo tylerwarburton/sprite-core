@@ -56,6 +56,10 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     /** Switched on in the phone app. */
     val on: StateFlow<Boolean> = _on.asStateFlow()
 
+    /** Switched on in the phone app: note where it records. */
+    @Volatile var places = false
+        private set
+
     val now: StateFlow<RecordingNow?> get() = core.now
 
     private val _delivery = MutableStateFlow(Delivery.NONE)
@@ -84,7 +88,10 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun read(item: DataItem) {
-        if (item.uri.path == RecorderWire.PATH_ON) _on.value = DataMapItem.fromDataItem(item).dataMap.getBoolean(RecorderWire.KEY)
+        if (item.uri.path != RecorderWire.PATH_ON) return
+        val map = DataMapItem.fromDataItem(item).dataMap
+        _on.value = map.getBoolean(RecorderWire.KEY)
+        places = map.getBoolean(RecorderWire.PLACES)
     }
 
     val elapsed: Long get() = core.elapsed
@@ -121,7 +128,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun tellPhone() {
-        val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(core.now.value?.let { it.copy(elapsedMs = core.elapsed, since = System.currentTimeMillis()) }))
+        val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }))
         scope.launch {
             try {
                 val req = PutDataMapRequest.create(RecorderWire.PATH_NOW)

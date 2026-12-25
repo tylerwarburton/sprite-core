@@ -49,7 +49,10 @@ import java.net.UnknownHostException
 
 /** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. */
 @Serializable
-data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null)
+data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null, val end: Long? = null) {
+    /** The only one who talks is the first. */
+    val who: Int get() = speaker ?: 1
+}
 
 @Serializable
 data class SavedRecording(
@@ -58,6 +61,12 @@ data class SavedRecording(
     val lines: List<TranscriptLine>? = null,
     /** why writing it down failed; it isn't tried again by itself */
     val problem: String? = null,
+    /** what the person said who each speaker is */
+    val names: Map<Int, String> = emptyMap(),
+    /** speakers that are the person with the phone; more than one when the voice was split in two */
+    val me: Set<Int> = emptySet(),
+    /** names that were heard in the talk, until the person says */
+    val guesses: Map<Int, String> = emptyMap(),
 ) {
     val id: String get() = recording.id
 
@@ -67,26 +76,36 @@ data class SavedRecording(
         return recording.marks.mapNotNull { m -> all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0).takeIf { all.isNotEmpty() } }.toSet()
     }
 
-    /** What Share hands to another app. */
-    fun asText(title: String): String = buildString {
+    val speakers: List<Int> get() = lines.orEmpty().map { it.who }.distinct().sorted()
+
+    /** Who that is, as far as the person said. */
+    fun known(speaker: Int): String? = if (speaker in me) ME else names[speaker]
+
+    fun label(speaker: Int): String = known(speaker) ?: guesses[speaker]?.let { "$it?" } ?: "Speaker $speaker"
+
+    /** What Share hands to another app. [time] writes the clock time of a moment. */
+    fun asText(title: String, time: (Long) -> String): String = buildString {
         append(title).append('\n')
         val stars = highlighted
-        if (lines == null) recording.marks.forEach { append("★ ").append(clock(it)).append('\n') }
+        if (lines == null) recording.marks.forEach { append("★ ").append(clock(it)).append(" · ").append(time(recording.timeOf(it))).append('\n') }
         lines.orEmpty().forEachIndexed { i, l ->
-            append('\n').append(if (i in stars) "★ " else "").append('[').append(clock(l.at)).append("] ")
-            l.speaker?.let { append("Speaker ").append(it).append(": ") }
+            append('\n').append(if (i in stars) "★ " else "").append('[').append(clock(l.at)).append(" · ").append(time(recording.timeOf(l.at))).append("] ")
+            if (l.speaker != null || known(l.who) != null) append(label(l.who)).append(": ")
             append(l.text)
         }
     }
 
 }
 
+internal const val ME = "Me"
+
 private const val LATE_MS = 2_000L
 
-/** The recordings on this phone: `<id>.aac` with its `<id>.json`. */
+/** The recordings on this phone: `<id>.aac` with its `<id>.json`, and `<id>.words` with every single word once it is written down. */
 class RecordingShelf(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
+    fun words(id: String) = File(dir, "$id.words")
 
     /** Newest first. */
     fun all(): List<SavedRecording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
@@ -112,6 +131,7 @@ class RecordingShelf(private val dir: File) {
 
     fun delete(id: String) {
         sound(id).delete()
+        words(id).delete()
         meta(id).delete()
     }
 
@@ -129,6 +149,10 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     private val _all = MutableStateFlow<List<SavedRecording>>(emptyList())
     val all: StateFlow<List<SavedRecording>> = _all.asStateFlow()
 
+    private val _places = MutableStateFlow(prefs.getBoolean("places", false))
+    /** Whether phone and watch note where they record. */
+    val places: StateFlow<Boolean> = _places.asStateFlow()
+
     /** This phone's own microphone, held by [PhoneRecorderService]. */
     val core = RecorderCore(context, RecordingFiles(File(context.filesDir, "recording")), deaf = { inCall -> if (inCall) NO_CALLS else "Can't hear anything. Is the microphone off?" })
 
@@ -141,7 +165,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     val writing: StateFlow<String?> = _writing.asStateFlow()
 
     /** Replaced in tests, which have no account. */
-    internal var transcribe: suspend (File) -> List<TranscriptLine> = { f ->
+    internal var transcribe: suspend (File) -> Transcript = { f ->
         ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), f)
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
@@ -188,10 +212,21 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     fun turn(on: Boolean) {
         prefs.edit().putBoolean("on", on).apply()
         _on.value = on
+        tellWatches()
+    }
+
+    fun turnPlaces(on: Boolean) {
+        prefs.edit().putBoolean("places", on).apply()
+        _places.value = on
+        tellWatches()
+    }
+
+    private fun tellWatches() {
         scope.launch {
             try {
                 val req = PutDataMapRequest.create(RecorderWire.PATH_ON)
-                req.dataMap.putBoolean(RecorderWire.KEY, on)
+                req.dataMap.putBoolean(RecorderWire.KEY, _on.value)
+                req.dataMap.putBoolean(RecorderWire.PLACES, _places.value)
                 Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()
             } catch (e: Exception) {
                 Log.w(TAG, "can't tell the watch", e)
@@ -259,8 +294,19 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         writeDown()
     }
 
+    /** Says who a speaker is. Null or empty takes it back. */
+    fun name(id: String, speaker: Int, name: String?) = change(id) { r ->
+        val n = name?.trim().orEmpty()
+        val mine = n.equals(ME, ignoreCase = true)
+        r.copy(me = if (mine) r.me + speaker else r.me - speaker, names = if (mine || n.isEmpty()) r.names - speaker else r.names + (speaker to n), guesses = if (n.isEmpty()) r.guesses - speaker else r.guesses)
+    }
+
+    /** Names given before, the latest recording's first. */
+    fun people(): List<String> = _all.value.flatMap { it.names.values }.distinct()
+
     fun delete(id: String) {
         shelf.delete(id)
+        sharedDir(context).deleteRecursively()
         _all.update { l -> l.filter { it.id != id } }
     }
 
@@ -288,8 +334,9 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
             if (!canTranscribe()) return true
             _writing.value = next.id
             try {
-                val lines = transcribe(shelf.sound(next.id))
-                change(next.id) { it.copy(lines = lines) }
+                val t = transcribe(shelf.sound(next.id))
+                if (t.raw != null && shelf.has(next.id)) shelf.words(next.id).writeText(t.raw)
+                change(next.id) { it.copy(lines = t.lines, guesses = t.guesses) }
             } catch (e: UnknownHostException) {
                 return false
             } catch (e: ConnectException) {

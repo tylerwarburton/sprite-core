@@ -78,6 +78,16 @@ class RecorderWireTest {
         assertEquals("another clock can be a little behind", 10_000L, n.at(400))
     }
 
+    @Test fun everyMomentHasItsTimeAndPlace() {
+        val home = Place(2_000, 1.0, 2.0); val away = Place(40_000, 3.0, 4.0)
+        val r = rec.copy(resumed = listOf(Resumed(10_000, 500_000)), places = listOf(home, away))
+        assertEquals(6_000L, r.timeOf(5_000))
+        assertEquals("the pause is on the clock, not in the sound", 505_000L, r.timeOf(15_000))
+        assertEquals(home, r.placeOf(0)); assertEquals(home, r.placeOf(39_999)); assertEquals(away, r.placeOf(40_000))
+        assertEquals(null, rec.placeOf(0))
+        assertEquals("one from before there were places", rec, Protocol.json.decodeFromString(Recording.serializer(), """{"id":"a-1","startedAt":1000,"durationMs":60000,"marks":[5000,30000],"ended":true}"""))
+    }
+
     @Test fun soundKnowsHowLongItIs() {
         // 16 kHz: a frame is 64 ms
         val size = 20

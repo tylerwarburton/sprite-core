@@ -11,7 +11,8 @@ import java.io.OutputStream
 /**
  * The recorder on the watch. It records by itself, and the phone keeps the recordings. Like [VoiceWire]
  * this stays between watch and phone, outside envelopes.
- * - [PATH_ON]: a data item from the phone: whether the watch shows its recorder ([KEY] holds a Boolean).
+ * - [PATH_ON]: a data item from the phone: whether the watch shows its recorder ([KEY] holds a Boolean), and whether
+ *   it notes where it records ([PLACES], also a Boolean, missing from older phones).
  * - [PATH_NOW]: a data item from the watch with [RecorderNow], so the phone can show a running recording.
  * - [PATH_DO]: a message from the phone, [MARK], [PAUSE], [RESUME] or [STOP].
  * - [PATH_PING]: a message from the watch that keeps the phone's app awake while sound is on its way.
@@ -24,11 +25,20 @@ object RecorderWire {
     const val PATH_PING = "/opencoms/recorder/ping"
     const val PATH_AUDIO = "/opencoms/recorder/audio"
     const val KEY = "json"
+    const val PLACES = "places"
     const val MARK = "mark"
     const val PAUSE = "pause"
     const val RESUME = "resume"
     const val STOP = "stop"
 }
+
+/** After a pause it went on [at] ms into the sound, when the wall clock said [time]. */
+@Serializable
+data class Resumed(val at: Long, val time: Long)
+
+/** Where it was from [at] ms into the sound on. [accuracy] in meters. */
+@Serializable
+data class Place(val at: Long, val lat: Double, val lon: Double, val accuracy: Float? = null)
 
 /** [marks] are highlights, in milliseconds from the start. The sound is AAC with a header on every frame, so it plays up to wherever it ends. */
 @Serializable
@@ -40,7 +50,20 @@ data class Recording(
     val marks: List<Long> = emptyList(),
     /** finished; false on disk means the watch went off in the middle */
     val ended: Boolean = false,
+    val resumed: List<Resumed> = emptyList(),
+    /** only if the person switched it on */
+    val places: List<Place> = emptyList(),
+    /** where the wall clock was, such as America/New_York */
+    val zone: String? = null,
+    /** what recorded it, such as SM-L500 */
+    val device: String? = null,
 ) {
+    /** The wall clock at [at] ms into the sound. */
+    fun timeOf(at: Long): Long = resumed.lastOrNull { it.at <= at }?.let { it.time + at - it.at } ?: (startedAt + at)
+
+    /** Where [at] was said. The first fix takes a moment, so what came before it counts as there too. */
+    fun placeOf(at: Long): Place? = places.lastOrNull { it.at <= at } ?: places.firstOrNull()
+
     /** It becomes a file name. */
     val safe: Boolean get() = id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }
 }

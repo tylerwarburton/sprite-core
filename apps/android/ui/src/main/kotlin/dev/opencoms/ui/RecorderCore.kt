@@ -9,15 +9,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.protocol.Resumed
 import dev.opencoms.protocol.adtsMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.util.TimeZone
 import java.util.UUID
 
 /** Recordings made on this device: `<id>.aac` with its `<id>.json`. */
@@ -77,7 +80,7 @@ class RecorderCore(
     @Synchronized
     fun begin(onBroken: () -> Unit) {
         if (mic != null) return
-        val r = Recording(UUID.randomUUID().toString(), System.currentTimeMillis())
+        val r = Recording(UUID.randomUUID().toString(), System.currentTimeMillis(), zone = TimeZone.getDefault().id, device = Build.MODEL)
         val file = files.sound(r.id).also { it.parentFile?.mkdirs() }
         val m = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         try {
@@ -139,9 +142,21 @@ class RecorderCore(
             Log.w(TAG, "can't ${if (on) "pause" else "go on"}", e)
             return
         }
-        _now.value = n.copy(elapsedMs = elapsed, since = SystemClock.elapsedRealtime(), paused = on)
+        val at = elapsed
+        val r = if (on) n.recording else n.recording.copy(resumed = n.recording.resumed + Resumed(at, System.currentTimeMillis())).also(files::save)
+        _now.value = n.copy(recording = r, elapsedMs = at, since = SystemClock.elapsedRealtime(), paused = on)
         if (on) _problem.value = null
         changed()
+    }
+
+    /** Where it is now. Without a word to the other screens: they don't show it while it runs. */
+    @Synchronized
+    fun place(lat: Double, lon: Double, accuracy: Float?) {
+        val n = _now.value ?: return
+        if (n.recording.places.size >= MAX_PLACES) return
+        val r = n.recording.copy(places = n.recording.places + Place(elapsed, lat, lon, accuracy))
+        files.save(r)
+        _now.value = n.copy(recording = r)
     }
 
     @Synchronized
@@ -182,6 +197,7 @@ class RecorderCore(
         const val TAG = "OpenComsRecorder"
         const val MIC_BUSY = "The microphone is busy. Try again."
         const val MAX_MS = 12 * 3_600_000L
+        private const val MAX_PLACES = 1_000
         private const val DOUBLE_MS = 600L
         private const val CHECK_MS = 5_000L
         private const val MIN_FREE = 150L * 1024 * 1024

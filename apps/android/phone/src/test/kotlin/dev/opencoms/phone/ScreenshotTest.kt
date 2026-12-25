@@ -47,6 +47,7 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
@@ -139,7 +140,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Before you record").assertExists(); shot("61-recorder-setup")
         shadowOf(ApplicationProvider.getApplicationContext<OpenComsApp>()).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         press("Back"); c.explained(); tap("On this phone and your watch")
-        assertTrue(c.on.value); rule.onNodeWithText("Record").assertExists(); shot("62-recorder-on")
+        assertTrue(c.on.value); rule.onNodeWithText("Record").assertExists(); rule.onNodeWithText("Location").assertExists(); shot("62-recorder-on")
         force(c.core, "_now", RecordingNow(Recording("p", 0, marks = listOf(1_000)), 754_000, android.os.SystemClock.elapsedRealtime())); settle()
         rule.onNodeWithText("Highlight").assertExists(); shot("63-recorder-running")
         press("Back"); press("Back"); rule.onNodeWithText("Recording").assertExists(); shot("64-home-recording"); tap("Recording")
@@ -151,13 +152,16 @@ class ScreenshotTest {
             TranscriptLine(14_000, "They will be. Then it's the ninth.", 1),
             TranscriptLine(19_500, "Good. I'll tell the testers today and send them the new build.", 2),
         )
-        val r = SavedRecording(Recording("a", 1_798_207_200_000, 1_934_000, listOf(17_500, 24_000), true), lines)
+        val r = SavedRecording(Recording("a", 1_798_207_200_000, 1_934_000, listOf(17_500, 24_000), true, places = listOf(Place(0, 40.7484, -73.9857))), lines, me = setOf(1), guesses = mapOf(2 to "Dana"))
         force(c, "_all", listOf(r, SavedRecording(Recording("b", 1_798_120_800_000, 312_000, ended = true), problem = "Out of credits.")))
         force(c, "_running", mapOf("w" to RecordingNow(Recording("n", 0, marks = listOf(1_000)), 754_000, System.currentTimeMillis()))); settle()
         rule.onNodeWithText("Your watch").assertExists(); shot("65-recordings")
         rule.onNodeWithText("32:14 · 2 highlights").performClick(); settle()
         rule.onAllNodesWithText("They will be. Then it's the ninth.").assertCountEquals(2) // in the highlights and in the text
-        shot("66-transcript")
+        rule.onAllNodesWithText("Dana?").onFirst().assertExists(); shot("66-transcript")
+        press("Share"); menu("67-share"); tap("Text")
+        tap("Who is this?"); rule.onNodeWithText("Heard in the talk").assertExists(); shot("68-who")
+        press("Back")
         press("Back"); rule.onNodeWithText("5:12 · No text yet").performClick(); settle()
         rule.onNodeWithText("Out of credits.").assertExists(); rule.onNodeWithText("Try again").assertExists()
     }

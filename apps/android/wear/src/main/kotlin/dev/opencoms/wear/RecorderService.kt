@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
+import dev.opencoms.ui.PlaceLog
 import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ class RecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val awake by lazy { StayAwake(this, "recorder", RecorderCore.MAX_MS + 60_000) }
     private val running get() = recorder.now.value != null
+    private val places by lazy { PlaceLog(this, recorder.core::place) }
     /** Recordings being sent. A new one may begin and even end meanwhile. */
     private var sending = 0
 
@@ -36,8 +38,10 @@ class RecorderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (running) return START_NOT_STICKY
         try {
-            show(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, "Recording")
+            val where = recorder.places && PlaceLog.allowed(this)
+            show(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or if (where) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0, "Recording")
             recorder.core.begin(onBroken = ::finish)
+            if (where) places.start()
             awake.set(true)
             recorder.service = this
             recorder.buzz(120)
@@ -72,6 +76,7 @@ class RecorderService : Service() {
     }
 
     private fun end() {
+        places.stop()
         recorder.core.end()
         recorder.service = null
         recorder.buzz(300)
