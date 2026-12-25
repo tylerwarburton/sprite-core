@@ -116,7 +116,8 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
         RecordingPage(center, it, linked, writing == it.id, onVoice) { opened = null }
         return
     }
-    val busy = here != null || watches.isNotEmpty()
+    // A watch doesn't count: it may have run empty in the middle, and the phone can always record by itself.
+    val busy = here != null
     fun flip(to: Boolean) { if (to && !center.ready) asking = true else center.turn(to) }
     Page(onBack, title = "Recorder", bottom = if (on && !busy) {
         {

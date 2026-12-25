@@ -98,11 +98,12 @@ class RecorderCore(
     fun begin(onBroken: () -> Unit) {
         if (mic != null) return
         val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
-        val r = Recording(
+        var r = Recording(
             UUID.randomUUID().toString(), System.currentTimeMillis(), zone = TimeZone.getDefault().id, device = Build.MODEL,
             source = SoundSource("MIC", RATE, BIT_RATE, app = app), format = Recording.FORMAT,
         )
         val file = files.sound(r.id).also { it.parentFile?.mkdirs() }
+        var tick = 0L
         val m = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         try {
             m.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -127,6 +128,9 @@ class RecorderCore(
                 }
             })
             m.start()
+            // The clocks start with the sound. Saving may take a while, and that is in the sound already.
+            tick = SystemClock.elapsedRealtime()
+            r = r.copy(startedAt = System.currentTimeMillis())
             files.save(r)
         } catch (e: Exception) {
             m.release()
@@ -135,7 +139,7 @@ class RecorderCore(
         }
         mic = m
         _problem.value = null
-        _now.value = RecordingNow(r, 0, SystemClock.elapsedRealtime())
+        _now.value = RecordingNow(r, 0, tick)
         changed()
     }
 
@@ -200,11 +204,13 @@ class RecorderCore(
             Log.w(TAG, "can't ${if (on) "pause" else "go on"}", e)
             return
         }
-        val at = elapsed
+        // Now, before saving: it may take a while, and the microphone has already changed over.
+        val tick = SystemClock.elapsedRealtime()
+        val at = n.at(tick)
         val time = System.currentTimeMillis()
         val r = if (on) n.recording.with(Happened(Happened.PAUSE, at, time)) else n.recording.copy(resumed = n.recording.resumed + Resumed(at, time)).with(Happened(Happened.RESUME, at, time))
         keep(r)
-        _now.value = n.copy(recording = r, elapsedMs = at, since = SystemClock.elapsedRealtime(), paused = on)
+        _now.value = n.copy(recording = r, elapsedMs = at, since = tick, paused = on)
         if (on) _problem.value = null
         onPause?.invoke(on)
         changed()

@@ -76,6 +76,19 @@ class RecordingsTest {
         shelf.all().single { it.id == "a" }.let { assertEquals(77L, it.recording.startedAt); assertEquals("Hi", it.lines!!.single().text) }
     }
 
+    @Test fun anOldListNeitherLosesANameNorPaysTwice() {
+        val c = center("stale")
+        val before = c.all.value
+        var asked = 0
+        c.transcribe = { asked++; WrittenDown(listOf(TranscriptLine(0, "Hello"))) }
+        fun old() = RecorderCenter::class.java.getDeclaredField("_all").apply { isAccessible = true }.get(c).let { @Suppress("UNCHECKED_CAST") (it as kotlinx.coroutines.flow.MutableStateFlow<List<SavedRecording>>).value = before }
+        runBlocking { c.writeAll() }; old(); runBlocking { c.writeAll() }
+        assertEquals(1, asked)
+        old(); c.name("stale", 1, "Dana")
+        assertEquals("Hello", c.shelf.page("stale")!!.lines!!.single().text)
+        c.delete("stale")
+    }
+
     @Test fun aHighlightBelongsToWhatWasJustSaid() {
         val lines = listOf(TranscriptLine(0, "a"), TranscriptLine(10_000, "b"), TranscriptLine(20_000, "c"))
         fun at(vararg ms: Long) = SavedRecording(Recording("x", 0, 30_000, ms.toList()), lines).highlighted
