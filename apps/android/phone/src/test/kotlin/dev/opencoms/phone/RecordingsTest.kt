@@ -1,5 +1,9 @@
 package dev.opencoms.phone
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.Recording
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +51,17 @@ class RecordingsTest {
     @Test fun sharedTextHasTimesSpeakersAndStars() {
         val r = SavedRecording(Recording("x", 0, 30_000, listOf(15_000)), listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(10_000, "Friday it is", 2)))
         assertEquals("Meeting\n\n[0:00] Speaker 1: Hi\n★ [0:10] Speaker 2: Friday it is", r.asText("Meeting"))
+    }
+
+    @Test fun theSoundCanBeSharedUnderAReadableName() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val c = center("share")
+        val send = soundToShare(context, c.shelf.sound("share"), c.shelf.all().first { it.id == "share" }.recording)
+        @Suppress("DEPRECATION") val uri = send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)!!
+        assertEquals("s", context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)!!.use { it.moveToFirst(); it.getString(0) }
+        assertTrue(name, Regex("Recording \\d{4}-\\d\\d-\\d\\d \\d\\d-\\d\\d\\.aac").matches(name))
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
     @Test fun asksForSpeakersAndSaysWhyItFailed() = runBlocking {

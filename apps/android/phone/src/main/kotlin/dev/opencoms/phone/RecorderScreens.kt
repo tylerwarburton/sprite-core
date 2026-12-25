@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
@@ -55,6 +57,9 @@ import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.clock
 import kotlinx.coroutines.delay
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Gold = Color(0xFFFFD166)
 private val Red = Color(0xFFE5484D)
@@ -213,7 +218,9 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
             item {
                 Spacer(Modifier.height(12.dp))
                 BigButton(if (sound.playing) "Stop" else "Play ${clock(r.recording.durationMs)}") { if (sound.playing) sound.stop() else sound.play(0) }
-                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    QuietButton("Share sound", Brand) { context.startActivity(Intent.createChooser(soundToShare(context, center.shelf.sound(r.id), r.recording), null)) }
+                }
             }
             if (r.recording.marks.isNotEmpty()) item {
                 CardGroup {
@@ -317,6 +324,14 @@ private class SoundOf(private val file: File) {
 private fun share(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     context.startActivity(Intent.createChooser(send, null))
+}
+
+/** Lends the sound itself to the app the person picks, under a name that says when it was. */
+internal fun soundToShare(context: Context, sound: File, r: Recording): Intent {
+    val name = "Recording ${SimpleDateFormat("yyyy-MM-dd HH-mm", Locale.US).format(Date(r.startedAt))}.aac"
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", sound, name)
+    return Intent(Intent.ACTION_SEND).setType("audio/aac").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .apply { clipData = ClipData.newRawUri(null, uri) }
 }
 
 /** A highlight comes after the words it's about. */
