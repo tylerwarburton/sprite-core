@@ -52,9 +52,9 @@ finds the agent here and sends it a test message. Its key stays on this computer
 | Ollama (`ollama`) | `127.0.0.1:11434`, or `OLLAMA_HOST` | a downloaded model |
 | LM Studio (`lmstudio`) | `127.0.0.1:1234` | `lms server start` and a downloaded model |
 
-For another address, add it to `~/.opencoms/config.json`, for example
-`"agents": { "ollama": { "url": "http://192.168.1.20:11434" } }`. `openclaw`
-also takes `token`; `hermes` and `lmstudio` take `apiKey`.
+One on another computer: `npx opencoms link openclaw --url http://192.168.1.20:18789`.
+It asks for the token or key and keeps both in `~/.opencoms/config.json` on this
+computer.
 
 Hermes and OpenClaw can use the tools you gave them there. Hermes refuses
 commands it finds dangerous when they come this way, unless you changed its
@@ -113,7 +113,7 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 | Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. What it may do on this computer is chosen on the phone, see [Allow or deny from the phone](#modes). `codex app-server` stays open between messages, so replies are quick and streamed (`codex exec --json` if that can't start). Quick questions get brief thinking (`low`); when Codex says a message is real work, it does the job with your own Codex setting. `"codex": { "effort": "config" }` in the config always uses your setting, `"high"` and so on always that. |
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |
 | Copilot | `copilot` | your plan | `copilot` on PATH and signed in. One Copilot session per thread (`--session-id`). |
-| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names and the main agent come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. |
+| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names, the main agent and each one's model and thinking come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. |
 | OpenRouter | `openrouter` | API key | `OPENROUTER_API_KEY` (`OPENROUTER_MODEL`, default `openrouter/auto`) |
 | Grok (API key) | `grok` | API key | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) |
 | Echo | `echo` | | nothing; replies with what you said. For testing pairing. |

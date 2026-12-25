@@ -41,6 +41,8 @@ internal fun ConnectionDetailsScreen(hub: Hub, onBack: () -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val models by hub.models.state.collectAsStateWithLifecycle()
+    LaunchedEffect(agents) { hub.models.refresh() }
     var checks by remember { mutableStateOf<Map<String, KeyCheck>>(emptyMap()) }
     LaunchedEffect(keys) {
         for (k in keys) launch {
@@ -50,7 +52,7 @@ internal fun ConnectionDetailsScreen(hub: Hub, onBack: () -> Unit) {
     }
     KeepAsking(hub, relay)
     Page(onBack, title = "Connection details") {
-        for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup)) {
+        for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup, models?.agents.orEmpty())) {
             Spacer(Modifier.height(12.dp))
             DetailCard(d)
         }
@@ -95,8 +97,12 @@ private fun DetailCard(d: ConnectionDetail) {
             }
             Spacer(Modifier.height(10.dp))
             Fact("Runs on", d.where)
-            Fact("Sign-in", d.signIn)
+            d.signIn?.let { Fact("Sign-in", it) }
             d.model?.let { Fact("Model", it) }
+            if (d.agents.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(Hairline))
+                d.agents.forEach { (name, model) -> Fact(name, model.orEmpty()) }
+            }
             if (d.usage.isNotEmpty() || d.usageNote != null) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(Hairline))
                 Text("Usage", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -111,7 +117,7 @@ private fun DetailCard(d: ConnectionDetail) {
 @Composable
 private fun Fact(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.width(84.dp))
+        Text(label, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.width(84.dp).padding(end = 8.dp))
         Text(value, color = Ink, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
     }
 }

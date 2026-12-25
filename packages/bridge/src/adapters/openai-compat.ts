@@ -1,6 +1,6 @@
 import http from "node:http";
 import https from "node:https";
-import type { Adapter, AgentTurn } from "./types.js";
+import type { Adapter, AgentTurn, ModelInfo } from "./types.js";
 import type { ChatFile } from "../files.js";
 import { model } from "../models.js";
 import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
@@ -42,6 +42,7 @@ export class OpenAICompatAdapter implements Adapter {
   takes?: string[];
   choice?: Adapter["choice"];
   models?: Adapter["models"];
+  showsModel?: true;
   constructor(private o: OpenAICompatOptions) {
     if (o.choose) this.models = () => this.list(o.choose!);
     this.takes = o.takes;
@@ -170,11 +171,14 @@ export function grok(o: { apiKey?: string; model?: string; fetchImpl?: typeof fe
   });
 }
 
+/** Where OpenClaw listens unless it's told otherwise. */
+export const OPENCLAW_URL = "http://127.0.0.1:18789";
+
 /** Where the person's OpenClaw is, if they set one up. */
 export function openClawGateway(o: { url?: string; token?: string } = {}): { url: string; token?: string } | undefined {
   const url = o.url ?? process.env.OPENCLAW_GATEWAY_URL;
   const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
-  return url || token ? { url: (url ?? "http://127.0.0.1:18789").replace(/\/$/, ""), token } : undefined;
+  return url || token ? { url: (url ?? OPENCLAW_URL).replace(/\/$/, ""), token } : undefined;
 }
 
 /**
@@ -191,12 +195,12 @@ export function openClawGateway(o: { url?: string; token?: string } = {}): { url
 export function openClaw(o: { url?: string; token?: string; agent?: string; names?: Record<string, string>; fetchImpl?: typeof fetch } = {}): Adapter {
   const token = o.token ?? process.env.OPENCLAW_GATEWAY_TOKEN;
   const chosen = o.agent ?? process.env.OPENCLAW_AGENT;
-  const base = (o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789").replace(/\/$/, "");
+  const base = (o.url ?? process.env.OPENCLAW_GATEWAY_URL ?? OPENCLAW_URL).replace(/\/$/, "");
   const f = o.fetchImpl ?? fetch;
   // OpenClaw's own "default" alias stops working once it has several agents.
   let main = chosen && chosen !== "default" ? chosen : undefined;
-  const make = (agent: () => string, id: string, name: string) =>
-    new OpenAICompatAdapter({
+  const make = (agent: () => string, id: string, name: string) => {
+    const x: Adapter = new OpenAICompatAdapter({
       id,
       kind: "openclaw",
       name,
@@ -212,6 +216,10 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
       // A task answers only when it's done. The usual web server in front of OpenClaw waits an hour at most.
       timeoutMs: 59 * 60_000,
     });
+    x.showsModel = true;
+    x.models = () => modelOf(agent());
+    return x;
+  };
   const a: Adapter = make(() => main ?? "default", "openclaw", (main && o.names?.[main]) || "OpenClaw");
   a.primary = true;
   // Kept between checks: an agent that stays must be the same object.
@@ -220,14 +228,23 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
   let others: string[] = [];
 
   /** JSON from the gateway, or undefined if it won't say. */
-  const ask = async (path: string, body?: unknown): Promise<unknown> => {
+  const ask = async (path: string, body?: unknown, ms = 1500): Promise<unknown> => {
     const r = await f(`${base}${path}`, {
       method: body ? "POST" : "GET",
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(ms),
     }).catch(() => undefined);
     return r?.ok ? await r.json().catch(() => undefined) : undefined;
+  };
+
+  /** What an agent answers a new conversation from OpenComs with. Asking doesn't start one. */
+  const modelOf = async (agent: string) => {
+    const r = (await ask("/tools/invoke", { tool: "session_status", sessionKey: `agent:${agent}:openai-user:opencoms:status`, args: {} }, 10_000)) as
+      | { result?: { details?: { statusText?: unknown } } }
+      | undefined;
+    if (!r) throw new Error("OpenClaw didn't say");
+    return statusModel(r.result?.details?.statusText);
   };
 
   // Available when the gateway answers /v1/models (token may be optional with auth mode "none").
@@ -271,6 +288,15 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
 }
 
 const capitalized = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+
+/** The model and thinking in OpenClaw's status text, the only place that has both. Nothing if it reads differently one day. */
+export function statusModel(text: unknown): ModelInfo[] {
+  if (typeof text !== "string") return [];
+  const id = /^\W*Model: (\S+)/m.exec(text)?.[1];
+  const thinks = /^\W*Modes:.*?\bthink ([a-z]{1,16})\b/m.exec(text)?.[1];
+  // "openrouter/x-ai/grok-4.7": who serves it is in the id, the name is the end.
+  return model(id, id?.split("/").at(-1), undefined, undefined, true).map((m) => ({ ...m, ...(thinks ? { thinks: thinks === "off" ? "none" : thinks } : {}) }));
+}
 
 /** Agents in the gateway's model list, without its aliases for the default one. */
 function agentIds(list: unknown): string[] {

@@ -190,7 +190,7 @@ export const ACCOUNTS: Account[] = [
     plans: "whatever your OpenClaw uses",
     planLink: false,
     local: true,
-    how: "Your own OpenClaw gateway on this computer; it keeps using the accounts you set up in OpenClaw.",
+    how: "Your own OpenClaw gateway, on this computer or another; it keeps using the accounts you set up in OpenClaw.",
     agents: ["openclaw"],
     status: () => localStatus("openclaw", loadConfig().agents),
   },

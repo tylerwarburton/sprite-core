@@ -211,7 +211,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -293,6 +293,10 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
             box(8.5f, 2.5f, 7f, 12f, 3.5f)
             drawArc(color, 0f, 180f, false, Offset(5f * u, 4.5f * u), Size(14f * u, 14f * u), style = line)
             drawPath(poly(12f, 18.5f, 12f, 21.5f), color, style = line)
+        }
+        Glyph.COMPUTER -> {
+            box(4.5f, 4.5f, 15f, 11f, 2f)
+            drawPath(poly(2f, 19.5f, 22f, 19.5f), color, style = line)
         }
         Glyph.COPY -> {
             box(9f, 9f, 11f, 11f, 2.5f)

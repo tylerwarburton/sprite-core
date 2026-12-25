@@ -20,7 +20,7 @@ class BrandsTest {
 
     @Test
     fun noMarkWithoutAVendor() {
-        for (k in listOf("ms-copilot", "computer", "mock", "unknown", null)) assertNull(Brands.of(k).mark, "$k")
+        for (k in listOf("ms-copilot", "ollama", "lmstudio", "computer", "mock", "unknown", null)) assertNull(Brands.of(k).mark, "$k")
     }
 
     @Test
@@ -31,7 +31,7 @@ class BrandsTest {
 
     @Test
     fun monogramsTellBrandsApart() {
-        val shown = listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "elevenlabs", "computer", "mock")
+        val shown = listOf("claude", "chatgpt", "codex", "gemini", "grok", "openrouter", "openclaw", "hermes", "ollama", "lmstudio", "elevenlabs", "computer", "mock")
             .map { Brands.of(it) }
         val byText = shown.groupBy { it.badgeText }
         for ((text, brands) in byText) assertEquals(1, brands.map { it.name }.distinct().size, "monogram $text is shared by ${brands.map { it.name }}")

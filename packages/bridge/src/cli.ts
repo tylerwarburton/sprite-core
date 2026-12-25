@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
+import { createInterface as createPrompt } from "node:readline/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
-import { localAddress } from "./accounts/local.js";
+import { isLocalAgent, localAddress } from "./accounts/local.js";
 import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.js";
 import { launch, LAUNCHED } from "./update/launcher.js";
 import { Updater } from "./update/updater.js";
@@ -67,6 +68,8 @@ Options
                     itself between messages, and goes back if a new version doesn't work.
   --yes             link/setup: don't ask before installing or signing in
   --no-browser      don't open the pairing QR page in your browser
+  --url <address>   link openclaw, hermes, ollama or lmstudio when it runs on another computer;
+                    asks for its token or key
   --codex           link chatgpt: use the Codex CLI instead of Sign in with ChatGPT
 
 Your subscriptions (no API keys, uses the plan you already pay for):
@@ -105,6 +108,7 @@ const readArgs = () => parseArgs({
     yes: { type: "boolean", short: "y" },
     "no-browser": { type: "boolean" },
     codex: { type: "boolean" },
+    url: { type: "string" },
     "no-update": { type: "boolean" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
@@ -161,9 +165,13 @@ async function main() {
     case "setup": {
       const ids = positionals.slice(1).flatMap((x) => x.split(",")).filter(Boolean);
       if (!ids.length && cmd === "link") return showAccounts();
+      if (flags.url && !(ids.length === 1 && (await saveAddress(ids[0]!, flags.url)))) {
+        process.exitCode = 1;
+        return console.log("Usage: npx opencoms link <openclaw|hermes|ollama|lmstudio> --url <its address>");
+      }
       let linked = 0;
       for (const id of ids) {
-        if (!(await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: cfg.agents ?? {}, workDir: workDir() }))) continue;
+        if (!(await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: loadConfig().agents ?? {}, workDir: workDir() }))) continue;
         linked++;
         updateConfig((c) => (c.accounts = { ...c.accounts, [accountById(id)!.id]: "on" }));
       }
@@ -230,6 +238,23 @@ async function main() {
       console.log(HELP);
       process.exitCode = 1;
   }
+}
+
+/** For a local agent that isn't at its usual place. The key is typed in, so it doesn't stay in the terminal's history. */
+async function saveAddress(vendor: string, url: string): Promise<boolean> {
+  const id = accountById(vendor)?.id;
+  if (!id || !isLocalAgent(id) || !/^https?:\/\/./i.test(url)) return false;
+  let key = "";
+  if (id !== "ollama") {
+    const rl = createPrompt({ input: process.stdin, output: process.stdout });
+    key = (await rl.question(`${accountById(id)!.name}'s ${id === "openclaw" ? "token" : "key"} (Enter for none): `)).trim();
+    rl.close();
+  }
+  updateConfig((c) => {
+    const old = c.agents?.[id];
+    c.agents = { ...c.agents, [id]: { ...old, url, ...(key ? { [id === "openclaw" ? "token" : "apiKey"]: key } : {}) } };
+  });
+  return true;
 }
 
 /** Windows: is our inbound firewall rule already there? (netsh exits 1 when it isn't) */
@@ -355,7 +380,7 @@ async function start(cfg: BridgeConfig) {
   for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
-    lookAgain(every, cfg.agents);
+    lookAgain(every, loadConfig().agents);
     const adapters = await linkedAdapters(every, loadConfig().accounts);
     assignCharacters(adapters, chars);
     log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
@@ -372,13 +397,15 @@ async function start(cfg: BridgeConfig) {
     choices: () => loadConfig().accounts ?? {},
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
     refresh: async () => bridge.setAdapters(await findAgents()),
-    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, cfg.agents ?? {}, workDir(), signal),
+    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, loadConfig().agents ?? {}, workDir(), signal),
     usage: async (id) => bridge.usage(id),
     version: BRIDGE_VERSION,
     log,
   });
   const gateway = localAddress("openclaw", cfg.agents);
-  const claw = gateway.optIn || openClawGateway(cfg.agents?.openclaw) ? { url: gateway.url, token: gateway.key } : undefined;
+  // One at the usual address without a token needs no settings: it was just found.
+  const known = openClawGateway(cfg.agents?.openclaw) || gateway.optIn || adapters.some((x) => x.kind === "openclaw");
+  const claw = known ? { url: gateway.url, token: gateway.key } : undefined;
   const mayDecide = () => secure && !!loadConfig().pairing?.verified;
   const openclaw = claw && secure ? new OpenClawApprovals({
     ...claw,
