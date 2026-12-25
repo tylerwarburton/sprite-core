@@ -20,6 +20,8 @@ import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Resumed
 import dev.opencoms.protocol.SoundSource
 import dev.opencoms.protocol.adtsMillis
+import dev.opencoms.protocol.recordingOf
+import dev.opencoms.protocol.writeWhole
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,18 +35,12 @@ class RecordingFiles(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
 
-    /** Written aside first: going off in the middle must not leave half a page. */
     fun save(r: Recording) {
         dir.mkdirs()
-        val tmp = File(dir, "${r.id}.tmp")
-        tmp.writeText(Protocol.json.encodeToString(Recording.serializer(), r))
-        if (!tmp.renameTo(meta(r.id))) Log.w(RecorderCore.TAG, "can't save the page of a recording")
+        meta(r.id).writeWhole(Protocol.json.encodeToString(Recording.serializer(), r))
     }
 
     private fun read(id: String): Recording? = runCatching { Protocol.json.decodeFromString(Recording.serializer(), meta(id).readText()) }.getOrNull()
-
-    /** Sound whose page is missing or broken is still somebody's meeting. */
-    private fun fromSound(id: String): Recording = sound(id).let { Recording(id, startedAt = it.lastModified() - adtsMillis(it), device = Build.MODEL) }
 
     fun delete(id: String) {
         sound(id).delete()
@@ -56,10 +52,10 @@ class RecordingFiles(private val dir: File) {
         if (id == running) return@mapNotNull null
         val sound = sound(id)
         if (sound.length() == 0L) { delete(id); return@mapNotNull null }
-        val r = read(id) ?: fromSound(id)
+        val r = read(id) ?: recordingOf(id, sound).copy(device = Build.MODEL, ended = false)
         when {
             r.ended -> r
-            else -> adtsMillis(sound).let { r.copy(durationMs = it, ended = true).with(Happened(Happened.ENDED, it, sound.lastModified(), why = CUT_OFF)) }.also(::save)
+            else -> adtsMillis(sound).let { r.copy(durationMs = it, ended = true).with(Happened(Happened.ENDED, it, sound.lastModified(), why = CUT_OFF)) }.also { r -> runCatching { save(r) } }
         }
     }.sortedBy { it.startedAt }
 
@@ -143,6 +139,9 @@ class RecorderCore(
         changed()
     }
 
+    /** A full disk must not end the recording: the next save has it all again, and the sound can stand alone. */
+    private fun keep(r: Recording) { runCatching { files.save(r) }.onFailure { Log.w(TAG, "page not saved", it) } }
+
     /** [since] is how long ago it began. */
     @Synchronized
     private fun heard(sound: Boolean, since: Long = 0) {
@@ -175,7 +174,7 @@ class RecorderCore(
     }
 
     private fun note(n: RecordingNow, r: Recording) {
-        files.save(r)
+        keep(r)
         _now.value = n.copy(recording = r)
     }
 
@@ -204,7 +203,7 @@ class RecorderCore(
         val at = elapsed
         val time = System.currentTimeMillis()
         val r = if (on) n.recording.with(Happened(Happened.PAUSE, at, time)) else n.recording.copy(resumed = n.recording.resumed + Resumed(at, time)).with(Happened(Happened.RESUME, at, time))
-        files.save(r)
+        keep(r)
         _now.value = n.copy(recording = r, elapsedMs = at, since = SystemClock.elapsedRealtime(), paused = on)
         if (on) _problem.value = null
         onPause?.invoke(on)
@@ -230,7 +229,7 @@ class RecorderCore(
         // stop() throws when nothing was recorded yet.
         runCatching { m?.stop() }
         m?.release()
-        files.save(n.recording.copy(durationMs = took, ended = true).with(Happened(Happened.ENDED, took, System.currentTimeMillis(), why = why)))
+        keep(n.recording.copy(durationMs = took, ended = true).with(Happened(Happened.ENDED, took, System.currentTimeMillis(), why = why)))
         _now.value = null
         changed()
     }

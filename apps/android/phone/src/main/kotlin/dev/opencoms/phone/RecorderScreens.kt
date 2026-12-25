@@ -352,7 +352,7 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
                 else -> itemsIndexed(lines) { i, l ->
                     val place = r.recording.placeOf(l.at)
                     if (place != null && (i == 0 || r.recording.placeOf(lines[i - 1].at) != place)) PlaceLine(place)
-                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars) { sound.play(l.at) }
+                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars, r.speakers.map { it to r.label(it) }, { center.correct(r.id, i, it) }) { sound.play(l.at) }
                 }
             }
             item {
@@ -461,9 +461,10 @@ private fun ShareItem(title: String, detail: String, onClick: () -> Unit) = Drop
     onClick = onClick,
 )
 
-/** Tap = hear it from here. */
+/** Tap = hear it from here. Tap on the name = it was someone else: one of [speakers], or a new one. */
 @Composable
-private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, onClick: () -> Unit) {
+private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, speakers: List<Pair<Int, String>> = emptyList(), onSpeaker: (Int) -> Unit = {}, onClick: () -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (star) Gold.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClickLabel = "Play from here", onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -474,7 +475,13 @@ private fun Line(at: Long, time: String, speaker: String?, text: String, star: B
             if (star) Text("★", color = Gold, fontSize = 15.sp, modifier = Modifier.semantics { contentDescription = "Highlight" })
         }
         Column(Modifier.weight(1f)) {
-            if (speaker != null) Text(speaker, color = Brand, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            if (speaker != null) Box {
+                Text(speaker, color = Brand, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(onClickLabel = "Change who said this") { choosing = true })
+                DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = Card) {
+                    speakers.filter { it.second != speaker }.forEach { (n, label) -> ShareItem(label, "Said this line") { choosing = false; onSpeaker(n) } }
+                    ShareItem("Someone else", "A new speaker") { choosing = false; onSpeaker((speakers.maxOfOrNull { it.first } ?: 0) + 1) }
+                }
+            }
             Text(text, color = Ink, fontSize = 15.sp, lineHeight = 21.sp)
         }
     }

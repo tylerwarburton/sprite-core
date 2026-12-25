@@ -27,8 +27,11 @@ import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.protocol.recordingOf
+import dev.opencoms.protocol.writeWhole
 import dev.opencoms.ui.RecorderCore
 import dev.opencoms.ui.RecordingFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,9 +49,9 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.UnknownHostException
 
-/** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. */
+/** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. [heard] is who it was before the person corrected it. */
 @Serializable
-data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null, val end: Long? = null) {
+data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null, val end: Long? = null, val heard: Int? = null) {
     /** The only one who talks is the first. */
     val who: Int get() = speaker ?: 1
 }
@@ -78,7 +81,13 @@ data class SavedRecording(
     /** Lines with a highlight. People press just after they heard it, so the line said a moment earlier counts. */
     val highlighted: Set<Int> get() {
         val all = lines.orEmpty()
-        return recording.marks.mapNotNull { m -> all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0).takeIf { all.isNotEmpty() } }.toSet()
+        if (all.isEmpty()) return emptySet()
+        return recording.marks.map { m ->
+            val said = all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0)
+            // Right after a pause, what was said before it is long over.
+            val on = recording.resumed.lastOrNull { it.at <= m }?.at ?: 0
+            if (all[said].at >= on) said else all.indexOfFirst { it.at in on..m }.takeIf { it >= 0 } ?: said
+        }.toSet()
     }
 
     val speakers: List<Int> get() = lines.orEmpty().map { it.who }.distinct().sorted()
@@ -103,17 +112,26 @@ class RecordingShelf(private val dir: File) {
     fun words(id: String) = File(dir, "$id.words")
     fun facts(id: String) = File(dir, "$id.facts")
 
+    private fun read(page: File): SavedRecording? = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), page.readText()) }.getOrNull()
+
+    /** Sound whose page is missing or broken gets a new one, from whatever is still there. */
+    fun rescue() {
+        dir.listFiles { f -> f.extension == "aac" && f.length() > 0 }.orEmpty().map { it.nameWithoutExtension }.filter { read(meta(it)) == null }.forEach { id ->
+            val said = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), facts(id).readText()) }.getOrNull()
+            val r = said ?: SavedRecording(recordingOf(id, sound(id)))
+            val text = runCatching { ElevenTranscriber.read(words(id).readText(), r.recording.resumed.map { it.at }) }.getOrNull()
+            save(if (r.lines != null || text == null) r else r.copy(lines = text.lines, guesses = text.guesses))
+        }
+    }
+
     /** Newest first. */
     fun all(): List<SavedRecording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
-        .mapNotNull { f -> runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), f.readText()) }.getOrNull() }
+        .mapNotNull { f -> read(f) }
         .sortedByDescending { it.recording.startedAt }
 
-    /** Written aside first, so being closed in the middle can't lose a transcript. */
     fun save(r: SavedRecording) {
         dir.mkdirs()
-        val tmp = File(dir, "${r.id}.tmp")
-        tmp.writeText(Protocol.json.encodeToString(SavedRecording.serializer(), r))
-        if (!tmp.renameTo(meta(r.id))) throw IOException("can't save the recording")
+        meta(r.id).writeWhole(Protocol.json.encodeToString(SavedRecording.serializer(), r))
     }
 
     /** From the watch. The same one can come twice, when the watch didn't hear that it arrived. */
@@ -130,13 +148,15 @@ class RecordingShelf(private val dir: File) {
 
     fun has(id: String) = meta(id).exists()
 
-    /** Back from a file. Its page comes last, so one that broke off in the middle isn't there at all. */
+    /** Back from a file. The sound counts only once it's whole, so one that broke off in the middle isn't there at all. */
     fun load(r: SavedRecording, words: String?, facts: String, sound: java.io.InputStream?) {
         dir.mkdirs()
-        if (sound != null) sound(r.id).outputStream().use { sound.copyTo(it) }
+        val part = File(dir, "${r.id}.loading")
+        if (sound != null) try { part.outputStream().use { sound.copyTo(it) } } catch (e: IOException) { part.delete(); throw e }
         words?.let { words(r.id).writeText(it) }
         facts(r.id).writeText(facts)
         save(r)
+        if (sound != null && !part.renameTo(sound(r.id))) { delete(r.id); throw IOException("can't save the sound") }
     }
 
     fun delete(id: String) {
@@ -180,12 +200,12 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     val writing: StateFlow<String?> = _writing.asStateFlow()
 
     /** Replaced in tests, which have no account. */
-    internal var transcribe: suspend (File) -> WrittenDown = { f ->
-        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), f)
+    internal var transcribe: suspend (SavedRecording) -> WrittenDown = { r ->
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at })
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
-    init { scope.launch(Dispatchers.IO) { reload() } }
+    init { scope.launch(Dispatchers.IO) { runCatching { shelf.rescue() }; reload() } }
 
     /** Once the app is up: one that the phone went off in, or that was closed with the app. */
     fun recover() { scope.launch(Dispatchers.IO) { collect() } }
@@ -317,6 +337,11 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         r.copy(me = if (mine) r.me + speaker else r.me - speaker, names = if (mine || n.isEmpty()) r.names - speaker else r.names + (speaker to n), guesses = if (n.isEmpty()) r.guesses - speaker else r.guesses)
     }
 
+    /** Says that a line belongs to another speaker, maybe a new one. */
+    fun correct(id: String, line: Int, speaker: Int) = change(id) { r ->
+        r.copy(lines = r.lines?.mapIndexed { i, l -> if (i != line) l else (l.heard ?: l.who).let { l.copy(speaker = speaker, heard = it.takeIf { h -> h != speaker }) } })
+    }
+
     /** Names given before, the latest recording's first. */
     fun people(): List<String> = _all.value.flatMap { it.names.values }.distinct()
 
@@ -387,16 +412,19 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
             if (!canTranscribe()) return true
             _writing.value = next.id
             try {
-                val t = transcribe(shelf.sound(next.id))
+                val t = transcribe(next)
                 if (t.raw != null && shelf.has(next.id)) shelf.words(next.id).writeText(t.raw)
                 change(next.id) { it.copy(lines = t.lines, guesses = t.guesses, by = t.by) }
             } catch (e: UnknownHostException) {
                 return false
             } catch (e: ConnectException) {
                 return false
-            } catch (e: IOException) {
-                Log.w(TAG, "not written down: ${e.message}")
-                change(next.id) { it.copy(problem = e.message ?: "That didn't work.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Also an answer that makes no sense. Whatever it is, it must not close the app and cost money again next time.
+                Log.w(TAG, "not written down", e)
+                change(next.id) { it.copy(problem = e.message?.takeIf { _ -> e is IOException } ?: "ElevenLabs gave an answer that OpenComs can't read.") }
             } finally {
                 _writing.value = null
             }
@@ -421,7 +449,7 @@ class RecordingChannelService : WearableListenerService() {
             try {
                 val input = client.getInputStream(channel).await()
                 val output = client.getOutputStream(channel).await()
-                input.use { i -> output.use { o -> recorder.shelf.receive(i, o) } }
+                input.use { i -> output.use { o -> AudioLane.watched(i, o, close = { client.close(channel) }, work = recorder.shelf::receive) } }
                 recorder.arrived()
             } catch (e: Exception) {
                 // The watch still has it, and goes on from here the next time.

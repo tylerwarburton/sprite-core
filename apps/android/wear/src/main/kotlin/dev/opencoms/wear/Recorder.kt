@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** What the recorder's page says under its button. */
@@ -198,9 +199,9 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private suspend fun sendOne(r: Recording) = withContext(Dispatchers.IO) {
-        val phone = node() ?: throw PhoneAway()
+        val phone = withTimeoutOrNull(OPEN_MS) { node() } ?: throw PhoneAway()
         val channels = Wearable.getChannelClient(context)
-        val ch = channels.openChannel(phone, RecorderWire.PATH_AUDIO).await()
+        val ch = withTimeoutOrNull(OPEN_MS) { channels.openChannel(phone, RecorderWire.PATH_AUDIO).await() } ?: throw PhoneAway()
         coroutineScope {
             // Reads and writes block, so giving up closes the channel to free them.
             val watcher = launch { try { awaitCancellation() } finally { channels.close(ch) } }
@@ -214,7 +215,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             try {
                 val output = channels.getOutputStream(ch).await()
                 val input = channels.getInputStream(ch).await()
-                if (!AudioLane.send(r, core.files.sound(r.id), input, output)) throw java.io.IOException("the phone didn't keep it")
+                if (!AudioLane.watched(input, output, close = { channels.close(ch) }) { i, o -> AudioLane.send(r, core.files.sound(r.id), i, o) }) throw java.io.IOException("the phone didn't keep it")
                 core.files.delete(r.id)
                 Log.i(TAG, "a recording of ${r.durationMs} ms is on the phone")
             } finally {
@@ -235,6 +236,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     companion object {
         internal const val TAG = RecorderCore.TAG
         private const val RETRY_MS = 60_000L
+        private const val OPEN_MS = 30_000L
         private const val PING_MS = 5_000L
     }
 }

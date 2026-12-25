@@ -48,6 +48,34 @@ class RecordingsTest {
         assertEquals(emptyList<TranscriptLine>(), ElevenTranscriber.read("""{"text":"","words":[]}""").lines)
     }
 
+    @Test fun aPauseSplitsLinesAndHighlights() {
+        val words = body(word("See", 9.0, 9.4), word("you.", 9.6, 9.98), word("Back", 9.97, 10.3), word("again.", 10.4, 10.8))
+        val lines = ElevenTranscriber.read(words, listOf(10_000)).lines
+        assertEquals(listOf(TranscriptLine(9_000, "See you.", null, 9_980), TranscriptLine(10_000, "Back again.", null, 10_800)), lines)
+        assertEquals(setOf(1), SavedRecording(Recording("x", 0, 30_000, listOf(10_500), resumed = listOf(Resumed(10_000, 3_600_000))), lines).highlighted)
+    }
+
+    @Test fun anAnswerThatMakesNoSenseIsAskedForOnlyOnce() {
+        val c = center("odd")
+        var asked = 0
+        c.transcribe = { asked++; ElevenTranscriber.read("<html>") }
+        runBlocking { c.writeAll(); c.writeAll() }
+        assertEquals(1, asked)
+        assertTrue(c.all.value.single { it.id == "odd" }.problem!!.contains("can't read"))
+        c.delete("odd")
+    }
+
+    @Test fun aBrokenPageOnTheShelfIsWrittenAgain() {
+        val dir = java.nio.file.Files.createTempDirectory("shelf").toFile()
+        val shelf = RecordingShelf(dir)
+        File(dir, "a.aac").writeText("s"); File(dir, "a.json").writeText("{\"rec")
+        shelf.facts("a").writeText("""{"recording":{"id":"a","startedAt":77},"bytes":1}"""); shelf.words("a").writeText(body(word("Hi", 0.0, 0.4)))
+        File(dir, "b.aac").writeText("s")
+        shelf.rescue()
+        assertEquals(setOf("a", "b"), shelf.all().map { it.id }.toSet())
+        shelf.all().single { it.id == "a" }.let { assertEquals(77L, it.recording.startedAt); assertEquals("Hi", it.lines!!.single().text) }
+    }
+
     @Test fun aHighlightBelongsToWhatWasJustSaid() {
         val lines = listOf(TranscriptLine(0, "a"), TranscriptLine(10_000, "b"), TranscriptLine(20_000, "c"))
         fun at(vararg ms: Long) = SavedRecording(Recording("x", 0, 30_000, ms.toList()), lines).highlighted
@@ -128,6 +156,18 @@ class RecordingsTest {
         assertEquals("in a file of their own", null, d["words"])
     }
 
+    @Test fun aLineCanGoToSomeoneElse() {
+        val c = center("fix")
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(1_000, "Hello", 2))) }
+        runBlocking { c.writeAll() }
+        fun lines() = c.shelf.all().single { it.id == "fix" }.lines!!
+        c.correct("fix", 1, 3); c.correct("fix", 1, 1)
+        assertEquals("still says what was heard first", TranscriptLine(1_000, "Hello", 1, heard = 2), lines()[1])
+        c.correct("fix", 1, 2)
+        assertEquals(TranscriptLine(1_000, "Hello", 2), lines()[1])
+        c.delete("fix")
+    }
+
     @Test fun allOfThemFitInOneFile() {
         val c = center("zip")
         val out = java.io.ByteArrayOutputStream()
@@ -181,11 +221,11 @@ class RecordingsTest {
         server.enqueue(MockResponse().setBody(body(word("Yes", 0.0, 0.2))))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":{"status":"missing_permissions","message":"needs speech_to_text"}}"""))
         val url = server.url("/v1/speech-to-text").toString()
-        ElevenTranscriber.transcribe("k", sound, url).let { assertEquals("Yes", it.lines.single().text); assertEquals("scribe_v3", it.by?.model) }
+        ElevenTranscriber.transcribe("k", sound, url = url).let { assertEquals("Yes", it.lines.single().text); assertEquals("scribe_v3", it.by?.model) }
         val sent = server.takeRequest()
         assertEquals("k", sent.getHeader("xi-api-key"))
         sent.body.readUtf8().let { b -> assertTrue("diarize" in b && "sound" in b && "scribe_v3" in b && "infer_speaker_names" in b) }
-        val why = runCatching { ElevenTranscriber.transcribe("k", sound, url) }.exceptionOrNull()
+        val why = runCatching { ElevenTranscriber.transcribe("k", sound, url = url) }.exceptionOrNull()
         assertEquals("This key needs access to Speech to Text.", why?.message)
         server.shutdown()
     }

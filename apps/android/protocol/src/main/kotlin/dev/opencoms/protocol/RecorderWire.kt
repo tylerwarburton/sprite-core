@@ -5,8 +5,14 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 
 /**
  * The recorder on the watch. It records by itself, and the phone keeps the recordings. Like [VoiceWire]
@@ -137,7 +143,7 @@ data class RecorderNow(
 )
 
 @Serializable
-data class AudioOffer(val recording: Recording, val bytes: Long)
+data class AudioOffer(val recording: Recording, val bytes: Long, /** of the whole sound; missing from older watches */ val sha256: String? = null)
 
 /**
  * Moves one recording from watch to phone. An hour takes minutes over Bluetooth and can break off, so the phone
@@ -149,7 +155,7 @@ object AudioLane {
     /** Watch side. True once the phone has all of it. */
     fun send(recording: Recording, sound: File, input: InputStream, output: OutputStream): Boolean {
         val size = sound.length()
-        writeLine(output, Protocol.json.encodeToString(AudioOffer.serializer(), AudioOffer(recording, size)))
+        writeLine(output, Protocol.json.encodeToString(AudioOffer.serializer(), AudioOffer(recording, size, sha256(sound))))
         val have = readLine(input).toLongOrNull()?.takeIf { it in 0..size } ?: return false
         sound.inputStream().use { s ->
             var skip = have
@@ -185,11 +191,55 @@ object AudioLane {
                 out.write(buf, 0, n)
                 have += n
             }
+            // Really on the disk, before the watch deletes the only other copy.
+            out.fd.sync()
+        }
+        if (offer.sha256 != null && offer.sha256 != sha256(part)) {
+            // Better all of it again than a damaged meeting.
+            part.delete()
+            writeLine(output, "damaged")
+            throw IOException("the recording arrived damaged")
         }
         keep(offer.recording, part, said)
         writeLine(output, OK)
     }
 
+    /**
+     * Runs [work] on the two streams, and [close]s the connection when nothing has moved for [quietMs]. Without that,
+     * one side that went away without a word would keep the other waiting for good.
+     */
+    fun <T> watched(input: InputStream, output: OutputStream, close: () -> Unit, quietMs: Long = QUIET_MS, work: (InputStream, OutputStream) -> T): T {
+        val moved = AtomicLong(System.nanoTime())
+        fun touch() = moved.set(System.nanoTime())
+        val guard = thread(isDaemon = true, name = "recording guard") {
+            try {
+                while (System.nanoTime() - moved.get() < quietMs * 1_000_000) Thread.sleep(quietMs / 4 + 1)
+                close()
+            } catch (_: InterruptedException) {
+                // done in time
+            }
+        }
+        val from = object : FilterInputStream(input) {
+            override fun read(): Int = super.read().also { touch() }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { touch() }
+        }
+        val to = object : FilterOutputStream(output) {
+            // The one it inherits writes every byte on its own.
+            override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); touch() }
+        }
+        try { return work(from, to) } finally { guard.interrupt() }
+    }
+
+    private fun sha256(file: File): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { s ->
+            val buf = ByteArray(CHUNK)
+            while (true) { val n = s.read(buf); if (n < 0) break; d.update(buf, 0, n) }
+        }
+        return d.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private const val QUIET_MS = 60_000L
     private const val CHUNK = 16 * 1024
 
     private fun writeLine(output: OutputStream, line: String) {
@@ -206,6 +256,16 @@ object AudioLane {
         }
     }
 }
+
+/** Written aside, and really on the disk, before it takes the place of the old one: a dead battery must not leave half a page. */
+fun File.writeWhole(text: String) {
+    val tmp = File(parentFile, "$name.tmp")
+    FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() }
+    if (!tmp.renameTo(this)) throw IOException("can't save $name")
+}
+
+/** What the sound alone tells, when its page is missing or broken. It's still somebody's meeting. */
+fun recordingOf(id: String, sound: File): Recording = adtsMillis(sound).let { Recording(id, startedAt = sound.lastModified() - it, durationMs = it, ended = true) }
 
 /** 0:07, 12:34, 1:02:03 */
 fun clock(ms: Long): String {

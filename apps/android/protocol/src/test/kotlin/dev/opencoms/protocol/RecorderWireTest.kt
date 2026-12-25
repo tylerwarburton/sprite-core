@@ -52,6 +52,21 @@ class RecorderWireTest {
         assertTrue("sent $sent", sent < 11_000)
     }
 
+    @Test fun damagedSoundIsSentAgain() {
+        val dir = tmp.newFolder()
+        File(dir, "a-1.part").writeBytes(sound.copyOf(90_000).also { it[5]++ })
+        assertFalse(move(dir) { _, _, _ -> error("damaged") }.first)
+        val (ok, sent) = move(dir) { _, f, _ -> assertArrayEquals(sound, f.readBytes()) }
+        assertTrue(ok); assertTrue("all of it", sent >= sound.size)
+    }
+
+    @Test(timeout = 10_000) fun aSilentOtherSideIsGivenUp() {
+        val file = tmp.newFile().apply { writeBytes(sound) }
+        val end = PipedOutputStream(); val never = PipedInputStream(end)
+        val r = runCatching { AudioLane.watched(never, ByteArrayOutputStream(), close = { end.close() }, quietMs = 200) { i, o -> AudioLane.send(rec, file, i, o) } }
+        assertFalse(r.getOrDefault(false))
+    }
+
     @Test fun watchKeepsItsCopyWhenThePhoneCantSave() {
         val (ok, _) = move(tmp.newFolder()) { _, _, _ -> error("disk full") }
         assertFalse(ok)

@@ -82,6 +82,7 @@ internal fun SavedRecording.asData(answer: JsonObject?): JsonObject {
                     l.end?.let { put("end", it) }
                     put("speaker", l.who)
                     known(l.who)?.let { put("name", it) }
+                    l.heard?.let { put("speakerCorrectedFrom", it) }
                     put("text", l.text)
                     put("highlight", i in stars)
                     recording.placeOf(l.at)?.let { put("lat", it.lat); put("lon", it.lon) }
