@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { onPath, resolveLaunch, run } from "../adapters/spawn.js";
 import { copilotAccount, grokAccount, type ToolAccount } from "../usage.js";
+import { loadConfig } from "../config.js";
 import { chatGptLinked } from "./chatgpt-auth.js";
+import { localStatus, type LocalAgent } from "./local.js";
 
-export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | "openclaw";
+export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "gemini" | "microsoft" | "openrouter" | LocalAgent;
 
 export interface Step { display: string; cmd: string; args: string[] }
 
@@ -11,6 +13,8 @@ export interface AccountStatus {
   linked: boolean;
   installed?: boolean;
   detail: string;
+  /** why it can't be used yet and what to do about it, for an agent that runs by itself */
+  problem?: string;
   /** the vendor's own tool says nobody is signed in (not just "couldn't tell") */
   signedOut?: boolean;
   /** installed, but only a test message can tell whether it answers: nobody knows if someone is signed in, or if their plan is enough */
@@ -31,6 +35,8 @@ export interface Account {
   plans: string;
   /** can OpenComs use the person's subscription for this vendor? */
   planLink: boolean;
+  /** an agent that runs on this computer by itself: nothing to install or sign in, see local.ts */
+  local?: true;
   /** how it works, one sentence */
   how: string;
   /** why a plan can't be linked, and what to do instead */
@@ -183,9 +189,41 @@ export const ACCOUNTS: Account[] = [
     name: "OpenClaw",
     plans: "whatever your OpenClaw uses",
     planLink: false,
-    how: "Your own OpenClaw gateway on this computer; it keeps using the accounts you set up in OpenClaw.",
+    local: true,
+    how: "Your own OpenClaw gateway, on this computer or another; it keeps using the accounts you set up in OpenClaw.",
     agents: ["openclaw"],
-    status: async () => ({ linked: false, detail: "found automatically when the gateway is running" }),
+    status: () => localStatus("openclaw", loadConfig().agents),
+  },
+  {
+    id: "hermes",
+    name: "Hermes",
+    plans: "whatever your Hermes uses",
+    planLink: false,
+    local: true,
+    how: "Your own Hermes Agent on this computer, through its API server.",
+    agents: ["hermes"],
+    status: () => localStatus("hermes", loadConfig().agents),
+  },
+  {
+    id: "ollama",
+    name: "Ollama",
+    plans: "free, runs on this computer",
+    planLink: false,
+    local: true,
+    how: "The models you downloaded in Ollama on this computer.",
+    agents: ["ollama"],
+    status: () => localStatus("ollama", loadConfig().agents),
+  },
+  {
+    id: "lmstudio",
+    aliases: ["lm-studio"],
+    name: "LM Studio",
+    plans: "free, runs on this computer",
+    planLink: false,
+    local: true,
+    how: "The models you downloaded in LM Studio on this computer, through its server.",
+    agents: ["lmstudio"],
+    status: () => localStatus("lmstudio", loadConfig().agents),
   },
 ];
 

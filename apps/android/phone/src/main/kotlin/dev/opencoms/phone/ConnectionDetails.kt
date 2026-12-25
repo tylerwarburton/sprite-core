@@ -1,8 +1,11 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.AgentModels
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,7 +30,8 @@ data class ConnectionDetail(
     val name: String,
     val kind: String,
     val where: String,
-    val signIn: String,
+    /** null: it runs on the computer by itself */
+    val signIn: String?,
     val model: String? = null,
     val health: Health,
     val status: String,
@@ -36,6 +40,8 @@ data class ConnectionDetail(
     val usageNote: String? = null,
     /** the vendor's own usage page */
     val usageUrl: String? = null,
+    /** several agents behind one connection, each with its model if it says */
+    val agents: List<Pair<String, String?>> = emptyList(),
 )
 
 /** What a provider said about the key saved on this phone. */
@@ -54,11 +60,13 @@ object ConnectionDetails {
     /** AIs this phone calls itself, then everything that runs on the paired computer. */
     fun all(
         keys: List<Connection>, checks: Map<String, KeyCheck>,
-        agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?,
+        agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, models: List<AgentModels> = emptyList(),
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+        /** the phone is set to 17:00 instead of 5:00 PM */
+        clock24: Boolean = false,
     ): List<ConnectionDetail> =
         keys.mapNotNull { onPhone(it, checks[it.vendor]) } +
-            if (relay == RelayState.UNPAIRED) emptyList() else onComputer(agents, relay, reach, setup, now, zone)
+            if (relay == RelayState.UNPAIRED) emptyList() else onComputer(agents, relay, reach, setup, models, now, zone, clock24)
 
     private fun onPhone(c: Connection, check: KeyCheck?): ConnectionDetail? {
         val v = Vendors.byId(c.vendor) ?: return null
@@ -80,17 +88,18 @@ object ConnectionDetails {
         )
     }
 
-    private fun onComputer(agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, now: Long, zone: ZoneId): List<ConnectionDetail> {
+    private fun onComputer(agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, models: List<AgentModels>, now: Long, zone: ZoneId, clock24: Boolean): List<ConnectionDetail> {
         val computer = setup?.computer ?: "Your computer"
         val (health, status) = computerHealth(relay, reach)
         val seen = mutableSetOf<String>()
         return agents.filter { it.kind != "mock" }.mapNotNull { a ->
             val v = Vendors.byId(a.vendor)
             val info = setup?.vendors?.firstOrNull { it.id == a.vendor }
+            if (v?.style == ApiStyle.COMPUTER) return@mapNotNull if (seen.add(v.id)) local(v, agents.filter { it.vendor == v.id }, computer, health, status, info, models) else null
             val plan = a.auth == "subscription"
             if (plan && info != null && info.state != "linked") return@mapNotNull null
             val name = if (v != null && seen.add(v.id)) v.name else a.name
-            val usage = if (plan) info?.usage?.limits.orEmpty().map { row(it, now, zone) } else emptyList()
+            val usage = if (plan) info?.usage?.limits.orEmpty().map { row(it, now, zone, clock24) } else emptyList()
             ConnectionDetail(
                 "pc:${a.id}", a.vendor, name, a.kind, computer,
                 when {
@@ -98,8 +107,8 @@ object ConnectionDetails {
                     a.auth == "api-key" -> "API key, saved on the computer"
                     else -> "Runs on the computer"
                 },
-                null, health, status, usage,
-                when {
+                health = health, status = status, usage = usage,
+                usageNote = when {
                     usage.isNotEmpty() || a.auth == "local" -> null
                     !plan -> "The computer doesn't report this."
                     a.vendor == "chatgpt" -> "ChatGPT doesn't share this with other apps."
@@ -107,12 +116,24 @@ object ConnectionDetails {
                     a.vendor == "claude" -> "Claude reports this when it answers. Send it a message first."
                     else -> "$name didn't report this."
                 },
-                Vendors.byId(a.vendor)?.let { if (plan) it.planUsageUrl else it.keyUsageUrl },
+                usageUrl = Vendors.byId(a.vendor)?.let { if (plan) it.planUsageUrl else it.keyUsageUrl },
             )
         }
     }
 
-    internal fun row(l: UsageLimit, now: Long, zone: ZoneId): UsageRow {
+    /** An agent that runs there by itself. OpenClaw can be several, which share everything but their model. */
+    private fun local(v: Vendor, agents: List<AgentInfo>, computer: String, health: Health, status: String, info: SetupVendorInfo?, models: List<AgentModels>): ConnectionDetail {
+        fun modelOf(a: AgentInfo) = models.firstOrNull { it.agent == a.id }?.used()?.name
+        val problem = info?.detail?.let { Problems.of(v.id, v.name, it, Problems.Way.ON_COMPUTER) }?.takeIf { it.known && health == Health.GOOD }
+        val one = agents.singleOrNull()
+        return ConnectionDetail(
+            "pc:${v.id}", v.id, v.name, v.id, computer, null, one?.let(::modelOf),
+            if (problem != null) Health.BAD else health, problem?.title ?: status,
+            agents = if (one == null) agents.sortedByDescending { it.primary == true }.map { it.name to modelOf(it) } else emptyList(),
+        )
+    }
+
+    internal fun row(l: UsageLimit, now: Long, zone: ZoneId, clock24: Boolean = false): UsageRow {
         val used = l.used
         val total = l.total
         val percent = l.usedPercent ?: if (used != null && total != null && total > 0) used / total * 100 else null
@@ -127,18 +148,19 @@ object ConnectionDetails {
                 else -> "In use"
             },
             percent?.let { (it / 100).toFloat().coerceIn(0f, 1f) },
-            l.resetsAt?.let { "Resets ${whenText(it, now, zone)}" },
+            l.resetsAt?.let { "Resets ${whenText(it, now, zone, clock24)}" },
         )
     }
 
     private fun number(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else String.format(Locale.US, "%.1f", x)
 
-    internal fun whenText(at: Long, now: Long, zone: ZoneId): String {
+    internal fun whenText(at: Long, now: Long, zone: ZoneId, clock24: Boolean = false): String {
         val t = Instant.ofEpochMilli(at).atZone(zone)
         val days = t.toLocalDate().toEpochDay() - Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+        val time = if (clock24) "HH:mm" else "h:mm a"
         val format = when {
-            days == 0L -> "'at' h:mm a"
-            days in 1L..6L -> "EEEE 'at' h:mm a"
+            days == 0L -> "'at' $time"
+            days in 1L..6L -> "EEEE 'at' $time"
             else -> "MMM d"
         }
         return DateTimeFormatter.ofPattern(format, Locale.US).format(t)

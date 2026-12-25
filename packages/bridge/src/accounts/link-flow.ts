@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { ACCOUNTS, accountById, runInteractive, type Account } from "./index.js";
 import { signInWithChatGpt } from "./chatgpt-auth.js";
 import { allAdapters } from "../adapters/index.js";
+import { loadConfig } from "../config.js";
 import { onPath } from "../adapters/spawn.js";
 import type { AgentConfig } from "../adapters/index.js";
 
@@ -18,12 +19,18 @@ async function confirm(q: string, yes: boolean): Promise<boolean> {
 /** `npx opencoms accounts`: which subscriptions are linked on this computer. */
 export async function showAccounts() {
   say("Your AI accounts on this computer\n");
+  const choices = loadConfig().accounts ?? {};
   for (const a of ACCOUNTS) {
     const s = await a.status();
+    if (a.local) {
+      const on = choices[a.id] === "on" || (s.linked && choices[a.id] !== "off");
+      say(`${on ? "✓" : s.installed ? "?" : "·"} ${a.name.padEnd(17)} ${s.installed ? (on || s.problem ? s.detail : "found, not linked") : "not running"}`);
+      continue;
+    }
     const mark = s.linked ? "✓" : !a.planLink ? "×" : s.installed ? "?" : "·";
     say(`${mark} ${a.name.padEnd(17)} ${s.detail}`);
   }
-  say("\nLink one in the phone app, or with: npx opencoms link <claude|chatgpt|grok|copilot>   (? = installed, sign-in not checked; × = can't use the plan, see `npx opencoms link <name>`)");
+  say("\nLink one in the phone app, or with: npx opencoms link <name>   (? = there, but not linked or not checked; × = can't use the plan, see `npx opencoms link <name>`)");
 }
 
 /** Send one short message through the agent so we know the plan really works. Returns what went wrong, or null. */
@@ -101,6 +108,13 @@ export async function linkAccount(id: string, o: { yes?: boolean; codex?: boolea
     return false;
   }
   say(`\n— ${a.name} (${a.plans}) —\n${a.how}\n`);
+  if (a.local) {
+    const { problem } = await a.status();
+    if (problem) say(`✗ ${problem}`);
+    const ok = !problem && (await showTest(a.agents[0]!, o.cfg, o.workDir));
+    if (ok) say(`\n${a.name} is linked. It shows up on your watch the next time \`npx opencoms\` runs.`);
+    return ok;
+  }
   if (!a.planLink) {
     if (a.why) say(`Can't link a ${a.plans} plan: ${a.why}`);
     return false;

@@ -1,11 +1,12 @@
 import type { Adapter } from "./types.js";
-import { grok, openClaw, openRouter } from "./openai-compat.js";
+import { grok, OpenAICompatAdapter, openClaw, openRouter } from "./openai-compat.js";
 import { ClaudeCodeAdapter } from "./claude-code.js";
 import { CodexAdapter } from "./codex.js";
 import { FakeAdapter } from "./fake.js";
 import { ChatGptAdapter } from "./chatgpt.js";
 import { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
 import { ACCOUNTS } from "../accounts/index.js";
+import { CHAT_MODELS, isLocalAgent, LOCAL_AGENTS, localAddress, type LocalAgent } from "../accounts/local.js";
 
 export * from "./types.js";
 export * from "./openai-compat.js";
@@ -20,6 +21,9 @@ export interface AgentConfig {
   grok?: { apiKey?: string; model?: string };
   /** names: what to call its agents, by OpenClaw agent id */
   openclaw?: { url?: string; token?: string; agent?: string; names?: Record<string, string> };
+  hermes?: { url?: string; apiKey?: string };
+  ollama?: { url?: string };
+  lmstudio?: { url?: string; apiKey?: string };
   claudeCode?: { cwd?: string };
   codex?: { cwd?: string; effort?: string };
   chatgpt?: { model?: string };
@@ -40,12 +44,35 @@ export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: 
     new CodexAdapter({ cwd: cfg.codex?.cwd ?? workDir, effort: cfg.codex?.effort }),
     new GrokBuildAdapter({ cwd: cfg.grokBuild?.cwd ?? workDir, model: cfg.grokBuild?.model }),
     new CopilotAdapter({ cwd: cfg.copilot?.cwd ?? workDir }),
-    openClaw(cfg.openclaw),
+    ...LOCAL_AGENTS.map((id) => localAdapter(id, cfg)),
     openRouter(cfg.openrouter),
     grok(cfg.grok),
   ];
   if (cfg.echo !== false) list.push(new FakeAdapter("echo"));
   return list;
+}
+
+const madeFor = new WeakMap<Adapter, string>();
+
+function localAdapter(id: LocalAgent, cfg: AgentConfig): Adapter {
+  const at = localAddress(id, cfg);
+  const common = { id, kind: id, auth: "local" as const, local: true, baseUrl: `${at.url}/v1`, apiKey: at.key };
+  const a: Adapter =
+    id === "openclaw" ? openClaw({ ...cfg.openclaw, ...(at.optIn ? { url: at.url, token: at.key } : {}) })
+    // A task answers only when it's done, as with OpenClaw.
+    : id === "hermes" ? new OpenAICompatAdapter({ ...common, name: "Hermes", takes: ["image"], timeoutMs: 59 * 60_000 })
+    // The first answer waits until the model is loaded.
+    : new OpenAICompatAdapter({ ...common, name: id === "ollama" ? "Ollama" : "LM Studio", choose: CHAT_MODELS, timeoutMs: 10 * 60_000 });
+  if (at.optIn) a.optIn = true;
+  madeFor.set(a, JSON.stringify(at));
+  return a;
+}
+
+/** Look again where the local agents are, since they can be installed or set up while this runs. One that didn't move stays the same object. */
+export function lookAgain(list: Adapter[], cfg: AgentConfig = {}): void {
+  list.forEach((a, i) => {
+    if (madeFor.has(a) && isLocalAgent(a.id) && madeFor.get(a) !== JSON.stringify(localAddress(a.id, cfg))) list[i] = localAdapter(a.id, cfg);
+  });
 }
 
 export async function detectAdapters(list: Adapter[]): Promise<{ adapter: Adapter; ok: boolean }[]> {
@@ -56,15 +83,18 @@ export async function detectAdapters(list: Adapter[]): Promise<{ adapter: Adapte
  * The agents to offer right now: found on this computer, not unlinked by the
  * person, and signed in (a CLI that's only installed can't answer). Where the
  * CLI can't say, it counts once it has answered a test message, which is what
- * linking it does.
+ * linking it does. A local agent that was linked stays, running or not, so
+ * starting it is all it takes.
  */
 export async function linkedAdapters(list: Adapter[], choices: Record<string, "on" | "off"> = {}): Promise<Adapter[]> {
-  const found = (await detectAdapters(list)).filter((f) => f.ok).map((f) => f.adapter);
+  const accountOf = (a: Adapter) => ACCOUNTS.find((x) => (x.planLink || x.local) && x.agents.includes(a.id));
+  const found = (await detectAdapters(list)).filter((f) => f.ok || (accountOf(f.adapter)?.local && choices[f.adapter.id] === "on")).map((f) => f.adapter);
   const keep = await Promise.all(
     found.map(async (a) => {
-      const account = ACCOUNTS.find((x) => x.planLink && x.agents.includes(a.id));
+      const account = accountOf(a);
       if (!account) return true;
       if (choices[account.id] === "off") return false;
+      if (account.local) return !a.optIn || choices[account.id] === "on";
       const s = await account.status().catch(() => undefined);
       if (s?.unchecked) return choices[account.id] === "on";
       return !s?.signedOut;

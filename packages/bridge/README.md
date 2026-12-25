@@ -28,7 +28,7 @@ phone with a code; Claude and ChatGPT open in this computer's browser, because
 those sign-ins have to finish there.
 
 The phone can only ask for a fixed set of actions: link, unlink or cancel, for
-one of the accounts below. It can't send a command to run. The bridge takes
+one of the accounts or local agents below. It can't send a command to run. The bridge takes
 these only over an encrypted pairing whose phone has proved it read the QR.
 
 | Account | Plan it uses | How OpenComs connects | Command |
@@ -41,7 +41,26 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 | Gemini | AI Pro, Ultra | **Not possible.** Google's terms forbid other apps from using Gemini/Antigravity CLI sign-in. Use a free AI Studio key in the phone app. | |
 | Microsoft Copilot | M365, Copilot Pro | **Not possible.** No public way for apps to use it. | |
 
-The computer has to be on for these (the CLIs run there). Details and sources:
+Agents that already run on this computer can be linked too, in the phone app or
+with `npx opencoms link <name>`. Nothing gets installed or signed in: OpenComs
+finds the agent here and sends it a test message. Its key stays on this computer.
+
+| Agent | Where OpenComs looks | What it needs |
+|---|---|---|
+| OpenClaw (`openclaw`) | `OPENCLAW_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN`, else port and token in `~/.openclaw/openclaw.json` | `openclaw config set gateway.http.endpoints.chatCompletions.enabled true` |
+| Hermes (`hermes`) | `127.0.0.1:8642`, key and port from Hermes' own `.env` | `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` in that file, then `hermes gateway` |
+| Ollama (`ollama`) | `127.0.0.1:11434`, or `OLLAMA_HOST` | a downloaded model |
+| LM Studio (`lmstudio`) | `127.0.0.1:1234` | `lms server start` and a downloaded model |
+
+One on another computer: `npx opencoms link openclaw --url http://192.168.1.20:18789`.
+It asks for the token or key and keeps both in `~/.opencoms/config.json` on this
+computer.
+
+Hermes and OpenClaw can use the tools you gave them there. Hermes refuses
+commands it finds dangerous when they come this way, unless you changed its
+`approvals.unattended_mode`.
+
+The computer has to be on for all of these (they run there). Details and sources:
 [docs/subscriptions.md](../../docs/subscriptions.md).
 
 ## Pairing (no cloud)
@@ -94,14 +113,14 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 | Codex | `codex` | your plan | `codex` on PATH and signed in with ChatGPT. What it may do on this computer is chosen on the phone, see [Allow or deny from the phone](#modes). `codex app-server` stays open between messages, so replies are quick and streamed (`codex exec --json` if that can't start). Quick questions get brief thinking (`low`); when Codex says a message is real work, it does the job with your own Codex setting. `"codex": { "effort": "config" }` in the config always uses your setting, `"high"` and so on always that. |
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |
 | Copilot | `copilot` | your plan | `copilot` on PATH and signed in. One Copilot session per thread (`--session-id`). |
-| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names and the main agent come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. |
+| OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names, the main agent and each one's model and thinking come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. |
 | OpenRouter | `openrouter` | API key | `OPENROUTER_API_KEY` (`OPENROUTER_MODEL`, default `openrouter/auto`) |
 | Grok (API key) | `grok` | API key | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) |
 | Echo | `echo` | | nothing; replies with what you said. For testing pairing. |
 
 ### Allow or deny OpenClaw requests from the phone
 
-Off by default. Turning on "Approve from this phone" (Settings > OpenClaw in the phone app) makes the bridge join the gateway as its own device with one permission, `operator.approvals`. That covers every plugin approval on that OpenClaw. OpenClaw must accept the device once: `openclaw devices approve <request id>`, with the id the phone shows. Its key is `openclawKey` in `~/.opencoms/config.json`, and turning the switch off deletes it. To remove the device from OpenClaw too, use `openclaw devices`.
+Off by default. Turning on "Ask me on this phone" (Settings > OpenClaw in the phone app) makes the bridge join the gateway as its own device with one permission, `operator.approvals`. That covers every plugin approval on that OpenClaw. OpenClaw must accept the device once: `openclaw devices approve <request id>`, with the id the phone shows. Its key is `openclawKey` in `~/.opencoms/config.json`, and turning the switch off deletes it. To remove the device from OpenClaw too, use `openclaw devices`.
 
 Other places that show approvals, such as Telegram, keep working. The first answer counts, and no answer in time means no.
 
@@ -119,7 +138,15 @@ Codex has the same three. They replace its own sandbox and approval settings for
 - **Auto**: Codex works in its folder by itself, with the extra folders and network access your config gives it. Anything beyond that goes to OpenAI's [automatic review](https://developers.openai.com/codex/agent-approvals-security), which allows or refuses it.
 - **Full auto**: no sandbox and no questions. This is where Codex starts if your own config already says `sandbox_mode = "danger-full-access"` and `approval_policy = "never"`; otherwise it starts at Ask.
 
-If `codex app-server` can't start, Codex can't ask: it keeps the sandbox of the chosen mode, and what would need an OK doesn't happen. Grok and Copilot can't ask from here yet, so they have no choice on the phone.
+If `codex app-server` can't start, Codex can't ask: it keeps the sandbox of the chosen mode, and what would need an OK doesn't happen.
+
+Copilot has them too, under its own names Manual, Assisted and Allow All. OpenComs sets them for its own conversations, and a new choice counts from the next message. For that the bridge talks to `copilot --acp`, the [interface editors use](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server), because `copilot -p` can't stop to ask. If that doesn't start, `copilot -p` runs in the chosen mode, and what would need an OK doesn't happen.
+
+- **Ask**: looking around in its folder is free. Commands that change something, file changes and anything outside the folder go to the phone.
+- **Auto**: GitHub's [assisted permissions](https://docs.github.com/en/copilot/concepts/agents/allowing-safe-commands). A model checks each step, and what it doesn't allow goes to the phone.
+- **Full auto**: nothing is checked. This is where Copilot starts if `COPILOT_ALLOW_ALL` is set on the computer.
+
+Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So it acts by itself, except for connected tools, which stay off until the person turns them on.
 
 OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
 
@@ -159,6 +186,7 @@ npx opencoms unlink <account>       stop using that subscription
 npx opencoms setup                  show a new pairing code, then run
 npx opencoms agents                 which agents were found
 npx opencoms say "Build done"       message your wrist (scripts, cron, CI)
+npx opencoms say "Disk is full" --agent claude-code --urgent "The server is down"   can ring the phone
 npx opencoms ask "Deploy?" --options "Yes,No"
 npx opencoms simulate <link>        terminal phone
 npx opencoms mcp-url                personal MCP connector URL

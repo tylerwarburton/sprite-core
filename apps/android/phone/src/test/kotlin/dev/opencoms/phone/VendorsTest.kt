@@ -17,7 +17,9 @@ class VendorsTest {
                 "copilot" to listOf(Way.PLAN),
                 "openrouter" to listOf(Way.KEY),
                 "openclaw" to listOf(Way.COMPUTER),
-                "computer" to listOf(Way.COMPUTER),
+                "hermes" to listOf(Way.COMPUTER),
+                "ollama" to listOf(Way.COMPUTER),
+                "lmstudio" to listOf(Way.COMPUTER),
             ),
             Vendors.all.associate { it.id to it.ways },
         )
@@ -33,7 +35,7 @@ class VendorsTest {
     /** Android hides apps the manifest doesn't name, so the watch's "open the app" button would quietly go missing. */
     @Test fun manifestNamesEveryAiApp() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        for (v in Vendors.ais) v.app?.let { assertTrue("${v.name}: add $it to <queries>", "<package android:name=\"$it\" />" in manifest) }
+        for (v in Vendors.all) v.app?.let { assertTrue("${v.name}: add $it to <queries>", "<package android:name=\"$it\" />" in manifest) }
     }
 
     private fun list(vararg ids: String) = ids.withIndex().joinToString(",", "{\"data\":[", "]}") { (i, id) -> "{\"id\":\"$id\",\"created\":${100 - i}}" }
@@ -71,7 +73,7 @@ class VendorsTest {
     @Test fun signInSites() {
         assertEquals(
             mapOf("grok" to listOf("x.ai", "grok.com", "cursor.com"), "copilot" to listOf("github.com")),
-            Vendors.ais.filter { it.signInHosts.isNotEmpty() }.associate { it.id to it.signInHosts },
+            Vendors.all.filter { it.signInHosts.isNotEmpty() }.associate { it.id to it.signInHosts },
         )
     }
 }

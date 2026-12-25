@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ProblemsTest {
     private fun title(raw: String, vendor: String = "claude", name: String = "Claude", way: Way = Way.PLAN) = Problems.of(vendor, name, raw, way).title
 
-    /** What Tyler's watch showed on Dec 24, from a computer on 0.1.6. */
+    /** What a watch showed on Dec 24 2026, from a computer on 0.1.6. */
     private val grok = "Grok failed (exit 1): Hooks loaded with 6 errors. See /hooks or grok inspect.\nError: You've hit your usage limit: Premium gives you more Agent usage, plus Grok Bot, Grok, and X."
 
     @Test fun grokRefusal() {
@@ -35,6 +35,13 @@ class ProblemsTest {
         assertEquals("ChatGPT isn't signed in any more.", title("ChatGPT link expired (invalid_grant). Link ChatGPT again in the phone app.", "chatgpt", "ChatGPT"))
         assertEquals("ChatGPT is getting too many messages.", title("ChatGPT returned 429: {\"error\":{\"message\":\"Rate limit reached\"}}", "chatgpt", "ChatGPT"))
         assertEquals("Your computer can't reach OpenClaw.", title("fetch failed", "openclaw", "OpenClaw", Way.ON_COMPUTER))
+        assertEquals("Your computer can't reach Ollama.", title("fetch failed", "ollama", "Ollama", Way.ON_COMPUTER))
+        // packages/bridge/src/accounts/local.ts writes these
+        assertEquals("Hermes isn't running on your computer.", title("Hermes isn't running on this computer. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /h/.hermes/.env, then run: hermes gateway", "hermes", "Hermes"))
+        assertEquals("OpenClaw isn't answering.", title("OpenClaw isn't answering at http://box:18789.", "openclaw", "OpenClaw"))
+        assertEquals("Hermes needs a key.", title("Hermes needs a key. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /h/.hermes/.env, then run: hermes gateway", "hermes", "Hermes"))
+        assertEquals("LM Studio has no model yet.", title("LM Studio has no model to talk to yet. Download one in LM Studio first.", "lmstudio", "LM Studio"))
+        assertEquals("OpenClaw didn't accept the key.", title("OpenClaw didn't accept the key in its settings on this computer.", "openclaw", "OpenClaw"))
         assertEquals("OpenRouter didn't accept the key.", title("OpenRouter returned 401: No auth credentials found", "openrouter", "OpenRouter", Way.ON_COMPUTER))
         assertEquals("Your Claude account is out of credit.", title("Claude returned 400: Your credit balance is too low to access the Anthropic API.", way = Way.KEY_ON_PHONE))
         assertEquals("Your phone can't reach Claude.", title("UnknownHostException: Unable to resolve host \"api.anthropic.com\"", way = Way.KEY_ON_PHONE))

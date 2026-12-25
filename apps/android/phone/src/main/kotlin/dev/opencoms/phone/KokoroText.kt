@@ -270,8 +270,24 @@ class KokoroText(private val list: SoundList) {
             val latin = letters.count { it.code < 0x250 }
             if (latin < letters.length * 0.8) return false
             // One café doesn't make it French.
-            return letters.count { it.code in 0xC0..0x24F } <= maxOf(2.0, letters.length * 0.04)
+            if (letters.count { it.code in 0xC0..0x24F } > maxOf(2.0, letters.length * 0.04)) return false
+            // Plenty of German or Spanish has no accents at all, but no language gets by without its small words.
+            val words = Regex("\\p{L}+").findAll(text.lowercase()).map { it.value }.toList()
+            val foreign = words.count { it in FOREIGN }
+            return foreign < 2 || foreign <= words.count { it in ENGLISH }
         }
+
+        private val ENGLISH = "the a an and or of to in is it you your i for on that this with was are be have has not at by from we they he she".split(' ').toSet()
+
+        /** Small words of German, French, Spanish, Italian, Portuguese and Dutch. Left out: English words, and parts of names like Los Angeles. */
+        private val FOREIGN = (
+            "der das und ich nicht ist ein eine zu mit auf wir sie dein deine dem " +
+                "les des une je vous nous que qui dans votre ce pas " +
+                "es una para su sus pero yo muy " +
+                "il che di sono della gli ho hai non " +
+                "em uma isso você não seu sua foi " +
+                "het een niet ik dat voor zijn naar maar"
+            ).split(' ').toSet()
 
         // ------------------------------------------------ writing to words
 

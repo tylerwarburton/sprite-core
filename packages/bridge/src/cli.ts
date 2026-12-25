@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
+import { createInterface as createPrompt } from "node:readline/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { isToolName } from "./adapters/grok-tools.js";
-import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { allAdapters, detectAdapters, linkedAdapters, lookAgain, openClawGateway } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
@@ -23,6 +24,7 @@ import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
+import { isLocalAgent, localAddress } from "./accounts/local.js";
 import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.js";
 import { launch, LAUNCHED } from "./update/launcher.js";
 import { Updater } from "./update/updater.js";
@@ -35,14 +37,17 @@ Usage
                                 Keep it running while you use the AIs on this computer.
 
 Without the phone
-  npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot
+  npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot,
+                                or an agent here: openclaw | hermes | ollama | lmstudio
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink <account> Stop using that subscription
   npx opencoms setup            Show a new pairing code, then run
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
                                 \`tools\` alone lists them, \`tools refuse\` takes one back
-  npx opencoms say "text"       Send a message to your wrist
+  npx opencoms say "text"       Send a message to your phone and watch, from any script or agent.
+                                --agent <id> says who it's from. --urgent "why" can ring the phone
+                                like a call, if you allowed that agent to in Settings > Urgent calls
   npx opencoms ask "question" [--options "Yes,No"]
   npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
   npx opencoms relay            Run a standalone relay (self-hosting)
@@ -60,10 +65,13 @@ Options
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
+  --version         Show which version runs here
   --no-update       Stay on this version (or set OPENCOMS_NO_UPDATE=1). Normally OpenComs updates
                     itself between messages, and goes back if a new version doesn't work.
   --yes             link/setup: don't ask before installing or signing in
   --no-browser      don't open the pairing QR page in your browser
+  --url <address>   link openclaw, hermes, ollama or lmstudio when it runs on another computer;
+                    asks for its token or key
   --codex           link chatgpt: use the Codex CLI instead of Sign in with ChatGPT
 
 Your subscriptions (no API keys, uses the plan you already pay for):
@@ -73,13 +81,18 @@ Your subscriptions (no API keys, uses the plan you already pay for):
   Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
   Gemini       not possible: Google forbids other apps using its subscription sign-in; use an AI Studio key
 
+Agents that run on this computer (link them in the phone app or with \`link\`):
+  Hermes       its API server on 127.0.0.1:8642 (API_SERVER_ENABLED and API_SERVER_KEY in Hermes' .env)
+  Ollama       127.0.0.1:11434 or OLLAMA_HOST
+  LM Studio    its server on 127.0.0.1:1234 (\`lms server start\`)
+
 Also found automatically:
   OpenClaw     gateway on 127.0.0.1:18789 with chatCompletions enabled (OPENCLAW_GATEWAY_URL/TOKEN)
   OpenRouter   OPENROUTER_API_KEY            (model: OPENROUTER_MODEL, default openrouter/auto)
   Grok API     XAI_API_KEY                   (model: XAI_MODEL, default grok-4.7)
   Echo         always on, for testing pairing`;
 
-const { values: flags, positionals } = parseArgs({
+const readArgs = () => parseArgs({
   allowPositionals: true,
   options: {
     relay: { type: "string" },
@@ -92,15 +105,28 @@ const { values: flags, positionals } = parseArgs({
     agent: { type: "string" },
     characters: { type: "string" },
     options: { type: "string" },
+    urgent: { type: "string" },
     new: { type: "boolean" },
     name: { type: "string" },
     yes: { type: "boolean", short: "y" },
     "no-browser": { type: "boolean" },
     codex: { type: "boolean" },
+    url: { type: "string" },
     "no-update": { type: "boolean" },
     help: { type: "boolean", short: "h" },
+    version: { type: "boolean", short: "v" },
   },
 });
+
+function argsOrExit() {
+  try {
+    return readArgs();
+  } catch (e) {
+    console.error(`${(e as Error).message.split(". ")[0]}.\nSee npx opencoms --help`);
+    process.exit(2);
+  }
+}
+const { values: flags, positionals } = argsOrExit();
 
 const cmd = positionals[0] ?? "start";
 const BRIDGE_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
@@ -119,11 +145,12 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
 async function main() {
   const updates = canUpdate(import.meta.url) && !flags["no-update"] && !process.env.OPENCOMS_NO_UPDATE;
   if (updates && !process.env[LAUNCHED]) {
-    const longRunning = !flags.help && (cmd === "start" || cmd === "setup");
+    const longRunning = !flags.help && !flags.version && (cmd === "start" || cmd === "setup");
     const code = await launch({ own: { version: BRIDGE_VERSION, cli: fileURLToPath(import.meta.url) }, args: process.argv.slice(2), longRunning, log });
     if (code !== null) process.exit(code);
   }
   if (flags.help || cmd === "help") return console.log(HELP);
+  if (flags.version) return console.log(BRIDGE_VERSION);
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();
@@ -141,9 +168,13 @@ async function main() {
     case "setup": {
       const ids = positionals.slice(1).flatMap((x) => x.split(",")).filter(Boolean);
       if (!ids.length && cmd === "link") return showAccounts();
+      if (flags.url && !(ids.length === 1 && (await saveAddress(ids[0]!, flags.url)))) {
+        process.exitCode = 1;
+        return console.log("Usage: npx opencoms link <openclaw|hermes|ollama|lmstudio> --url <its address>");
+      }
       let linked = 0;
       for (const id of ids) {
-        if (!(await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: cfg.agents ?? {}, workDir: workDir() }))) continue;
+        if (!(await linkAccount(id, { yes: flags.yes, codex: flags.codex, cfg: loadConfig().agents ?? {}, workDir: workDir() }))) continue;
         linked++;
         updateConfig((c) => (c.accounts = { ...c.accounts, [accountById(id)!.id]: "on" }));
       }
@@ -157,13 +188,14 @@ async function main() {
     }
     case "unlink": {
       const a = accountById(positionals[1] ?? "");
-      if (a?.planLink) updateConfig((c) => (c.accounts = { ...c.accounts, [a.id]: "off" }));
+      if (a?.planLink || a?.local) updateConfig((c) => (c.accounts = { ...c.accounts, [a.id]: "off" }));
       if (a?.id === "chatgpt") {
         unlinkChatGpt();
         return console.log("ChatGPT sign-in removed from this computer. To fully revoke it: ChatGPT > Settings > Security and login > Login connections > OpenComs > Disconnect.");
       }
       if (a?.login) return console.log(`OpenComs won't use ${a.name} any more. You're still signed in to ${a.name}'s own app on this computer.`);
-      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot>");
+      if (a?.local) return console.log(`OpenComs won't use ${a.name} any more. ${a.name} itself is unchanged.`);
+      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|openclaw|hermes|ollama|lmstudio>");
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
@@ -209,6 +241,23 @@ async function main() {
       console.log(HELP);
       process.exitCode = 1;
   }
+}
+
+/** For a local agent that isn't at its usual place. The key is typed in, so it doesn't stay in the terminal's history. */
+async function saveAddress(vendor: string, url: string): Promise<boolean> {
+  const id = accountById(vendor)?.id;
+  if (!id || !isLocalAgent(id) || !/^https?:\/\/./i.test(url)) return false;
+  let key = "";
+  if (id !== "ollama") {
+    const rl = createPrompt({ input: process.stdin, output: process.stdout });
+    key = (await rl.question(`${accountById(id)!.name}'s ${id === "openclaw" ? "token" : "key"} (Enter for none): `)).trim();
+    rl.close();
+  }
+  updateConfig((c) => {
+    const old = c.agents?.[id];
+    c.agents = { ...c.agents, [id]: { ...old, url, ...(key ? { [id === "openclaw" ? "token" : "apiKey"]: key } : {}) } };
+  });
+  return true;
 }
 
 /** Windows: is our inbound firewall rule already there? (netsh exits 1 when it isn't) */
@@ -334,6 +383,7 @@ async function start(cfg: BridgeConfig) {
   for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
+    lookAgain(every, loadConfig().agents);
     const adapters = await linkedAdapters(every, loadConfig().accounts);
     assignCharacters(adapters, chars);
     log(`agents: ${adapters.map((a) => a.name + (a.auth === "subscription" ? " (your plan)" : "")).join(", ")}`);
@@ -350,12 +400,15 @@ async function start(cfg: BridgeConfig) {
     choices: () => loadConfig().accounts ?? {},
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
     refresh: async () => bridge.setAdapters(await findAgents()),
-    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, cfg.agents ?? {}, workDir(), signal),
+    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, loadConfig().agents ?? {}, workDir(), signal),
     usage: async (id) => bridge.usage(id),
     version: BRIDGE_VERSION,
     log,
   });
-  const claw = openClawGateway(cfg.agents?.openclaw);
+  const gateway = localAddress("openclaw", cfg.agents);
+  // One at the usual address without a token needs no settings: it was just found.
+  const known = openClawGateway(cfg.agents?.openclaw) || gateway.optIn || adapters.some((x) => x.kind === "openclaw");
+  const claw = known ? { url: gateway.url, token: gateway.key } : undefined;
   const mayDecide = () => secure && !!loadConfig().pairing?.verified;
   const openclaw = claw && secure ? new OpenClawApprovals({
     ...claw,
@@ -474,7 +527,7 @@ async function sayOrAsk(cfg: BridgeConfig, kind: "say" | "ask", text: string) {
   const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [], answersOnly: true });
   // The running bridge owns the phone's messages. `say` only sends; `ask` listens for its own answer.
   if (kind === "say") {
-    await bridge.say(text, flags.agent ?? "echo");
+    await bridge.say(text, flags.agent ?? "echo", { urgent: flags.urgent });
     console.log("sent");
   } else {
     await bridge.start();

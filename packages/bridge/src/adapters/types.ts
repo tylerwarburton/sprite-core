@@ -30,7 +30,7 @@ export const AGENT_MODES = ["ask", "auto", "full"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
 /** One model an agent can use, as its own tool names it (SPEC.md §3, `models.*`). */
-export interface ModelInfo { id: string; name: string; about?: string; efforts?: string[]; isDefault?: true; recommended?: true }
+export interface ModelInfo { id: string; name: string; about?: string; efforts?: string[]; thinks?: string; isDefault?: true; recommended?: true }
 /** Left out: as the person's own settings say. */
 export interface Choice { model?: string; effort?: string }
 
@@ -52,6 +52,8 @@ export interface Adapter {
   takes?: string[];
   /** it works with the files on this computer, so its replies can send them. cwd: where it works */
   localFiles?: { cwd: string };
+  /** found by looking around on this computer: offered only once the person linked it */
+  optIn?: boolean;
   /** cheap check that this agent can be used on this machine */
   available(): Promise<boolean>;
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;
@@ -69,8 +71,10 @@ export interface Adapter {
   modeChanged?(): void;
   /** set by the bridge: this mode turned out not to work here */
   onModeRefused?: (mode: AgentMode) => void;
-  /** the models its own tool offers now, and how long each can think. Left out: the person can't choose */
+  /** the models its own tool offers now, and how long each can think. Left out: it can't say */
   models?(): Promise<ModelInfo[]>;
+  /** its model is set in its own app, so there is nothing to choose and it can change there at any time */
+  showsModel?: true;
   /** set by the bridge: the model and thinking to use right now */
   choice?: () => Choice;
   /** the person chose another one: use it for what is kept ready, too */

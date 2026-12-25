@@ -14,12 +14,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -90,7 +88,7 @@ private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -118,7 +116,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     }
     // Asked when there is a reason for it: the person just sent something and may leave before the answer.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val unread = remember(messages, contacts) { inboxRows(messages, contacts).filter { it.unread }.map { it.contact.id }.toSet() }
+    val unread = remember(messages, contacts) { messages.filterNot { it.read }.map { it.contactId }.toSet().intersect(contacts.map { it.id }.toSet()) }
     val character = Cast.byId(contact.id)
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -163,25 +161,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 }
             },
         )
-        LazyRow(
-            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        ) {
-            items(contacts, key = { it.id }) { c ->
-                val b = Brands.of(c.kind, c.name)
-                val on = c.id == contact.id
-                PickerItem(c.name, on, onClick = { selected = c.id }) {
-                    val new = c.id in unread
-                    AiBadge(b, mood(c.id), Modifier.size(64.dp).alpha(if (on || new) 1f else 0.55f))
-                    if (new) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(14.dp).clip(CircleShape).background(Bg).padding(2.dp).clip(CircleShape).background(Brand))
-                }
-            }
-            item {
-                PickerItem("Add agent", false, onClick = onSettings) {
-                    Box(Modifier.size(48.dp).border(1.5.dp, Hairline, CircleShape), contentAlignment = Alignment.Center) { Icon(Glyph.PLUS, Muted, 20.dp) }
-                }
-            }
-        }
+        AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onAdd)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
 
@@ -222,6 +202,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                    if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name, doing[contact.id]) }
@@ -267,22 +248,6 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
         }
         Spacer(Modifier.width(12.dp))
         Text("Fix", color = Brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
-    Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { face() }
-        Text(
-            name, color = if (on) Ink else Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        Spacer(Modifier.height(5.dp))
-        Box(Modifier.size(16.dp, 3.dp).clip(CircleShape).background(if (on) Brand else Color.Transparent))
     }
 }
 
@@ -469,13 +434,14 @@ internal fun TypingDots(accent: Color, name: String, doing: Hub.Doing? = null) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onAdd: () -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watches by hub.watches.all.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
-    val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val (on, off) = remember(conns, relayState, agents, setup) { Vendors.all.partition { hub.isConnected(it.id) } }
     val (health, problem) = computerHealth(relayState, reach)
     KeepAsking(hub, relayState)
     val parts = rememberParts(hub)
@@ -494,21 +460,41 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
                 if (i > 0) RowDivider()
                 ListRow(w.name, watchLabel(w.link), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(w.link.connected) }
             }
+            RowDivider()
+            val paired = relayState != RelayState.UNPAIRED
+            ListRow(
+                setup?.computer?.takeIf { paired } ?: Vendors.computer.name,
+                if (!paired) "Not connected" else if (health == Health.GOOD) "Connected" else problem,
+                { onSetup(Vendors.computer.id) }, leading = { Icon(Glyph.COMPUTER, Ink, 28.dp) },
+            ) { RowStatus(paired && health == Health.GOOD) }
         }
         Spacer(Modifier.height(12.dp))
         CardGroup {
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
-            VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
+            SectionLabel("Your agents")
+            CardGroup {
+                on.forEachIndexed { i, v ->
+                    if (i > 0) RowDivider()
+                    val trouble = problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) }
+                    ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(trouble == null) }
+                }
+                if (off.isNotEmpty()) {
+                    RowDivider()
+                    AddRow(onAdd)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             CardGroup {
                 ListRow("Urgent calls", "Who may ring you", onUrgent, leading = { Icon(Glyph.PHONE, Ink, 26.dp) }) { RowStatus(false) }
                 RowDivider()
                 ListRow("Connection details", "Where each agent runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
             }
+        } else {
+            Spacer(Modifier.height(12.dp))
+            CardGroup { AddRow(onAdd) }
         }
-        if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
         Spacer(Modifier.height(20.dp))
         CardGroup {
             ListRow("Privacy", onClick = onPrivacy, leading = { Icon(Glyph.FILE, Ink, 24.dp) }) { RowStatus(false) }
@@ -533,23 +519,14 @@ private fun UpdatesRow(parts: Parts, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun AddRow(onClick: () -> Unit) = ListRow("Add an agent", onClick = onClick, leading = { Icon(Glyph.PLUS, Brand, 24.dp) }) { RowStatus(false) }
+
+@Composable
+internal fun SectionLabel(text: String) {
     Text(text, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
 }
 
 @Composable
 internal fun RowStatus(ok: Boolean) {
     if (ok) Icon(Glyph.CHECK, Good, 18.dp) else Icon(Glyph.NEXT, Muted, 18.dp)
-}
-
-@Composable
-private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit, problem: (Vendor) -> String? = { null }) {
-    SectionLabel(label)
-    CardGroup {
-        list.forEachIndexed { i, v ->
-            if (i > 0) RowDivider()
-            val trouble = problem(v)
-            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }, below = { if (!connected) WayTags(v) }) { RowStatus(connected && trouble == null) }
-        }
-    }
 }

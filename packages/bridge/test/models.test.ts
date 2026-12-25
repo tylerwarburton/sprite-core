@@ -92,6 +92,24 @@ describe("choosing a model and thinking", () => {
     expect([asked(), sent, d.state().agents]).toEqual([1, [], []]);
   });
 
+  it("only shows the model of an agent that has it set in its own app", async () => {
+    let now = "one";
+    const own = { id: "openclaw", name: "OpenClaw", showsModel: true, models: async () => [{ id: now, name: now, thinks: "low", isDefault: true }] } as unknown as Adapter;
+    const saved = vi.fn();
+    const d = new ModelDesk({ allowed: () => true, saved: { get: () => undefined, set: saved }, quick: true });
+    d.agents = () => [own];
+    const sent: ModelsState[] = [];
+    d.onChange = (s) => sent.push(s);
+    d.state();
+    await vi.waitFor(() => expect(sent.at(-1)?.agents).toEqual([{ agent: "openclaw", models: [{ id: "one", name: "one", thinks: "low", isDefault: true }] }]));
+    await d.set({ session: d.session, agent: "openclaw", model: "one" });
+    expect(saved).not.toHaveBeenCalled();
+    now = "two";
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6_000);
+    d.state();
+    await vi.waitFor(() => expect(sent.at(-1)?.agents[0]?.models[0]?.id).toBe("two"));
+    later.mockRestore();
+  });
   it("doesn't ask again each time the agents are looked at", async () => {
     const { d, asked, changes } = make({ quick: true });
     d.start();

@@ -96,7 +96,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
             }
             parts.computer?.let {
                 RowDivider()
-                PartRow(setup?.computer ?: "Computer", it) { Icon(Glyph.BARS, Ink, 24.dp) }
+                PartRow(setup?.computer ?: "Computer", it) { Icon(Glyph.COMPUTER, Ink, 26.dp) }
             }
         }
         val computer = setup?.update?.state

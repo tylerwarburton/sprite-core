@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,17 +72,58 @@ internal val versionLabel = BuildConfig.VERSION_NAME.removeSuffix("-dev")
 
 // ---------------------------------------------------------------- layout
 
-/** Same bar on every screen: a centred title, one action each side. */
+/** Space between the edge of the screen and what's on it. */
+internal val PageEdge = 20.dp
+
+/**
+ * Same bar on every screen: a title and one action each side. The title is centred on the
+ * screen while it fits there, moves over when a side needs the room, and wraps before it
+ * would touch either one.
+ */
 @Composable
 internal fun TopBar(title: String = "OpenComs", left: @Composable () -> Unit = {}, right: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 6.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { left() }
-        Text(
-            title, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em,
-            modifier = Modifier.align(Alignment.Center),
-        )
-        Box(Modifier.align(Alignment.CenterEnd)) { right() }
+    Layout(
+        contents = listOf(
+            left,
+            {
+                Text(
+                    title, color = Ink, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            },
+            right,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) { (l, t, r), limits ->
+        val loose = limits.copy(minWidth = 0, minHeight = 0)
+        val start = l.map { it.measure(loose) }
+        val end = r.map { it.measure(loose) }
+        val gap = 8.dp.roundToPx()
+        val from = (start.maxOfOrNull { it.width } ?: 0).let { if (it > 0) it + gap else 0 }
+        val to = limits.maxWidth - (end.maxOfOrNull { it.width } ?: 0).let { if (it > 0) it + gap else 0 }
+        val name = t.first().measure(loose.copy(maxWidth = (to - from).coerceAtLeast(0)))
+        val height = maxOf(54.dp.roundToPx(), name.height, (start + end).maxOfOrNull { it.height } ?: 0)
+        layout(limits.maxWidth, height) {
+            start.forEach { it.placeRelative(0, (height - it.height) / 2) }
+            end.forEach { it.placeRelative(limits.maxWidth - it.width, (height - it.height) / 2) }
+            val centred = (limits.maxWidth - name.width) / 2
+            name.placeRelative(centred.coerceIn(from, maxOf(from, to - name.width)), (height - name.height) / 2)
+        }
     }
+}
+
+/** The arrow stands at the screen's edge, outside the column the page's text lines up with. */
+@Composable
+internal fun BackButton(onBack: () -> Unit) {
+    val reach = 56.dp
+    Box(
+        Modifier.layout { it, limits ->
+            val p = it.measure(limits)
+            // takes only the room that's left of the page's edge
+            layout(p.width - PageEdge.roundToPx(), p.height) { p.placeRelative(-PageEdge.roundToPx(), 0) }
+        }.size(reach).clip(CircleShape).clickable(onClickLabel = "Back", onClick = onBack).semantics { contentDescription = "Back" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Glyph.BACK, Ink, 30.dp) }
 }
 
 /** Top bar, scrolling middle, and the main action pinned at the bottom where a thumb reaches it. */
@@ -92,7 +135,7 @@ internal fun Page(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        TopBar(title, left = { if (onBack != null) IconButton(Glyph.BACK, "Back", onBack) })
+        TopBar(title, left = { if (onBack != null) BackButton(onBack) })
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
         if (bottom != null) {
             Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
@@ -211,7 +254,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -293,6 +336,10 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
             box(8.5f, 2.5f, 7f, 12f, 3.5f)
             drawArc(color, 0f, 180f, false, Offset(5f * u, 4.5f * u), Size(14f * u, 14f * u), style = line)
             drawPath(poly(12f, 18.5f, 12f, 21.5f), color, style = line)
+        }
+        Glyph.COMPUTER -> {
+            box(4.5f, 4.5f, 15f, 11f, 2f)
+            drawPath(poly(2f, 19.5f, 22f, 19.5f), color, style = line)
         }
         Glyph.COPY -> {
             box(9f, 9f, 11f, 11f, 2.5f)

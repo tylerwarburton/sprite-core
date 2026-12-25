@@ -1,9 +1,10 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeCodex } from "../src/adapters/codex-actions.js";
 import { CodexAdapter } from "../src/index.js";
+import { fakeCli } from "./fake-cli.js";
 import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn, Choice } from "../src/index.js";
 
 // Stands in for the real `codex` binary: `app-server` over JSON lines, and `exec --json`.
@@ -82,9 +83,7 @@ const quiet = () => {};
 
 function setup(o: { effort?: string; timeoutMs?: number; restMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "codex-"));
-  const bin = join(dir, "codex.cjs");
-  writeFileSync(bin, FAKE);
-  chmodSync(bin, 0o755);
+  const bin = fakeCli(dir, "codex", FAKE);
   const a = new CodexAdapter({ bin, cwd: dir, ...o });
   open.push(a);
   const log = (): any[] => (existsSync(join(dir, "log.jsonl")) ? readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
@@ -96,7 +95,7 @@ afterEach(() => {
   for (const a of open.splice(0)) a.close();
 });
 
-describe.skipIf(process.platform === "win32")("Codex, with a model and thinking chosen on the phone", () => {
+describe("Codex, with a model and thinking chosen on the phone", () => {
   const told = (p: any) => [p.input[0].text.slice(0, 8), p.model, p.effort];
   it("lists its models, and says which it uses now", async () => {
     const { a, dir } = setup();
@@ -174,7 +173,7 @@ describe.skipIf(process.platform === "win32")("Codex, with a model and thinking 
   });
 });
 
-describe.skipIf(process.platform === "win32")("Codex, kept open", () => {
+describe("Codex, kept open", () => {
   it("streams, and answers the next message from the same process and Codex thread", async () => {
     const { a, starts, calls, dir } = setup();
     const heard: string[] = [];

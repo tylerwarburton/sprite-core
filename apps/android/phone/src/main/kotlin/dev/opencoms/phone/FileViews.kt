@@ -258,7 +258,7 @@ internal fun Viewer(files: ChatFiles, a: Attachment, onClose: () -> Unit) {
         }
         Box(Modifier.safeDrawingPadding().padding(horizontal = 8.dp)) {
             TopBar(
-                if (a.isVisual) "" else a.label.take(28),
+                if (a.isVisual) "" else a.label,
                 left = { IconButton(Glyph.CLOSE, "Close", onClose) },
                 right = { IconButton(Glyph.SHARE, "Share", { files.share(a) }) },
             )

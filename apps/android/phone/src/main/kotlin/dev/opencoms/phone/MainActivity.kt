@@ -107,7 +107,8 @@ private sealed interface Screen {
     data object Welcome : Screen
     data object Pick : Screen
     data object First : Screen
-    data class Setup(val vendor: String) : Screen
+    data class Setup(val vendor: String, val from: Screen = Settings) : Screen
+    data class Add(val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
     data object Inbox : Screen
@@ -143,7 +144,8 @@ fun PhoneRoot(
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
         Screen.First -> Screen.Pick
-        is Screen.Setup -> if (onboarded) Screen.Settings else Screen.First
+        is Screen.Setup -> if (onboarded) s.from else Screen.First
+        is Screen.Add -> s.from
         is Screen.Watch -> s.from
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
@@ -152,9 +154,9 @@ fun PhoneRoot(
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
-    val nextAfterSetup: () -> Screen = {
+    val nextAfterSetup: (Screen.Setup) -> Screen = { s ->
         if (onboarded) {
-            Screen.Settings
+            (s.from as? Screen.Add)?.from ?: s.from
         } else {
             val next = Vendors.all.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
             if (next != null) Screen.First else Screen.Watch(Screen.First)
@@ -169,21 +171,23 @@ fun PhoneRoot(
         transitionSpec = {
             (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(120))
         },
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
     ) { s ->
         val back: () -> Unit = { backFrom(s)?.let { screen = it } }
-        Box(Modifier.fillMaxSize()) {
+        // The edge is in here and not on the AnimatedContent, which would cut off the back button that reaches into it.
+        Box(Modifier.fillMaxSize().padding(horizontal = PageEdge)) {
             when (s) {
                 Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }
                 Screen.First -> FirstScreen(hub, back, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch(Screen.First) })
-                is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onBack = back, onDone = { screen = nextAfterSetup() })
+                is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onBack = back, onDone = { screen = nextAfterSetup(s) })
+                is Screen.Add -> AddAgentScreen(hub, back) { screen = Screen.Setup(it, s) }
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
-                Screen.Inbox -> InboxScreen(hub, back) {
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
+                Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) {
                     picked = it
                     screen = Screen.Home
                 }
@@ -195,6 +199,7 @@ fun PhoneRoot(
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
+                    onAdd = { screen = Screen.Add(Screen.Settings) },
                     onDetails = { screen = Screen.Details },
                     onWatch = { screen = Screen.Watch(Screen.Settings) },
                     onVoice = { screen = Screen.Voice(Screen.Settings) },

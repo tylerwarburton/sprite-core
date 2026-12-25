@@ -82,6 +82,27 @@ describe("OpenAI-compatible adapters", () => {
     const again = await linkedAdapters(list);
     expect(again.every((a, i) => a === first[i])).toBe(true);
   });
+  it("OpenClaw says which model each agent uses and how long it thinks", async () => {
+    const plain = gateway({ main: "Scout", writer: "Writer" });
+    const status: Record<string, string> = {
+      main: "🦞 OpenClaw 2026.12.18\n\n🧠 Model: openrouter/x-ai/grok-4.7 · 🔑 api-key\n🔄 Fallback chain: a/b\n🎛️ Modes: think off (requested low; clamped) · fast off",
+      writer: "🧠 Model: anthropic/claude-sonnet-5.6\n🎛️ Modes: think low · fast off · elevated",
+    };
+    const asked: string[] = [];
+    const list = await linkedAdapters([openClaw({ token: "t", fetchImpl: (async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (body.tool !== "session_status") return plain(url, init);
+      asked.push(body.sessionKey);
+      return new Response(JSON.stringify({ ok: true, result: { details: { statusText: status[body.sessionKey.split(":")[1]] } } }));
+    }) as unknown as typeof fetch })]);
+    expect(await Promise.all(list.map((a) => a.models!()))).toEqual([
+      [{ id: "openrouter/x-ai/grok-4.7", name: "grok-4.7", thinks: "none", isDefault: true }],
+      [{ id: "anthropic/claude-sonnet-5.6", name: "claude-sonnet-5.6", thinks: "low", isDefault: true }],
+    ]);
+    expect(asked).toEqual(["agent:main:openai-user:opencoms:status", "agent:writer:openai-user:opencoms:status"]);
+    delete status.writer;
+    expect(await list[1]!.models!()).toEqual([]);
+  });
   it("OpenClaw's main agent can be another one, by its choice or by ours", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const [theirs] = await linkedAdapters([openClaw({ token: "t", fetchImpl: gateway({ boss: "Boss", main: "main" }, calls) })]);
@@ -148,5 +169,13 @@ describe("defaultCharactersDir", () => {
     const dir = defaultCharactersDir("/definitely/not/a/repo");
     expect(dir).toBeDefined();
     expect(loadCharacters(dir).get("claude")?.behavior).toBeTruthy();
+  });
+});
+
+describe("laterPrompt", () => {
+  it("gives a command that works in this computer's shell", async () => {
+    const { laterPrompt } = await import("../src/emotion.js");
+    expect(laterPrompt("claude-code", "win32")).toContain('`npx.cmd opencoms say "text" --agent claude-code`');
+    expect(laterPrompt("claude-code", "linux")).toContain('`npx opencoms say');
   });
 });
