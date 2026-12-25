@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -63,6 +64,8 @@ class VoiceScreenTest {
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
     private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performScrollTo().performClick(); settle() }
+    // The button sits below the scrolling part.
+    private fun unlink() { rule.onNodeWithText("Unlink").performClick(); settle() }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
 
     private fun open() {
@@ -81,7 +84,7 @@ class VoiceScreenTest {
         home(); shot("25-home-built-in-voice")
         rule.onNodeWithText("No voice is linked yet.").assertExists()
         rule.onNodeWithText("Fix").performClick(); settle()
-        rule.onNodeWithText("Speech accounts").assertExists()
+        rule.onNodeWithText("Who sounds like what").assertExists()
     }
 
     @Test fun homeIsQuietWhenAVoiceIsLinked() {
@@ -121,16 +124,39 @@ class VoiceScreenTest {
         force(VoiceCenter.get(app), "_checks", mapOf("grok" to VoiceCheck(VoiceCheck.Works, VoiceCheck.Works)))
         open(); shot("29-voice-own-or-not")
         rule.onNodeWithText("No own voice").assertExists()
-        rule.onNodeWithText("Own voice needs an OpenAI key").assertExists()
+        rule.onNodeWithText("Needs API key").assertExists()
         rule.onNodeWithText("Own voice works").assertExists()
         rule.onNodeWithText("Eve · Grok").assertExists()
         rule.onNodeWithText("On, except for Grok").assertExists()
         tap("ChatGPT"); shot("30-voice-own-needs-key")
         // ElevenLabs works for it, so nothing says that ElevenLabs needs a key.
         rule.onNodeWithText("ElevenLabs speaks and listens for ChatGPT").assertExists()
-        rule.onNodeWithText("Needs a key").assertDoesNotExist()
-        rule.onNodeWithText("Add OpenAI key").performScrollTo().performClick(); settle()
+        rule.onNodeWithText("Needs API key").assertDoesNotExist()
+        rule.onNodeWithText("OpenAI API key").performScrollTo().performClick(); settle()
         rule.onNodeWithText("Link OpenAI").assertExists()
+    }
+
+    @Test fun aKeyIsRemovedOnTheAisOwnPage() {
+        force(hub, "_agents", three)
+        voices(VoiceSettings(keys = mapOf("grok" to "xai-test")))
+        open()
+        rule.onNodeWithText("Speech accounts").assertDoesNotExist()
+        tap("Grok"); shot("41-voice-own-key")
+        rule.onNodeWithText("Added").assertExists()
+        tap("Grok API key"); unlink()
+        // Back on Grok's page, not on the list.
+        rule.onNodeWithText("Grok's voice").assertExists()
+        rule.onNodeWithText("Not added").assertExists()
+        assertNull(VoiceCenter.get(app).serviceFor("grok"))
+    }
+
+    @Test fun aKeyWithoutItsAiIsRemovedUnderSpeechToText() {
+        voices(VoiceSettings(keys = mapOf("gemini" to "g-test")))
+        open(); tap("Speech to text")
+        rule.waitUntil(5_000) { VoiceCenter.get(app).checks.value["gemini"]?.works == true }
+        settle(); tap("Change Gemini key"); unlink()
+        rule.onNodeWithText("Used on your watch and phone").assertExists()
+        assertNull(VoiceCenter.get(app).listenerFor("claude"))
     }
 
     @Test fun pickingBetweenOwnVoiceAndElevenLabs() {
@@ -274,7 +300,8 @@ class VoiceScreenTest {
         assertEquals(GrokSpeech, center.serviceFor("claude"))
         rule.waitUntil(5_000) { center.checks.value["elevenlabs"]?.works == true }
         settle(); shot("39-speech-to-text-page")
-        rule.onNodeWithText("Needs an OpenAI key").assertExists()
+        rule.onNodeWithText("Change Grok key").assertDoesNotExist()
+        rule.onAllNodesWithText("Needs API key").assertCountEquals(2)
     }
 
     @Test fun theChatOffersToTalk() {

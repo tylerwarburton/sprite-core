@@ -43,27 +43,27 @@ import kotlinx.coroutines.launch
 
 private sealed interface VoicePage {
     data object Main : VoicePage
-    /** [forAi]: opened from that AI's page, so it should use the account once it's linked. */
-    data class Link(val service: SpeechService, val forAi: String? = null) : VoicePage
+    /** [forAi]: opened from that AI's page, so it should use the account once it's linked. [from]: where back goes. */
+    data class Link(val service: SpeechService, val from: VoicePage, val forAi: String? = null) : VoicePage
     data class Pick(val ai: String) : VoicePage
     data object OnPhone : VoicePage
     data object Listening : VoicePage
 }
 
-/** Whose voice each AI uses, and which speech accounts are linked. The watch has no voice settings of its own. */
+/** Whose voice each AI uses. A company's key is added on its AI's page, or under speech to text. The watch has no voice settings of its own. */
 @Composable
 internal fun VoiceSettingsScreen(hub: Hub, onBack: () -> Unit) {
     val center = VoiceCenter.get(LocalContext.current)
     var page by remember { mutableStateOf<VoicePage>(VoicePage.Main) }
-    fun back() { page = (page as? VoicePage.Link)?.forAi?.let { VoicePage.Pick(it) } ?: VoicePage.Main }
+    fun back() { page = (page as? VoicePage.Link)?.from ?: VoicePage.Main }
     BackHandler(enabled = page != VoicePage.Main) { back() }
     when (val p = page) {
-        VoicePage.Main -> VoiceMain(hub, center, onBack, onLink = { page = VoicePage.Link(it) }, onPick = { page = VoicePage.Pick(it) }, onKokoro = { page = VoicePage.OnPhone }, onListening = { page = VoicePage.Listening })
-        VoicePage.Listening -> ListeningPage(hub, center, onLink = { page = VoicePage.Link(it) }) { page = VoicePage.Main }
+        VoicePage.Main -> VoiceMain(hub, center, onBack, onEleven = { page = VoicePage.Link(ElevenSpeech, p) }, onPick = { page = VoicePage.Pick(it) }, onKokoro = { page = VoicePage.OnPhone }, onListening = { page = VoicePage.Listening })
+        VoicePage.Listening -> ListeningPage(hub, center, onLink = { page = VoicePage.Link(it, p) }) { page = VoicePage.Main }
         VoicePage.OnPhone -> KokoroVoices(center) { page = VoicePage.Main }
         is VoicePage.Link -> if (p.service == ElevenSpeech) ElevenConnect(hub, center) { back() }
         else VoiceLink(center, p.service, onLinked = { p.forAi?.let { center.chooseService(it, p.service) } }) { back() }
-        is VoicePage.Pick -> VoicePick(hub, center, p.ai, onLink = { page = VoicePage.Link(it, p.ai) }) { page = VoicePage.Main }
+        is VoicePage.Pick -> VoicePick(hub, center, p.ai, onLink = { page = VoicePage.Link(it, p, p.ai) }) { page = VoicePage.Main }
     }
 }
 
@@ -73,7 +73,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink: (SpeechService) -> Unit, onPick: (String) -> Unit, onKokoro: () -> Unit, onListening: () -> Unit) {
+private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onEleven: () -> Unit, onPick: (String) -> Unit, onKokoro: () -> Unit, onListening: () -> Unit) {
     val settings by center.settings.collectAsStateWithLifecycle()
     val connections by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -94,7 +94,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     ListRow(
                         Brands.of(ai).name, detail, onClick = { onPick(ai) },
                         leading = { AiBadge(Brands.of(ai), "idle", Modifier.size(52.dp)) },
-                        below = { OwnVoicePill(ai, service, ready, checks) },
+                        below = { OwnVoicePill(ai, ready, checks) },
                     ) { Icon(Glyph.NEXT, Muted, 18.dp) }
                 }
             }
@@ -106,17 +106,6 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                 "Speech to text", if (hears == null) "Not set up" else "With ${hears.name}", onClick = onListening,
                 leading = { if (hears != null) AiBadge(Brands.of(hears.id), "idle", Modifier.size(52.dp)) else Icon(Glyph.MIC, Muted, 22.dp) },
             ) { Icon(Glyph.NEXT, Muted, 18.dp) }
-        }
-        Label("Speech accounts")
-        CardGroup {
-            VoicePlan.COMPANIES.forEachIndexed { i, s ->
-                if (i > 0) RowDivider()
-                val on = s.id in ready
-                ListRow(
-                    account(s), if (on) "Linked" else "Add key", onClick = { onLink(s) },
-                    leading = { AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp)) },
-                ) { if (on) Icon(Glyph.CHECK, Good, 18.dp) else Icon(Glyph.PLUS, Muted, 18.dp) }
-            }
         }
         Label("Extra")
         CardGroup {
@@ -132,7 +121,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onLink:
                     hears == ElevenSpeech -> "Only listens"
                     else -> "Off"
                 },
-                onClick = { onLink(ElevenSpeech) },
+                onClick = onEleven,
                 leading = { AiBadge(Brands.of(ElevenSpeech.id), "idle", Modifier.size(52.dp)) },
             ) {
                 if (linked) {
@@ -166,7 +155,7 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
             (linked + SpeechService.all.filter { it.listens && it !in linked }).forEachIndexed { i, s ->
                 if (i > 0) RowDivider()
                 ListRow(
-                    s.name, if (s in linked) null else "Needs ${article(account(s))} key",
+                    s.name, if (s in linked) null else NEEDS_KEY,
                     onClick = { if (s in linked) center.chooseListener(s) else onLink(s) },
                     leading = { AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp)) },
                 ) { if (s in linked) Tick(s == used) else Icon(Glyph.PLUS, Muted, 18.dp) }
@@ -177,6 +166,8 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
             Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
                 CheckLine("Listening", true, check?.hears)
                 if (check?.busy != true) QuietButton("Test again", Brand) { center.check(used, "claude") }
+                // Its company may not be one of the connected AIs, so there may be no other page for this key.
+                if (used in VoicePlan.COMPANIES) QuietButton("Change ${account(used)} key", Brand) { onLink(used) }
             }
         }
     }
@@ -318,21 +309,35 @@ private fun article(company: String) = if (company.first() in "AEIOU") "an $comp
 private fun from(service: SpeechService, ai: String) =
     if (service == ElevenSpeech || service == KokoroSpeech || service.id == ai) service.name else "borrowed from ${service.name}"
 
+private const val NEEDS_KEY = "Needs API key"
+
+/** The same few words for every AI: is there an own voice, and does it work? The AI's page says whose key. */
 @Composable
-private fun OwnVoicePill(ai: String, used: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>) {
+private fun OwnVoicePill(ai: String, ready: Set<String>, checks: Map<String, VoiceCheck>) {
     val own = VoicePlan.ownService(ai)
     val check = own?.let { checks[it.id] }
     val (text, color) = when {
         own == null -> "No own voice" to Muted
-        // Names whose key, and only stands out when there's no other good voice.
-        own.id !in ready -> "Own voice needs ${article(account(own))} key" to if (used == null) Warn else Muted
-        check?.busy == true -> "Testing own voice…" to Brand
-        check?.failed == true -> "Own voice isn't working" to Bad
+        own.id !in ready -> NEEDS_KEY to Muted
+        check?.busy == true -> "Testing…" to Brand
+        check?.failed == true -> "Not working" to Bad
         check?.works == true -> "Own voice works" to Good
-        else -> "Own voice not tested" to Brand
+        else -> "Not tested" to Muted
     }
     Spacer(Modifier.height(5.dp))
     Pill(text, color)
+}
+
+/** The key for this AI's own voice: add it, or change and unlink it. */
+@Composable
+private fun KeyRow(own: SpeechService, linked: Boolean, onOpen: () -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    CardGroup {
+        ListRow(
+            "${account(own)} API key", if (linked) "Added" else "Not added", onClick = onOpen,
+            leading = { AiBadge(Brands.of(own.id), "idle", Modifier.size(52.dp)) },
+        ) { if (linked) Icon(Glyph.NEXT, Muted, 18.dp) else Icon(Glyph.PLUS, Muted, 18.dp) }
+    }
 }
 
 /** "ElevenLabs speaks and listens", or who does which. */
@@ -347,7 +352,7 @@ private fun doing(speaker: SpeechService, listener: SpeechService?) = when {
  * that stands in.
  */
 @Composable
-private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit, onLink: (SpeechService) -> Unit) {
+private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechService?, ready: Set<String>, checks: Map<String, VoiceCheck>, onTest: (SpeechService) -> Unit) {
     val name = Brands.of(ai).name
     val own = VoicePlan.ownService(ai)
     val about = own?.takeIf { it.id in ready } ?: used ?: own
@@ -383,7 +388,6 @@ private fun VoiceBanner(ai: String, used: SpeechService?, listener: SpeechServic
             check?.busy == true -> QuietButton("Testing…", Muted) { }
             else -> QuietButton(if (check == null) "Test" else "Test again", Brand) { onTest(about) }
         }
-        if (own != null && own.id !in ready) QuietButton("Add ${account(own)} key", Brand) { onLink(own) }
     }
 }
 
@@ -395,7 +399,7 @@ internal fun CheckLine(what: String, linked: Boolean, part: VoiceCheck.Part?) {
             if (part is VoiceCheck.Failed) Text(part.why, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
         val (text, color) = when {
-            !linked -> "Needs a key" to Warn
+            !linked -> NEEDS_KEY to Warn
             part == null -> "Not tested" to Muted
             part == VoiceCheck.Busy -> "Testing…" to Brand
             part == VoiceCheck.Works -> "Works" to Good
@@ -418,7 +422,8 @@ private fun VoicePick(hub: Hub, center: VoiceCenter, ai: String, onLink: (Speech
     // Also after a failure: the computer or the network may be back by now.
     LaunchedEffect(about) { if (about != null && center.checks.value[about.id]?.works != true) center.check(about, ai) }
     Page(onBack = { hub.tts.stop(); onBack() }, title = "$name's voice") {
-        VoiceBanner(ai, service, listener, ready, checks, onTest = { center.check(it, ai) }, onLink = onLink)
+        VoiceBanner(ai, service, listener, ready, checks, onTest = { center.check(it, ai) })
+        VoicePlan.ownService(ai)?.let { own -> KeyRow(own, own.id in ready) { onLink(own) } }
         if (service == null) return@Page
         val options = VoicePlan.options(ready, settings.elevenOn)
         if (options.size > 1) {
