@@ -677,7 +677,7 @@ class ScreenshotTest {
     }
 
     @Test fun urgentCall() {
-        rule.setContent { OpenComsTheme { UrgentScreen("openclaw", "Claw", "The server is down", {}, {}) } }
+        rule.setContent { OpenComsTheme { UrgentScreen("openclaw", "Scout", "The server is down", {}, {}) } }
         shot("51-urgent-call")
         rule.onNodeWithText("Answer").assertExists()
     }

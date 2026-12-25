@@ -159,6 +159,7 @@ npx opencoms unlink <account>       stop using that subscription
 npx opencoms setup                  show a new pairing code, then run
 npx opencoms agents                 which agents were found
 npx opencoms say "Build done"       message your wrist (scripts, cron, CI)
+npx opencoms say "Disk is full" --agent claude-code --urgent "The server is down"   can ring the phone
 npx opencoms ask "Deploy?" --options "Yes,No"
 npx opencoms simulate <link>        terminal phone
 npx opencoms mcp-url                personal MCP connector URL

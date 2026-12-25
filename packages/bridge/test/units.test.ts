@@ -150,3 +150,11 @@ describe("defaultCharactersDir", () => {
     expect(loadCharacters(dir).get("claude")?.behavior).toBeTruthy();
   });
 });
+
+describe("laterPrompt", () => {
+  it("gives a command that works in this computer's shell", async () => {
+    const { laterPrompt } = await import("../src/emotion.js");
+    expect(laterPrompt("claude-code", "win32")).toContain('`npx.cmd opencoms say "text" --agent claude-code`');
+    expect(laterPrompt("claude-code", "linux")).toContain('`npx opencoms say');
+  });
+});

@@ -14,7 +14,10 @@ const text = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof 
  * served by the bridge's local MCP server.
  */
 export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: number } = {}): McpServer {
-  const server = new McpServer({ name: "opencoms", version: "0.1.0" });
+  const server = new McpServer({ name: "opencoms", version: "0.1.0" }, {
+    instructions:
+      "This reaches the user on their phone and watch, also when nobody is chatting with you. Use notify_me when work you do by yourself finishes, goes wrong or finds something they should know. Use ask_me when you need a decision. Start a scheduled run with check_inbox: the user may have written back. Don't report routine runs where nothing happened. Always pass character, your product's name in lowercase (claude, chatgpt, grok, openclaw, hermes).",
+  });
   const agentId = (character?: string) => `mcp${character ? ":" + character : ""}`;
 
   const sendToWrist = (type: string, body: unknown, character?: string) => {
@@ -27,7 +30,7 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
     "notify_me",
     {
       description:
-        "Send a short message to the user's watch. Shows a notification with your character's face and reads it aloud. Keep it to 1-3 short sentences, conclusion first.",
+        "Send a short message to the user's phone and watch. It stays in their inbox, shows a notification with your logo and can be read aloud. Keep it to 1-3 short sentences, conclusion first.",
       inputSchema: {
         text: z.string().min(1).max(4000),
         character: z.string().optional().describe("Character id to speak as (defaults to your connector's character)"),

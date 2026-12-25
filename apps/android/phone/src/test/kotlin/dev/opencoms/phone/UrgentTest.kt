@@ -25,7 +25,7 @@ class UrgentTest {
     private val shade = shadowOf(app.getSystemService(NotificationManager::class.java))
     private var toldWatch = 0
     private val urgent by lazy { Urgent(app, Notifier(app)) { toldWatch++ } }
-    private val claw = Hub.Contact("pc:openclaw", "Claw", "openclaw", "")
+    private val claw = Hub.Contact("pc:openclaw", "Scout", "openclaw", "")
     private val gap = Protocol.URGENT_GAP_MS
 
     @Before fun allowNotifications() = shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -55,7 +55,7 @@ class UrgentTest {
     @Test fun `rings like a call and stops everywhere`() {
         urgent.ring(claw, "The server is down")
         val n = shade.getNotification(Urgent.TAG, 0)
-        assertEquals("Claw", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Scout", n.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("The server is down", n.extras.getString(Notification.EXTRA_TEXT))
         assertEquals(Notification.CATEGORY_CALL, n.category)
         assertNotNull(n.fullScreenIntent)

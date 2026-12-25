@@ -43,7 +43,6 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -124,7 +123,9 @@ private fun dayName(day: LocalDate): String {
     }
 }
 
-private fun timeOf(ts: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(ts)
+/** In the phone's language, with its 12 or 24 hour clock. */
+@Composable
+private fun timeOf(ts: Long): String = DateUtils.formatDateTime(LocalContext.current, ts, DateUtils.FORMAT_SHOW_TIME)
 
 @Composable
 private fun MailRow(m: InboxItem, name: String, kind: String?, open: Boolean, onClick: () -> Unit) {

@@ -2,7 +2,7 @@ import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, typ
 import type { Adapter, ChatMsg } from "./adapters/types.js";
 import { FileBox, MAX_ATTACHMENTS, type ChatFile, type FilePart } from "./files.js";
 import { OpeningStream, richPrompt, toRichMsg } from "./rich.js";
-import { SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
+import { laterPrompt, SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
 import { BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { ApprovalDesk } from "./approvals.js";
@@ -182,7 +182,8 @@ export class Bridge {
   }
 
   private system(a: Adapter) {
-    const style = this.rich ? richPrompt(this.shows, !!a.localFiles) : WATCH_STYLE_PROMPT;
+    const shown = this.rich ? richPrompt(this.shows, !!a.localFiles) : WATCH_STYLE_PROMPT;
+    const style = a.localFiles ? `${shown}\n${laterPrompt(a.id)}` : shown;
     const extra = this.o.characterPrompt?.(a.characterId);
     return extra ? `${style}\n\n${extra}` : style;
   }
@@ -214,8 +215,9 @@ export class Bridge {
   }
 
   /** Agent/script-initiated message to the wrist (`opencoms say`). */
-  say(text: string, agent = "echo", thread?: string) {
-    return this.send("msg.agent", toAgentMsg(text), { agent, thread });
+  say(text: string, agent = "echo", o: { thread?: string; urgent?: string } = {}) {
+    const urgent = o.urgent?.trim().slice(0, 80);
+    return this.send("msg.agent", { ...toAgentMsg(text), ...(urgent ? { urgent } : {}) }, { agent, thread: o.thread });
   }
 
   /** Ask the person a question; resolves with the answer or null on timeout. */
