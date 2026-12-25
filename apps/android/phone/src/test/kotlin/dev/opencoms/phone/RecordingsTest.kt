@@ -105,6 +105,17 @@ class RecordingsTest {
         assertEquals("Hi", d["words"]!!.jsonArray[0].jsonObject.s("text"))
     }
 
+    @Test fun allOfThemFitInOneFile() {
+        val c = center("zip")
+        val out = java.io.ByteArrayOutputStream()
+        writeAllTo(c.shelf, c.shelf.all().filter { it.id == "zip" }, out)
+        val files = mutableMapOf<String, String>()
+        java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { files[it.name.substringAfterLast('.')] = z.readBytes().decodeToString() } }
+        assertEquals("s", files["aac"])
+        assertTrue(files.toString(), "\"id\":\"zip\"" in files.getValue("json"))
+        c.delete("zip")
+    }
+
     @Test fun asksForSpeakersAndSaysWhyItFailed() = runBlocking {
         val server = MockWebServer().apply { start() }
         val sound = File.createTempFile("rec", ".aac").apply { writeText("sound") }

@@ -151,6 +151,7 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
                     ListRow(whenRecorded(context, r.recording), detail.joinToString(" · "), onClick = { opened = r.id }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) }
                 }
             }
+            SaveAll(center)
         } else if (on && !busy) {
             Spacer(Modifier.height(40.dp))
             Heading("Nothing recorded yet", if (linked) "ElevenLabs gets the sound and turns it into text." else null)
@@ -161,6 +162,17 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Recordings are only on this phone, and go with the app. */
+@Composable
+private fun SaveAll(center: RecorderCenter) {
+    val state by center.saving.collectAsStateWithLifecycle()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { to -> if (to != null) center.saveAll(to) }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        QuietButton("Save all to a file", Brand) { runCatching { pick.launch("OpenComs recordings.zip") } }
+        state?.let { Text(it, color = Muted, fontSize = 13.sp) }
     }
 }
 

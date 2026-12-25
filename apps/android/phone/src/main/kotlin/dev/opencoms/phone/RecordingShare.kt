@@ -17,10 +17,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
+import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private fun Recording.zoneId(): ZoneId = zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
@@ -85,15 +89,36 @@ internal fun textToShare(context: Context, r: SavedRecording): Intent {
 /** Lends the sound itself to the app the person picks. */
 internal fun soundToShare(context: Context, sound: File, r: Recording): Intent = lend(context, sound, r.fileName("aac"), "audio/aac")
 
+private fun data(shelf: RecordingShelf, r: SavedRecording): String =
+    r.asData(runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject["words"] }.getOrNull()).toString()
+
+/** Every recording, sound and data, in one file that stays when the app goes. */
+internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: OutputStream) = ZipOutputStream(out.buffered()).use { zip ->
+    // Sound is as small as it gets already.
+    zip.setLevel(Deflater.BEST_SPEED)
+    all.forEach { r ->
+        // Phone and watch may have started in the same second.
+        val folder = r.recording.fileName(r.id.take(8)) + "/"
+        zip.putNextEntry(ZipEntry(folder + r.recording.fileName("json")))
+        zip.write(data(shelf, r).toByteArray())
+        zip.closeEntry()
+        val sound = shelf.sound(r.id)
+        if (sound.exists()) {
+            zip.putNextEntry(ZipEntry(folder + r.recording.fileName("aac")))
+            sound.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
+}
+
 internal fun sharedDir(context: Context) = File(context.cacheDir, "shared")
 
 internal fun dataToShare(context: Context, shelf: RecordingShelf, r: SavedRecording): Intent {
-    val words = runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject["words"] }.getOrNull()
     val dir = sharedDir(context)
     // The last one has long been read.
     dir.deleteRecursively()
     dir.mkdirs()
-    val file = File(dir, r.recording.fileName("json")).apply { writeText(r.asData(words).toString()) }
+    val file = File(dir, r.recording.fileName("json")).apply { writeText(data(shelf, r)) }
     return lend(context, file, file.name, "application/json")
 }
 

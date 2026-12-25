@@ -304,6 +304,23 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     /** Names given before, the latest recording's first. */
     fun people(): List<String> = _all.value.flatMap { it.names.values }.distinct()
 
+    private val _saving = MutableStateFlow<String?>(null)
+    /** How saving everything to a file goes. */
+    val saving: StateFlow<String?> = _saving.asStateFlow()
+
+    fun saveAll(to: Uri) {
+        scope.launch(Dispatchers.IO) {
+            _saving.value = "Saving…"
+            _saving.value = try {
+                writeAllTo(shelf, _all.value, context.contentResolver.openOutputStream(to) ?: throw IOException("no file"))
+                "Saved"
+            } catch (e: Exception) {
+                Log.w(TAG, "not saved", e)
+                "Couldn't save. Is there enough space?"
+            }
+        }
+    }
+
     fun delete(id: String) {
         shelf.delete(id)
         sharedDir(context).deleteRecursively()

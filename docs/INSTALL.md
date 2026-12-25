@@ -45,7 +45,8 @@ Manual steps:
   to stop. ElevenLabs (your key, billed to your account) turns recordings into text. Android keeps a phone from hearing its own calls:
   put the call on speaker and record it with the watch.
   Tap a speaker to say who it is. **Location** notes where you record, if you switch it on. **Share** gives the text, the sound, or a data
-  file with who said what, when and where, for a CRM or an AI. Recordings stay on this phone: uninstalling the app deletes them.
+  file with who said what, when and where, for a CRM or an AI. Recordings stay on this phone: uninstalling the app deletes them,
+  so use **Save all to a file** first.
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
