@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.Base64
+import java.util.Locale
 import java.util.TreeMap
 import java.util.concurrent.TimeUnit
 
@@ -39,7 +40,8 @@ sealed class SpeechService(val id: String, val name: String, val keyUrl: String,
     }
 
     abstract suspend fun speak(key: String, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit)
-    abstract fun listen(): SttDialect
+    /** [language], such as "en", is what will be spoken, for a service that wants to be told. */
+    abstract fun listen(language: String = Locale.getDefault().language): SttDialect
 
     companion object {
         // Lazy: the subclasses are objects of this class.

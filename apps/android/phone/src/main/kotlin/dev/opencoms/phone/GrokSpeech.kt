@@ -30,7 +30,7 @@ object GrokSpeech : SpeechService(Vendors.grok) {
         postStreaming(req) { rawAudio(it, onAudio) }
     }
 
-    override fun listen() = object : SttDialect {
+    override fun listen(language: String) = object : SttDialect {
         override fun request(key: String) = Request.Builder()
             .url("https://api.grok.com/v1/stt?sample_rate=16000&encoding=pcm&interim_results=true")
             .header("Authorization", "Bearer $key").build()

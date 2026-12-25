@@ -443,5 +443,5 @@ object KokoroSpeech : SpeechService("kokoro", "Kokoro", "", null) {
     override suspend fun speak(key: String, voice: String, text: String, onAudio: suspend (ByteArray) -> Unit) =
         (phone ?: throw IOException("Kokoro isn't on this phone yet.")).speak(voice, text, onAudio)
 
-    override fun listen(): SttDialect = error("Kokoro only speaks")
+    override fun listen(language: String): SttDialect = error("Kokoro only speaks")
 }

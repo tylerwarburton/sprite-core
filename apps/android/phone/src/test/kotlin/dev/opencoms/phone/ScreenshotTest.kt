@@ -304,9 +304,9 @@ class ScreenshotTest {
 
     @Test fun approvalSwitch() {
         claws(); show(); computer(); press("Settings"); tap("OpenClaw")
-        rule.onNodeWithText("Approve from this phone").assertDoesNotExist()
+        rule.onNodeWithText("Ask me on this phone").assertDoesNotExist()
         asks(null, "off"); shot("36-approval-switch-off")
-        rule.onNodeWithText("Approve from this phone").assertExists()
+        rule.onNodeWithText("Ask me on this phone").assertExists()
         asks(null, "waiting"); shot("37-approval-switch-waiting")
         rule.onNodeWithText("openclaw devices approve 7f3a-req").assertExists()
         hub.approvals.clear()
@@ -377,6 +377,29 @@ class ScreenshotTest {
         assertTrue(hub.approvals.choosing.value.isEmpty())
         tap("Auto"); tap("Use Auto")
         assertTrue(hub.approvals.choosing.value == mapOf("claude-code" to "auto"))
+        hub.approvals.clear()
+    }
+
+    /** The same card for every agent: the same three names, or one line that says why there is no choice. */
+    @Test fun sameCardForAll() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("copilot", "GitHub Copilot", "copilot", "copilot", true, "copilot", "subscription"),
+            AgentInfo("grok-build", "Grok", "grok", "grok", false, "grok", "subscription"),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", false, "chatgpt", "subscription"),
+        ))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("copilot", "grok", "chatgpt").map { SetupVendorInfo(it, "linked") }))
+        fun state(vararg modes: AgentModeInfo) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = modes.toList(), tools = listOf(AgentTools("grok-build", "idle")))); settle() }
+        press("Settings"); tap("GitHub Copilot"); state()
+        rule.onNodeWithText("Update OpenComs on your computer to choose").assertExists()
+        state(AgentModeInfo("copilot", "auto", listOf("ask", "auto", "full"))); shot("43-mode-copilot")
+        for (name in listOf("Ask", "Auto", "Full auto", "You decide only what its safety check stops")) rule.onNodeWithText(name).assertExists()
+        press("Back"); tap("Grok"); state(); shot("43-mode-grok")
+        rule.onNodeWithText("Before Grok acts").assertExists()
+        rule.onNodeWithText("It can't ask you first").assertExists()
+        press("Back"); tap("ChatGPT"); state()
+        rule.onNodeWithText("It only chats, so there's nothing to approve").assertExists()
         hub.approvals.clear()
     }
 

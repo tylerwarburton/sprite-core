@@ -12,7 +12,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.Locale
 
 object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenlabs.io/app/developers/api-keys", "sk_") {
     override val voices: List<VoiceOption> = emptyList()
@@ -59,13 +58,13 @@ object ElevenSpeech : SpeechService("elevenlabs", "ElevenLabs", "https://elevenl
         postStreaming(req, ::problem) { rawAudio(it, onAudio) }
     }
 
-    override fun listen(): SttDialect = object : SttDialect {
+    override fun listen(language: String): SttDialect = object : SttDialect {
         override fun request(key: String): Request {
             val url = "https://api.elevenlabs.io/v1/speech-to-text/realtime".toHttpUrl().newBuilder()
                 .addQueryParameter("model_id", "scribe_v3_live").addQueryParameter("audio_format", "pcm_16000")
                 .addQueryParameter("commit_strategy", "manual")
             // Left to guess, it can take a very short message for another language.
-            Locale.getDefault().language.takeIf { it.length == 2 }?.let { url.addQueryParameter("language_code", it) }
+            language.takeIf { it.length == 2 }?.let { url.addQueryParameter("language_code", it) }
             return Request.Builder().url(url.build()).header("xi-api-key", key).build()
         }
         override val readyType = "session_started"

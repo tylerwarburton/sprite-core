@@ -129,6 +129,18 @@ class SpeechServicesTest {
         assertFalse("sk_1" in listen.url.toString())
     }
 
+    @Test fun `ElevenLabs is told the language that will be spoken`() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            assertEquals("de", ElevenSpeech.listen().request("k").url.queryParameter("language_code"))
+            // The voice test always speaks English.
+            assertEquals("en", ElevenSpeech.listen("en").request("k").url.queryParameter("language_code"))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
     @Test fun `ElevenLabs voices and key problems`() {
         val v = ElevenSpeech.parseVoices("""{"voices":[{"voice_id":"a1","name":"Darian - Laid-back"},{"voice_id":"b2","name":"Talia","labels":{"accent":"american"}}]}""")
         assertEquals(listOf(VoiceOption("a1", "Darian", "Laid-back"), VoiceOption("b2", "Talia", "american")), v)
