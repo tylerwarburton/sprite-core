@@ -435,6 +435,7 @@ object SetupActions {
     const val UNLINK = "unlink"
     const val CANCEL = "cancel"
     const val UPDATE = "update"
+    const val STARTUP = "startup"
 }
 
 /** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
@@ -443,6 +444,8 @@ data class SetupDoBody(
     val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null,
     /** link: sign in again with another account; only where [SetupVendorInfo.canSwitch] */
     val switch: Boolean? = null,
+    /** startup: start OpenComs when the person signs in to the computer, or stop doing that */
+    val on: Boolean? = null,
 )
 
 /** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
@@ -527,6 +530,10 @@ data class AboutBody(val version: String, val build: Int? = null)
 @Serializable
 data class UnsupportedBody(val type: String, val ref: String? = null)
 
+/** Does OpenComs start when the person signs in to the computer? [note]: why the last change didn't work. */
+@Serializable
+data class SetupStartup(val on: Boolean, val note: String? = null)
+
 @Serializable
 data class SetupStateBody(
     val session: String,
@@ -538,4 +545,6 @@ data class SetupStateBody(
     val job: SetupJob? = null,
     /** null when the computer can't update itself */
     val update: SetupUpdate? = null,
+    /** null when the computer can't start OpenComs by itself */
+    val startup: SetupStartup? = null,
 )
