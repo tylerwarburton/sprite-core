@@ -98,8 +98,16 @@ data class Recording(
     /** The wall clock at [at] ms into the sound. */
     fun timeOf(at: Long): Long = resumed.lastOrNull { it.at <= at }?.let { it.time + at - it.at } ?: (startedAt + at)
 
-    /** Where [at] was said. The first fix takes a moment, so what came just before it counts as there too. */
-    fun placeOf(at: Long): Place? = places.lastOrNull { it.at <= at } ?: places.firstOrNull()?.takeIf { it.at - at <= FIRST_FIX_MS }
+    /**
+     * Where [at] was said. The first fix takes a moment, so what came just before it counts as there too. During a pause
+     * it may have gone anywhere, so after one only what was measured since then counts.
+     */
+    fun placeOf(at: Long): Place? {
+        val from = resumed.lastOrNull { it.at <= at }
+        val to = resumed.firstOrNull { it.at > at }?.at ?: Long.MAX_VALUE
+        val here = places.filter { it.at < to && (from == null || it.at >= from.at && (it.time ?: from.time) >= from.time) }
+        return here.lastOrNull { it.at <= at } ?: here.firstOrNull()?.takeIf { it.at - at <= FIRST_FIX_MS }
+    }
 
     fun with(what: Happened) = copy(events = events + what)
 

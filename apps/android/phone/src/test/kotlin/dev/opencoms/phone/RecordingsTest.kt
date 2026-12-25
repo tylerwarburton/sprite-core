@@ -59,7 +59,24 @@ class RecordingsTest {
 
     @Test fun sharedTextHasTimesSpeakersAndStars() {
         val r = SavedRecording(Recording("x", 0, 30_000, listOf(15_000)), listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(10_000, "Friday it is", 2)))
-        assertEquals("Meeting\n\n[0:00 · t0] Speaker 1: Hi\n★ [0:10 · t10000] Dana: Friday it is", r.copy(names = mapOf(2 to "Dana")).asText("Meeting") { "t$it" })
+        val t = r.copy(names = mapOf(2 to "Dana")).asText()
+        assertTrue(t, "] S1: Hi\n[0:10 | " in t && t.trimEnd().endsWith("] Dana: Friday it is\n★1 (highlight tapped here)"))
+        assertTrue(t, "- S2: Dana (confirmed). 3 words." in t && "- S1: unknown" in t)
+    }
+
+    @Test fun sharedTextExplainsTheGaps() {
+        val rec = Recording(
+            "x", 1_798_207_200_000, 60_000, ended = true, resumed = listOf(Resumed(20_000, 1_798_210_800_000)), zone = "America/New_York",
+            places = listOf(Place(0, 40.5, -74.25, 12f, 1_798_207_200_000), Place(20_000, 41.0, -75.0, null, 1_798_209_000_000)),
+            events = listOf(Happened(Happened.SILENCED, 30_000, 1_798_210_810_000), Happened(Happened.HEARD, 40_000, 1_798_210_820_000), Happened(Happened.ENDED, 60_000, 1_798_210_840_000, why = "microphone error")),
+        )
+        val laugh = Protocol.json.parseToJsonElement("""{"words":[{"text":"(laughs)","start":2.0,"end":3.0,"type":"audio_event"}]}""").jsonObject
+        val t = SavedRecording(rec, listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(21_000, "Back", 2)), guesses = mapOf(2 to "Dana")).asText(laugh)
+        listOf(
+            "# Recording, Friday, December 25, 2026, 9:00:00 AM to 10:00:40 AM (America/New_York)", "It ended early: microphone error.",
+            "Maybe Dana", "- Part 1: 9:00:00 AM to 9:00:20 AM, sound 0:00 to 0:20, at 40.50000, -74.25000 (within 12 m)", "sound 0:20 to 1:00, place not known",
+            "S1: Hi\n(laughs)\n--- paused 9:00:20 AM to 10:00:00 AM, nothing recorded ---\n[0:21 | 10:00:01 AM] S2: Back\n--- the microphone was taken away", "microphone is back at 10:00:20 AM",
+        ).forEach { assertTrue("$it\nnot in\n$t", it in t) }
     }
 
     @Test fun theSoundCanBeSharedUnderAReadableName() {
@@ -108,7 +125,7 @@ class RecordingsTest {
         assertEquals("measured before it began", "2026-12-25T08:59:50-05:00", d["places"]!!.jsonArray[0].jsonObject.s("time"))
         assertEquals("2026-12-25T09:00:09-05:00", d["events"]!!.jsonArray[0].jsonObject.s("time")); assertEquals("stopped by the person", d["events"]!!.jsonArray[1].jsonObject.s("why"))
         assertEquals("automatic gain", d["recordedWith"]!!.jsonObject["effects"]!!.jsonArray[0].jsonPrimitive.content)
-        assertEquals("Hi", d["words"]!!.jsonArray[0].jsonObject.s("text"))
+        assertEquals("in a file of their own", null, d["words"])
     }
 
     @Test fun allOfThemFitInOneFile() {
@@ -118,7 +135,7 @@ class RecordingsTest {
         val files = mutableMapOf<String, String>()
         java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { files[it.name.substringAfterLast('/').let { n -> if (n.startsWith("Recording")) n.substringAfterLast('.') else n }] = z.readBytes().decodeToString() } }
         assertEquals("s", files["aac"])
-        assertTrue(files.toString(), "\"id\":\"zip\"" in files.getValue("json"))
+        assertTrue(files.toString(), "\"id\": \"zip\"" in files.getValue("json") && files.getValue("txt").startsWith("# Recording"))
         assertEquals("what is here stays as it is", 0, readAllFrom(c.shelf, out.toByteArray().inputStream()))
         c.delete("zip")
     }

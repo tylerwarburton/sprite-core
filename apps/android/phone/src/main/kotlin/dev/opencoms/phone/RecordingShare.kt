@@ -8,8 +8,8 @@ import androidx.core.content.FileProvider
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.SoundSource
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.addJsonObject
@@ -22,7 +22,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.zip.Deflater
@@ -30,25 +29,22 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-private fun Recording.zoneId(): ZoneId = zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-
 /** The file name says when it was, so the sound and the data of one recording sort together. */
 private fun Recording.fileName(ending: String) =
     "Recording ${DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss").format(Instant.ofEpochMilli(startedAt).atZone(zoneId()))}.$ending"
 
 /**
  * Everything known about a recording, for other software. Moments are milliseconds into the sound (`at`, `end`) and the
- * wall clock with its offset (`time`). [answer] is what the speech service said, its words with seconds, or null for older
- * recordings.
+ * wall clock with its offset (`time`). [answer] is what the speech service said, or null
+ * for older recordings. Its single words are a file of their own.
  */
 internal fun SavedRecording.asData(answer: JsonObject?): JsonObject {
     val zone = recording.zoneId()
     fun wall(ms: Long) = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(ms).truncatedTo(ChronoUnit.MILLIS).atZone(zone))
     fun time(at: Long) = wall(recording.timeOf(at))
     fun JsonObjectBuilder.moment(at: Long, wall: Long? = null) { put("at", at); put("time", if (wall != null) wall(wall) else time(at)) }
-    val words = answer?.get("words")
     // Its names for the speakers, which it counts like we do: by who talks first.
-    val labels = (words as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { w -> w.str("type") == "word" }?.str("speaker_id") }.distinct()
+    val labels = (answer?.get("words") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { w -> w.str("type") == "word" }?.str("speaker_id") }.distinct()
     val stars = highlighted
     return buildJsonObject {
         put("format", "opencoms-recording"); put("version", 1)
@@ -92,22 +88,26 @@ internal fun SavedRecording.asData(answer: JsonObject?): JsonObject {
                 }
             }
         }
-        if (words != null && words != JsonNull) put("words", words)
     }
 }
 
-internal fun textToShare(context: Context, r: SavedRecording): Intent {
-    val time = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm:ss" else "h:mm:ss a")
-    val zone = r.recording.zoneId()
-    return Intent(Intent.ACTION_SEND).setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, r.asText(whenRecorded(context, r.recording)) { time.format(Instant.ofEpochMilli(it).atZone(zone)) })
+/** As a message while it's short enough for one, else as a file: Android closes an app that hands over too much text. */
+internal fun textToShare(context: Context, shelf: RecordingShelf, r: SavedRecording): Intent {
+    val text = r.asText(answer(shelf, r), DateFormat.is24HourFormat(context))
+    if (text.length <= MESSAGE) return Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    return lend(context, "text/plain", emptyShared(context).resolve(r.recording.fileName("txt")).apply { writeText(text) })
 }
 
 /** Lends the sound itself to the app the person picks. */
-internal fun soundToShare(context: Context, sound: File, r: Recording): Intent = lend(context, sound, r.fileName("aac"), "audio/aac")
+internal fun soundToShare(context: Context, sound: File, r: Recording): Intent = lend(context, "audio/aac", sound, name = r.fileName("aac"))
 
-private fun data(shelf: RecordingShelf, r: SavedRecording): String =
-    r.asData(runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject }.getOrNull()).toString()
+private fun answer(shelf: RecordingShelf, r: SavedRecording): JsonObject? =
+    runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject }.getOrNull()
+
+private val pretty = Json { prettyPrint = true }
+
+/** With line breaks: some programs refuse one endless line, and nobody can read it. */
+private fun readable(data: JsonObject): String = pretty.encodeToString(JsonObject.serializer(), data)
 
 /** Every recording, sound and data, in one file that stays when the app goes. Returns how many had no sound to save. */
 internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: OutputStream): Int = ZipOutputStream(out.buffered()).use { zip ->
@@ -122,7 +122,9 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
             zip.write(text.toByteArray())
             zip.closeEntry()
         }
-        text(r.recording.fileName("json"), data(shelf, r))
+        val answer = answer(shelf, r)
+        text(r.recording.fileName("txt"), r.asText(answer))
+        text(r.recording.fileName("json"), readable(r.asData(answer)))
         // For the app itself, to load it again. Before the sound, see [readAllFrom].
         text(SAVED, Protocol.json.encodeToString(SavedRecording.serializer(), r))
         shelf.words(r.id).takeIf { it.exists() }?.let { text(WORDS, it.readText()) }
@@ -183,17 +185,26 @@ private const val END = "opencoms.end"
 
 internal fun sharedDir(context: Context) = File(context.cacheDir, "shared")
 
-internal fun dataToShare(context: Context, shelf: RecordingShelf, r: SavedRecording): Intent {
-    val dir = sharedDir(context)
+private fun emptyShared(context: Context): File = sharedDir(context).apply {
     // The last one has long been read.
-    dir.deleteRecursively()
-    dir.mkdirs()
-    val file = File(dir, r.recording.fileName("json")).apply { writeText(data(shelf, r)) }
-    return lend(context, file, file.name, "application/json")
+    deleteRecursively()
+    mkdirs()
 }
 
-private fun lend(context: Context, file: File, name: String, mime: String): Intent {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file, name)
-    return Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        .apply { clipData = ClipData.newRawUri(null, uri) }
+/** The words apart: they are most of the size, and few need them. */
+internal fun dataToShare(context: Context, shelf: RecordingShelf, r: SavedRecording): Intent {
+    val dir = emptyShared(context)
+    val answer = answer(shelf, r)
+    val data = dir.resolve(r.recording.fileName("json")).apply { writeText(readable(r.asData(answer))) }
+    val words = answer?.let { dir.resolve(r.recording.fileName("words.json")).apply { writeText(shelf.words(r.id).readText()) } }
+    return lend(context, "application/json", *listOfNotNull(data, words).toTypedArray())
 }
+
+private fun lend(context: Context, mime: String, vararg files: File, name: String? = null): Intent {
+    val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it, name ?: it.name) }
+    val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    return send.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .apply { clipData = ClipData.newRawUri(null, uris[0]).also { c -> uris.drop(1).forEach { c.addItem(ClipData.Item(it)) } } }
+}
+
+private const val MESSAGE = 50_000

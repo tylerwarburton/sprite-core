@@ -41,7 +41,10 @@ class RecorderService : Service() {
             val where = recorder.places && PlaceLog.allowed(this)
             show(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or if (where) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0, "Recording")
             recorder.core.begin(onBroken = { finish(RecorderCore.BROKEN) })
-            if (where) places.start()
+            if (where) {
+                places.start()
+                recorder.core.onPause = places::pause
+            }
             awake.set(true)
             recorder.service = this
             recorder.buzz(120)

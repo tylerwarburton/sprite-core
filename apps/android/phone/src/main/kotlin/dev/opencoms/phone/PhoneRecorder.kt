@@ -85,7 +85,10 @@ class PhoneRecorderService : Service() {
             where = center.places.value && PlaceLog.allowed(this)
             show(null)
             core.begin(onBroken = { finish(RecorderCore.BROKEN) })
-            if (where) places.start()
+            if (where) {
+                places.start()
+                core.onPause = places::pause
+            }
             val id = core.now.value?.recording?.id ?: return
             awake.acquire(RecorderCore.MAX_MS + 60_000)
             scope.launch { core.lookAfter(id, ::finish) }

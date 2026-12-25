@@ -27,7 +27,6 @@ import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
-import dev.opencoms.protocol.clock
 import dev.opencoms.ui.RecorderCore
 import dev.opencoms.ui.RecordingFiles
 import kotlinx.coroutines.CoroutineScope
@@ -88,19 +87,6 @@ data class SavedRecording(
     fun known(speaker: Int): String? = if (speaker in me) ME else names[speaker]
 
     fun label(speaker: Int): String = known(speaker) ?: guesses[speaker]?.let { "$it?" } ?: "Speaker $speaker"
-
-    /** What Share hands to another app. [time] writes the clock time of a moment. */
-    fun asText(title: String, time: (Long) -> String): String = buildString {
-        append(title).append('\n')
-        val stars = highlighted
-        if (lines == null) recording.marks.forEach { append("★ ").append(clock(it)).append(" · ").append(time(recording.timeOf(it))).append('\n') }
-        lines.orEmpty().forEachIndexed { i, l ->
-            append('\n').append(if (i in stars) "★ " else "").append('[').append(clock(l.at)).append(" · ").append(time(recording.timeOf(l.at))).append("] ")
-            if (l.speaker != null || known(l.who) != null) append(label(l.who)).append(": ")
-            append(l.text)
-        }
-    }
-
 }
 
 internal const val ME = "Me"

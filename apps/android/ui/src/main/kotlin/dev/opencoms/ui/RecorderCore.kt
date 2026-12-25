@@ -87,6 +87,9 @@ class RecorderCore(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    /** for whoever else works along with the microphone, until this recording ends */
+    var onPause: ((Boolean) -> Unit)? = null
+
     private var mic: MediaRecorder? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -204,6 +207,7 @@ class RecorderCore(
         files.save(r)
         _now.value = n.copy(recording = r, elapsedMs = at, since = SystemClock.elapsedRealtime(), paused = on)
         if (on) _problem.value = null
+        onPause?.invoke(on)
         changed()
     }
 
@@ -220,6 +224,7 @@ class RecorderCore(
     fun end(why: String) {
         val n = _now.value ?: return
         val took = elapsed
+        onPause = null
         val m = mic
         mic = null
         // stop() throws when nothing was recorded yet.

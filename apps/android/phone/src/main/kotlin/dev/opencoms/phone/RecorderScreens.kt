@@ -443,9 +443,9 @@ private fun ShareMenu(center: RecorderCenter, r: SavedRecording) {
     Box {
         IconButton(Glyph.SHARE, "Share", onClick = { open = true })
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Card) {
-            ShareItem("Text", "To read") { send { textToShare(context, r) } }
+            ShareItem("Text", "To read, also for an AI") { send { textToShare(context, center.shelf, r) } }
             ShareItem("Sound", "The recording itself") { send { soundToShare(context, center.shelf.sound(r.id), r.recording) } }
-            ShareItem("Data", "For a CRM or an AI") { send { dataToShare(context, center.shelf, r) } }
+            ShareItem("Data", "For a CRM or other software") { send { dataToShare(context, center.shelf, r) } }
         }
     }
 }
