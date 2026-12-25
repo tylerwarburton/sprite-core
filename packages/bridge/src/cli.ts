@@ -45,7 +45,9 @@ Without the phone
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
                                 \`tools\` alone lists them, \`tools refuse\` takes one back
-  npx opencoms say "text"       Send a message to your wrist
+  npx opencoms say "text"       Send a message to your phone and watch, from any script or agent.
+                                --agent <id> says who it's from. --urgent "why" can ring the phone
+                                like a call, if you allowed that agent to in Settings > Urgent calls
   npx opencoms ask "question" [--options "Yes,No"]
   npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
   npx opencoms relay            Run a standalone relay (self-hosting)
@@ -103,6 +105,7 @@ const readArgs = () => parseArgs({
     agent: { type: "string" },
     characters: { type: "string" },
     options: { type: "string" },
+    urgent: { type: "string" },
     new: { type: "boolean" },
     name: { type: "string" },
     yes: { type: "boolean", short: "y" },
@@ -524,7 +527,7 @@ async function sayOrAsk(cfg: BridgeConfig, kind: "say" | "ask", text: string) {
   const bridge = new Bridge({ relayUrl: p.relayUrl, pair: p.pair, token: p.bridgeToken, crypto: new BodyCrypto(p.secure, p.pair, cfg.keys!.priv, p.devicePub), adapters: [], answersOnly: true });
   // The running bridge owns the phone's messages. `say` only sends; `ask` listens for its own answer.
   if (kind === "say") {
-    await bridge.say(text, flags.agent ?? "echo");
+    await bridge.say(text, flags.agent ?? "echo", { urgent: flags.urgent });
     console.log("sent");
   } else {
     await bridge.start();

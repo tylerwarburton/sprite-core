@@ -30,7 +30,14 @@ data class InboxItem(
     val ts: Long,
     val read: Boolean,
     val kind: InboxKind = InboxKind.REPLY,
-)
+    /** The person wasn't looking when it came. */
+    val missed: Boolean = false,
+    /** why it couldn't wait */
+    val urgent: String? = null,
+) {
+    /** A quick answer the person watched arrive is part of a chat, not mail. */
+    val isMail: Boolean get() = missed || kind != InboxKind.REPLY
+}
 
 /**
  * Everything said, kept on the phone so that closing the app loses nothing.
@@ -64,7 +71,7 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
         var dropped = emptyList<ChatItem>()
         _chats.update { list ->
             new = list.none { it.id == item.id }
-            val next = if (new) trimmed(list + item) else list
+            val next = if (new) trimmed(list + item.copy(missed = unread)) else list
             dropped = if (new && next.size <= list.size) list - next.toSet() else emptyList()
             next
         }
@@ -87,6 +94,37 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
         val seen = _chats.value.filter { it.agent == contactId }.mapTo(HashSet()) { it.id }
         if (_unread.value.none { it in seen }) return
         _unread.update { it - seen }
+        scope.launch(Dispatchers.IO) { save() }
+    }
+
+    /** Only this message, when it is opened from the inbox. True if its agent has no other new ones. */
+    fun markItemRead(id: String): Boolean {
+        val agent = _chats.value.firstOrNull { it.id == id }?.agent ?: return false
+        if (id in _unread.value) {
+            _unread.update { it - id }
+            scope.launch(Dispatchers.IO) { save() }
+        }
+        return _chats.value.none { it.agent == agent && it.id in _unread.value }
+    }
+
+    fun markAllRead() {
+        if (_unread.value.isEmpty()) return
+        _unread.value = emptySet()
+        scope.launch(Dispatchers.IO) { save() }
+    }
+
+    fun delete(id: String) {
+        val old = _chats.value.filter { it.id == id }
+        if (old.isEmpty()) return
+        _chats.update { list -> list.filterNot { it.id == id } }
+        _unread.update { it - id }
+        scope.launch(Dispatchers.IO) { save() }
+        onDropped(old)
+    }
+
+    /** The person answered the question in message [id]. */
+    fun answered(id: String, answer: String) {
+        _chats.update { list -> list.map { if (it.id == id) it.copy(answer = answer) else it } }
         scope.launch(Dispatchers.IO) { save() }
     }
 
@@ -152,7 +190,7 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
 
         private fun listed(chats: List<ChatItem>, unread: Set<String>) =
             chats.filter { !it.fromUser && !it.isPart }
-                .map { InboxItem(it.id, it.agent, it.text, it.reply?.summary?.ifBlank { null } ?: it.text, it.ts, it.id !in unread, it.kind) }
+                .map { InboxItem(it.id, it.agent, it.text, it.reply?.summary?.ifBlank { null } ?: it.text, it.ts, it.id !in unread, it.kind, it.missed, it.reply?.urgent) }
                 .asReversed()
 
         /** What an AI's message is, from the message it answers, whose id says when it was sent. */

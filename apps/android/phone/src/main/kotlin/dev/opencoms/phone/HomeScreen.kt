@@ -116,7 +116,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     }
     // Asked when there is a reason for it: the person just sent something and may leave before the answer.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val unread = remember(messages, contacts) { inboxRows(messages, contacts).filter { it.unread }.map { it.contact.id }.toSet() }
+    val unread = remember(messages, contacts) { messages.filterNot { it.read }.map { it.contactId }.toSet().intersect(contacts.map { it.id }.toSet()) }
     val character = Cast.byId(contact.id)
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -202,6 +202,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                    if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name, doing[contact.id]) }
