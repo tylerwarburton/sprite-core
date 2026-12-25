@@ -129,6 +129,14 @@ class RecordingShelf(private val dir: File) {
 
     fun has(id: String) = meta(id).exists()
 
+    /** Back from a file. Its page comes last, so one that broke off in the middle isn't there at all. */
+    fun load(r: SavedRecording, words: String?, sound: java.io.InputStream) {
+        dir.mkdirs()
+        sound(r.id).outputStream().use { sound.copyTo(it) }
+        words?.let { words(r.id).writeText(it) }
+        save(r)
+    }
+
     fun delete(id: String) {
         sound(id).delete()
         words(id).delete()
@@ -307,6 +315,23 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     private val _saving = MutableStateFlow<String?>(null)
     /** How saving everything to a file goes. */
     val saving: StateFlow<String?> = _saving.asStateFlow()
+
+    fun loadAll(from: Uri) {
+        scope.launch(Dispatchers.IO) {
+            _saving.value = "Loading…"
+            _saving.value = try {
+                when (val n = readAllFrom(shelf, context.contentResolver.openInputStream(from) ?: throw IOException("no file"))) {
+                    0 -> "Nothing new in that file"
+                    1 -> "1 recording is back"
+                    else -> "$n recordings are back"
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "not loaded", e)
+                "Couldn't load all of that file."
+            }
+            arrived()
+        }
+    }
 
     fun saveAll(to: Uri) {
         scope.launch(Dispatchers.IO) {

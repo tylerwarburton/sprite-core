@@ -151,7 +151,6 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
                     ListRow(whenRecorded(context, r.recording), detail.joinToString(" · "), onClick = { opened = r.id }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) }
                 }
             }
-            SaveAll(center)
         } else if (on && !busy) {
             Spacer(Modifier.height(40.dp))
             Heading("Nothing recorded yet", if (linked) "ElevenLabs gets the sound and turns it into text." else null)
@@ -161,17 +160,23 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (!busy && (on || all.isNotEmpty())) Backup(center, all.isNotEmpty())
         Spacer(Modifier.height(24.dp))
     }
 }
 
-/** Recordings are only on this phone, and go with the app. */
+/** Recordings are only on this phone, and go with the app. A saved file brings them back after a reinstall. */
 @Composable
-private fun SaveAll(center: RecorderCenter) {
+private fun Backup(center: RecorderCenter, any: Boolean) {
     val state by center.saving.collectAsStateWithLifecycle()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { to -> if (to != null) center.saveAll(to) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { to -> if (to != null) center.saveAll(to) }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from -> if (from != null) center.loadAll(from) }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        QuietButton("Save all to a file", Brand) { runCatching { pick.launch("OpenComs recordings.zip") } }
+        Row {
+            if (any) QuietButton("Save all to a file", Brand) { runCatching { save.launch("OpenComs recordings.zip") } }
+            // Some file apps don't know a zip by its type.
+            QuietButton(if (any) "Load" else "Load from a file", Brand) { runCatching { load.launch(arrayOf("application/zip", "application/octet-stream")) } }
+        }
         state?.let { Text(it, color = Muted, fontSize = 13.sp) }
     }
 }

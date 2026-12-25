@@ -110,10 +110,26 @@ class RecordingsTest {
         val out = java.io.ByteArrayOutputStream()
         writeAllTo(c.shelf, c.shelf.all().filter { it.id == "zip" }, out)
         val files = mutableMapOf<String, String>()
-        java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { files[it.name.substringAfterLast('.')] = z.readBytes().decodeToString() } }
+        java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { files[it.name.substringAfterLast('/').let { n -> if (n.startsWith("Recording")) n.substringAfterLast('.') else n }] = z.readBytes().decodeToString() } }
         assertEquals("s", files["aac"])
         assertTrue(files.toString(), "\"id\":\"zip\"" in files.getValue("json"))
+        assertEquals("what is here stays as it is", 0, readAllFrom(c.shelf, out.toByteArray().inputStream()))
         c.delete("zip")
+    }
+
+    @Test fun aSavedFileBringsEverythingBack() {
+        val c = center("back")
+        c.transcribe = { Transcript(listOf(TranscriptLine(0, "Hello")), raw = "{}") }
+        runBlocking { c.writeAll() }
+        c.name("back", 1, "Dana")
+        val before = c.shelf.all().single { it.id == "back" }
+        val out = java.io.ByteArrayOutputStream()
+        writeAllTo(c.shelf, listOf(before), out)
+        c.delete("back")
+        assertEquals(1, readAllFrom(c.shelf, out.toByteArray().inputStream()))
+        assertEquals(before, c.shelf.all().single { it.id == "back" })
+        assertEquals("s", c.shelf.sound("back").readText()); assertEquals("{}", c.shelf.words("back").readText())
+        c.delete("back")
     }
 
     @Test fun asksForSpeakersAndSaysWhyItFailed() = runBlocking {

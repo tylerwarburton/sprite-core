@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
@@ -24,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private fun Recording.zoneId(): ZoneId = zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
@@ -99,9 +101,15 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
     all.forEach { r ->
         // Phone and watch may have started in the same second.
         val folder = r.recording.fileName(r.id.take(8)) + "/"
-        zip.putNextEntry(ZipEntry(folder + r.recording.fileName("json")))
-        zip.write(data(shelf, r).toByteArray())
-        zip.closeEntry()
+        fun text(name: String, text: String) {
+            zip.putNextEntry(ZipEntry(folder + name))
+            zip.write(text.toByteArray())
+            zip.closeEntry()
+        }
+        text(r.recording.fileName("json"), data(shelf, r))
+        // For the app itself, to load it again. Before the sound, see [readAllFrom].
+        text(SAVED, Protocol.json.encodeToString(SavedRecording.serializer(), r))
+        shelf.words(r.id).takeIf { it.exists() }?.let { text(WORDS, it.readText()) }
         val sound = shelf.sound(r.id)
         if (sound.exists()) {
             zip.putNextEntry(ZipEntry(folder + r.recording.fileName("aac")))
@@ -110,6 +118,32 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
         }
     }
 }
+
+/** Loads what [writeAllTo] wrote, except what is here already. Returns how many came back. */
+internal fun readAllFrom(shelf: RecordingShelf, input: InputStream): Int = ZipInputStream(input.buffered()).use { zip ->
+    var next: SavedRecording? = null
+    var words: String? = null
+    var loaded = 0
+    while (true) {
+        val name = (zip.nextEntry ?: break).name.substringAfterLast('/')
+        when {
+            name == SAVED -> {
+                words = null
+                next = Protocol.json.decodeFromString(SavedRecording.serializer(), zip.readBytes().decodeToString()).takeIf { it.recording.safe && !shelf.has(it.id) }
+            }
+            name == WORDS -> words = zip.readBytes().decodeToString()
+            name.endsWith(".aac") -> next?.let { r ->
+                shelf.load(r, words, zip)
+                next = null
+                loaded++
+            }
+        }
+    }
+    loaded
+}
+
+private const val SAVED = "opencoms.json"
+private const val WORDS = "opencoms.words"
 
 internal fun sharedDir(context: Context) = File(context.cacheDir, "shared")
 
