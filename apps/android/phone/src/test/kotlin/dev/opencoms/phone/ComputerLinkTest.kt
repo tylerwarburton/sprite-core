@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SetupDoBody
+import dev.opencoms.protocol.SetupStartup
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.Types
@@ -49,6 +50,20 @@ class ComputerLinkTest {
         c.onState(state("s_2"))
         assertEquals(1, sent.size)
         assertNull(asked(0).install)
+    }
+
+    @Test fun startsWithTheComputerOnlyWhenAsked() {
+        val c = link()
+        c.onState(state("s_1").copy(startup = SetupStartup(false)))
+        assertNull(c.stopStarting())
+        c.startWithComputer(true)
+        assertEquals(SetupDoBody("s_1", "startup", on = true), asked(0))
+        assertEquals(true, c.state.value?.startup?.on)
+        // It says what is really set.
+        c.onState(state("s_1").copy(startup = SetupStartup(false, "Windows didn't allow it.")))
+        assertEquals(false, c.state.value?.startup?.on)
+        c.onState(state("s_1").copy(startup = SetupStartup(true)))
+        assertEquals(SetupDoBody("s_1", "startup", on = false), Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), c.stopStarting()!!))
     }
 
     @Test fun tellsAnOldComputerFromOneThatIsOff() = runBlocking {

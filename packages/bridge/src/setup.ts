@@ -25,6 +25,8 @@ export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
 export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; usage?: VendorUsage }
 export interface SetupUpdater { state(): UpdateState; now(): void }
+/** Starting with the computer. */
+export interface SetupStartup { isOn(): Promise<boolean>; set(on: boolean): Promise<void> }
 
 export interface SetupState {
   session: string;
@@ -34,11 +36,12 @@ export interface SetupState {
   vendors: SetupVendorInfo[];
   job?: SetupJob;
   update?: UpdateState;
+  startup?: { on: boolean; note?: string };
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update"; vendor?: SetupVendor; install?: boolean; switch?: true }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup"; vendor?: SetupVendor; install?: boolean; switch?: true; on?: boolean }
 
-const DO_KEYS = ["session", "action", "vendor", "install", "switch"];
+const DO_KEYS = ["session", "action", "vendor", "install", "switch", "on"];
 
 /** Strict on purpose: an unknown action, vendor or field means the request is dropped. */
 export function parseSetupDo(body: unknown): SetupDo | null {
@@ -46,7 +49,9 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   const b = body as Record<string, unknown>;
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
-  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update") return null;
+  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup") return null;
+  if (b.action === "startup") return typeof b.on === "boolean" && b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
+  if (b.on !== undefined) return null;
   if (b.action === "update") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
   if (b.action !== "cancel" && b.vendor === undefined) return null;
@@ -73,6 +78,8 @@ export interface SetupHostOptions {
   version?: string;
   /** left out when this copy can't update itself */
   updater?: SetupUpdater;
+  /** left out when this copy can't be started by the computer */
+  startup?: SetupStartup;
   computer?: string;
   log?: (m: string) => void;
   // replaceable in tests
@@ -99,6 +106,7 @@ export class SetupHost {
   private job?: SetupJob;
   private running?: AbortController;
   private vendors: SetupVendorInfo[] = [];
+  private startup?: { on: boolean; note?: string };
   private looks = 0;
   private accounts: Account[];
   private log: (m: string) => void;
@@ -117,9 +125,10 @@ export class SetupHost {
   }
 
   private async lookAgain() {
-    const before = JSON.stringify(this.vendors);
+    const seen = () => JSON.stringify([this.vendors, this.startup]);
+    const before = seen();
     await this.look().catch(() => {});
-    if (JSON.stringify(this.vendors) !== before) this.onChange(this.snapshot());
+    if (seen() !== before) this.onChange(this.snapshot());
   }
 
   /** Handle one setup.do. `id` is the envelope id, which is authenticated and used once. */
@@ -131,6 +140,10 @@ export class SetupHost {
     if (r.action === "update") {
       this.log("the phone asked for an update");
       this.o.updater?.now();
+      return this.snapshot();
+    }
+    if (r.action === "startup") {
+      await this.setStartup(r.on!);
       return this.snapshot();
     }
     if (r.action === "cancel") {
@@ -166,6 +179,20 @@ export class SetupHost {
     return this.snapshot();
   }
 
+  private async setStartup(on: boolean) {
+    const s = this.o.startup;
+    if (!s) return;
+    let note: string | undefined;
+    try {
+      await s.set(on);
+      this.log(`the phone turned starting with the computer ${on ? "on" : "off"}`);
+    } catch (e) {
+      note = (e as Error).message.slice(0, 200);
+      this.log(`starting with the computer couldn't be turned ${on ? "on" : "off"}: ${note}`);
+    }
+    this.startup = { on: await s.isOn().catch(() => !on), ...(note ? { note } : {}) };
+  }
+
   /** a job from the phone is under way */
   get busy() {
     return !!this.running;
@@ -191,6 +218,7 @@ export class SetupHost {
       vendors: ok ? this.vendors : [],
       ...(ok && this.job ? { job: this.job } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
+      ...(ok && this.startup ? { startup: this.startup } : {}),
     };
   }
 
@@ -222,7 +250,10 @@ export class SetupHost {
         return usage ? { ...v, usage } : v;
       }),
     );
-    if (mine === this.looks) this.vendors = found; // a later look knows more
+    const on = await this.o.startup?.isOn().catch(() => undefined);
+    if (mine !== this.looks) return; // a later look knows more
+    this.vendors = found;
+    if (on !== undefined && on !== this.startup?.on) this.startup = { on };
   }
 
   private async unlink(vendor: SetupVendor) {

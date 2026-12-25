@@ -104,6 +104,27 @@ can't connect. Your pairing and links stay.
 Turn it off with `npx opencoms --no-update` or `OPENCOMS_NO_UPDATE=1`. Versions
 before 0.1.2 can't do this: run `npx opencoms@latest` once.
 
+## Start with the computer
+
+Off until you turn it on: **Settings > your computer > Start with the computer** in
+the phone app, or `npx opencoms startup on` (`off`, or neither to see how it is).
+OpenComs then runs from the next time you sign in, without a window, and needs no
+administrator. It never starts next to a copy that is already running, and running
+`npx opencoms` yourself still takes over and shows you what it says.
+
+| | what is added | turned off there |
+|---|---|---|
+| Windows | `OpenComs` in your own `Run` registry key | Task Manager > Startup apps |
+| Mac | `~/Library/LaunchAgents/opencoms.plist` | System Settings > General > Login Items |
+| Linux (systemd) | `~/.config/systemd/user/opencoms.service` | `systemctl --user disable opencoms` |
+
+Each starts a small copy of the launcher in `~/.opencoms/start`, which runs the
+newest version. Turning it off removes all of this. On Mac and Linux it remembers
+the `PATH` you had when you turned it on, so turn it off and on again if an agent
+you install later isn't found. API keys in environment variables aren't saved, so
+agents that need one (`OPENROUTER_API_KEY`, `XAI_API_KEY`) are only there if your
+system sets it for every program. Not available with `--local` or `--tunnel`.
+
 ## Agents (found automatically, in this order)
 
 | agent | id | auth | needs |
@@ -146,7 +167,7 @@ Copilot has them too, under its own names Manual, Assisted and Allow All. OpenCo
 - **Auto**: GitHub's [assisted permissions](https://docs.github.com/en/copilot/concepts/agents/allowing-safe-commands). A model checks each step, and what it doesn't allow goes to the phone.
 - **Full auto**: nothing is checked. This is where Copilot starts if `COPILOT_ALLOW_ALL` is set on the computer.
 
-Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So it acts by itself, except for connected tools, which stay off until the person turns them on.
+Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So OpenComs has Grok refuse every command and file change until the person turns on "Change things on my computer" on Grok's page (or runs `npx opencoms tools allow commands`). After that it acts without asking. While it is off, OpenComs also looks once at what a Grok version it doesn't know would offer its model, and doesn't start one that could still change something. Connected tools have their own switches and are off as well. A computer where Grok was already in use when this arrived keeps it on until the person changes it; pairing another phone turns it off.
 
 OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
 

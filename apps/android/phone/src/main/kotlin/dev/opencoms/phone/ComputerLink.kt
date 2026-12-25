@@ -87,14 +87,26 @@ class ComputerLink(
 
     fun cancel() = act(SetupActions.CANCEL, null)
 
-    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null) {
-        val session = _state.value?.session ?: return refresh()
-        submit(SetupDoBody(session, action, vendor, install, switch), retry = true)
+    /** Should OpenComs start when the person signs in to the computer? */
+    fun startWithComputer(on: Boolean) {
+        act(SetupActions.STARTUP, null, on = on)
+        _state.update { s -> s?.copy(startup = s.startup?.copy(on = on, note = null)) }
     }
+
+    /** Before the phone forgets this computer: nobody could turn it off from here any more. Null when there is nothing to stop. */
+    fun stopStarting(): JsonObject? = _state.value?.takeIf { it.startup?.on == true }
+        ?.let { body(SetupDoBody(it.session, SetupActions.STARTUP, on = false)) }
+
+    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null, on: Boolean? = null) {
+        val session = _state.value?.session ?: return refresh()
+        submit(SetupDoBody(session, action, vendor, install, switch, on), retry = true)
+    }
+
+    private fun body(b: SetupDoBody) = Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), b).jsonObject
 
     private fun submit(body: SetupDoBody, retry: Boolean) {
         unanswered = if (retry) body else null
-        ask { send(Types.SETUP_DO, Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), body).jsonObject) }
+        ask { send(Types.SETUP_DO, body(body)) }
     }
 
     /**

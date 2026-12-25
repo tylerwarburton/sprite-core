@@ -32,6 +32,8 @@ export interface BridgeConfig {
   modes?: Record<string, AgentMode>;
   /** connected (MCP) tools an agent that can't ask may use, by agent id: ["server__tool"]. Left out: none */
   tools?: Record<string, string[]>;
+  /** agents that can't ask first and may still run commands and change files. No list yet: see `keepActing` */
+  acts?: string[];
   /** the model and thinking chosen on the phone for each agent. Left out: as `quick` says */
   models?: Record<string, Choice>;
   /** set up with a version that starts out fast: until the person chooses, agents use the recommended model and little thinking */
@@ -60,6 +62,15 @@ export function updateConfig(change: (c: BridgeConfig) => void): BridgeConfig {
   change(c);
   saveConfig(c);
   return c;
+}
+
+/**
+ * Until 0.1.10 such an agent could always act. One that was in use on this computer keeps that until the person
+ * switches it off; everywhere else it starts without. Decided once, at the first start with a version that has the switch.
+ */
+export function keepActing(inUse: string[]): BridgeConfig {
+  const c = loadConfig();
+  return c.acts ? c : updateConfig((x) => (x.acts = inUse));
 }
 
 /** Pictures and files that go with messages (files.ts). Only this user can look inside. */

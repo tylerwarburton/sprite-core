@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
@@ -342,6 +343,14 @@ class Hub(private val context: Context) {
     }
 
     fun unpair() {
+        val stop = computer.stopStarting() ?: return forgetComputer()
+        scope.launch {
+            withTimeoutOrNull(3_000) { sendToComputer(Types.SETUP_DO, stop) }
+            forgetComputer()
+        }
+    }
+
+    private fun forgetComputer() {
         relay.unpair()
         computer.clear()
         approvals.clear()

@@ -51,6 +51,7 @@ import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStartup
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
@@ -61,6 +62,7 @@ import dev.opencoms.protocol.VendorUsage
 import dev.opencoms.protocol.WatchButton
 import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -312,7 +314,7 @@ class ScreenshotTest {
         fun now(job: SetupJob? = null, ollama: String = "off", vararg more: SetupVendorInfo) {
             hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
                 SetupVendorInfo("claude", "linked"), SetupVendorInfo("openclaw", "not_installed"), SetupVendorInfo("hermes", "not_installed"), SetupVendorInfo("ollama", ollama),
-            ) + more, job)); settle()
+            ) + more, job, startup = SetupStartup(false))); settle()
         }
         now()
         tap("Add agent"); shot("53-add-agent")
@@ -335,6 +337,9 @@ class ScreenshotTest {
         tap("Done"); rule.onNodeWithText("Add agent").assertExists()
         press("Settings"); shot("58-settings-computer"); tap("DESKTOP-1"); shot("59-computer")
         rule.onNodeWithText("Claude · Ollama").assertExists()
+        tap("Start with the computer")
+        assertEquals(true, hub.computer.state.value?.startup?.on); settle(); shot("60-start-with-computer")
+        tap("Start with the computer")
         press("Back"); tap("Ollama"); tap("Unlink Ollama")
         rule.onNodeWithText("Ollama").assertDoesNotExist()
         hub.models.clear()
@@ -436,6 +441,17 @@ class ScreenshotTest {
         press("Back"); tap("Grok"); state(); shot("43-mode-grok")
         rule.onNodeWithText("Before Grok acts").assertExists()
         rule.onNodeWithText("It can't ask you first").assertExists()
+        fun acts(on: Boolean) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "idle", acts = on)))); settle() }
+        acts(false); shot("43-acts-off")
+        rule.onNodeWithText("Off: no commands, no file changes").assertExists()
+        press("Change things on my computer"); shot("43-acts-confirm")
+        assertTrue(hub.approvals.acting.value.isEmpty()) // not before the person has read what it means
+        tap("Turn on"); settle()
+        assertTrue(hub.approvals.acting.value == mapOf("grok-build" to true))
+        acts(true); shot("43-acts-on")
+        rule.onNodeWithText("It does this without asking you").assertExists()
+        press("Change things on my computer")
+        assertTrue(hub.approvals.acting.value == mapOf("grok-build" to false))
         press("Back"); tap("ChatGPT"); state()
         rule.onNodeWithText("It only chats, so there's nothing to approve").assertExists()
         hub.approvals.clear()
