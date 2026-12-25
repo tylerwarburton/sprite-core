@@ -138,7 +138,7 @@ export function run(cmd: string, args: string[], o: { cwd?: string; env?: Record
 }
 
 /** Start a CLI that stays open and is talked to over stdin/stdout. No shell, same rules as run(). */
-export function start(cmd: string, args: string[], o: { cwd?: string } = {}): ChildProcessWithoutNullStreams {
+export function start(cmd: string, args: string[], o: { cwd?: string; env?: Record<string, string> } = {}): ChildProcessWithoutNullStreams {
   const l = resolveLaunch(cmd, args);
-  return spawn(l.file, l.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
+  return spawn(l.file, l.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
 }

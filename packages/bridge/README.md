@@ -101,7 +101,7 @@ before 0.1.2 can't do this: run `npx opencoms@latest` once.
 
 ### Allow or deny OpenClaw requests from the phone
 
-Off by default. Turning on "Approve from this phone" (Settings > OpenClaw in the phone app) makes the bridge join the gateway as its own device with one permission, `operator.approvals`. That covers every plugin approval on that OpenClaw. OpenClaw must accept the device once: `openclaw devices approve <request id>`, with the id the phone shows. Its key is `openclawKey` in `~/.opencoms/config.json`, and turning the switch off deletes it. To remove the device from OpenClaw too, use `openclaw devices`.
+Off by default. Turning on "Ask me on this phone" (Settings > OpenClaw in the phone app) makes the bridge join the gateway as its own device with one permission, `operator.approvals`. That covers every plugin approval on that OpenClaw. OpenClaw must accept the device once: `openclaw devices approve <request id>`, with the id the phone shows. Its key is `openclawKey` in `~/.opencoms/config.json`, and turning the switch off deletes it. To remove the device from OpenClaw too, use `openclaw devices`.
 
 Other places that show approvals, such as Telegram, keep working. The first answer counts, and no answer in time means no.
 
@@ -119,7 +119,15 @@ Codex has the same three. They replace its own sandbox and approval settings for
 - **Auto**: Codex works in its folder by itself, with the extra folders and network access your config gives it. Anything beyond that goes to OpenAI's [automatic review](https://developers.openai.com/codex/agent-approvals-security), which allows or refuses it.
 - **Full auto**: no sandbox and no questions. This is where Codex starts if your own config already says `sandbox_mode = "danger-full-access"` and `approval_policy = "never"`; otherwise it starts at Ask.
 
-If `codex app-server` can't start, Codex can't ask: it keeps the sandbox of the chosen mode, and what would need an OK doesn't happen. Grok and Copilot can't ask from here yet, so they have no choice on the phone.
+If `codex app-server` can't start, Codex can't ask: it keeps the sandbox of the chosen mode, and what would need an OK doesn't happen.
+
+Copilot has them too, under its own names Manual, Assisted and Allow All. OpenComs sets them for its own conversations, and a new choice counts from the next message. For that the bridge talks to `copilot --acp`, the [interface editors use](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server), because `copilot -p` can't stop to ask. If that doesn't start, `copilot -p` runs in the chosen mode, and what would need an OK doesn't happen.
+
+- **Ask**: looking around in its folder is free. Commands that change something, file changes and anything outside the folder go to the phone.
+- **Auto**: GitHub's [assisted permissions](https://docs.github.com/en/copilot/concepts/agents/allowing-safe-commands). A model checks each step, and what it doesn't allow goes to the phone.
+- **Full auto**: nothing is checked. This is where Copilot starts if `COPILOT_ALLOW_ALL` is set on the computer.
+
+Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So it acts by itself, except for connected tools, which stay off until the person turns them on.
 
 OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugin that asks through `before_tool_call` can give OpenComs the rest from a route behind the gateway's sign-in (`auth: "gateway"`): `GET /opencoms/approval?call=<toolCallId>` answers `{title, summary, text, to?}` while the request is open, with the same title and description it gave OpenClaw. Without it, a request that looks cut off can only be denied from OpenComs.
 
