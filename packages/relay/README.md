@@ -84,6 +84,8 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}` |
 | `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
+| `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |
+| `POST /v0/pairs/:pair/mcp-url` | both | replace that address → `{mcpUrl}`; the old one stops working at once |
 | `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its name, key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
 | `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
 

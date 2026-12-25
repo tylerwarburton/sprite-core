@@ -113,6 +113,7 @@ private sealed interface Screen {
     data object First : Screen
     data class Setup(val vendor: String, val from: Screen = Settings) : Screen
     data class Add(val from: Screen) : Screen
+    data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
     data object Inbox : Screen
@@ -158,6 +159,7 @@ fun PhoneRoot(
         Screen.First -> Screen.Pick
         is Screen.Setup -> if (onboarded) s.from else Screen.First
         is Screen.Add -> s.from
+        is Screen.Reach -> s.from
         is Screen.Watch -> s.from
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
@@ -194,7 +196,8 @@ fun PhoneRoot(
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }
                 Screen.First -> FirstScreen(hub, back, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch(Screen.First) })
                 is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onBack = back, onDone = { screen = nextAfterSetup(s) })
-                is Screen.Add -> AddAgentScreen(hub, back) { screen = Screen.Setup(it, s) }
+                is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
+                is Screen.Reach -> ReachScreen(Reach.byId(s.agent), hub.relay::agentAddress, back)
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from

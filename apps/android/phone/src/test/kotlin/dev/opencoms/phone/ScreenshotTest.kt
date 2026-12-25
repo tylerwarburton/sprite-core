@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -820,6 +821,36 @@ class ScreenshotTest {
         rule.onNodeWithText("The hotel wants an answer today. Should I book it?").assertDoesNotExist()
         tap("I found three. The 2019 is the best deal."); tap("Reply")
         rule.onNodeWithText("Message ChatGPT").assertExists()
+    }
+
+    /** The address appears only when asked for, and a new one takes its place. */
+    @Test fun alwaysOnAgents() {
+        paired()
+        show(); press("Settings"); tap("Add an agent")
+        rule.onNodeWithText("Grok Bot").performScrollTo(); settle(); shot("60-add-always-on")
+        tap("Grok Bot"); shot("61-reach")
+        rule.onNodeWithText("Not tested yet").assertExists()
+        tap("Show address") // no relay here
+        rule.waitUntil(10_000) { settle(); rule.onAllNodesWithText("Connect your computer first.").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun agentAddress() {
+        val asked = mutableListOf<Boolean>()
+        rule.setContent {
+            OpenComsTheme {
+                ReachScreen(Reach.byId("openclaw"), { renew -> asked += renew; Result.success("https://relay.example/mcp/p_1/" + if (renew) "new" else "old") }, {})
+            }
+        }
+        settle()
+        rule.onNodeWithText("relay.example", substring = true).assertDoesNotExist()
+        tap("Show command"); shot("62-reach-address")
+        rule.onNodeWithText("--url https://relay.example/mcp/p_1/old", substring = true).assertExists()
+        tap("Replace address"); shot("63-reach-replace")
+        assertTrue(asked == listOf(false))
+        tap("Replace")
+        rule.onNodeWithText("--url https://relay.example/mcp/p_1/new", substring = true).assertExists()
+        rule.onNodeWithText("p_1/old", substring = true).assertDoesNotExist()
+        assertTrue(asked == listOf(false, true))
     }
 
     @Test fun urgentCalls() {

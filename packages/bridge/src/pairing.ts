@@ -39,6 +39,14 @@ export async function newCode(p: PairState, bridgePub?: string): Promise<PairCod
   return { link: pairingUrl({ relayUrl: p.relayUrl, pair: p.pair, code: j.code, bridgePub, secure: p.secure, secret: claim?.secret }), claim };
 }
 
+/** The address agents that run elsewhere use to reach the person. The phone can replace it too, so the relay knows best. */
+export async function agentAddress(p: PairState, renew = false): Promise<string> {
+  const r = await fetch(`${p.relayUrl}/v0/pairs/${p.pair}/mcp-url`, { method: renew ? "POST" : "GET", headers: { authorization: `Bearer ${p.bridgeToken}` } });
+  const j = (await r.json().catch(() => ({}))) as { mcpUrl?: string };
+  if (!r.ok || !j.mcpUrl) throw new Error(`the relay answered ${r.status}`);
+  return j.mcpUrl;
+}
+
 const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|br-|veth|utun|tun|tap|wg|wireguard|pia|vpn|nord|proton|mullvad|expressvpn|openvpn|tailscale|zerotier|hamachi|loopback|bluetooth/i;
 
 /**

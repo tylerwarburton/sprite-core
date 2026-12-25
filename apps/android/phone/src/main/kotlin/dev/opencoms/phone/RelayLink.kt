@@ -263,6 +263,24 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
         }
     }
 
+    @Serializable
+    private data class AddressResp(val mcpUrl: String)
+
+    /** The address with which agents that run elsewhere can write to this person. [renew] replaces it, and the old one stops working. */
+    suspend fun agentAddress(renew: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = relayUrl ?: error("Connect your computer first.")
+            val (code, text) = try {
+                http(if (renew) "POST" else "GET", "$url/v0/pairs/$pair/mcp-url", if (renew) "{}" else null, token)
+            } catch (e: java.io.IOException) {
+                error("Can't connect. Check your phone's internet, then try again.")
+            }
+            if (code == 404) error("Your phone can't show it yet. On your computer, run npx opencoms mcp-url (Windows: npx.cmd).") // an older relay
+            if (code !in 200..299) error("That didn't work. Try again in a few minutes.")
+            Protocol.json.decodeFromString(AddressResp.serializer(), text).mcpUrl
+        }
+    }
+
     /** A failure here doesn't change [state]: this one request may have hit a gap while the connection itself is fine. */
     suspend fun send(env: Envelope): Boolean = withContext(Dispatchers.IO) {
         val url = relayUrl ?: return@withContext false
