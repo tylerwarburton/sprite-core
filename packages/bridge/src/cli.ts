@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
 import { createInterface as createPrompt } from "node:readline/promises";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
@@ -14,7 +14,8 @@ import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { addInstallDirs, SetupHost } from "./setup.js";
-import { takeOver } from "./single.js";
+import { isRunning, takeOver } from "./single.js";
+import { findStartup } from "./startup.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
@@ -52,6 +53,7 @@ Without the phone
   npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
   npx opencoms relay            Run a standalone relay (self-hosting)
   npx opencoms mcp-url          Print your personal MCP connector URL
+  npx opencoms startup [on|off] Start by itself when you sign in to this computer
   npx opencoms reset            Forget the pairing
 
 Options
@@ -113,6 +115,7 @@ const readArgs = () => parseArgs({
     codex: { type: "boolean" },
     url: { type: "string" },
     "no-update": { type: "boolean" },
+    background: { type: "boolean" }, // started by the computer (startup.ts)
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
   },
@@ -146,7 +149,7 @@ async function main() {
   const updates = canUpdate(import.meta.url) && !flags["no-update"] && !process.env.OPENCOMS_NO_UPDATE;
   if (updates && !process.env[LAUNCHED]) {
     const longRunning = !flags.help && !flags.version && (cmd === "start" || cmd === "setup");
-    const code = await launch({ own: { version: BRIDGE_VERSION, cli: fileURLToPath(import.meta.url) }, args: process.argv.slice(2), longRunning, log });
+    const code = await launch({ own: { version: BRIDGE_VERSION, cli: fileURLToPath(import.meta.url) }, args: process.argv.slice(2), longRunning, background: flags.background, log });
     if (code !== null) process.exit(code);
   }
   if (flags.help || cmd === "help") return console.log(HELP);
@@ -233,6 +236,15 @@ async function main() {
       console.log(cfg.pairing.mcpUrl);
       if (cfg.pairing.mcpUrl.startsWith("http://")) console.log("(This is a LAN URL; Claude/ChatGPT connectors need a hosted https relay.)");
       return;
+    case "startup": {
+      const act = positionals[1];
+      const s = findStartup(PACKAGE);
+      if (!s) return console.log("This copy can't start with the computer. It works for `npx opencoms` on Windows, Mac and Linux with systemd.");
+      if (act === "on" && !cfg.pairing?.deviceName) return console.log("Pair your phone first: run `npx opencoms`.");
+      if (act === "on") await s.turnOn(startArgs());
+      if (act === "off") await s.turnOff(await isRunning());
+      return console.log((await s.isOn()) ? "OpenComs starts when you sign in to this computer." : "OpenComs doesn't start by itself.");
+    }
     case "reset":
       delete cfg.pairing;
       saveConfig(cfg);
@@ -241,6 +253,20 @@ async function main() {
       console.log(HELP);
       process.exitCode = 1;
   }
+}
+
+/** The folder of the package this runs from. */
+const PACKAGE = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+/** What this run was told that isn't saved anywhere else, for starting with the computer. */
+function startArgs(): string[] {
+  const relay = flags.relay ?? process.env.OPENCOMS_RELAY;
+  return [
+    ...(relay ? ["--relay", relay] : []),
+    ...(flags.agent ? ["--agent", flags.agent] : []),
+    ...(flags.characters ? ["--characters", resolve(flags.characters)] : []),
+    ...(flags["no-update"] || process.env.OPENCOMS_NO_UPDATE ? ["--no-update"] : []),
+  ];
 }
 
 /** For a local agent that isn't at its usual place. The key is typed in, so it doesn't stay in the terminal's history. */
@@ -295,17 +321,22 @@ async function startLocalRelay(host: string) {
 
 async function start(cfg: BridgeConfig) {
   log(`OpenComs ${BRIDGE_VERSION}`);
+  const background = !!flags.background;
+  // Nobody is there to scan a code.
+  if (background && !cfg.pairing?.deviceName) process.exit(0);
   const launcher = await connectLauncher();
   const relaunched = !!launcher?.init.relaunched;
   let running: Bridge | undefined;
-  const { replaced } = await takeOver({
+  const lock = await takeOver({
+    polite: background,
     onTakeover: () => {
       log("OpenComs was started again in another window, so this one stopped.");
       running?.stop();
       process.exit(0);
     },
   });
-  if (replaced) {
+  if (!lock) process.exit(0); // already running
+  if (lock.replaced) {
     log("OpenComs was already running in another window. That one has stopped; this one takes over.");
     cfg = loadConfig(); // it may have saved something since we started
   }
@@ -357,9 +388,10 @@ async function start(cfg: BridgeConfig) {
     link = p.link;
   };
   if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
+    if (background) process.exit(0);
     await pairAnew();
-  } else if (relaunched && cfg.pairing.deviceName) {
-    // Just updated: the phone is paired, and nobody is here to scan anything.
+  } else if ((relaunched || background) && cfg.pairing.deviceName) {
+    // Just updated, or started by the computer: the phone is paired, and nobody is here to scan anything.
   } else if (!cfg.pairing.deviceName || (secure && !cfg.pairing.verified) || cmd === "setup") {
     // setup always shows a code: the phone may have been reset or reinstalled
     if (cfg.pairing.deviceName && !cfg.pairing.verified) log("Scan this code once with the phone app, so the phone can set up AIs on this computer. Chatting works either way.");
@@ -394,8 +426,11 @@ async function start(cfg: BridgeConfig) {
 
   const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
   const updater = launcher && !(choice.mode === "local" && choice.tunnel) ? makeUpdater(launcher, () => bridge) : undefined;
+  // The relay in this window has an address that can change, which would unpair the phone.
+  const starter = local ? undefined : findStartup(PACKAGE);
   const setup = new SetupHost({
     updater,
+    startup: starter && { isOn: () => starter.isOn(), set: (on) => (on ? starter.turnOn(startArgs()) : starter.turnOff(background)) },
     allowed: () => secure && !!loadConfig().pairing?.verified,
     choices: () => loadConfig().accounts ?? {},
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
@@ -458,7 +493,7 @@ async function start(cfg: BridgeConfig) {
   }
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
-  log(`MCP connector URL: ${pairing.mcpUrl}`);
+  if (!background) log(`MCP connector URL: ${pairing.mcpUrl}`);
   if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
 

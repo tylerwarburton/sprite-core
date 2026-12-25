@@ -19,6 +19,8 @@ export function lockPath(dir = configDir()): string {
 export interface SingleOptions {
   /** a newer one is starting: stop, and end the program */
   onTakeover: () => void;
+  /** nobody asked for this one, the computer started it: leave a running one alone */
+  polite?: boolean;
   path?: string;
   /** how long the running one has to stop */
   waitMs?: number;
@@ -28,7 +30,10 @@ export interface SingleOptions {
  * Become the running bridge. `replaced` is true when another one stopped for it.
  * Where the system can't give us the socket, the bridge runs without this check.
  */
-export async function takeOver(o: SingleOptions): Promise<{ replaced: boolean; release: () => void }> {
+export async function takeOver(o: SingleOptions & { polite?: false }): Promise<{ replaced: boolean; release: () => void }>;
+/** null: another one is running, so this one shouldn't. */
+export async function takeOver(o: SingleOptions): Promise<{ replaced: boolean; release: () => void } | null>;
+export async function takeOver(o: SingleOptions): Promise<{ replaced: boolean; release: () => void } | null> {
   const path = o.path ?? lockPath();
   const end = Date.now() + (o.waitMs ?? 10_000);
   let replaced = false;
@@ -36,7 +41,8 @@ export async function takeOver(o: SingleOptions): Promise<{ replaced: boolean; r
     const server = await listen(path, o.onTakeover);
     if (server === "unavailable") return { replaced, release: () => {} };
     if (server) return { replaced, release: () => server.close() };
-    if (await askToStop(path, end - Date.now())) replaced = true;
+    if (o.polite && (await isRunning(path))) return null;
+    if (!o.polite && (await askToStop(path, end - Date.now()))) replaced = true;
     // Left behind by one that was killed: nobody is listening on it.
     else if (process.platform !== "win32") rmSync(path, { force: true });
     if (Date.now() >= end) throw new Error("OpenComs is already running in another window and didn't stop. Close that window, then start it again.");
@@ -58,6 +64,14 @@ function listen(path: string, onTakeover: () => void): Promise<Server | null | "
       server.unref();
       resolve(server);
     });
+  });
+}
+
+/** Is a bridge running with these settings? */
+export function isRunning(path = lockPath()): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = connect(path, () => (s.destroy(), resolve(true)));
+    s.on("error", () => resolve(false));
   });
 }
 

@@ -69,7 +69,7 @@ function host(o: Partial<SetupHostOptions> = {}) {
     ...o,
   });
   const steps: string[] = [];
-  h.onChange = (s) => void steps.push(s.job!.step);
+  h.onChange = (s) => void (s.job && steps.push(s.job.step));
   const ended = () => vi.waitFor(() => expect(["done", "failed", "cancelled", "confirm_install"]).toContain(steps.at(-1)));
   let n = 0;
   const go = (body: object, id = `id${n++}`) => h.do(id, { session: h.session, ...body });
@@ -101,6 +101,32 @@ describe("what a phone may ask for", () => {
     const { h: unproven } = host({ allowed: () => false, updater: { state: () => ({ state: "current" }), now } });
     expect((await unproven.do("x", { session: unproven.session, action: "update" })).update).toBeUndefined();
     expect(now).toHaveBeenCalledTimes(1);
+  });
+
+  it("can turn starting with the computer on and off, and hears why it didn't work", async () => {
+    let on = false;
+    const set = vi.fn(async (v: boolean) => {
+      if (v && set.mock.calls.length > 2) throw new Error("Windows didn't allow it.");
+      on = v;
+    });
+    const startup = { isOn: async () => on, set };
+    const { h, go } = host({ startup });
+    expect((await h.state()).startup).toEqual({ on: false });
+    expect((await go({ action: "startup", on: true }, "same")).startup).toEqual({ on: true });
+    await go({ action: "startup", on: false }, "same");
+    await go({ action: "startup" });
+    await go({ action: "startup", on: "yes" });
+    await go({ action: "startup", on: false, vendor: "claude" });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect((await go({ action: "startup", on: false })).startup).toEqual({ on: false });
+    const s = await go({ action: "startup", on: true });
+    expect(s.startup).toEqual({ on: false, note: "Windows didn't allow it." });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+
+    expect((await host().h.state()).startup).toBeUndefined();
+    const { h: unproven } = host({ allowed: () => false, startup });
+    expect((await unproven.do("x", { session: unproven.session, action: "startup", on: true })).startup).toBeUndefined();
+    expect(set).toHaveBeenCalledTimes(3);
   });
 
   it("agrees with the protocol's fixtures", () => {

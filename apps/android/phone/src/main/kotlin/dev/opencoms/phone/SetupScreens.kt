@@ -24,10 +24,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -508,12 +512,35 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = { StartupCard(hub) }) { hub.unpair() }
         state != RelayState.UNPAIRED -> ComputerAway(hub, v, onBack)
         step == 0 -> Step(v, Scene.TERMINAL, 0, 2, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
             BridgeCommand()
         }
         else -> ScanStep(hub, v, 1, 2) { step = 0 }
+    }
+}
+
+/** Nothing when the computer can't start OpenComs by itself, or is too old to say. */
+@Composable
+private fun StartupCard(hub: Hub) {
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val s = setup?.startup ?: return
+    Spacer(Modifier.height(24.dp))
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card)
+            .toggleable(s.on, role = Role.Switch, onValueChange = { hub.computer.startWithComputer(it) }).padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Start with the computer", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(s.note ?: "OpenComs runs once you sign in there", color = if (s.note != null) Warn else Muted, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            s.on, null,
+            colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
+        )
     }
 }
 

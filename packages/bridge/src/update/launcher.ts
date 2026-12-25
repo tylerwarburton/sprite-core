@@ -1,4 +1,4 @@
-import { fork, type ChildProcess } from "node:child_process";
+import { fork, type ChildProcess, type ForkOptions } from "node:child_process";
 import { copyFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { configPath, loadConfig } from "../config.js";
@@ -36,6 +36,8 @@ export interface LaunchOptions {
   args: string[];
   /** stays running and connected, so it gets watched */
   longRunning: boolean;
+  /** started by the computer: no window, now or later */
+  background?: boolean;
   log: (m: string) => void;
   /** how long a new version has to connect */
   readyMs?: number;
@@ -58,7 +60,10 @@ const backup = () => join(versionsDir(), "config.before-update.json");
 
 /** Returns the exit code to finish with, or null when this very process should do the work. */
 export async function launch(o: LaunchOptions): Promise<number | null> {
-  const cli = (v: string) => (v === o.own.version ? o.own.cli : cliOf(v));
+  // Its own file moves to the other versions when starting with the computer is turned off (startup.ts).
+  const cli = (v: string) => (v === o.own.version && existsSync(o.own.cli) ? o.own.cli : cliOf(v));
+  // On Windows a program without a window gets one for its child, unless nothing is passed on to it.
+  const stdio = o.background ? "ignore" : "inherit";
   let version = newest(o.own.version);
   if (!o.longRunning) {
     if (version === o.own.version) return null;
@@ -81,7 +86,7 @@ export async function launch(o: LaunchOptions): Promise<number | null> {
     const running = version;
     const trial = running !== o.own.version && !readKnown().good.includes(running);
     if (trial && existsSync(configPath())) copyFileSync(configPath(), backup());
-    child = fork(cli(running), o.args, { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [LAUNCHED]: "1" }, execArgv: [] });
+    child = fork(cli(running), o.args, { stdio: [stdio, stdio, stdio, "ipc"], windowsHide: o.background, env: { ...process.env, [LAUNCHED]: "1" }, execArgv: [] } as ForkOptions);
     const end = await watch(child, next, trial, o, () => updateKnown((k) => void (k.good = [...k.good, running])));
     if (quitting) return 0;
 

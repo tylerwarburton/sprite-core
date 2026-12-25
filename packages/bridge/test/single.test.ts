@@ -47,6 +47,19 @@ describe("one running bridge per config folder", () => {
     expect((await start(path)).replaced).toBe(false);
   });
 
+  it("one started by the computer leaves the running one alone, and starts when there is none", async () => {
+    const path = lockPath(folder());
+    const polite = () => takeOver({ path, polite: true, onTakeover: () => {} });
+    const first = await polite();
+    releases.push(first!.release);
+    expect(first).toMatchObject({ replaced: false });
+    expect(await polite()).toBeNull();
+    const other = lockPath(folder());
+    const byHand = await start(other);
+    expect(await takeOver({ path: other, polite: true, onTakeover: () => {} })).toBeNull();
+    expect(byHand.onTakeover).not.toHaveBeenCalled();
+  });
+
   it("says so when the running one won't stop", async () => {
     const path = lockPath(folder());
     const stuck = createServer((s) => s.on("error", () => {}).resume());

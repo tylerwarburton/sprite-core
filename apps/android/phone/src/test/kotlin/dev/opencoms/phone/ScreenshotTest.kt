@@ -47,6 +47,7 @@ import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStartup
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
@@ -275,7 +276,7 @@ class ScreenshotTest {
         fun now(job: SetupJob? = null, ollama: String = "off", vararg more: SetupVendorInfo) {
             hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
                 SetupVendorInfo("claude", "linked"), SetupVendorInfo("openclaw", "not_installed"), SetupVendorInfo("hermes", "not_installed"), SetupVendorInfo("ollama", ollama),
-            ) + more, job)); settle()
+            ) + more, job, startup = SetupStartup(false))); settle()
         }
         now()
         tap("Add agent"); shot("53-add-agent")
@@ -298,6 +299,9 @@ class ScreenshotTest {
         tap("Done"); rule.onNodeWithText("Add agent").assertExists()
         press("Settings"); shot("58-settings-computer"); tap("DESKTOP-1"); shot("59-computer")
         rule.onNodeWithText("Claude · Ollama").assertExists()
+        tap("Start with the computer")
+        assertEquals(true, hub.computer.state.value?.startup?.on); settle(); shot("60-start-with-computer")
+        tap("Start with the computer")
         press("Back"); tap("Ollama"); tap("Unlink Ollama")
         rule.onNodeWithText("Ollama").assertDoesNotExist()
         hub.models.clear()
