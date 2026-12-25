@@ -55,7 +55,7 @@ object GeminiSpeech : SpeechService(Vendors.gemini) {
         return delta.str("data")?.let(::unb64)
     }
 
-    override fun listen() = object : SttDialect {
+    override fun listen(language: String) = object : SttDialect {
         override fun request(key: String) = Request.Builder().url(
             "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent".toHttpUrl()
                 .newBuilder().addQueryParameter("key", key).build(),

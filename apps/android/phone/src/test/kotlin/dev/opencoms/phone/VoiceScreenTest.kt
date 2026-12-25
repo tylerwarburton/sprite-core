@@ -197,11 +197,11 @@ class VoiceScreenTest {
     @Test fun openClawAgentsBorrowALinkedVoice() {
         voices(VoiceSettings(keys = mapOf("grok" to "xai-test")))
         force(hub, "_agents", listOf(
-            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local"),
-            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw", true, "openclaw", "local"),
+            AgentInfo("openclaw", "Scout", "openclaw", "openclaw", true, "openclaw", "local"),
+            AgentInfo("openclaw:mail", "Mail", "openclaw", "openclaw", true, "openclaw", "local"),
         ))
         val center = VoiceCenter.get(app)
-        for (id in listOf("pc:openclaw", "pc:openclaw:ronnie")) {
+        for (id in listOf("pc:openclaw", "pc:openclaw:mail")) {
             assertEquals("openclaw", center.aiFor(id))
             assertEquals(GrokSpeech, center.serviceFor(center.aiFor(id)))
             assertNotNull(center.voiceFor(GrokSpeech, center.aiFor(id)))
@@ -302,6 +302,17 @@ class VoiceScreenTest {
         settle(); shot("39-speech-to-text-page")
         rule.onNodeWithText("Change Grok key").assertDoesNotExist()
         rule.onAllNodesWithText("Needs API key").assertCountEquals(2)
+    }
+
+    @Test fun theListeningTestUsesOneOfTheUsersOwnAis() {
+        force(hub, "_agents", listOf(AgentInfo("grok", "Grok", "grok", "grok", true, "grok", "subscription")))
+        voices(VoiceSettings(keys = mapOf("grok" to "xai-test"), voices = mapOf("grok/claude" to GrokSpeech.voices.last().id, "grok/grok" to GrokSpeech.voices.first().id)))
+        val center = VoiceCenter.get(app)
+        val tried = java.util.concurrent.CopyOnWriteArrayList<String>()
+        center.tryService = { _, voice -> tried += voice; VoiceCheck(VoiceCheck.Works, VoiceCheck.Works) }
+        open(); tap("Speech to text")
+        rule.waitUntil(5_000) { tried.isNotEmpty() }
+        assertEquals(listOf(GrokSpeech.voices.first().id), tried.toList())
     }
 
     @Test fun theChatOffersToTalk() {

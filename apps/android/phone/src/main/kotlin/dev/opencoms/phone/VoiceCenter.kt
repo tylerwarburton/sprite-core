@@ -113,7 +113,8 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     internal var tryService: suspend (SpeechService, String) -> VoiceCheck = { service, voice ->
         val key = keyFor(service)
         val listen: (((String) -> Unit, (String) -> Unit) -> Listening)? =
-            if (service.listens && key != null) { done, failed -> SttSession(service.listen(), key, {}, done, failed) } else null
+            // The test words are English, whatever language the phone is in.
+            if (service.listens && key != null) { done, failed -> SttSession(service.listen("en"), key, {}, done, failed) } else null
         tryOut(say = { text, onAudio -> say(service, voice, text, onAudio) }, open = listen)
     }
 
@@ -132,6 +133,9 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     }
 
     private val hub get() = OpenComsApp.instance.hub
+
+    /** One of the user's own AIs, whose voice speaks the test when it isn't about a certain AI. */
+    fun testAi(hub: Hub): String = hub.contacts().firstOrNull { it.id != Hub.DEMO }?.let { aiFor(it.id) } ?: "claude"
 
     fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on) }
 

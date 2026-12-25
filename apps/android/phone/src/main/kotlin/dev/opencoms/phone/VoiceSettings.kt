@@ -147,7 +147,7 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
     val checks by center.checks.collectAsStateWithLifecycle()
     val ready = remember(settings, connections) { center.ready() }
     val used = remember(settings, connections) { center.listenerFor("") }
-    LaunchedEffect(used) { if (used != null && center.checks.value[used.id]?.hears != VoiceCheck.Works) center.check(used, "claude") }
+    LaunchedEffect(used) { if (used != null && center.checks.value[used.id]?.hears != VoiceCheck.Works) center.check(used, center.testAi(hub)) }
     Page(onBack, title = "Speech to text") {
         Label("Used on your watch and phone")
         CardGroup {
@@ -165,7 +165,7 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
             val check = checks[used.id]
             Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
                 CheckLine("Listening", true, check?.hears)
-                if (check?.busy != true) QuietButton("Test again", Brand) { center.check(used, "claude") }
+                if (check?.busy != true) QuietButton("Test again", Brand) { center.check(used, center.testAi(hub)) }
                 // Its company may not be one of the connected AIs, so there may be no other page for this key.
                 if (used in VoicePlan.COMPANIES) QuietButton("Change ${account(used)} key", Brand) { onLink(used) }
             }

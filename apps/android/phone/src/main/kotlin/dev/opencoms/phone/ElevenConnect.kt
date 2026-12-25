@@ -56,7 +56,7 @@ internal fun ElevenConnect(hub: Hub, center: VoiceCenter, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val check = checks[ElevenSpeech.id]
     // Any AI will do for the test; this one is also heard.
-    val ai = remember { hub.contacts().firstOrNull { it.id != Hub.DEMO }?.let { center.aiFor(it.id) } ?: "claude" }
+    val ai = remember { center.testAi(hub) }
 
     fun connect() {
         if (busy || key.isBlank()) return

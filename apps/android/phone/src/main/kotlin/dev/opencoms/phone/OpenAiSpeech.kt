@@ -96,7 +96,7 @@ object OpenAiSpeech : SpeechService(Vendors.chatgpt) {
         }
     }
 
-    override fun listen() = object : SttDialect {
+    override fun listen(language: String) = object : SttDialect {
         override fun request(key: String) = Request.Builder().url("https://api.openai.com/v1/realtime?intent=transcription")
             .header("Authorization", "Bearer $key").build()
         override val hello = listOf(
