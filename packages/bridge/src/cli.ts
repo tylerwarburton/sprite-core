@@ -60,6 +60,7 @@ Options
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
   --new             Make a new pairing even if one exists
+  --version         Show which version runs here
   --no-update       Stay on this version (or set OPENCOMS_NO_UPDATE=1). Normally OpenComs updates
                     itself between messages, and goes back if a new version doesn't work.
   --yes             link/setup: don't ask before installing or signing in
@@ -79,7 +80,7 @@ Also found automatically:
   Grok API     XAI_API_KEY                   (model: XAI_MODEL, default grok-4.7)
   Echo         always on, for testing pairing`;
 
-const { values: flags, positionals } = parseArgs({
+const readArgs = () => parseArgs({
   allowPositionals: true,
   options: {
     relay: { type: "string" },
@@ -99,8 +100,19 @@ const { values: flags, positionals } = parseArgs({
     codex: { type: "boolean" },
     "no-update": { type: "boolean" },
     help: { type: "boolean", short: "h" },
+    version: { type: "boolean", short: "v" },
   },
 });
+
+function argsOrExit() {
+  try {
+    return readArgs();
+  } catch (e) {
+    console.error(`${(e as Error).message.split(". ")[0]}.\nSee npx opencoms --help`);
+    process.exit(2);
+  }
+}
+const { values: flags, positionals } = argsOrExit();
 
 const cmd = positionals[0] ?? "start";
 const BRIDGE_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
@@ -119,11 +131,12 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
 async function main() {
   const updates = canUpdate(import.meta.url) && !flags["no-update"] && !process.env.OPENCOMS_NO_UPDATE;
   if (updates && !process.env[LAUNCHED]) {
-    const longRunning = !flags.help && (cmd === "start" || cmd === "setup");
+    const longRunning = !flags.help && !flags.version && (cmd === "start" || cmd === "setup");
     const code = await launch({ own: { version: BRIDGE_VERSION, cli: fileURLToPath(import.meta.url) }, args: process.argv.slice(2), longRunning, log });
     if (code !== null) process.exit(code);
   }
   if (flags.help || cmd === "help") return console.log(HELP);
+  if (flags.version) return console.log(BRIDGE_VERSION);
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();

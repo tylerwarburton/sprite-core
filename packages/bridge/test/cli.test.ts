@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,3 +56,19 @@ it("shows a new code when the relay dropped a pairing that never got a phone", a
     await relay.close();
   }
 }, 60_000);
+
+const once = (...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", at("src/cli.ts"), ...args], {
+    cwd: at("."), env: { ...process.env, OPENCOMS_HOME: mkdtempSync(join(tmpdir(), "oc-")), OPENCOMS_NO_UPDATE: "1" }, encoding: "utf8", timeout: 15_000,
+  });
+
+it("--version says only the version, and starts nothing", () => {
+  const { version } = JSON.parse(readFileSync(at("package.json"), "utf8"));
+  for (const flag of ["--version", "-v"]) expect(once(flag)).toMatchObject({ status: 0, stdout: `${version}\n` });
+}, 40_000);
+
+it("an option it doesn't know gets a short answer instead of a crash", () => {
+  const r = once("--nonsense");
+  expect(r.status).toBe(2);
+  expect(r.stderr).toBe("Unknown option '--nonsense'.\nSee npx opencoms --help\n");
+}, 20_000);
