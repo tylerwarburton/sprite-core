@@ -188,7 +188,7 @@ The phone app is where everything is set up. The computer needs one command, onc
    - The QR is `opencoms://pair?r=&p=&c=&e=&k=&s=`. `k` is the bridge's public key and `s` is 32 random bytes (base64url). `s` is never sent to the relay.
    - After claiming, the phone sends `pair.accept` with `proof = HMAC-SHA256(s, "opencoms/pair1|<pair>|<bridgePub>|<devicePub>")`. The bridge trusts a device key only once its proof checks out, so a dishonest relay can't pair a key of its own. `s` works once and expires with the code. Codes without `s` exist only on unencrypted LAN pairings (`e=0`) and from older bridges.
 3. The phone links each AI on the computer with `setup.do`. Vendor sign-ins that offer a device code, or a link that works on any device (Grok), happen on the phone; the others (Claude, ChatGPT) open on the computer, because the vendor's own sign-in has to finish there. The bridge reports each agent with `vendor` + `auth` (`subscription` / `api-key` / `local`).
-4. Optional: copy your personal MCP URL into Claude/ChatGPT as a connector.
+4. Optional: for an agent that runs elsewhere (Claude's cloud, Grok Bot, ...), the phone shows your personal MCP URL on request, with the steps for that agent, and can replace it. Whoever has the URL can message you; a replaced one stops working at once.
 5. Notification permission asked in context the first time an agent wants to reach you.
 
 ## 7. Safety and compliance
