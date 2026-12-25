@@ -40,6 +40,8 @@ class ConnectionDetailsTest {
     @Test fun showsWhatTheVendorReported() {
         fun row(l: UsageLimit) = ConnectionDetails.row(l, now, ZoneOffset.UTC)
         assertEquals(UsageRow("5-hour limit", "82% used", 0.815f, "Resets at 5:00 PM"), row(UsageLimit("5-hour limit", "near", 81.5, resetsAt = now + 2 * hour)))
+        assertEquals("Resets at 17:00", ConnectionDetails.row(UsageLimit("5-hour limit", resetsAt = now + 2 * hour), now, ZoneOffset.UTC, clock24 = true).hint)
+        assertEquals("Resets Thursday at 15:00", ConnectionDetails.row(UsageLimit("Weekly limit", resetsAt = now + 48 * hour), now, ZoneOffset.UTC, clock24 = true).hint)
         assertEquals(UsageRow("Weekly limit", "Within the limit", null, "Resets Thursday at 3:00 PM"), row(UsageLimit("Weekly limit", "ok", resetsAt = now + 48 * hour)))
         assertEquals(UsageRow("Premium requests", "42 of 300", 0.14f, "Resets Jan 1"), row(UsageLimit("Premium requests", null, 14.0, 42.0, 300.0, now + 10 * 24 * hour)))
         val s = SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("copilot", "linked", usage = VendorUsage(now, listOf(UsageLimit("Premium requests", used = 3.0, total = 50.0))))))

@@ -82,7 +82,7 @@ object Vendors {
         keyPrefix = "sk-ant-",
         preferModels = listOf("sonnet", "haiku", "opus"),
         chooseModels = Regex("^claude-"),
-        plans = "Pro or Max",
+        plans = "Pro, Max or Team",
         alsoKnownAs = listOf("claude-code"),
         app = "com.anthropic.claude",
         planUsageUrl = "https://claude.ai/settings/usage",
