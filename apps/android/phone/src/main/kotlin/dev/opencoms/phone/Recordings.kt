@@ -146,13 +146,10 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
-    init {
-        scope.launch(Dispatchers.IO) {
-            reload()
-            // One that the phone went off in, or that was closed with the app.
-            collect()
-        }
-    }
+    init { scope.launch(Dispatchers.IO) { reload() } }
+
+    /** Once the app is up: one that the phone went off in, or that was closed with the app. */
+    fun recover() { scope.launch(Dispatchers.IO) { collect() } }
 
     /** Explained once; the permissions themselves can be taken away again any time. */
     val ready: Boolean get() = prefs.getBoolean("explained", false) && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

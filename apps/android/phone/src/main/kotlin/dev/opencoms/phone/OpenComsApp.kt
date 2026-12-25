@@ -19,6 +19,7 @@ class OpenComsApp : Application() {
         instance = this
         hub = Hub(this)
         VoiceCenter.get(this).tellWatch()
+        hub.recorder.recover()
         Widgets.start(this, hub)
         Push.start(this, hub.relay)
     }
