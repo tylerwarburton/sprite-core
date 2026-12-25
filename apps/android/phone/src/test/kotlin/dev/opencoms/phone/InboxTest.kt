@@ -89,11 +89,14 @@ class InboxTest {
         a.add(from("pc:claude", "chat").copy(ts = noon))
         a.add(from("pc:claude", "missed").copy(ts = noon + 1), unread = true)
         a.add(from("pc:claude", "task").copy(ts = noon - 86_400_000, kind = InboxKind.TASK_DONE))
+        fun ids(box: Inbox) = mailByDay(box.items.value, java.time.ZoneOffset.UTC).map { d -> d.second.map { it.id } }
+        assertEquals("also after the app was closed", listOf(listOf("missed"), listOf("task")), ids(open()))
         a.markAllRead()
-        val days = mailByDay(open().items.value, java.time.ZoneOffset.UTC)
-        assertEquals("a quick answer stays in its chat; what was missed stays after reading", listOf(listOf("missed"), listOf("task")), days.map { d -> d.second.map { it.id } })
-        assertTrue(days.all { d -> d.second.all { it.read } })
+        assertTrue(a.items.value.all { it.read })
+        assertEquals("a quick answer stays in its chat; what was missed stays after reading", listOf(listOf("missed"), listOf("task")), ids(a))
     }
+
+    @Test fun `a preview shows words, not markdown`() = assertEquals("Done. All 14 pages are in the report.", preview("## Done. **All 14 pages** are in [the report](https://example.com)."))
 
     @Test fun `one message can be read or deleted by itself`() {
         val a = open()

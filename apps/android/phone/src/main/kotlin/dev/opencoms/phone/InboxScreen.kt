@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.Markdown
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -107,6 +108,9 @@ internal fun InboxScreen(hub: Hub, onBack: () -> Unit, onView: (Attachment) -> U
     }
 }
 
+/** The words without their markdown. */
+internal fun preview(summary: String) = Markdown.inline(summary.trimStart('#', '>', ' ')).joinToString("") { it.text }
+
 /** An agent that is gone keeps its messages, and its name as far as we know it. */
 private fun nameOf(item: InboxItem, contact: Hub.Contact?) = contact?.name ?: Brands.of(item.contactId.substringAfterLast(':')).name
 
@@ -148,7 +152,7 @@ private fun MailRow(m: InboxItem, name: String, kind: String?, open: Boolean, on
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Text(m.summary, color = if (m.read) Muted else Ink, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(preview(m.summary), color = if (m.read) Muted else Ink, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (open || m.urgent != null) {
                 Spacer(Modifier.height(8.dp))
                 if (open) Pill("Needs your answer", Warn) else Pill("Urgent", Bad)
