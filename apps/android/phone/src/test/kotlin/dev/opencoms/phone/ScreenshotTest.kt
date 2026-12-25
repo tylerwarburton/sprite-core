@@ -62,6 +62,7 @@ import dev.opencoms.protocol.VendorUsage
 import dev.opencoms.protocol.WatchButton
 import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
