@@ -130,9 +130,9 @@ class RecordingShelf(private val dir: File) {
     fun has(id: String) = meta(id).exists()
 
     /** Back from a file. Its page comes last, so one that broke off in the middle isn't there at all. */
-    fun load(r: SavedRecording, words: String?, sound: java.io.InputStream) {
+    fun load(r: SavedRecording, words: String?, sound: java.io.InputStream?) {
         dir.mkdirs()
-        sound(r.id).outputStream().use { sound.copyTo(it) }
+        if (sound != null) sound(r.id).outputStream().use { sound.copyTo(it) }
         words?.let { words(r.id).writeText(it) }
         save(r)
     }
@@ -167,6 +167,10 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     /** A recording that's running on a watch, by its node id. */
     private val _running = MutableStateFlow<Map<String, RecordingNow>>(emptyMap())
     val running: StateFlow<Map<String, RecordingNow>> = _running.asStateFlow()
+
+    /** Finished recordings that are still on a watch, by its node id. */
+    private val _onWatch = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val onWatch: StateFlow<Map<String, Int>> = _onWatch.asStateFlow()
 
     private val _writing = MutableStateFlow<String?>(null)
     /** the one being written down right now */
@@ -204,7 +208,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     /** Moves what this phone recorded to the others. */
     internal fun collect() {
-        val new = core.files.waiting(core.now.value?.recording?.id)
+        val new = core.finished()
         if (new.isEmpty()) return
         new.forEach { r ->
             runCatching {
@@ -268,6 +272,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         val watch = item.uri.host ?: return
         val json = DataMapItem.fromDataItem(item).dataMap.getString(RecorderWire.KEY) ?: return
         val now = runCatching { Protocol.json.decodeFromString(RecorderNow.serializer(), json) }.getOrNull() ?: return
+        _onWatch.update { it + (watch to now.waiting) }
         _running.update { m -> now.now?.let { m + (watch to it) } ?: (m - watch) }
     }
 
@@ -337,8 +342,11 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         scope.launch(Dispatchers.IO) {
             _saving.value = "Saving…"
             _saving.value = try {
-                writeAllTo(shelf, _all.value, context.contentResolver.openOutputStream(to) ?: throw IOException("no file"))
-                "Saved"
+                when (val n = writeAllTo(shelf, _all.value, context.contentResolver.openOutputStream(to) ?: throw IOException("no file"))) {
+                    0 -> "Saved"
+                    1 -> "Saved. 1 recording has no sound anymore, only its text."
+                    else -> "Saved. $n recordings have no sound anymore, only their text."
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "not saved", e)
                 "Couldn't save. Is there enough space?"

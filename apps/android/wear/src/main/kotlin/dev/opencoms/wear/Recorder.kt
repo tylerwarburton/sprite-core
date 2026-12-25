@@ -135,9 +135,11 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun tellPhone() {
-        val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }))
+        val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
         scope.launch {
             try {
+                val waiting = withContext(Dispatchers.IO) { core.finished().size }
+                val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(now, waiting))
                 val req = PutDataMapRequest.create(RecorderWire.PATH_NOW)
                 req.dataMap.putString(RecorderWire.KEY, json)
                 Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()
@@ -171,7 +173,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             triedAt = SystemClock.elapsedRealtime()
             for (i in 0 until tries) {
                 if (i > 0) delay(5_000L * i)
-                val left = withContext(Dispatchers.IO) { core.files.waiting(now.value?.recording?.id) }
+                val left = withContext(Dispatchers.IO) { core.finished() }
                 if (left.isEmpty()) {
                     if (_delivery.value != Delivery.NONE) _delivery.value = Delivery.SENT
                     return
@@ -191,6 +193,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             _delivery.value = Delivery.WAITING
         } finally {
             awake.set(false)
+            tellPhone()
         }
     }
 

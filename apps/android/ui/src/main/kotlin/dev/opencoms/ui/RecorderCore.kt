@@ -173,6 +173,10 @@ class RecorderCore(
         changed()
     }
 
+    /** Everything finished on this device. Not while one is just beginning: it would look like one that was cut off. */
+    @Synchronized
+    fun finished(): List<Recording> = files.waiting(_now.value?.recording?.id)
+
     /** Runs as long as the recording. Ends a forgotten one, and one that would fill the device. */
     suspend fun lookAfter(id: String, onEnd: () -> Unit) {
         var silent = 0

@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -94,8 +95,9 @@ internal fun soundToShare(context: Context, sound: File, r: Recording): Intent =
 private fun data(shelf: RecordingShelf, r: SavedRecording): String =
     r.asData(runCatching { Protocol.json.parseToJsonElement(shelf.words(r.id).readText()).jsonObject["words"] }.getOrNull()).toString()
 
-/** Every recording, sound and data, in one file that stays when the app goes. */
-internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: OutputStream) = ZipOutputStream(out.buffered()).use { zip ->
+/** Every recording, sound and data, in one file that stays when the app goes. Returns how many had no sound to save. */
+internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: OutputStream): Int = ZipOutputStream(out.buffered()).use { zip ->
+    var silent = 0
     // Sound is as small as it gets already.
     zip.setLevel(Deflater.BEST_SPEED)
     all.forEach { r ->
@@ -115,8 +117,11 @@ internal fun writeAllTo(shelf: RecordingShelf, all: List<SavedRecording>, out: O
             zip.putNextEntry(ZipEntry(folder + r.recording.fileName("aac")))
             sound.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
-        }
+        } else silent++
     }
+    zip.putNextEntry(ZipEntry(END))
+    zip.closeEntry()
+    silent
 }
 
 /** Loads what [writeAllTo] wrote, except what is here already. Returns how many came back. */
@@ -124,26 +129,37 @@ internal fun readAllFrom(shelf: RecordingShelf, input: InputStream): Int = ZipIn
     var next: SavedRecording? = null
     var words: String? = null
     var loaded = 0
+    /** One without sound still has its text. */
+    fun finish() {
+        next?.let { shelf.load(it, words, null); loaded++ }
+        next = null
+        words = null
+    }
     while (true) {
-        val name = (zip.nextEntry ?: break).name.substringAfterLast('/')
+        // A file that broke off can look like it just ends, and then the last recording isn't without sound, but cut.
+        val name = (zip.nextEntry ?: throw IOException("the file broke off after $loaded")).name.substringAfterLast('/')
         when {
+            name == END -> break
             name == SAVED -> {
-                words = null
+                finish()
                 next = Protocol.json.decodeFromString(SavedRecording.serializer(), zip.readBytes().decodeToString()).takeIf { it.recording.safe && !shelf.has(it.id) }
             }
             name == WORDS -> words = zip.readBytes().decodeToString()
             name.endsWith(".aac") -> next?.let { r ->
                 shelf.load(r, words, zip)
                 next = null
+                words = null
                 loaded++
             }
         }
     }
+    finish()
     loaded
 }
 
 private const val SAVED = "opencoms.json"
 private const val WORDS = "opencoms.words"
+private const val END = "opencoms.end"
 
 internal fun sharedDir(context: Context) = File(context.cacheDir, "shared")
 

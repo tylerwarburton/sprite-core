@@ -132,6 +132,24 @@ class RecordingsTest {
         c.delete("back")
     }
 
+    @Test fun textComesBackWithoutItsSoundButNothingFromABrokenFile() {
+        val c = center("mute")
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hello"))) }
+        runBlocking { c.writeAll() }
+        val whole = java.io.ByteArrayOutputStream().also { writeAllTo(c.shelf, c.shelf.all().filter { it.id == "mute" }, it) }.toByteArray()
+        c.shelf.sound("mute").delete()
+        val out = java.io.ByteArrayOutputStream()
+        assertEquals("says so", 1, writeAllTo(c.shelf, c.shelf.all().filter { it.id == "mute" }, out))
+        c.delete("mute")
+        for (cut in whole.indices step 7) if (runCatching { readAllFrom(c.shelf, whole.copyOf(cut).inputStream()) }.isSuccess) break
+        // Whatever was cut, it's either whole or not there.
+        if (c.shelf.has("mute")) assertEquals("s", c.shelf.sound("mute").readText())
+        c.delete("mute")
+        assertEquals(1, readAllFrom(c.shelf, out.toByteArray().inputStream()))
+        assertEquals("Hello", c.shelf.all().single { it.id == "mute" }.lines!!.single().text)
+        c.delete("mute")
+    }
+
     @Test fun asksForSpeakersAndSaysWhyItFailed() = runBlocking {
         val server = MockWebServer().apply { start() }
         val sound = File.createTempFile("rec", ".aac").apply { writeText("sound") }

@@ -176,7 +176,12 @@ private fun Backup(center: RecorderCenter, any: Boolean) {
     val state by center.saving.collectAsStateWithLifecycle()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { to -> if (to != null) center.saveAll(to) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from -> if (from != null) center.loadAll(from) }
+    val left = center.onWatch.collectAsStateWithLifecycle().value.values.sum()
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (left > 0) Text(
+            if (left == 1) "1 recording is still on your watch. Open OpenComs there to get it." else "$left recordings are still on your watch. Open OpenComs there to get them.",
+            color = Warn, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+        )
         Row {
             if (any) QuietButton("Save all to a file", Brand) { runCatching { save.launch("OpenComs recordings.zip") } }
             // Some file apps don't know a zip by its type.

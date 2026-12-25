@@ -78,7 +78,11 @@ data class RecordingNow(val recording: Recording, val elapsedMs: Long, val since
 }
 
 @Serializable
-data class RecorderNow(val now: RecordingNow? = null)
+data class RecorderNow(
+    val now: RecordingNow? = null,
+    /** finished recordings that the phone doesn't have yet */
+    val waiting: Int = 0,
+)
 
 @Serializable
 data class AudioOffer(val recording: Recording, val bytes: Long)
