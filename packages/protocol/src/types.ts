@@ -215,8 +215,11 @@ export interface PairAcceptBody {
   proof: string;
 }
 
-/** AI accounts the phone can link on the computer. */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot"] as const;
+/** Agents that run on the computer by themselves: found there, never installed or signed in by OpenComs. */
+export const LOCAL_VENDORS = ["openclaw", "hermes", "ollama", "lmstudio"] as const;
+
+/** What the phone can link on the computer: the person's AI accounts, then agents that run there. */
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", ...LOCAL_VENDORS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update"] as const;
@@ -235,7 +238,7 @@ export interface SetupDoBody {
   switch?: true;
 }
 
-/** linked: in use. off: installed or possible, not linked. unknown: installed, but only a test message can tell. */
+/** linked: in use. off: installed or possible, not linked. not_installed: for LOCAL_VENDORS, not running there. unknown: installed, but only a test message can tell. */
 export const SETUP_VENDOR_STATES = ["linked", "off", "not_installed", "unknown"] as const;
 export type SetupVendorState = (typeof SETUP_VENDOR_STATES)[number];
 
