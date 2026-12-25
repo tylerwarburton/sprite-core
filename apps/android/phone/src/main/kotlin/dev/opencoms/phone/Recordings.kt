@@ -1,0 +1,357 @@
+package dev.opencoms.phone
+
+import android.Manifest
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.google.android.gms.wearable.ChannelClient
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import com.google.android.gms.wearable.WearableListenerService
+import dev.opencoms.protocol.AudioLane
+import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.RecorderNow
+import dev.opencoms.protocol.RecorderWire
+import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.protocol.clock
+import dev.opencoms.ui.RecorderCore
+import dev.opencoms.ui.RecordingFiles
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
+
+/** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. */
+@Serializable
+data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null)
+
+@Serializable
+data class SavedRecording(
+    val recording: Recording,
+    /** null until it's written down */
+    val lines: List<TranscriptLine>? = null,
+    /** why writing it down failed; it isn't tried again by itself */
+    val problem: String? = null,
+) {
+    val id: String get() = recording.id
+
+    /** Lines with a highlight. People press just after they heard it, so the line said a moment earlier counts. */
+    val highlighted: Set<Int> get() {
+        val all = lines.orEmpty()
+        return recording.marks.mapNotNull { m -> all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0).takeIf { all.isNotEmpty() } }.toSet()
+    }
+
+    /** What Share hands to another app. */
+    fun asText(title: String): String = buildString {
+        append(title).append('\n')
+        val stars = highlighted
+        if (lines == null) recording.marks.forEach { append("★ ").append(clock(it)).append('\n') }
+        lines.orEmpty().forEachIndexed { i, l ->
+            append('\n').append(if (i in stars) "★ " else "").append('[').append(clock(l.at)).append("] ")
+            l.speaker?.let { append("Speaker ").append(it).append(": ") }
+            append(l.text)
+        }
+    }
+
+}
+
+private const val LATE_MS = 2_000L
+
+/** The recordings on this phone: `<id>.aac` with its `<id>.json`. */
+class RecordingShelf(private val dir: File) {
+    fun sound(id: String) = File(dir, "$id.aac")
+    private fun meta(id: String) = File(dir, "$id.json")
+
+    /** Newest first. */
+    fun all(): List<SavedRecording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+        .mapNotNull { f -> runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), f.readText()) }.getOrNull() }
+        .sortedByDescending { it.recording.startedAt }
+
+    /** Written aside first, so being closed in the middle can't lose a transcript. */
+    fun save(r: SavedRecording) {
+        dir.mkdirs()
+        val tmp = File(dir, "${r.id}.tmp")
+        tmp.writeText(Protocol.json.encodeToString(SavedRecording.serializer(), r))
+        if (!tmp.renameTo(meta(r.id))) throw IOException("can't save the recording")
+    }
+
+    /** From the watch. The same one can come twice, when the watch didn't hear that it arrived. */
+    fun keep(r: Recording, part: File) {
+        dir.mkdirs()
+        if (!part.renameTo(sound(r.id))) throw IOException("can't save the recording")
+        if (!meta(r.id).exists()) save(SavedRecording(r))
+    }
+
+    fun has(id: String) = meta(id).exists()
+
+    fun delete(id: String) {
+        sound(id).delete()
+        meta(id).delete()
+    }
+
+    fun receive(input: java.io.InputStream, output: java.io.OutputStream) = AudioLane.receive(dir, input, output, ::keep)
+}
+
+/** The recorder on phone and watch: its switch, a running recording on either, and everything recorded. */
+class RecorderCenter(private val context: Context, private val scope: CoroutineScope) : DataClient.OnDataChangedListener {
+    private val prefs = context.getSharedPreferences("opencoms_recorder", Context.MODE_PRIVATE)
+    internal val shelf = RecordingShelf(File(context.filesDir, "recordings"))
+
+    private val _on = MutableStateFlow(prefs.getBoolean("on", false))
+    val on: StateFlow<Boolean> = _on.asStateFlow()
+
+    private val _all = MutableStateFlow<List<SavedRecording>>(emptyList())
+    val all: StateFlow<List<SavedRecording>> = _all.asStateFlow()
+
+    /** This phone's own microphone, held by [PhoneRecorderService]. */
+    val core = RecorderCore(context, RecordingFiles(File(context.filesDir, "recording")), deaf = { inCall -> if (inCall) NO_CALLS else "Can't hear anything. Is the microphone off?" })
+
+    /** A recording that's running on a watch, by its node id. */
+    private val _running = MutableStateFlow<Map<String, RecordingNow>>(emptyMap())
+    val running: StateFlow<Map<String, RecordingNow>> = _running.asStateFlow()
+
+    private val _writing = MutableStateFlow<String?>(null)
+    /** the one being written down right now */
+    val writing: StateFlow<String?> = _writing.asStateFlow()
+
+    /** Replaced in tests, which have no account. */
+    internal var transcribe: suspend (File) -> List<TranscriptLine> = { f ->
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), f)
+    }
+    internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
+
+    init { scope.launch(Dispatchers.IO) { reload() } }
+
+    /** Once the app is up: one that the phone went off in, or that was closed with the app. */
+    fun recover() { scope.launch(Dispatchers.IO) { collect() } }
+
+    /** Explained once; the permissions themselves can be taken away again any time. */
+    val ready: Boolean get() = prefs.getBoolean("explained", false) && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun explained() = prefs.edit().putBoolean("explained", true).apply()
+
+    /** With this phone. Only from a screen the person is looking at, or Android gives no microphone. */
+    fun start() {
+        if (core.now.value != null) return
+        if (core.inCall) return core.say(NO_CALLS)
+        core.say(null)
+        // Nobody should hear an answer read out in the middle of a meeting.
+        OpenComsApp.instance.hub.tts.stop()
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, PhoneRecorderService::class.java))
+        } catch (e: Exception) {
+            Log.w(TAG, "can't start", e)
+            core.say(RecorderCore.MIC_BUSY)
+        }
+    }
+
+    /** Moves what this phone recorded to the others. */
+    internal fun collect() {
+        val new = core.files.waiting(core.now.value?.recording?.id)
+        if (new.isEmpty()) return
+        new.forEach { r ->
+            runCatching {
+                shelf.keep(r, core.files.sound(r.id))
+                core.files.delete(r.id)
+            }.onFailure { Log.w(TAG, "recording not moved", it) }
+        }
+        arrived()
+    }
+
+    internal fun reload() { _all.value = shelf.all() }
+
+    fun turn(on: Boolean) {
+        prefs.edit().putBoolean("on", on).apply()
+        _on.value = on
+        scope.launch {
+            try {
+                val req = PutDataMapRequest.create(RecorderWire.PATH_ON)
+                req.dataMap.putBoolean(RecorderWire.KEY, on)
+                Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()
+            } catch (e: Exception) {
+                Log.w(TAG, "can't tell the watch", e)
+            }
+        }
+    }
+
+    /** While its screen is showing. */
+    fun open() {
+        scope.launch {
+            try {
+                val data = Wearable.getDataClient(context)
+                data.addListener(this@RecorderCenter).await()
+                val items = data.getDataItems(Uri.parse("wear://*${RecorderWire.PATH_NOW}")).await()
+                try { items.forEach(::read) } finally { items.release() }
+            } catch (e: Exception) {
+                Log.w(TAG, "can't see whether the watch records", e)
+            }
+        }
+        writeDown()
+    }
+
+    fun close() { Wearable.getDataClient(context).removeListener(this) }
+
+    override fun onDataChanged(events: DataEventBuffer) {
+        events.filter { it.type == DataEvent.TYPE_CHANGED }.forEach { read(it.dataItem) }
+    }
+
+    private fun read(item: DataItem) {
+        if (item.uri.path != RecorderWire.PATH_NOW) return
+        val watch = item.uri.host ?: return
+        val json = DataMapItem.fromDataItem(item).dataMap.getString(RecorderWire.KEY) ?: return
+        val now = runCatching { Protocol.json.decodeFromString(RecorderNow.serializer(), json) }.getOrNull() ?: return
+        _running.update { m -> now.now?.let { m + (watch to it) } ?: (m - watch) }
+    }
+
+    /** One of [RecorderWire]'s words, to the recorder that's running: this phone (null) or a watch, which answers by changing [running]. */
+    fun tell(watch: String?, what: String) {
+        if (watch == null) {
+            when (what) {
+                RecorderWire.MARK -> core.mark()
+                RecorderWire.PAUSE -> core.pause(true)
+                RecorderWire.RESUME -> core.pause(false)
+                RecorderWire.STOP -> context.startService(Intent(context, PhoneRecorderService::class.java).setAction(what))
+            }
+            return
+        }
+        scope.launch {
+            try {
+                Wearable.getMessageClient(context).sendMessage(watch, RecorderWire.PATH_DO, what.encodeToByteArray()).await()
+            } catch (e: Exception) {
+                Log.w(TAG, "can't reach the watch", e)
+            }
+        }
+    }
+
+    internal fun arrived() {
+        reload()
+        TranscribeJob.schedule(context)
+        writeDown()
+    }
+
+    fun again(id: String) {
+        change(id) { it.copy(problem = null) }
+        writeDown()
+    }
+
+    fun delete(id: String) {
+        shelf.delete(id)
+        _all.update { l -> l.filter { it.id != id } }
+    }
+
+    @Synchronized
+    private fun change(id: String, f: (SavedRecording) -> SavedRecording) {
+        // Deleted while it was being written down.
+        if (!shelf.has(id)) return
+        val old = _all.value.firstOrNull { it.id == id } ?: return
+        val new = f(old)
+        shelf.save(new)
+        _all.update { l -> l.map { if (it.id == id) new else it } }
+    }
+
+    fun writeDown() { scope.launch(Dispatchers.IO) { writeAll() } }
+
+    private val busy = Mutex()
+
+    /**
+     * Writes down everything that isn't yet. True if all is done, false if there was no connection. Any other
+     * failure waits for the person: each try costs them money at the speech service.
+     */
+    internal suspend fun writeAll(): Boolean = busy.withLock {
+        while (true) {
+            val next = _all.value.lastOrNull { it.lines == null && it.problem == null } ?: return true
+            if (!canTranscribe()) return true
+            _writing.value = next.id
+            try {
+                val lines = transcribe(shelf.sound(next.id))
+                change(next.id) { it.copy(lines = lines) }
+            } catch (e: UnknownHostException) {
+                return false
+            } catch (e: ConnectException) {
+                return false
+            } catch (e: IOException) {
+                Log.w(TAG, "not written down: ${e.message}")
+                change(next.id) { it.copy(problem = e.message ?: "That didn't work.") }
+            } finally {
+                _writing.value = null
+            }
+        }
+        @Suppress("UNREACHABLE_CODE") // the loop only ends by returning
+        true
+    }
+
+    companion object {
+        internal const val TAG = "OpenComsRecorder"
+    }
+}
+
+/** Takes recordings from the watch. */
+class RecordingChannelService : WearableListenerService() {
+    override fun onChannelOpened(channel: ChannelClient.Channel) {
+        if (channel.path != RecorderWire.PATH_AUDIO) return
+        val recorder = OpenComsApp.instance.hub.recorder
+        val client = Wearable.getChannelClient(applicationContext)
+        // Stays in here until it's done: Android may freeze the app once no service of it is at work.
+        runBlocking(Dispatchers.IO) {
+            try {
+                val input = client.getInputStream(channel).await()
+                val output = client.getOutputStream(channel).await()
+                input.use { i -> output.use { o -> recorder.shelf.receive(i, o) } }
+                recorder.arrived()
+            } catch (e: Exception) {
+                // The watch still has it, and goes on from here the next time.
+                Log.w(RecorderCenter.TAG, "recording not whole yet: ${e.message}")
+            }
+        }
+    }
+}
+
+/** Keeps the app running while a recording is written down, and waits for a connection when there is none. */
+class TranscribeJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val recorder = OpenComsApp.instance.hub.recorder
+        scope.launch {
+            recorder.reload()
+            jobFinished(params, !recorder.writeAll())
+        }
+        return true
+    }
+
+    /** Out of time. What's running goes on for as long as the app does; opening the recordings picks up the rest. */
+    override fun onStopJob(params: JobParameters): Boolean = false
+
+    companion object {
+        private const val ID = 41
+        private val scope = CoroutineScope(Dispatchers.IO)
+
+        fun schedule(context: Context) {
+            val job = JobInfo.Builder(ID, ComponentName(context, TranscribeJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()
+            runCatching { context.getSystemService(JobScheduler::class.java).schedule(job) }.onFailure { Log.w(RecorderCenter.TAG, "can't plan", it) }
+        }
+    }
+}
