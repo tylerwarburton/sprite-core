@@ -16,7 +16,7 @@ import { Bridge, type BridgeOptions } from "./bridge.js";
 import { addInstallDirs, SetupHost } from "./setup.js";
 import { takeOver } from "./single.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
-import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
+import { configDir, filesDir, loadConfig, saveConfig, updateConfig, keepActing, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { agentAddress, createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
@@ -44,7 +44,8 @@ Without the phone
   npx opencoms setup            Show a new pairing code, then run
   npx opencoms agents           Show which agents were found on this machine
   npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
-                                \`tools\` alone lists them, \`tools refuse\` takes one back
+                                \`tools\` alone lists them, \`tools refuse\` takes one back.
+                                \`tools allow commands\` lets it run commands and change files
   npx opencoms say "text"       Send a message to your phone and watch, from any script or agent.
                                 --agent <id> says who it's from. --urgent "why" can ring the phone
                                 like a call, if you allowed that agent to in Settings > Urgent calls
@@ -154,6 +155,7 @@ async function main() {
   const cfg = loadConfig();
   if (!cfg.keys) {
     cfg.keys = generateKeyPair();
+    cfg.acts = [];
     cfg.quick = true; // only on a computer that is new to OpenComs: nobody's AI changes with an update
     saveConfig(cfg);
   }
@@ -207,15 +209,19 @@ async function main() {
     case "tools": {
       const [, act, ...names] = positionals;
       if (act === "allow" || act === "refuse") {
-        const bad = names.filter((n) => !isToolName(n));
+        const commands = names.includes("commands");
+        const bad = names.filter((n) => n !== "commands" && !isToolName(n));
         if (!names.length || bad.length) return console.log(`Name each tool exactly, as server__tool${bad.length ? `. Not a tool name: ${bad.join(", ")}` : ""}`);
         updateConfig((c) => {
           const now = new Set(c.tools?.["grok-build"] ?? []);
-          for (const n of names) if (act === "allow") now.add(n); else now.delete(n);
+          for (const n of names) if (n !== "commands") act === "allow" ? now.add(n) : now.delete(n);
+          if (commands) c.acts = act === "allow" ? ["grok-build"] : [];
           c.tools = { ...c.tools, "grok-build": [...now].sort() };
         });
       }
-      const open = loadConfig().tools?.["grok-build"] ?? [];
+      const { tools, acts, pairing } = loadConfig();
+      const open = tools?.["grok-build"] ?? [];
+      console.log((acts ? acts.includes("grok-build") : !!pairing?.deviceName) ? "Grok may run commands and change files through OpenComs, without asking." : "Grok may not run commands or change files through OpenComs.");
       return console.log(open.length ? `Connected tools Grok may use through OpenComs, without asking:\n  ${open.join("\n  ")}` : "Grok may not use any connected tool through OpenComs.");
     }
     case "say":
@@ -392,7 +398,8 @@ async function start(cfg: BridgeConfig) {
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
   const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isToolName);
-  for (const a of every) if (a.listTools) a.allowedTools = () => allowedTools(a.id);
+  const mayAct = (id: string) => !!loadConfig().acts?.includes(id);
+  for (const a of every) if (a.listTools) (a.allowedTools = () => allowedTools(a.id)), (a.mayAct = () => mayAct(a.id));
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());
   const findAgents = async () => {
     lookAgain(every, loadConfig().agents);
@@ -403,6 +410,7 @@ async function start(cfg: BridgeConfig) {
     return adapters;
   };
   const adapters = await findAgents();
+  keepActing(cfg.pairing?.deviceName ? adapters.filter((a) => a.listTools).map((a) => a.id) : []);
 
   const crypto = new BodyCrypto(secure, pairing.pair, cfg.keys!.priv, pairing.devicePub);
   const updater = launcher && !(choice.mode === "local" && choice.tunnel) ? makeUpdater(launcher, () => bridge) : undefined;
@@ -436,6 +444,7 @@ async function start(cfg: BridgeConfig) {
     openclaw,
     modes: { get: (id) => loadConfig().modes?.[id], set: (id, mode) => void updateConfig((c) => (c.modes = { ...c.modes, [id]: mode })) },
     tools: { get: allowedTools, set: (id, tools) => void updateConfig((c) => (c.tools = { ...c.tools, [id]: tools })) },
+    acts: { get: mayAct, set: (id, on) => void updateConfig((c) => (c.acts = [...(c.acts ?? []).filter((x) => x !== id), ...(on ? [id] : [])])) },
     log,
   });
   const models = new ModelDesk({
@@ -523,7 +532,7 @@ function pairingHooks(cfg: BridgeConfig, p: PairState, onPaired: (name: string) 
         c.pairing.deviceName = deviceName;
         c.pairing.verified = verified;
         // What one phone allowed doesn't carry over to another.
-        if (devicePub !== c.pairing.devicePub) (delete c.modes, delete c.tools);
+        if (devicePub !== c.pairing.devicePub) (delete c.modes, delete c.tools, c.acts = []);
         if (devicePub) c.pairing.devicePub = devicePub;
         delete c.pairing.claim;
       });

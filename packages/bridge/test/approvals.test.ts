@@ -201,6 +201,23 @@ describe("connected tools of an agent that can't ask", () => {
     expect(saved).toEqual({});
   });
 
+  it("may act only once the person says so, where the computer has that switch", async () => {
+    const { d, who } = make();
+    const acts = (to: string, extra: object = {}) => d.do({ session: d.session, action: "acts", agent: "grok-build", to, ...extra });
+    await acts("on"); // no such switch
+    expect(d.state().tools![0]).not.toHaveProperty("acts");
+    let on = false;
+    (d as any).o.acts = { get: (id: string) => id === "grok-build" && on, set: (_: string, v: boolean) => void (on = v) };
+    expect(d.state().tools![0]!.acts).toBe(false);
+    for (const extra of [{ session: "old" }, { agent: "chatgpt" }, { tool: "kb__get" }, { to: "yes" }]) await acts("on", extra);
+    who.allowed = false;
+    await acts("on");
+    expect(on).toBe(false);
+    who.allowed = true;
+    expect((await acts("on")).tools![0]!.acts).toBe(true);
+    expect((await acts("off")).tools![0]!.acts).toBe(false);
+  });
+
   it("never hides one that's on, however long the list is", async () => {
     const { d, saved, look } = make(Array.from({ length: 3000 }, (_, i) => `server__a_tool_with_a_long_name_${i}`));
     saved["grok-build"] = ["zz__last"];

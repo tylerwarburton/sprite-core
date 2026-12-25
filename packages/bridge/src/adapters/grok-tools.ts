@@ -62,6 +62,24 @@ export function toolNote({ open, blocked }: Pick<ToolRules, "open" | "blocked">)
   return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"`;
 }
 
+/**
+ * Keeps Grok from running commands and changing files, in two layers:
+ * - Refusals. Bash is also its background commands; Edit is also deleting, saving a connected resource to a file, and
+ *   starting another agent, a scheduled task or a workflow. Tried with every tool of grok 1.0.120 and 2.0.25, also
+ *   with --always-approve and through the script tool of 2.0.25 (Execute): nothing got through.
+ * - Only tools that look things up are offered, for one that a later grok might not count as either. These are 1.0's
+ *   names, which 2.0 understands. One name that grok doesn't know makes it ignore the whole --tools list and offer
+ *   everything, so add none without trying, and see grok-offers.ts for versions nobody tried.
+ */
+export const NO_ACTING = [
+  ...["Bash", "Edit", "Write"].flatMap((k) => ["--deny", k]),
+  "--disallowed-tools", "Execute,EditNotebook",
+  "--tools", "read_file,list_dir,grep,web_search,web_fetch,todo_write",
+  "--no-subagents",
+];
+
+export const NO_ACTING_NOTE = `You can't run commands or change files here. When a request needs that, don't look for another way. Answer with this line: "I can't change things on your computer yet. You can allow it in the OpenComs phone app, on Grok's page."`;
+
 let known: { key: string; version: Promise<string | undefined> } | undefined;
 
 /** Grok updates itself, so look again when its file changes. */

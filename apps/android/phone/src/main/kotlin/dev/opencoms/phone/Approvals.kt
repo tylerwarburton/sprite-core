@@ -64,6 +64,25 @@ class Approvals(
         }
     }
 
+    /** Agent id to the switch just made for acting at all, until the computer shows the same. */
+    private val _acting = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val acting: StateFlow<Map<String, Boolean>> = _acting.asStateFlow()
+
+    /** May [agent], which can't ask first, run commands and change files? */
+    fun letAct(agent: String, on: Boolean) {
+        val s = _state.value ?: return refresh()
+        if (s.tools.firstOrNull { it.agent == agent }?.acts == null) return
+        _acting.update { it + (agent to on) }
+        submit(ApprovalsDoBody(s.session, ApprovalActions.ACTS, agent = agent, to = if (on) "on" else "off"))
+        scope.launch {
+            delay(waitMs)
+            if (_acting.value[agent] != on) return@launch
+            // Nothing came back: show what the computer last said, and ask it again.
+            _acting.update { it - agent }
+            refresh()
+        }
+    }
+
     /** How much [agent] may do on the computer by itself. The computer keeps it and applies it. */
     fun choose(agent: String, mode: String) {
         val s = _state.value ?: return refresh()
@@ -126,10 +145,12 @@ class Approvals(
         _choosing.value = emptyMap()
         // Several switches can be on their way at once, so each one waits for its own answer.
         _switching.update { m -> m.filter { (k, on) -> s.tools.firstOrNull { it.agent == k.first }?.tools?.firstOrNull { it.name == k.second }?.on == !on } }
+        _acting.update { m -> m.filter { (agent, on) -> s.tools.firstOrNull { it.agent == agent }?.acts == !on } }
     }
 
     fun clear() {
         _switching.value = emptyMap()
+        _acting.value = emptyMap()
         _choosing.value = emptyMap()
         _state.value = null
         _sending.value = emptyMap()

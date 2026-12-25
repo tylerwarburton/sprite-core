@@ -228,7 +228,8 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                         if (info != null) ModelCard(name, info, USUAL) { tuning = id to it } else ModelNote("$name uses the model set on your computer")
                     }
                     modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
-                    if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
+                    if (tools?.acts != null) ActsCard(hub, tools, v.name)
+                    else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }

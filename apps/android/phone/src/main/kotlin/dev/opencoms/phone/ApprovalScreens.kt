@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
+import dev.opencoms.protocol.AgentTools
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalActions
 import kotlinx.coroutines.delay
@@ -245,6 +246,46 @@ internal fun ModeCard(hub: Hub, agent: String, name: String) {
         }
     }
 }
+
+/** For an agent that can't ask first: may it run commands and change files at all? */
+@Composable
+internal fun ActsCard(hub: Hub, info: AgentTools, name: String) {
+    val acting by hub.approvals.acting.collectAsStateWithLifecycle()
+    val on = acting[info.agent] ?: (info.acts == true)
+    var confirm by rememberSaveable(info.agent) { mutableStateOf(false) }
+    BeforeCard(name) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(ACTS, color = Ink, fontSize = 15.sp)
+                Text(if (on) "It does this without asking you" else "Off: no commands, no file changes", color = if (on) Warn else Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                on, {
+                    confirm = it
+                    if (!it) hub.approvals.letAct(info.agent, false)
+                },
+                modifier = Modifier.semantics { contentDescription = ACTS },
+                colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
+            )
+        }
+        if (confirm && !on) {
+            Spacer(Modifier.height(12.dp))
+            Text("$name can't ask you first. A bad email or web page could make it delete or send your files.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlainButton("Cancel", Ink, Hairline, Modifier.weight(1f)) { confirm = false }
+                PlainButton("Turn on", Bg, Warn, Modifier.weight(1f)) {
+                    confirm = false
+                    hub.approvals.letAct(info.agent, true)
+                }
+            }
+        }
+    }
+}
+
+private const val ACTS = "Change things on my computer"
 
 /** Who decides. Codex's own check has the last word; Claude's leaves what it stops to the person. */
 internal fun modeLine(agent: String, name: String, mode: String) = when (mode) {

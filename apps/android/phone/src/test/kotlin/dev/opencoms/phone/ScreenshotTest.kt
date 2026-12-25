@@ -436,6 +436,17 @@ class ScreenshotTest {
         press("Back"); tap("Grok"); state(); shot("43-mode-grok")
         rule.onNodeWithText("Before Grok acts").assertExists()
         rule.onNodeWithText("It can't ask you first").assertExists()
+        fun acts(on: Boolean) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "idle", acts = on)))); settle() }
+        acts(false); shot("43-acts-off")
+        rule.onNodeWithText("Off: no commands, no file changes").assertExists()
+        press("Change things on my computer"); shot("43-acts-confirm")
+        assertTrue(hub.approvals.acting.value.isEmpty()) // not before the person has read what it means
+        tap("Turn on"); settle()
+        assertTrue(hub.approvals.acting.value == mapOf("grok-build" to true))
+        acts(true); shot("43-acts-on")
+        rule.onNodeWithText("It does this without asking you").assertExists()
+        press("Change things on my computer")
+        assertTrue(hub.approvals.acting.value == mapOf("grok-build" to false))
         press("Back"); tap("ChatGPT"); state()
         rule.onNodeWithText("It only chats, so there's nothing to approve").assertExists()
         hub.approvals.clear()
