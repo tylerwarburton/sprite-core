@@ -1887,6 +1887,11 @@
                         "maxLength": 32
                       }
                     },
+                    "thinks": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
                     "isDefault": {
                       "const": true
                     },

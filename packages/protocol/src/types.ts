@@ -408,13 +408,15 @@ export interface AgentModel {
   about?: string;
   /** how long it can be told to think, least first. Absent: it can't be told */
   efforts?: string[];
+  /** how long it thinks while nothing is chosen, if its tool says so. `none`: it doesn't */
+  thinks?: string;
   /** used while no model is chosen: what the person's own settings on the computer say */
   isDefault?: true;
   /** a good balance of speed and quality for short questions */
   recommended?: true;
 }
 
-/** An agent whose model or thinking can be chosen. Agents that can't be told are left out. */
+/** An agent's models. With one model and no `efforts` there is nothing to choose, only to show. Agents that don't say are left out. */
 export interface AgentModels {
   agent: string;
   /** what is chosen. Absent: the computer's own settings count */
