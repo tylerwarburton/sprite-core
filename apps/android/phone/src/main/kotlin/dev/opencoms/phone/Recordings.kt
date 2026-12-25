@@ -109,14 +109,18 @@ private const val LATE_MS = 2_000L
 class RecordingShelf(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
+    private fun broken(id: String) = File(dir, "$id.broken")
     fun words(id: String) = File(dir, "$id.words")
     fun facts(id: String) = File(dir, "$id.facts")
 
     private fun read(page: File): SavedRecording? = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), page.readText()) }.getOrNull()
 
-    /** Sound whose page is missing or broken gets a new one, from whatever is still there. */
+    fun page(id: String): SavedRecording? = read(meta(id))
+
+    /** Sound whose page is missing or broken gets a new one, from whatever is still there. A page that only this version can't read stays next to it. */
     fun rescue() {
         dir.listFiles { f -> f.extension == "aac" && f.length() > 0 }.orEmpty().map { it.nameWithoutExtension }.filter { read(meta(it)) == null }.forEach { id ->
+            meta(id).renameTo(broken(id))
             val said = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), facts(id).readText()) }.getOrNull()
             val r = said ?: SavedRecording(recordingOf(id, sound(id)))
             val text = runCatching { ElevenTranscriber.read(words(id).readText(), r.recording.resumed.map { it.at }) }.getOrNull()
@@ -163,6 +167,7 @@ class RecordingShelf(private val dir: File) {
         sound(id).delete()
         words(id).delete()
         facts(id).delete()
+        broken(id).delete()
         meta(id).delete()
     }
 
@@ -242,6 +247,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         arrived()
     }
 
+    @Synchronized
     internal fun reload() { _all.value = shelf.all() }
 
     fun turn(on: Boolean) {
@@ -382,6 +388,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         }
     }
 
+    @Synchronized
     fun delete(id: String) {
         shelf.delete(id)
         sharedDir(context).deleteRecursively()
@@ -390,9 +397,8 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     @Synchronized
     private fun change(id: String, f: (SavedRecording) -> SavedRecording) {
-        // Deleted while it was being written down.
-        if (!shelf.has(id)) return
-        val old = _all.value.firstOrNull { it.id == id } ?: return
+        // From the disk, which is never behind. Not there = deleted while it was being written down.
+        val old = shelf.page(id) ?: return
         val new = f(old)
         shelf.save(new)
         _all.update { l -> l.map { if (it.id == id) new else it } }
@@ -408,8 +414,14 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
      */
     internal suspend fun writeAll(): Boolean = busy.withLock {
         while (true) {
-            val next = _all.value.lastOrNull { it.lines == null && it.problem == null } ?: return true
+            val waits = _all.value.lastOrNull { it.lines == null && it.problem == null } ?: return true
             if (!canTranscribe()) return true
+            // The list can be a moment old, and writing down twice costs twice.
+            val next = shelf.page(waits.id)?.takeIf { it.lines == null && it.problem == null }
+            if (next == null) {
+                reload()
+                continue
+            }
             _writing.value = next.id
             try {
                 val t = transcribe(next)

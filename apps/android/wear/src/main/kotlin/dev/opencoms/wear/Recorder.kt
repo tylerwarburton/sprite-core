@@ -135,11 +135,14 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
         else -> {}
     }
 
+    private val telling = Mutex()
+
+    /** One after the other, each with what's true at its turn, so the last word is the newest. */
     private fun tellPhone() {
-        val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList(), events = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
-        scope.launch {
+        scope.launch { telling.withLock {
             try {
                 val waiting = withContext(Dispatchers.IO) { core.finished().size }
+                val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList(), events = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
                 val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(now, waiting))
                 val req = PutDataMapRequest.create(RecorderWire.PATH_NOW)
                 req.dataMap.putString(RecorderWire.KEY, json)
@@ -147,7 +150,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             } catch (e: Exception) {
                 Log.w(TAG, "can't tell the phone", e)
             }
-        }
+        } }
     }
 
     // ------------------------------------------------ to the phone
