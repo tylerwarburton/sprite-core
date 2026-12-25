@@ -28,7 +28,10 @@ object Problems {
     /** How the AI is reached, which decides where a sign-in or key is fixed. */
     enum class Way { PLAN, KEY_ON_PHONE, ON_COMPUTER }
 
-    val COMPUTER_AWAY = Problem("Your computer isn't answering.", listOf("Check that it's on and online.", "Run npx opencoms there, then send your message again."))
+    /** For the computer's terminal. PowerShell blocks plain `npx`, and `npx.cmd` is only there on Windows. */
+    fun command(rest: String = "") = "npx opencoms$rest (on Windows: npx.cmd opencoms$rest)"
+
+    val COMPUTER_AWAY = Problem("Your computer isn't answering.", listOf("Check that it's on and online.", "Run ${command()} there, then send your message again."))
 
     /**
      * [name]: the AI as the person knows it. [vendor]: its id, such as "grok".
@@ -111,7 +114,7 @@ object Problems {
     private fun start(vendor: String, name: String): List<String> = when (vendor) {
         "openclaw" -> listOf(
             "Start OpenClaw there, with its chat address on: openclaw config set gateway.http.endpoints.chatCompletions.enabled true",
-            "Is it on another computer? Run this on yours: npx opencoms link openclaw --url <its address>",
+            "Is it on another computer? Run this on yours: ${command(" link openclaw --url <its address>")}",
         )
         "hermes" -> listOf("Add API_SERVER_ENABLED=true and an API_SERVER_KEY to Hermes' .env file.", "Run hermes gateway.")
         "lmstudio" -> listOf("Run lms server start.")

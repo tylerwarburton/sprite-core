@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.PairAcceptBody
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
@@ -63,7 +64,7 @@ data class PairingLink(val relayUrl: String, val pair: String, val code: String,
 /** Google Play is told that everything is encrypted on its way, so its build takes no other pairing. Null when [link] is fine. */
 internal fun refusal(link: PairingLink, play: Boolean = BuildConfig.PLAY): String? =
     if (!play || link.secure && link.relayUrl.startsWith("https://")) null
-    else "This app needs an encrypted connection. On the computer, run npx opencoms without --local or --no-e2e, then scan the new code."
+    else "This app needs an encrypted connection. On the computer, run ${Problems.command()} without --local or --no-e2e. Then scan the new code."
 
 enum class RelayState { UNPAIRED, CONNECTING, ONLINE, OFFLINE }
 

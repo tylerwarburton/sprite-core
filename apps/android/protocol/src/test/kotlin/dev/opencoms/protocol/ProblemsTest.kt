@@ -22,6 +22,15 @@ class ProblemsTest {
         assertEquals(p, Problems.of("grok", "Grok", "Grok says: You've hit your usage limit: Premium gives you more Agent usage"))
     }
 
+    /** PowerShell blocks plain npx, so wherever a step names the command, it has the one for Windows too. */
+    @Test fun commandsForWindows() {
+        val steps = Problems.COMPUTER_AWAY.steps + Problems.of("openclaw", "OpenClaw", "OpenClaw isn't running on this computer.").steps
+        val named = steps.filter { "npx " in it }
+        assertEquals(2, named.size)
+        for (s in named) assertContains(s, "npx.cmd opencoms")
+        assertContains(named[1], "npx.cmd opencoms link openclaw --url")
+    }
+
     @Test fun causes() {
         assertEquals("Claude says you've hit your usage limit.", title("Claude Code failed: You've hit your limit · resets 3pm (America/New_York)"))
         assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Not logged in · Please run /login"))
