@@ -7,6 +7,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
@@ -474,6 +478,33 @@ class ScreenshotTest {
         tap("Buttons"); shot("45-buttons-away")
         rule.onNodeWithText("Middle button").assertExists()
         rule.onNodeWithText("Forget this watch").assertExists()
+    }
+
+    /** However long the name and large the text, the title and the back button never touch. */
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    @Test fun longTitle() {
+        val name = "Galaxy Watch8 Classic (85JJ)"
+        paired(); watches(watch(name = name), watch(name = "Pixel Watch 5"))
+        show(1.4f); press("Watch: "); tap(name); shot("long-title")
+        val back = rule.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        val title = rule.onNodeWithText(name).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.left}, back ends at ${back.right}", title.left >= back.right)
+        assertTrue("back starts at ${back.left}", back.left >= 0.dp && back.left < 4.dp)
+        // its far left still takes a tap
+        rule.onNodeWithContentDescription("Back").performTouchInput { click(centerLeft + Offset(6f, 0f)) }; settle()
+        rule.onNodeWithText("Pixel Watch 5").assertExists()
+    }
+
+    /** The hello sits with the watch, above its details; only Done is at the bottom. */
+    @Test fun testHello() {
+        paired(); show(); press("Watch: "); shot("watch-page")
+        fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        assertTrue(top("Galaxy Watch7 connected") < top("Send a test hello"))
+        assertTrue(top("Send a test hello") < top("Buttons"))
+        tap("Send a test hello"); shot("watch-hello-sent")
+        rule.onNodeWithText("Sent! Check your watch").assertExists()
+        rule.mainClock.advanceTimeBy(6000); settle()
+        rule.onNodeWithText("Send a test hello").assertExists()
     }
 
     @Test fun updates() {
