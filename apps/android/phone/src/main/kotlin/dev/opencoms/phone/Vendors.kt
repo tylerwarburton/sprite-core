@@ -140,9 +140,8 @@ object Vendors {
         defaultModel = "openrouter/auto",
         keyUsageUrl = "https://openrouter.ai/activity",
     )
-    val computer = Vendor(
-        "computer", "Other agents on my computer", ApiStyle.COMPUTER,
-    )
+    /** The paired computer itself: not an agent, but it has a page of its own. */
+    val computer = Vendor("computer", "Your computer", ApiStyle.COMPUTER)
     val githubCopilot = Vendor(
         "copilot", "GitHub Copilot", ApiStyle.SUBSCRIPTION_ONLY,
         plans = "Free, Pro or Pro+",
@@ -152,21 +151,20 @@ object Vendors {
     )
     val openclaw = Vendor("openclaw", "OpenClaw", ApiStyle.COMPUTER)
     val hermes = Vendor("hermes", "Hermes Agent", ApiStyle.COMPUTER)
+    val ollama = Vendor("ollama", "Ollama", ApiStyle.COMPUTER)
+    val lmStudio = Vendor("lmstudio", "LM Studio", ApiStyle.COMPUTER)
     val msCopilot = Vendor(
         "ms-copilot", "Microsoft Copilot", ApiStyle.SOON,
         noPlanNote = "Microsoft doesn't let other apps use Microsoft Copilot. GitHub Copilot works.",
     )
 
-    /** Only AIs that can really be set up today (no "not available" rows; Hermes waits for a bridge adapter). */
-    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, computer)
+    /** Only AIs that can really be set up today (no "not available" rows). */
+    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, openrouter, openclaw, hermes, ollama, lmStudio)
 
-    /** Every AI that can answer, whether or not it can be set up from here. */
-    val ais = all - computer + hermes
-
-    fun byId(id: String?): Vendor? = (all + listOf(hermes, msCopilot)).firstOrNull { it.id == id }
+    fun byId(id: String?): Vendor? = (all + listOf(computer, msCopilot)).firstOrNull { it.id == id }
 
     /** The company behind an agent kind a computer reports. */
-    fun ofKind(kind: String): Vendor? = ais.firstOrNull { it.id == kind || kind in it.alsoKnownAs }
+    fun ofKind(kind: String): Vendor? = all.firstOrNull { it.id == kind || kind in it.alsoKnownAs }
 }
 
 @Serializable

@@ -7,17 +7,18 @@ import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./account
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 import { forgetAccounts, type VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
+import { LOCAL_AGENTS } from "./accounts/local.js";
 import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
 import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
 
 /**
  * Setup run from the phone (SPEC.md §3, `setup.*`).
  *
- * A request is one of three actions plus one of four vendors. Every command
+ * A request is one of three actions plus one of a fixed list of vendors. Every command
  * that can run is in accounts/index.ts; nothing from a message ever reaches a
  * command line.
  */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot"] as const;
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", ...LOCAL_AGENTS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
@@ -212,7 +213,7 @@ export class SetupHost {
         const s = await a.status();
         const v: SetupVendorInfo = {
           id,
-          ...vendorState(s, choices[id]),
+          ...(a.local ? localState(s, choices[id]) : vendorState(s, choices[id])),
           ...(s.account ? { account: s.account.slice(0, 200) } : {}),
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
           ...(s.signedIn && a.deviceLogin ? { canSwitch: true as const } : {}),
@@ -235,6 +236,12 @@ export class SetupHost {
 
   private async link(vendor: SetupVendor, install: boolean, other: boolean, signal: AbortSignal) {
     const a = this.account(vendor);
+    if (a.local) {
+      const { problem } = await a.status();
+      signal.throwIfAborted();
+      if (problem) throw failed(problem);
+      return this.tryOut(vendor, signal);
+    }
     if (a.bin && !(await this.has(a.bin))) await addInstallDirs(); // installed since we started?
     if (a.bin && !(await this.has(a.bin))) {
       const step = a.install?.();
@@ -261,6 +268,10 @@ export class SetupHost {
       await this.signIn(a, vendor, signal);
     }
     signal.throwIfAborted();
+    await this.tryOut(vendor, signal);
+  }
+
+  private async tryOut(vendor: SetupVendor, signal: AbortSignal) {
     this.step({ vendor, step: "testing" });
     const problem = await this.o.test(vendor, signal);
     signal.throwIfAborted();
@@ -323,6 +334,12 @@ function vendorState(s: AccountStatus, choice?: "on" | "off"): Omit<SetupVendorI
   if (s.signedOut || s.installed === undefined) return { state: "off" };
   // Signed in as far as we know: it answered a test message when it was linked.
   return { state: choice === "on" ? "linked" : "unknown" };
+}
+
+/** A linked one stays linked while it isn't running: starting it is all it takes. */
+function localState(s: AccountStatus, choice?: "on" | "off"): Omit<SetupVendorInfo, "id"> {
+  if (choice === "on" || (choice !== "off" && s.linked)) return { state: "linked", detail: s.detail.slice(0, 200) };
+  return { state: s.installed ? "off" : "not_installed" };
 }
 
 /**

@@ -228,6 +228,7 @@ describe("remote MCP", () => {
     const d = openWs(p.deviceToken);
     await d.ready;
     const c = await mcpClient(p.mcpUrl);
+    expect(c.getInstructions()).toContain("notify_me");
     const ring = async () => ((await c.callTool({ name: "notify_me", arguments: { text: "Disk is full.", urgent: "The server is down" } })).content as { text: string }[])[0]!.text;
     expect(JSON.parse(await ring()).urgent).toContain("ring");
     expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBe("The server is down");

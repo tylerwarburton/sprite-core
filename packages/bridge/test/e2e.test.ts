@@ -228,6 +228,10 @@ describe("bridge behaviour", () => {
     const m = await device.next<AgentMsgBody>((e) => e.type === "msg.agent");
     expect(m.body.segments[0]).toEqual({ text: "Your build is done.", emotion: "surprised" });
 
+    await bridge.say("Disk is full.", "claude-code", { urgent: "The server is down" });
+    const u = await device.next<AgentMsgBody>((e) => e.type === "msg.agent");
+    expect([u.agent, u.body.text, u.body.urgent]).toEqual(["claude-code", "Disk is full.", "The server is down"]);
+
     device.onEnvelope((e) => {
       if (e.type === "ask") void device.send("answer", { questionId: (e.body as AskBody).questionId, choice: "Yes" });
     });

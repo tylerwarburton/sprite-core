@@ -88,7 +88,7 @@ private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -117,7 +117,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     }
     // Asked when there is a reason for it: the person just sent something and may leave before the answer.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val unread = remember(messages, contacts) { inboxRows(messages, contacts).filter { it.unread }.map { it.contact.id }.toSet() }
+    val unread = remember(messages, contacts) { messages.filterNot { it.read }.map { it.contactId }.toSet().intersect(contacts.map { it.id }.toSet()) }
     val character = Cast.byId(contact.id)
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
@@ -164,7 +164,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             },
         )
         RecordingPill(hub.recorder, onRecorder)
-        AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onSettings)
+        AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onAdd)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
 
@@ -205,6 +205,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                    if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name, doing[contact.id]) }
@@ -436,13 +437,14 @@ internal fun TypingDots(accent: Color, name: String, doing: Hub.Doing? = null) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRecorder: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onAdd: () -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRecorder: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val watches by hub.watches.all.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
-    val (on, off) = remember(conns, relayState, agents) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val (on, off) = remember(conns, relayState, agents, setup) { Vendors.all.partition { hub.isConnected(it.id) } }
     val (health, problem) = computerHealth(relayState, reach)
     KeepAsking(hub, relayState)
     val parts = rememberParts(hub)
@@ -461,6 +463,13 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
                 if (i > 0) RowDivider()
                 ListRow(w.name, watchLabel(w.link), onWatch, leading = { Icon(Glyph.WATCH, Ink, 28.dp) }) { RowStatus(w.link.connected) }
             }
+            RowDivider()
+            val paired = relayState != RelayState.UNPAIRED
+            ListRow(
+                setup?.computer?.takeIf { paired } ?: Vendors.computer.name,
+                if (!paired) "Not connected" else if (health == Health.GOOD) "Connected" else problem,
+                { onSetup(Vendors.computer.id) }, leading = { Icon(Glyph.COMPUTER, Ink, 28.dp) },
+            ) { RowStatus(paired && health == Health.GOOD) }
         }
         Spacer(Modifier.height(12.dp))
         CardGroup {
@@ -469,15 +478,28 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             ListRow("Recorder", "Experimental", onRecorder, leading = { Icon(Glyph.RECORD, Ink, 24.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
-            VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }
+            SectionLabel("Your agents")
+            CardGroup {
+                on.forEachIndexed { i, v ->
+                    if (i > 0) RowDivider()
+                    val trouble = problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) }
+                    ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(trouble == null) }
+                }
+                if (off.isNotEmpty()) {
+                    RowDivider()
+                    AddRow(onAdd)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             CardGroup {
                 ListRow("Urgent calls", "Who may ring you", onUrgent, leading = { Icon(Glyph.PHONE, Ink, 26.dp) }) { RowStatus(false) }
                 RowDivider()
                 ListRow("Connection details", "Where each agent runs, and usage", onDetails, leading = { Icon(Glyph.BARS, Ink, 26.dp) }) { RowStatus(false) }
             }
+        } else {
+            Spacer(Modifier.height(12.dp))
+            CardGroup { AddRow(onAdd) }
         }
-        if (off.isNotEmpty()) VendorGroup("Add", off, false, onSetup)
         Spacer(Modifier.height(20.dp))
         CardGroup {
             ListRow("Privacy", onClick = onPrivacy, leading = { Icon(Glyph.FILE, Ink, 24.dp) }) { RowStatus(false) }
@@ -502,23 +524,14 @@ private fun UpdatesRow(parts: Parts, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun AddRow(onClick: () -> Unit) = ListRow("Add an agent", onClick = onClick, leading = { Icon(Glyph.PLUS, Brand, 24.dp) }) { RowStatus(false) }
+
+@Composable
+internal fun SectionLabel(text: String) {
     Text(text, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
 }
 
 @Composable
 internal fun RowStatus(ok: Boolean) {
     if (ok) Icon(Glyph.CHECK, Good, 18.dp) else Icon(Glyph.NEXT, Muted, 18.dp)
-}
-
-@Composable
-private fun VendorGroup(label: String, list: List<Vendor>, connected: Boolean, onSetup: (String) -> Unit, problem: (Vendor) -> String? = { null }) {
-    SectionLabel(label)
-    CardGroup {
-        list.forEachIndexed { i, v ->
-            if (i > 0) RowDivider()
-            val trouble = problem(v)
-            ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }, below = { if (!connected) WayTags(v) }) { RowStatus(connected && trouble == null) }
-        }
-    }
 }

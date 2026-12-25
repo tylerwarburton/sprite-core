@@ -139,8 +139,6 @@ private fun VendorItem(v: Vendor, onClick: () -> Unit, highlight: Color? = null,
 /** How this AI can be connected, before tapping it. */
 @Composable
 internal fun WayTags(v: Vendor) {
-    // Its name already says so.
-    if (v.id == Vendors.computer.id) return
     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         v.ways.forEach { Pill(it.label, if (it == Way.PLAN) Brand else Muted) }
     }
@@ -178,7 +176,8 @@ private const val USUAL = "Same as on your computer"
 
 @Composable
 internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
-    if (v.style == ApiStyle.COMPUTER) return ComputerSetup(hub, v, onBack, onDone)
+    if (v.id == Vendors.computer.id) return ComputerSetup(hub, v, onBack, onDone)
+    if (v.style == ApiStyle.COMPUTER) return LocalAgentScreen(hub, v, onBack, onDone)
     if (v.style == ApiStyle.SOON) return NotAvailable(v, onBack)
     // Subscription first (recommended), API key as the fallback.
     var mode by rememberSaveable(v.id) { mutableStateOf(if (v.plans != null) "choose" else "key") }
@@ -302,7 +301,7 @@ internal fun Step(
 }
 
 @Composable
-private fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, next: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
+internal fun Connected(v: Vendor, how: String, unlink: String, onBack: () -> Unit, onDone: () -> Unit, next: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, onDisconnect: () -> Unit) {
     Page(onBack, bottom = {
         BigButton(if (next != null) "Next" else "Done", onClick = next ?: onDone)
         Spacer(Modifier.height(4.dp))
@@ -503,28 +502,30 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
 @Composable
 private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
     val state by hub.relay.state.collectAsStateWithLifecycle()
-    val relayError by hub.relay.error.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
-                if (v.id == Vendors.openclaw.id) {
-                    ApprovalSwitch(hub)
-                    OpenClawAgents(hub)
-                }
-            }) { hub.unpair() }
-        state != RelayState.UNPAIRED -> Step(
-            v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", relayError ?: "Keep the command running",
-            onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
-        ) { Spinner(v) }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone) { hub.unpair() }
+        state != RelayState.UNPAIRED -> ComputerAway(hub, v, onBack)
         step == 0 -> Step(v, Scene.TERMINAL, 0, 2, "Run this on your computer", onBack = onBack, bottom = { BigButton("Done") { step = 1 } }) {
             BridgeCommand()
         }
         else -> ScanStep(hub, v, 1, 2) { step = 0 }
     }
+}
+
+/** Paired, but nothing answers there. It comes back by itself. */
+@Composable
+internal fun ComputerAway(hub: Hub, v: Vendor, onBack: () -> Unit) {
+    val state by hub.relay.state.collectAsStateWithLifecycle()
+    val problem by hub.relay.error.collectAsStateWithLifecycle()
+    Step(
+        v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else "Computer offline", problem ?: "Keep the command running",
+        onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
+    ) { Spinner(v) }
 }
 
 // ---------------------------------------------------------------- watch

@@ -1,68 +1,234 @@
 package dev.opencoms.phone
 
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.Markdown
 import dev.opencoms.ui.AiBadge
-import java.text.DateFormat
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
-/** One AI's place in the inbox: its latest message, and whether any of its messages is new. */
-internal data class InboxRow(val contact: Hub.Contact, val latest: InboxItem, val unread: Boolean)
+/** The inbox by day, newest first. Quick answers the person watched arrive stay in their chat. */
+internal fun mailByDay(items: List<InboxItem>, zone: ZoneId = ZoneId.systemDefault()): List<Pair<LocalDate, List<InboxItem>>> =
+    items.filter { it.isMail }.sortedByDescending { it.ts }.groupBy { Instant.ofEpochMilli(it.ts).atZone(zone).toLocalDate() }.toList()
 
-/** The AI that wrote last comes first. AIs that are gone can't be answered, so they aren't listed. */
-internal fun inboxRows(items: List<InboxItem>, contacts: List<Hub.Contact>): List<InboxRow> =
-    items.groupBy { it.contactId }.mapNotNull { (id, mine) ->
-        contacts.firstOrNull { it.id == id }?.let { InboxRow(it, mine.first(), mine.any { m -> !m.read }) }
-    }
-
+/** What the agents left for the person. A tap opens the whole message; [onOpen] goes to that agent's chat. */
 @Composable
-internal fun InboxScreen(hub: Hub, onBack: () -> Unit, onOpen: (String) -> Unit) {
+internal fun InboxScreen(hub: Hub, onBack: () -> Unit, onView: (Attachment) -> Unit, onOpen: (String) -> Unit) {
     val items by hub.inbox.items.collectAsStateWithLifecycle()
+    val chats by hub.inbox.chats.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val conns by hub.connections.collectAsStateWithLifecycle()
-    val rows = remember(items, agents, conns) { inboxRows(items, hub.contacts()) }
+    val contacts = remember(items, agents, conns) { hub.contacts() }
+    var reading by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val item = items.firstOrNull { it.id == reading }
+    val message = chats.firstOrNull { it.id == reading }
+    if (item != null && message != null) {
+        val contact = contacts.firstOrNull { it.id == item.contactId }
+        BackHandler { reading = null }
+        LaunchedEffect(item.id) { hub.onRead(item) }
+        return MessagePage(
+            hub, item, message, contact, onBack = { reading = null }, onView = onView,
+            onReply = contact?.let { { onOpen(it.id) } },
+            onDelete = {
+                reading = null
+                hub.inbox.delete(item.id)
+            },
+        )
+    }
+
+    val days = remember(items) { mailByDay(items) }
     Page(onBack, title = "Inbox") {
-        Spacer(Modifier.height(16.dp))
-        if (rows.isEmpty()) {
+        if (days.isEmpty()) {
             Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Spacer(Modifier.height(160.dp))
+                Spacer(Modifier.height(176.dp))
                 Icon(Glyph.INBOX, Hairline, 72.dp)
                 Text("No messages", color = Muted, fontSize = 15.sp)
             }
             return@Page
         }
-        CardGroup {
-            rows.forEachIndexed { i, r ->
-                if (i > 0) RowDivider()
-                ListRow(
-                    r.contact.name, r.latest.summary, onClick = { onOpen(r.contact.id) },
-                    leading = { AiBadge(Brands.of(r.contact.kind, r.contact.name), "idle", Modifier.size(52.dp)) },
-                ) {
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val time = DateUtils.formatSameDayTime(r.latest.ts, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT)
-                        Text(time.toString(), color = Muted, fontSize = 12.sp)
-                        if (r.unread) Box(Modifier.size(10.dp).clip(CircleShape).background(Brand).semantics { contentDescription = "New" })
-                    }
+        val new = days.any { (_, list) -> list.any { !it.read } }
+        days.forEachIndexed { i, (day, list) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(dayName(day), color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                if (i == 0 && new) QuietButton("Mark all read", Brand, hub::readAll)
+            }
+            CardGroup {
+                list.forEachIndexed { n, m ->
+                    if (n > 0) RowDivider()
+                    val contact = contacts.firstOrNull { it.id == m.contactId }
+                    val open = m.kind == InboxKind.QUESTION && chats.firstOrNull { it.id == m.id }?.isOpenQuestion() == true
+                    MailRow(m, nameOf(m, contact), contact?.kind, open) { reading = m.id }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** The words without their markdown. */
+internal fun preview(summary: String) = Markdown.inline(summary.trimStart('#', '>', ' ')).joinToString("") { it.text }
+
+/** An agent that is gone keeps its messages, and its name as far as we know it. */
+private fun nameOf(item: InboxItem, contact: Hub.Contact?) = contact?.name ?: Brands.of(item.contactId.substringAfterLast(':')).name
+
+@Composable
+private fun dayName(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> {
+            val at = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE)
+        }
+    }
+}
+
+/** In the phone's language, with its 12 or 24 hour clock. */
+@Composable
+private fun timeOf(ts: Long): String = DateUtils.formatDateTime(LocalContext.current, ts, DateUtils.FORMAT_SHOW_TIME)
+
+@Composable
+private fun MailRow(m: InboxItem, name: String, kind: String?, open: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        AiBadge(Brands.of(kind ?: m.contactId.substringAfterLast(':'), name), "idle", Modifier.size(44.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    name, color = Ink, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (m.read) FontWeight.Normal else FontWeight.Bold, modifier = Modifier.weight(1f),
+                )
+                Text(timeOf(m.ts), color = if (m.read) Muted else Brand, fontSize = 13.sp)
+                if (!m.read) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(Brand).semantics { contentDescription = "New" })
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(preview(m.summary), color = if (m.read) Muted else Ink, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (open || m.urgent != null) {
+                Spacer(Modifier.height(8.dp))
+                if (open) Pill("Needs your answer", Warn) else Pill("Urgent", Bad)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessagePage(
+    hub: Hub, item: InboxItem, message: ChatItem, contact: Hub.Contact?,
+    onBack: () -> Unit, onView: (Attachment) -> Unit, onReply: (() -> Unit)?, onDelete: () -> Unit,
+) {
+    val name = nameOf(item, contact)
+    val brand = Brands.of(contact?.kind ?: item.contactId.substringAfterLast(':'), name)
+    Page(
+        onBack, title = "",
+        bottom = {
+            if (onReply != null) BigButton("Reply", onClick = onReply)
+            QuietButton("Delete", onClick = onDelete)
+        },
+    ) {
+        Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AiBadge(brand, "idle", Modifier.size(56.dp))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(name, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                val at = Instant.ofEpochMilli(item.ts).atZone(ZoneId.systemDefault()).toLocalDate()
+                Text("${dayName(at)}, ${timeOf(item.ts)}", color = Muted, fontSize = 14.sp)
+            }
+        }
+        item.urgent?.let {
+            Pill(it, Bad)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (message.text.isNotBlank()) SelectionContainer { RichText(message.text, Color(brand.accent), Modifier.fillMaxWidth()) }
+        if (message.attachments.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Attachments(hub.files, message.attachments, onView)
+        }
+        if (message.ask != null) Choices(hub, message, Modifier.padding(top = 20.dp))
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The answers an agent offers with its question. Typing or saying something else in its chat works too. */
+@Composable
+internal fun Choices(hub: Hub, question: ChatItem, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var sending by remember(question.id) { mutableStateOf<String?>(null) }
+    var failed by remember(question.id) { mutableStateOf(false) }
+    val answer = question.answer
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            answer != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Glyph.CHECK, Good, 16.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(answer, color = Good, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            !question.isOpenQuestion() -> Text("Too late to answer", color = Muted, fontSize = 14.sp)
+            else -> {
+                question.ask?.options.orEmpty().forEach { option ->
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp)).background(if (sending == option) Brand.copy(alpha = 0.3f) else Hairline)
+                            .clickable(enabled = sending == null) {
+                                sending = option
+                                failed = false
+                                scope.launch {
+                                    failed = !hub.answer(question, option)
+                                    sending = null
+                                }
+                            }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(option, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+                }
+                if (failed) Text("Not sent. Try again.", color = Warn, fontSize = 14.sp)
             }
         }
     }

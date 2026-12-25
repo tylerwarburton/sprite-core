@@ -27,6 +27,7 @@ We only use a subscription the way its vendor allows:
 | **Gemini** (Google) | AI Pro, Ultra | **No** | Google's Gemini CLI terms name third-party use of its sign-in as a violation that can get the account suspended, and Google has banned accounts for it. Use a free Google AI Studio API key instead. | No (phone calls the API) |
 | **Microsoft Copilot** | M365, Copilot Pro | **No** | No public API or sign-in for other apps. GitHub Copilot is the supported Copilot. | |
 | **OpenClaw / Hermes** | n/a | Uses whatever accounts the person configured in OpenClaw/Hermes | Local gateway on the computer. | Yes |
+| **Ollama / LM Studio** | free | n/a (models on the person's own computer) | Their local servers. | Yes |
 | **OpenRouter** | credits | n/a (not a subscription) | API key, or OpenRouter's own OAuth PKCE sign-in from the phone. | No |
 
 What each vendor rules out:

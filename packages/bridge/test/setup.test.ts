@@ -11,6 +11,7 @@ import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type 
 import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pairProof, parsePairingUrl, SetupHost } from "../src/index.js";
 import { deriveKey } from "@opencoms/relay";
 import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
+import { LOCAL_AGENTS } from "../src/accounts/local.js";
 import { linkedAdapters } from "../src/adapters/index.js";
 import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, SETUP_VENDORS, type SetupHostOptions, type SetupState } from "../src/setup.js";
 
@@ -28,9 +29,9 @@ afterEach(async () => {
   await relay.close();
 });
 
-it("the phone can set up exactly the AIs whose plan can be linked, as the protocol says", async () => {
-  expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual([...SETUP_VENDORS]);
-  expect((await import(protocol("src/types.ts"))).SETUP_VENDORS).toEqual(expect.arrayContaining([...SETUP_VENDORS]));
+it("the phone can set up exactly the AIs whose plan can be linked and the local agents, as the protocol says", async () => {
+  expect(ACCOUNTS.filter((a) => a.planLink || a.local).map((a) => a.id)).toEqual([...SETUP_VENDORS]);
+  expect((await import(protocol("src/types.ts"))).SETUP_VENDORS).toEqual([...SETUP_VENDORS]);
 });
 
 it("finds an AI by its company's name too", () => {
@@ -44,6 +45,7 @@ function host(o: Partial<SetupHostOptions> = {}) {
     chatgpt: { linked: false, detail: "" },
     grok: { linked: false, installed: false, detail: "" },
     copilot: { linked: false, installed: true, detail: "" },
+    ...Object.fromEntries(LOCAL_AGENTS.map((id) => [id, { linked: false, installed: false, detail: "" }])),
   };
   const ran: string[] = [];
   const choices: Record<string, "on" | "off"> = {};
@@ -82,7 +84,7 @@ describe("what a phone may ask for", () => {
     world.claude = { linked: true, installed: true, detail: "signed in" };
     world.chatgpt = { linked: true, detail: "signed in" };
     const s = await h.state();
-    expect(s.vendors.map((v) => v.usage)).toEqual([usage, undefined, undefined, undefined]);
+    expect(s.vendors.filter((v) => v.usage).map((v) => [v.id, v.usage])).toEqual([["claude", usage]]);
     expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
   });
 
@@ -147,7 +149,7 @@ describe("what a phone may ask for", () => {
 describe("linking", () => {
   it("signs in, tests, remembers the choice and refreshes the agents", async () => {
     const { h, ran, go, ended, steps, choices, refresh } = host();
-    expect((await h.state()).vendors).toEqual([{ id: "claude", state: "off" }, { id: "chatgpt", state: "off" }, { id: "grok", state: "not_installed" }, { id: "copilot", state: "unknown" }]);
+    expect((await h.state()).vendors.slice(0, 4)).toEqual([{ id: "claude", state: "off" }, { id: "chatgpt", state: "off" }, { id: "grok", state: "not_installed" }, { id: "copilot", state: "unknown" }]);
     await go({ action: "link", vendor: "claude" });
     await ended();
     expect(steps).toEqual(["checking", "sign_in", "testing", "done"]);

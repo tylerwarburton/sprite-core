@@ -38,6 +38,7 @@ import dev.opencoms.protocol.ModelsSetBody
 import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
+import dev.opencoms.protocol.AskBody
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonSetup
@@ -198,7 +199,7 @@ class ScreenshotTest {
         paired()
         force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
         show(); computer()
-        press("Settings"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
+        press("Settings"); tap("Add an agent"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
         rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
         rule.onNodeWithText("npx opencoms", substring = true).assertDoesNotExist()
         computer(SetupJob("copilot", "confirm_install", installs = "npm install -g @github/copilot")); shot("12-install")
@@ -294,6 +295,47 @@ class ScreenshotTest {
         press("Settings"); computer(); tap("OpenClaw"); shot("49-agent-models")
         rule.onNodeWithText("gpt-6.3-astra").assertExists()
         rule.onNodeWithText("Thinking: off").assertExists()
+        press("Back"); tap("Connection details"); shot("52-details-openclaw")
+        rule.onNodeWithText("Mail").assertExists()
+        rule.onNodeWithText("grok-4.7").assertExists()
+        hub.models.clear()
+    }
+
+    /** From the chat screen straight to what can be added, and back to the chat when it's done. */
+    // Tall, so the whole list fits: scrolling to a row never ends while the clock is held.
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun addLocalAgent() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription")))
+        show()
+        fun now(job: SetupJob? = null, ollama: String = "off", vararg more: SetupVendorInfo) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
+                SetupVendorInfo("claude", "linked"), SetupVendorInfo("openclaw", "not_installed"), SetupVendorInfo("hermes", "not_installed"), SetupVendorInfo("ollama", ollama),
+            ) + more, job)); settle()
+        }
+        now()
+        tap("Add agent"); shot("53-add-agent")
+        rule.onNodeWithText("Claude").assertDoesNotExist()
+        rule.onNodeWithText("Found").assertExists()
+        // This computer never mentioned LM Studio, so it's too old for it.
+        tap("LM Studio"); shot("54-update-for-agent")
+        rule.onNodeWithText("Update your computer").assertExists()
+        press("Back"); tap("Hermes Agent")
+        now(SetupJob("hermes", "failed", note = "Hermes isn't running on this computer. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /home/me/.hermes/.env, then run: hermes gateway")); shot("55-hermes-steps")
+        rule.onNodeWithText("Run hermes gateway.").assertExists()
+        press("Back"); tap("OpenClaw")
+        now(SetupJob("openclaw", "failed", note = "OpenClaw isn't running on this computer. Start it, and turn on its chat address: openclaw config set gateway.http.endpoints.chatCompletions.enabled true")); shot("56-openclaw-steps")
+        press("Back"); tap("Ollama"); rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        now(SetupJob("ollama", "done"), "linked")
+        force(hub, "_agents", hub.agents.value + AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")); settle()
+        hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("ollama", models = listOf(AgentModel("qwen3:8b", "qwen3:8b", isDefault = true), AgentModel("gpt-oss:20b", "gpt-oss:20b")))))); settle(); shot("57-ollama")
+        rule.onNodeWithText("Ollama connected").assertExists()
+        rule.onNodeWithText("qwen3:8b").assertExists()
+        tap("Done"); rule.onNodeWithText("Add agent").assertExists()
+        press("Settings"); shot("58-settings-computer"); tap("DESKTOP-1"); shot("59-computer")
+        rule.onNodeWithText("Claude · Ollama").assertExists()
+        press("Back"); tap("Ollama"); tap("Unlink Ollama")
+        rule.onNodeWithText("Ollama").assertDoesNotExist()
         hub.models.clear()
     }
 
@@ -360,7 +402,7 @@ class ScreenshotTest {
         val all = listOf("ask", "auto", "full")
         force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
         show(); computer()
-        press("Settings"); tap("Claude"); tap("Use my Claude plan")
+        press("Settings"); tap("Add an agent"); tap("Claude"); tap("Use my Claude plan")
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
         force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"))); settle()
         hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", all)))); settle()
@@ -758,11 +800,26 @@ class ScreenshotTest {
         hub.inbox.add(ChatItem("a", "pc:claude", false, "Here's the short version of that article.", "computer"))
         hub.inbox.add(ChatItem("b", "pc:chatgpt", false, "I found three. The 2019 is the best deal.", "computer"), unread = true)
         settle(); shot("32-home-new-message")
-        press("Inbox"); shot("33-inbox")
-        // Opening it goes to that AI's chat, and it's no longer new.
-        tap("ChatGPT")
+        val now = System.currentTimeMillis()
+        val day = 24 * 3_600_000L
+        fun left(id: String, agent: String, text: String, kind: InboxKind, ago: Long, unread: Boolean, ask: AskBody? = null) =
+            hub.inbox.add(ChatItem(id, agent, false, text, "computer", ts = now - ago, kind = kind, reply = Emotions.reply(text), ask = ask, askedBy = "mcp:claude"), unread)
+        left("c", "pc:claude", "The report is ready. I checked **all 14 pages** and fixed the two broken charts.", InboxKind.TASK_DONE, day, false)
+        left("d", "pc:mcp:openclaw", "Backups ran fine this week.", InboxKind.NOTE, 3 * day, false)
+        left("e", "pc:claude", "The hotel wants an answer today. Should I book it?", InboxKind.QUESTION, 0, true, AskBody("q_1", "The hotel wants an answer today. Should I book it?", listOf("Book it", "Not yet"), false, now + day))
+        settle(); press("Inbox"); shot("33-inbox")
+        rule.onNodeWithText("Here's the short version of that article.").assertDoesNotExist()
+        // One tap reads it, and only it.
+        tap("I found three. The 2019 is the best deal."); shot("34-inbox-message")
+        assertTrue(hub.inbox.items.value.filter { !it.read }.map { it.id } == listOf("e"))
+        press("Back")
+        tap("The hotel wants an answer today. Should I book it?"); shot("35-inbox-question")
+        tap("Not yet") // no relay here, so it can't be sent
+        rule.onNodeWithText("Not sent. Try again.").assertExists()
+        tap("Delete")
+        rule.onNodeWithText("The hotel wants an answer today. Should I book it?").assertDoesNotExist()
+        tap("I found three. The 2019 is the best deal."); tap("Reply")
         rule.onNodeWithText("Message ChatGPT").assertExists()
-        assertTrue(hub.inbox.items.value.all { it.read })
     }
 
     @Test fun urgentCalls() {
@@ -772,7 +829,7 @@ class ScreenshotTest {
     }
 
     @Test fun urgentCall() {
-        rule.setContent { OpenComsTheme { UrgentScreen("openclaw", "Claw", "The server is down", {}, {}) } }
+        rule.setContent { OpenComsTheme { UrgentScreen("openclaw", "Scout", "The server is down", {}, {}) } }
         shot("51-urgent-call")
         rule.onNodeWithText("Answer").assertExists()
     }
