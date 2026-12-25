@@ -66,7 +66,7 @@ class RecordingsTest {
 
     private fun center(id: String): RecorderCenter {
         val c = RecorderCenter(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined))
-        c.shelf.keep(Recording(id, 1_000, 5_000), File.createTempFile("in", ".part").apply { writeText("s") })
+        c.shelf.keep(Recording(id, 1_000, 5_000), File.createTempFile("part", ".part").apply { writeText("s") })
         c.reload()
         c.canTranscribe = { true }
         return c
@@ -91,7 +91,7 @@ class RecordingsTest {
         assertTrue(c.writeAll())
         assertEquals("Hello", c.shelf.all().single().lines!!.single().text)
         // the watch sends it again when it missed the answer
-        c.shelf.keep(Recording("two", 1_000, 5_000), File.createTempFile("in", ".part").apply { writeText("s") })
+        c.shelf.keep(Recording("two", 1_000, 5_000), File.createTempFile("part", ".part").apply { writeText("s") })
         assertEquals("Hello", c.shelf.all().single().lines!!.single().text)
         c.delete("two")
         assertFalse(c.shelf.sound("two").exists())
