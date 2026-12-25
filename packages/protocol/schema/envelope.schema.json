@@ -1012,7 +1012,11 @@
             "claude",
             "chatgpt",
             "grok",
-            "copilot"
+            "copilot",
+            "openclaw",
+            "hermes",
+            "ollama",
+            "lmstudio"
           ]
         },
         "install": {
@@ -1111,7 +1115,11 @@
                   "claude",
                   "chatgpt",
                   "grok",
-                  "copilot"
+                  "copilot",
+                  "openclaw",
+                  "hermes",
+                  "ollama",
+                  "lmstudio"
                 ]
               },
               "state": {
@@ -1206,7 +1214,11 @@
                 "claude",
                 "chatgpt",
                 "grok",
-                "copilot"
+                "copilot",
+                "openclaw",
+                "hermes",
+                "ollama",
+                "lmstudio"
               ]
             },
             "step": {

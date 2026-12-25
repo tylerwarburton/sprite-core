@@ -122,7 +122,7 @@ internal fun ApprovalPage(a: Approval, sending: String?, onBack: () -> Unit, onA
     }
     if (laidOut && scroll.value >= scroll.maxValue - 8) LaunchedEffect(a.seen) { read = true }
     Column(Modifier.fillMaxSize()) {
-        TopBar("${a.agentName} needs your OK", left = { IconButton(Glyph.BACK, "Back", onBack) })
+        TopBar("${a.agentName} needs your OK", left = { BackButton(onBack) })
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 16.dp)) {
             Text(a.title, color = Ink, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
             recipients(a)?.let { To(it) }
