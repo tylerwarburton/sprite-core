@@ -55,6 +55,9 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
             .firstOrNull { it in manager.allProviders && manager.isProviderEnabled(it) }
 
     companion object {
+        /** Google Play wants this said, on phone and watch, right before Android asks. */
+        const val WHY = "OpenComs notes your location while you record, even when the app is closed or not in use, to show where a recording was made."
+
         /** Android wants both asked together. The person may give only the rough one. */
         val PERMISSIONS = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         fun allowed(context: Context) = PERMISSIONS.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

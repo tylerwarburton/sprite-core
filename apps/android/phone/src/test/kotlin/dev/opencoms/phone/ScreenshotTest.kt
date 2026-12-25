@@ -64,6 +64,7 @@ import dev.opencoms.protocol.WatchButton
 import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -141,6 +142,7 @@ class ScreenshotTest {
         shadowOf(ApplicationProvider.getApplicationContext<OpenComsApp>()).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         press("Back"); c.explained(); tap("On this phone and your watch")
         assertTrue(c.on.value); rule.onNodeWithText("Record").assertExists(); rule.onNodeWithText("Location").assertExists(); shot("62-recorder-on")
+        tap("Location"); rule.onNodeWithText("Where it was said").assertExists(); shot("69-location"); tap("Not now"); assertFalse(c.places.value)
         force(c.core, "_now", RecordingNow(Recording("p", 0, marks = listOf(1_000)), 754_000, android.os.SystemClock.elapsedRealtime())); settle()
         rule.onNodeWithText("Highlight").assertExists(); shot("63-recorder-running")
         press("Back"); press("Back"); rule.onNodeWithText("Recording").assertExists(); shot("64-home-recording"); tap("Recording")

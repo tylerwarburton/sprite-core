@@ -94,6 +94,7 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
     val context = LocalContext.current
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    var places by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(center) {
         center.open()
         onDispose { center.close() }
@@ -105,6 +106,10 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
             asking = false
             center.turn(true)
         }, onBack = { asking = false })
+        return
+    }
+    if (places) {
+        PlacesSetup(center) { places = false }
         return
     }
     all.firstOrNull { it.id == opened }?.let {
@@ -134,7 +139,7 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
             }
             if (on) {
                 RowDivider()
-                PlacesRow(center)
+                PlacesRow(center) { places = true }
             }
             if (!linked) {
                 RowDivider()
@@ -189,23 +194,41 @@ private fun OnOff(on: Boolean, onFlip: (Boolean) -> Unit) = Switch(
 
 /** Off until the person wants it, and only then Android asks. The watch asks for itself at its next recording. */
 @Composable
-private fun PlacesRow(center: RecorderCenter) {
+private fun PlacesRow(center: RecorderCenter, onAsk: () -> Unit) {
     val on by center.places.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    fun flip(to: Boolean) { if (to && !PlaceLog.allowed(context)) onAsk() else center.turnPlaces(to) }
+    ListRow("Location", "Notes where you record", onClick = { flip(!on) }, leading = { Icon(Glyph.PIN, Ink, 26.dp) }) { OnOff(on, ::flip) }
+}
+
+/** Says what for before Android asks. */
+@Composable
+private fun PlacesSetup(center: RecorderCenter, onDone: () -> Unit) {
+    val context = LocalContext.current
+    /** refused for good: Android doesn't ask again, only its settings help */
     var blocked by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val ok = PlaceLog.allowed(context)
         blocked = !ok && PlaceLog.PERMISSIONS.none { p -> (context as? Activity)?.shouldShowRequestPermissionRationale(p) != false }
         center.turnPlaces(ok)
+        if (!blocked) onDone()
     }
-    fun flip(to: Boolean) {
-        when {
-            !to || PlaceLog.allowed(context) -> center.turnPlaces(to)
-            blocked -> runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
-            else -> ask.launch(PlaceLog.PERMISSIONS.toTypedArray())
+    BackHandler(onBack = onDone)
+    Page(onDone, title = "Location", bottom = {
+        BigButton(if (blocked) "Open Android settings" else "Continue") {
+            if (blocked) {
+                runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
+                onDone()
+            } else ask.launch(PlaceLog.PERMISSIONS.toTypedArray())
         }
+        QuietButton("Not now", onClick = onDone)
+    }) {
+        Spacer(Modifier.height(32.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(Glyph.PIN, Brand, 72.dp) }
+        Spacer(Modifier.height(20.dp))
+        Heading("Where it was said", if (blocked) "Location is turned off for OpenComs in Android's settings." else "${PlaceLog.WHY} It stays on your phone unless you share it.")
+        Spacer(Modifier.height(24.dp))
     }
-    ListRow("Location", if (blocked) "Turned off in Android's settings" else "Notes where you record", onClick = { flip(!on) }, leading = { Icon(Glyph.PIN, Ink, 26.dp) }) { OnOff(on, ::flip) }
 }
 
 /** [now] on the clock [RecordingNow.since] is on. */

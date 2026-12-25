@@ -20,6 +20,7 @@ import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.ui.PlaceLog
 import dev.opencoms.ui.RecorderCore
 import dev.opencoms.ui.RecordingFiles
 import kotlinx.coroutines.CancellationException
@@ -59,6 +60,12 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     /** Switched on in the phone app: note where it records. */
     @Volatile var places = false
         private set
+
+    /** What the person said to [PlaceLog.WHY]. Null until then, and again when the app was closed. */
+    @Volatile var placesOk: Boolean? = null
+
+    /** Said before Android asks, so ask only once that was read. */
+    val explainPlaces: Boolean get() = places && placesOk == null && !PlaceLog.allowed(context)
 
     val now: StateFlow<RecordingNow?> get() = core.now
 

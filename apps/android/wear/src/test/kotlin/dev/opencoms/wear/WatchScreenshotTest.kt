@@ -131,6 +131,14 @@ class WatchScreenshotTest {
         next(); sees("Settings")
     }
 
+    @Test fun recorderAsksForThePlace() {
+        val said = mutableListOf<Boolean>()
+        rule.setContent { MaterialTheme { PlacesNotice { said += it } } }
+        settle(); shot("recorder-location")
+        rule.onNodeWithText("Not now").performClick(); rule.onNodeWithText("Continue").performClick(); settle()
+        assertEquals(listOf(false, true), said)
+    }
+
     @Test fun recording() {
         var marks = 0
         var stops = 0
