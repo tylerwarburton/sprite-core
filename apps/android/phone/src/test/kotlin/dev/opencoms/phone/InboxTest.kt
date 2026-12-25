@@ -8,6 +8,8 @@ import dev.opencoms.protocol.AnswerBody
 import dev.opencoms.protocol.AskBody
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.Ulid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
