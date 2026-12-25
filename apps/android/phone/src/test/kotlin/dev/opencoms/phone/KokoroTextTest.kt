@@ -67,7 +67,7 @@ class KokoroTextTest {
     @Test fun `names, abbreviations and made-up words are never dropped`() {
         assertEquals("ʧˈætʤˌipˌitˌi", kokoro.word("ChatGPT"))
         assertEquals("jˌuˌɛsbˈi", kokoro.word("USB"))
-        for (w in listOf("Tyler", "Kubernetes", "Anthropic", "blorptastic", "xylqt", "Nguyen", "JSON", "npm", "Wranglerize", "OpenComs", "McFlurbin", "zzyzx")) {
+        for (w in listOf("Maribel", "Kubernetes", "Anthropic", "blorptastic", "xylqt", "Nguyen", "JSON", "npm", "Wranglerize", "OpenComs", "McFlurbin", "zzyzx")) {
             val s = kokoro.word(w)
             assertTrue("$w gave nothing", s.isNotEmpty())
             assertEquals("$w has sounds Kokoro doesn't know: $s", s.length, KokoroText.ids(s).size)
@@ -112,6 +112,12 @@ class KokoroTextTest {
         assertFalse(KokoroText.canRead("今日はいい天気ですね"))
         assertFalse(KokoroText.canRead("Привет, как дела?"))
         assertFalse(KokoroText.canRead("Você já está aí? Não há ninguém à espera."))
+        for (s in listOf("Das ist nicht schlimm, ich mache es morgen.", "Je ne sais pas, mais je regarde.", "No sé, pero yo creo que es una buena idea.", "Il treno parte alle otto e non si ferma.", "Dat weet ik niet, maar ik kijk even.")) {
+            assertFalse(s, KokoroText.canRead(s))
+        }
+        for (s in listOf("Your table at La Table des Amis is booked.", "Flights to Los Angeles and Las Vegas leave at nine.", "El Paso, Los Angeles", "Done. Booked.")) {
+            assertTrue(s, KokoroText.canRead(s))
+        }
         assertTrue(KokoroText.canRead("42"))
     }
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import {
   agentReply, encodeEnvelope, makeEnvelope, parseEmotionMarkers, stripEmotionMarkers,
-  summarize, ulid, ULID_RE, MAX_SUMMARY_CHARS, MESSAGE_TYPES,
+  summarize, ulid, ULID_RE, MAX_SUMMARY_CHARS, MESSAGE_TYPES, SETUP_VENDORS,
 } from "../src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +27,14 @@ for (const { f, json } of load("invalid")) {
 
 test("schema type enum matches MESSAGE_TYPES", () => {
   assert.deepEqual([...schema.properties.type.enum].sort(), [...MESSAGE_TYPES].sort());
+});
+
+test("the phone can link every setup vendor, and the bridge can report it", () => {
+  for (const vendor of SETUP_VENDORS) {
+    const link = makeEnvelope("setup.do", { session: "s_1", action: "link", vendor }, { pair: "p_x", from: "phone" });
+    const state = makeEnvelope("setup.state", { session: "s_1", control: "ok", vendors: [{ id: vendor, state: "off" }], job: { vendor, step: "testing" } }, { pair: "p_x", from: "bridge" });
+    for (const env of [link, state]) assert.ok(validate(env), `${vendor}: ${JSON.stringify(validate.errors)}`);
+  }
 });
 
 test("ulid is 26 crockford chars and time-sortable", () => {

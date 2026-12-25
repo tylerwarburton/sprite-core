@@ -56,9 +56,11 @@ object ConnectionDetails {
         keys: List<Connection>, checks: Map<String, KeyCheck>,
         agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?,
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+        /** the phone is set to 17:00 instead of 5:00 PM */
+        clock24: Boolean = false,
     ): List<ConnectionDetail> =
         keys.mapNotNull { onPhone(it, checks[it.vendor]) } +
-            if (relay == RelayState.UNPAIRED) emptyList() else onComputer(agents, relay, reach, setup, now, zone)
+            if (relay == RelayState.UNPAIRED) emptyList() else onComputer(agents, relay, reach, setup, now, zone, clock24)
 
     private fun onPhone(c: Connection, check: KeyCheck?): ConnectionDetail? {
         val v = Vendors.byId(c.vendor) ?: return null
@@ -80,7 +82,7 @@ object ConnectionDetails {
         )
     }
 
-    private fun onComputer(agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, now: Long, zone: ZoneId): List<ConnectionDetail> {
+    private fun onComputer(agents: List<AgentInfo>, relay: RelayState, reach: ComputerReach, setup: SetupStateBody?, now: Long, zone: ZoneId, clock24: Boolean): List<ConnectionDetail> {
         val computer = setup?.computer ?: "Your computer"
         val (health, status) = computerHealth(relay, reach)
         val seen = mutableSetOf<String>()
@@ -90,7 +92,7 @@ object ConnectionDetails {
             val plan = a.auth == "subscription"
             if (plan && info != null && info.state != "linked") return@mapNotNull null
             val name = if (v != null && seen.add(v.id)) v.name else a.name
-            val usage = if (plan) info?.usage?.limits.orEmpty().map { row(it, now, zone) } else emptyList()
+            val usage = if (plan) info?.usage?.limits.orEmpty().map { row(it, now, zone, clock24) } else emptyList()
             ConnectionDetail(
                 "pc:${a.id}", a.vendor, name, a.kind, computer,
                 when {
@@ -112,7 +114,7 @@ object ConnectionDetails {
         }
     }
 
-    internal fun row(l: UsageLimit, now: Long, zone: ZoneId): UsageRow {
+    internal fun row(l: UsageLimit, now: Long, zone: ZoneId, clock24: Boolean = false): UsageRow {
         val used = l.used
         val total = l.total
         val percent = l.usedPercent ?: if (used != null && total != null && total > 0) used / total * 100 else null
@@ -127,18 +129,19 @@ object ConnectionDetails {
                 else -> "In use"
             },
             percent?.let { (it / 100).toFloat().coerceIn(0f, 1f) },
-            l.resetsAt?.let { "Resets ${whenText(it, now, zone)}" },
+            l.resetsAt?.let { "Resets ${whenText(it, now, zone, clock24)}" },
         )
     }
 
     private fun number(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else String.format(Locale.US, "%.1f", x)
 
-    internal fun whenText(at: Long, now: Long, zone: ZoneId): String {
+    internal fun whenText(at: Long, now: Long, zone: ZoneId, clock24: Boolean = false): String {
         val t = Instant.ofEpochMilli(at).atZone(zone)
         val days = t.toLocalDate().toEpochDay() - Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+        val time = if (clock24) "HH:mm" else "h:mm a"
         val format = when {
-            days == 0L -> "'at' h:mm a"
-            days in 1L..6L -> "EEEE 'at' h:mm a"
+            days == 0L -> "'at' $time"
+            days in 1L..6L -> "EEEE 'at' $time"
             else -> "MMM d"
         }
         return DateTimeFormatter.ofPattern(format, Locale.US).format(t)

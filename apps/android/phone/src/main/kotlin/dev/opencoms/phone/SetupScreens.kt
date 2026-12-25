@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -508,7 +509,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
             Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
                 if (v.id == Vendors.openclaw.id) {
                     ApprovalSwitch(hub)
-                    ModelNote("Its agents use the models set in OpenClaw")
+                    OpenClawAgents(hub)
                 }
             }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
@@ -540,16 +541,18 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
         WatchButtonsScreen(hub.watchButtons, w, onForget = { hub.watches.forget(w.id); buttonsOf = null }) { buttonsOf = null }
         return
     }
+    LaunchedEffect(sent) {
+        if (sent) {
+            delay(5000)
+            sent = false
+        }
+    }
     val kinds = remember(conns, agents) { hub.contacts().map { it.kind }.filter { it != "mock" }.ifEmpty { allLogos } }
     Page(onBack, bottom = {
         val finish = if (onboarding) "Finish" else "Done"
         when (best) {
             WatchLink.NEARBY, WatchLink.ONLINE -> {
                 BigButton(finish, onClick = onFinish)
-                QuietButton(if (sent) "Sent! Check your watch" else "Send a test hello", if (sent) Good else Muted) {
-                    hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
-                    sent = true
-                }
             }
             WatchLink.NO_APP -> {
                 BigButton(if (BuildConfig.PLAY) "Open Google Play" else "How to install it") { openUrl(context, watchAppPage()) }
@@ -571,6 +574,15 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
             WatchLink.LOST -> Heading("$name lost its connection", "Reconnect it in your watch's app.\nThe rest happens by itself.")
             WatchLink.NO_APP -> Heading("$name found", "Now install OpenComs on it.")
             null -> Heading("Connect your watch", if (seen == null) "Looking for it…" else "Pair it with this phone first.")
+        }
+        if (best?.connected == true) {
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TestHello(sent) {
+                    hub.contacts().firstOrNull()?.let { hub.pingWatchAsAgent(it.id, it.name) }
+                    sent = true
+                }
+            }
         }
         val only = watches.singleOrNull()?.takeIf { it.link != WatchLink.NO_APP }
         if (only != null) {
@@ -609,6 +621,21 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
                 }
             }
         }
+    }
+}
+
+/** Right under the watch it goes to. */
+@Composable
+private fun TestHello(sent: Boolean, onSend: () -> Unit) {
+    val color = if (sent) Good else Brand
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).background(color.copy(alpha = 0.14f)).clickable(enabled = !sent, onClick = onSend)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (sent) Glyph.CHECK else Glyph.SEND, color, 16.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(if (sent) "Sent! Check your watch" else "Send a test hello", color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 

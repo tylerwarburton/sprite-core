@@ -7,6 +7,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
@@ -17,7 +21,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
@@ -101,6 +107,9 @@ class ScreenshotTest {
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
     private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performClick(); settle() }
     private fun press(label: String) { rule.onNodeWithContentDescription(label, substring = true).performClick(); settle() }
+    /** An open menu is a window of its own, above the app's. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun menu(name: String) = captureScreenRoboImage("build/shots/$name.png")
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
 
     private fun chatting() {
@@ -206,23 +215,23 @@ class ScreenshotTest {
     private fun claws() {
         paired()
         force(hub, "_agents", listOf(
-            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
-            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw:ronnie", true, "openclaw", "local"),
+            AgentInfo("openclaw", "Scout", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
+            AgentInfo("openclaw:mail", "Mail", "openclaw", "openclaw:mail", true, "openclaw", "local"),
         ))
     }
     private fun request(text: String, to: Int = 1) = Approval(
-        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
+        "1", "h", "openclaw:mail", "Mail", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
     )
     private fun asks(a: Approval?, access: String = "on") { hub.approvals.onState(ApprovalsStateBody("a_1", access, if (access == "waiting") "7f3a-req" else null, listOfNotNull(a))); settle() }
 
     @Test fun approveFromPhone() {
         claws(); show(); asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("30-approval-banner")
-        tap("Ronnie"); shot("31-approval-card")
+        tap("Scout"); tap("Scout"); tap("Mail"); shot("31-approval-card")
         rule.onNodeWithText("To: sam@example.com").assertExists()
         rule.onNodeWithText("Email about Saturday's drive").assertExists()
         rule.onNodeWithText("Allow").assertIsEnabled()
         // A long one can't be allowed until its end has been on screen.
-        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." })); shot("32-approval-long-card")
+        asks(request((1..40).joinToString("\n") { "Line $it of the email Mail wants to send." })); shot("32-approval-long-card")
         rule.onNodeWithText("Allow").assertDoesNotExist()
         tap("Read all"); shot("33-approval-page")
         rule.onNodeWithText("Allow").assertIsNotEnabled()
@@ -235,6 +244,22 @@ class ScreenshotTest {
         asks(request("Hi Sam").copy(state = "expired")); shot("35-approval-expired")
         rule.onNodeWithText("Allow").assertDoesNotExist()
         hub.approvals.clear()
+    }
+
+    /** Agents behind another one don't fill the row: a second tap on the main one lists them. */
+    @Test fun openClawAgents() {
+        claws()
+        fun own(agent: String, model: String, thinks: String) = AgentModels(agent, models = listOf(AgentModel("some/$model", model, thinks = thinks, isDefault = true)))
+        hub.models.onState(ModelsStateBody("m_1", listOf(own("openclaw", "gpt-6.3-astra", "medium"), own("openclaw:mail", "grok-4.7", "none"))))
+        show()
+        rule.onNodeWithText("Mail").assertDoesNotExist()
+        tap("Scout"); rule.onNodeWithText("Mail").assertExists(); menu("47-agent-menu")
+        tap("Mail"); rule.onNodeWithText("Scout").assertDoesNotExist(); shot("48-agent-chosen")
+        tap("Mail"); tap("Scout"); rule.onNodeWithText("Mail").assertDoesNotExist()
+        press("Settings"); computer(); tap("OpenClaw"); shot("49-agent-models")
+        rule.onNodeWithText("gpt-6.3-astra").assertExists()
+        rule.onNodeWithText("Thinking: off").assertExists()
+        hub.models.clear()
     }
 
     @Test fun approvalSwitch() {
@@ -475,6 +500,33 @@ class ScreenshotTest {
         tap("Buttons"); shot("45-buttons-away")
         rule.onNodeWithText("Middle button").assertExists()
         rule.onNodeWithText("Forget this watch").assertExists()
+    }
+
+    /** However long the name and large the text, the title and the back button never touch. */
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    @Test fun longTitle() {
+        val name = "Galaxy Watch8 Classic (85JJ)"
+        paired(); watches(watch(name = name), watch(name = "Pixel Watch 5"))
+        show(1.4f); press("Watch: "); tap(name); shot("long-title")
+        val back = rule.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        val title = rule.onNodeWithText(name).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.left}, back ends at ${back.right}", title.left >= back.right)
+        assertTrue("back starts at ${back.left}", back.left >= 0.dp && back.left < 4.dp)
+        // its far left still takes a tap
+        rule.onNodeWithContentDescription("Back").performTouchInput { click(centerLeft + Offset(6f, 0f)) }; settle()
+        rule.onNodeWithText("Pixel Watch 5").assertExists()
+    }
+
+    /** The hello sits with the watch, above its details; only Done is at the bottom. */
+    @Test fun testHello() {
+        paired(); show(); press("Watch: "); shot("watch-page")
+        fun top(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        assertTrue(top("Galaxy Watch7 connected") < top("Send a test hello"))
+        assertTrue(top("Send a test hello") < top("Buttons"))
+        tap("Send a test hello"); shot("watch-hello-sent")
+        rule.onNodeWithText("Sent! Check your watch").assertExists()
+        rule.mainClock.advanceTimeBy(6000); settle()
+        rule.onNodeWithText("Send a test hello").assertExists()
     }
 
     @Test fun updates() {

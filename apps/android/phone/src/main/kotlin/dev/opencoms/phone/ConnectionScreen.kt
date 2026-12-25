@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,8 +50,9 @@ internal fun ConnectionDetailsScreen(hub: Hub, onBack: () -> Unit) {
         }
     }
     KeepAsking(hub, relay)
+    val clock24 = DateFormat.is24HourFormat(LocalContext.current)
     Page(onBack, title = "Connection details") {
-        for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup)) {
+        for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup, clock24 = clock24)) {
             Spacer(Modifier.height(12.dp))
             DetailCard(d)
         }

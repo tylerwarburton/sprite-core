@@ -169,10 +169,11 @@ fun PhoneRoot(
         transitionSpec = {
             (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(120))
         },
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
     ) { s ->
         val back: () -> Unit = { backFrom(s)?.let { screen = it } }
-        Box(Modifier.fillMaxSize()) {
+        // The edge is in here and not on the AnimatedContent, which would cut off the back button that reaches into it.
+        Box(Modifier.fillMaxSize().padding(horizontal = PageEdge)) {
             when (s) {
                 Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }

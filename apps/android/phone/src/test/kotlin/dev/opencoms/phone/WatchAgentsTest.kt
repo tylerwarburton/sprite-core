@@ -44,4 +44,11 @@ class WatchAgentsTest {
     fun `a missing choice never leaves the watch empty`() {
         assertEquals(3, WatchAgents.pick(all, only = "gone").size)
     }
+
+    @Test
+    fun `on the phone the others sit behind their vendor's main agent`() {
+        fun c(id: String, kind: String, helper: Boolean = false) = Hub.Contact(id, id, kind, "", helper)
+        val groups = pickerGroups(listOf(c("pc:claude", "claude"), c("pc:mail", "openclaw", true), c("pc:scout", "openclaw"), c("grok", "grok"), c("pc:lost", "other", true)))
+        assertEquals(listOf(listOf("pc:claude"), listOf("pc:scout", "pc:mail"), listOf("grok"), listOf("pc:lost")), groups.map { g -> g.map { it.id } })
+    }
 }
