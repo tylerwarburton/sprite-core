@@ -164,7 +164,7 @@ class RecordingsTest {
         server.enqueue(MockResponse().setBody(body(word("Yes", 0.0, 0.2))))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":{"status":"missing_permissions","message":"needs speech_to_text"}}"""))
         val url = server.url("/v1/speech-to-text").toString()
-        assertEquals("Yes", ElevenTranscriber.transcribe("k", sound, url).lines.single().text)
+        ElevenTranscriber.transcribe("k", sound, url).let { assertEquals("Yes", it.lines.single().text); assertEquals("scribe_v3", it.by?.model) }
         val sent = server.takeRequest()
         assertEquals("k", sent.getHeader("xi-api-key"))
         sent.body.readUtf8().let { b -> assertTrue("diarize" in b && "sound" in b && "scribe_v3" in b && "infer_speaker_names" in b) }

@@ -56,6 +56,7 @@ internal fun SavedRecording.asData(answer: JsonObject?): JsonObject {
         put("startedAt", time(0)); put("timeZone", zone.id); put("durationMs", recording.durationMs)
         recording.device?.let { put("device", it) }
         recording.source?.let { put("recordedWith", Protocol.json.encodeToJsonElement(SoundSource.serializer(), it)) }
+        by?.let { put("writtenDownBy", Protocol.json.encodeToJsonElement(WrittenBy.serializer(), it)) }
         answer?.str("language_code")?.let { put("language", it) }
         put("sound", recording.fileName("aac"))
         putJsonArray("speakers") {

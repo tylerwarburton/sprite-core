@@ -54,6 +54,10 @@ data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = nu
     val who: Int get() = speaker ?: 1
 }
 
+/** What wrote it down, and when, so a later try can be told apart from this one. */
+@Serializable
+data class WrittenBy(val service: String, val model: String, val time: Long, val settings: Map<String, String> = emptyMap())
+
 @Serializable
 data class SavedRecording(
     val recording: Recording,
@@ -67,6 +71,8 @@ data class SavedRecording(
     val me: Set<Int> = emptySet(),
     /** names that were heard in the talk, until the person says */
     val guesses: Map<Int, String> = emptyMap(),
+    /** null for those from before this was noted, all by ElevenLabs */
+    val by: WrittenBy? = null,
 ) {
     val id: String get() = recording.id
 
@@ -397,7 +403,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
             try {
                 val t = transcribe(shelf.sound(next.id))
                 if (t.raw != null && shelf.has(next.id)) shelf.words(next.id).writeText(t.raw)
-                change(next.id) { it.copy(lines = t.lines, guesses = t.guesses) }
+                change(next.id) { it.copy(lines = t.lines, guesses = t.guesses, by = t.by) }
             } catch (e: UnknownHostException) {
                 return false
             } catch (e: ConnectException) {
