@@ -37,6 +37,14 @@ test("the phone can link every setup vendor, and the bridge can report it", () =
   }
 });
 
+test("the phone can turn starting with the computer on and off", () => {
+  for (const on of [true, false]) {
+    const ask = makeEnvelope("setup.do", { session: "s_1", action: "startup", on }, { pair: "p_x", from: "phone" });
+    const state = makeEnvelope("setup.state", { session: "s_1", control: "ok", vendors: [], startup: { on, note: "why not" } }, { pair: "p_x", from: "bridge" });
+    for (const env of [ask, state]) assert.ok(validate(env), JSON.stringify(validate.errors));
+  }
+});
+
 test("ulid is 26 crockford chars and time-sortable", () => {
   const a = ulid(1000), b = ulid(2000);
   assert.match(a, ULID_RE);

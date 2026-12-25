@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.Manifest
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +47,8 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
@@ -63,6 +67,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -121,6 +126,38 @@ class ScreenshotTest {
             ChatItem("c", "pc:claude", true, "Remind me an hour before the dentist", "phone"),
         ))
         force(hub, "_busy", setOf("pc:claude"))
+    }
+
+    @Test fun recorder() {
+        paired()
+        val c = hub.recorder
+        c.canTranscribe = { true }
+        show(); press("Settings"); tap("Recorder"); shot("60-recorder-off")
+        tap("On this phone and your watch")
+        rule.onNodeWithText("Before you record").assertExists(); shot("61-recorder-setup")
+        shadowOf(ApplicationProvider.getApplicationContext<OpenComsApp>()).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        press("Back"); c.explained(); tap("On this phone and your watch")
+        assertTrue(c.on.value); rule.onNodeWithText("Record").assertExists(); shot("62-recorder-on")
+        force(c.core, "_now", RecordingNow(Recording("p", 0, marks = listOf(1_000)), 754_000, android.os.SystemClock.elapsedRealtime())); settle()
+        rule.onNodeWithText("Highlight").assertExists(); shot("63-recorder-running")
+        press("Back"); press("Back"); rule.onNodeWithText("Recording").assertExists(); shot("64-home-recording"); tap("Recording")
+        rule.onNodeWithText("This phone").assertExists()
+        force(c.core, "_now", null)
+        val lines = listOf(
+            TranscriptLine(0, "Morning. Shall we start with the launch date?", 1),
+            TranscriptLine(5_200, "Yes. I'd say the ninth, if the screens are done by Friday.", 2),
+            TranscriptLine(14_000, "They will be. Then it's the ninth.", 1),
+            TranscriptLine(19_500, "Good. I'll tell the testers today and send them the new build.", 2),
+        )
+        val r = SavedRecording(Recording("a", 1_798_207_200_000, 1_934_000, listOf(17_500, 24_000), true), lines)
+        force(c, "_all", listOf(r, SavedRecording(Recording("b", 1_798_120_800_000, 312_000, ended = true), problem = "Out of credits.")))
+        force(c, "_running", mapOf("w" to RecordingNow(Recording("n", 0, marks = listOf(1_000)), 754_000, System.currentTimeMillis()))); settle()
+        rule.onNodeWithText("Your watch").assertExists(); shot("65-recordings")
+        rule.onNodeWithText("32:14 · 2 highlights").performClick(); settle()
+        rule.onAllNodesWithText("They will be. Then it's the ninth.").assertCountEquals(2) // in the highlights and in the text
+        shot("66-transcript")
+        press("Back"); rule.onNodeWithText("5:12 · No text yet").performClick(); settle()
+        rule.onNodeWithText("Out of credits.").assertExists(); rule.onNodeWithText("Try again").assertExists()
     }
 
     /** A long wait says what the AI is doing, and for how long already. */
@@ -784,6 +821,36 @@ class ScreenshotTest {
         rule.onNodeWithText("The hotel wants an answer today. Should I book it?").assertDoesNotExist()
         tap("I found three. The 2019 is the best deal."); tap("Reply")
         rule.onNodeWithText("Message ChatGPT").assertExists()
+    }
+
+    /** The address appears only when asked for, and a new one takes its place. */
+    @Test fun alwaysOnAgents() {
+        paired()
+        show(); press("Settings"); tap("Add an agent")
+        rule.onNodeWithText("Grok Bot").performScrollTo(); settle(); shot("60-add-always-on")
+        tap("Grok Bot"); shot("61-reach")
+        rule.onNodeWithText("Not tested yet").assertExists()
+        tap("Show address") // no relay here
+        rule.waitUntil(10_000) { settle(); rule.onAllNodesWithText("Connect your computer first.").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun agentAddress() {
+        val asked = mutableListOf<Boolean>()
+        rule.setContent {
+            OpenComsTheme {
+                ReachScreen(Reach.byId("openclaw"), { renew -> asked += renew; Result.success("https://relay.example/mcp/p_1/" + if (renew) "new" else "old") }, {})
+            }
+        }
+        settle()
+        rule.onNodeWithText("relay.example", substring = true).assertDoesNotExist()
+        tap("Show command"); shot("62-reach-address")
+        rule.onNodeWithText("--url https://relay.example/mcp/p_1/old", substring = true).assertExists()
+        tap("Replace address"); shot("63-reach-replace")
+        assertTrue(asked == listOf(false))
+        tap("Replace")
+        rule.onNodeWithText("--url https://relay.example/mcp/p_1/new", substring = true).assertExists()
+        rule.onNodeWithText("p_1/old", substring = true).assertDoesNotExist()
+        assertTrue(asked == listOf(false, true))
     }
 
     @Test fun urgentCalls() {

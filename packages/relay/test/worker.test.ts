@@ -198,6 +198,24 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect((await api(`/v0/pairs/${p.pair}`, { token: p.bridgeToken })).status).toBe(404);
   });
 
+  it("either side can see the address for agents and replace it", async () => {
+    const p = await pairUp();
+    const other = await pairUp();
+    const path = `/v0/pairs/${p.pair}/mcp-url`;
+    for (const token of [p.deviceToken, p.bridgeToken]) expect((await api(path, { token })).json).toEqual({ mcpUrl: p.mcpUrl });
+    expect((await api(path)).status).toBe(401);
+    expect((await api(path, { method: "POST", token: other.deviceToken })).status).toBe(401);
+
+    const made = await api(path, { method: "POST", token: p.deviceToken });
+    expect(made.status).toBe(200);
+    expect(made.json.mcpUrl).not.toBe(p.mcpUrl);
+    expect((await api(path, { token: p.bridgeToken })).json).toEqual(made.json);
+    expect((await fetch(p.mcpUrl, { method: "POST", body: "{}" })).status).toBe(401);
+    const c = await mcpClient(made.json.mcpUrl);
+    expect((await c.listTools()).tools.length).toBe(6);
+    await c.close();
+  });
+
   it("remote MCP: six tools, sealed notify_me for secure pairs", async () => {
     const p = await pairUp(true);
     const d = openWs(p.deviceToken);

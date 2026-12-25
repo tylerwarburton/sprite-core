@@ -16,7 +16,7 @@ import dev.opencoms.ui.AiBadge
 
 /** Every agent that isn't connected yet, each with what it takes. */
 @Composable
-internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit) {
+internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onReach: (String) -> Unit, onSetup: (String) -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -33,6 +33,16 @@ internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         Group("With your account", online, onSetup) { WayTags(it) }
         Group("Running on your computer", local, onSetup) { v ->
             if (relay != RelayState.UNPAIRED && hub.computer.vendorState(v.id) == "off") Box(Modifier.padding(top = 4.dp)) { Pill("Found", Good) }
+        }
+        // They come in through the relay, so it has to be one they can reach.
+        if (relay != RelayState.UNPAIRED && hub.relay.relayUrl?.startsWith("http://") != true) {
+            SectionLabel("Let it message you first")
+            CardGroup {
+                Reach.all.forEachIndexed { i, r ->
+                    if (i > 0) RowDivider()
+                    ListRow(r.name, r.plan, onClick = { onReach(r.id) }, leading = { AiBadge(Brands.of(r.brand), "idle", Modifier.size(52.dp)) }) { RowStatus(false) }
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

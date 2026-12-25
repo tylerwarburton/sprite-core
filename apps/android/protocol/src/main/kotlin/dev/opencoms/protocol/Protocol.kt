@@ -254,6 +254,7 @@ object ApprovalActions {
     const val MODE = "mode"
     const val TOOLS = "tools"
     const val TOOL = "tool"
+    const val ACTS = "acts"
 }
 
 /** How much an agent may do on the computer by itself. */
@@ -263,7 +264,7 @@ object AgentModes {
     const val FULL = "full"
 }
 
-/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, or look up and switch its connected tools. [seen] stands for exactly what was shown. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, or say whether it may act. [seen] stands for exactly what was shown. */
 @Serializable
 data class ApprovalsDoBody(
     val session: String,
@@ -318,6 +319,8 @@ data class AgentTools(
     val tools: List<AgentTool> = emptyList(),
     /** none can be used now: version (this version wasn't checked yet) or many (too many are on) */
     val blocked: String? = null,
+    /** whether it may run commands and change files on the computer, without asking; null when the computer has no switch for that */
+    val acts: Boolean? = null,
 )
 
 @Serializable
@@ -435,6 +438,7 @@ object SetupActions {
     const val UNLINK = "unlink"
     const val CANCEL = "cancel"
     const val UPDATE = "update"
+    const val STARTUP = "startup"
 }
 
 /** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
@@ -443,6 +447,8 @@ data class SetupDoBody(
     val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null,
     /** link: sign in again with another account; only where [SetupVendorInfo.canSwitch] */
     val switch: Boolean? = null,
+    /** startup: start OpenComs when the person signs in to the computer, or stop doing that */
+    val on: Boolean? = null,
 )
 
 /** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
@@ -527,6 +533,10 @@ data class AboutBody(val version: String, val build: Int? = null)
 @Serializable
 data class UnsupportedBody(val type: String, val ref: String? = null)
 
+/** Does OpenComs start when the person signs in to the computer? [note]: why the last change didn't work. */
+@Serializable
+data class SetupStartup(val on: Boolean, val note: String? = null)
+
 @Serializable
 data class SetupStateBody(
     val session: String,
@@ -538,4 +548,6 @@ data class SetupStateBody(
     val job: SetupJob? = null,
     /** null when the computer can't update itself */
     val update: SetupUpdate? = null,
+    /** null when the computer can't start OpenComs by itself */
+    val startup: SetupStartup? = null,
 )
