@@ -21,7 +21,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
@@ -105,6 +107,9 @@ class ScreenshotTest {
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
     private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performClick(); settle() }
     private fun press(label: String) { rule.onNodeWithContentDescription(label, substring = true).performClick(); settle() }
+    /** An open menu is a window of its own, above the app's. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun menu(name: String) = captureScreenRoboImage("build/shots/$name.png")
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
 
     private fun chatting() {
@@ -233,23 +238,23 @@ class ScreenshotTest {
     private fun claws() {
         paired()
         force(hub, "_agents", listOf(
-            AgentInfo("openclaw", "Claw", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
-            AgentInfo("openclaw:ronnie", "Ronnie", "openclaw", "openclaw:ronnie", true, "openclaw", "local"),
+            AgentInfo("openclaw", "Scout", "openclaw", "openclaw", true, "openclaw", "local", primary = true),
+            AgentInfo("openclaw:mail", "Mail", "openclaw", "openclaw:mail", true, "openclaw", "local"),
         ))
     }
     private fun request(text: String, to: Int = 1) = Approval(
-        "1", "h", "openclaw:ronnie", "Ronnie", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
+        "1", "h", "openclaw:mail", "Mail", "Send an email", "Email about Saturday's drive", listOf("sam@example.com"), to, text, System.currentTimeMillis() + 290_000, to == 1, "open",
     )
     private fun asks(a: Approval?, access: String = "on") { hub.approvals.onState(ApprovalsStateBody("a_1", access, if (access == "waiting") "7f3a-req" else null, listOfNotNull(a))); settle() }
 
     @Test fun approveFromPhone() {
         claws(); show(); asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("30-approval-banner")
-        tap("Ronnie"); shot("31-approval-card")
+        tap("Scout"); tap("Scout"); tap("Mail"); shot("31-approval-card")
         rule.onNodeWithText("To: sam@example.com").assertExists()
         rule.onNodeWithText("Email about Saturday's drive").assertExists()
         rule.onNodeWithText("Allow").assertIsEnabled()
         // A long one can't be allowed until its end has been on screen.
-        asks(request((1..40).joinToString("\n") { "Line $it of the email Ronnie wants to send." })); shot("32-approval-long-card")
+        asks(request((1..40).joinToString("\n") { "Line $it of the email Mail wants to send." })); shot("32-approval-long-card")
         rule.onNodeWithText("Allow").assertDoesNotExist()
         tap("Read all"); shot("33-approval-page")
         rule.onNodeWithText("Allow").assertIsNotEnabled()
@@ -264,11 +269,27 @@ class ScreenshotTest {
         hub.approvals.clear()
     }
 
+    /** Agents behind another one don't fill the row: a second tap on the main one lists them. */
+    @Test fun openClawAgents() {
+        claws()
+        fun own(agent: String, model: String, thinks: String) = AgentModels(agent, models = listOf(AgentModel("some/$model", model, thinks = thinks, isDefault = true)))
+        hub.models.onState(ModelsStateBody("m_1", listOf(own("openclaw", "gpt-6.3-astra", "medium"), own("openclaw:mail", "grok-4.7", "none"))))
+        show()
+        rule.onNodeWithText("Mail").assertDoesNotExist()
+        tap("Scout"); rule.onNodeWithText("Mail").assertExists(); menu("47-agent-menu")
+        tap("Mail"); rule.onNodeWithText("Scout").assertDoesNotExist(); shot("48-agent-chosen")
+        tap("Mail"); tap("Scout"); rule.onNodeWithText("Mail").assertDoesNotExist()
+        press("Settings"); computer(); tap("OpenClaw"); shot("49-agent-models")
+        rule.onNodeWithText("gpt-6.3-astra").assertExists()
+        rule.onNodeWithText("Thinking: off").assertExists()
+        hub.models.clear()
+    }
+
     @Test fun approvalSwitch() {
         claws(); show(); computer(); press("Settings"); tap("OpenClaw")
-        rule.onNodeWithText("Approve from this phone").assertDoesNotExist()
+        rule.onNodeWithText("Ask me on this phone").assertDoesNotExist()
         asks(null, "off"); shot("36-approval-switch-off")
-        rule.onNodeWithText("Approve from this phone").assertExists()
+        rule.onNodeWithText("Ask me on this phone").assertExists()
         asks(null, "waiting"); shot("37-approval-switch-waiting")
         rule.onNodeWithText("openclaw devices approve 7f3a-req").assertExists()
         hub.approvals.clear()
@@ -339,6 +360,29 @@ class ScreenshotTest {
         assertTrue(hub.approvals.choosing.value.isEmpty())
         tap("Auto"); tap("Use Auto")
         assertTrue(hub.approvals.choosing.value == mapOf("claude-code" to "auto"))
+        hub.approvals.clear()
+    }
+
+    /** The same card for every agent: the same three names, or one line that says why there is no choice. */
+    @Test fun sameCardForAll() {
+        paired()
+        force(hub, "_agents", listOf(
+            AgentInfo("copilot", "GitHub Copilot", "copilot", "copilot", true, "copilot", "subscription"),
+            AgentInfo("grok-build", "Grok", "grok", "grok", false, "grok", "subscription"),
+            AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", false, "chatgpt", "subscription"),
+        ))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("copilot", "grok", "chatgpt").map { SetupVendorInfo(it, "linked") }))
+        fun state(vararg modes: AgentModeInfo) { hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = modes.toList(), tools = listOf(AgentTools("grok-build", "idle")))); settle() }
+        press("Settings"); tap("GitHub Copilot"); state()
+        rule.onNodeWithText("Update OpenComs on your computer to choose").assertExists()
+        state(AgentModeInfo("copilot", "auto", listOf("ask", "auto", "full"))); shot("43-mode-copilot")
+        for (name in listOf("Ask", "Auto", "Full auto", "You decide only what its safety check stops")) rule.onNodeWithText(name).assertExists()
+        press("Back"); tap("Grok"); state(); shot("43-mode-grok")
+        rule.onNodeWithText("Before Grok acts").assertExists()
+        rule.onNodeWithText("It can't ask you first").assertExists()
+        press("Back"); tap("ChatGPT"); state()
+        rule.onNodeWithText("It only chats, so there's nothing to approve").assertExists()
         hub.approvals.clear()
     }
 

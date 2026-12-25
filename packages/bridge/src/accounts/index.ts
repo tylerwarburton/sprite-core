@@ -183,7 +183,7 @@ export const ACCOUNTS: Account[] = [
     name: "OpenClaw",
     plans: "whatever your OpenClaw uses",
     planLink: false,
-    how: "Your own OpenClaw gateway on this computer; it keeps using the accounts you set up in OpenClaw.",
+    how: "Your own OpenClaw gateway, on this computer or another; it keeps using the accounts you set up in OpenClaw.",
     agents: ["openclaw"],
     status: async () => ({ linked: false, detail: "found automatically when the gateway is running" }),
   },

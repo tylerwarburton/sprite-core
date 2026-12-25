@@ -14,12 +14,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -163,25 +161,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                 }
             },
         )
-        LazyRow(
-            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        ) {
-            items(contacts, key = { it.id }) { c ->
-                val b = Brands.of(c.kind, c.name)
-                val on = c.id == contact.id
-                PickerItem(c.name, on, onClick = { selected = c.id }) {
-                    val new = c.id in unread
-                    AiBadge(b, mood(c.id), Modifier.size(64.dp).alpha(if (on || new) 1f else 0.55f))
-                    if (new) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(14.dp).clip(CircleShape).background(Bg).padding(2.dp).clip(CircleShape).background(Brand))
-                }
-            }
-            item {
-                PickerItem("Add agent", false, onClick = onSettings) {
-                    Box(Modifier.size(48.dp).border(1.5.dp, Hairline, CircleShape), contentAlignment = Alignment.Center) { Icon(Glyph.PLUS, Muted, 20.dp) }
-                }
-            }
-        }
+        AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onSettings)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
 
@@ -267,22 +247,6 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
         }
         Spacer(Modifier.width(12.dp))
         Text("Fix", color = Brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun PickerItem(name: String, on: Boolean, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
-    Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { face() }
-        Text(
-            name, color = if (on) Ink else Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        Spacer(Modifier.height(5.dp))
-        Box(Modifier.size(16.dp, 3.dp).clip(CircleShape).background(if (on) Brand else Color.Transparent))
     }
 }
 

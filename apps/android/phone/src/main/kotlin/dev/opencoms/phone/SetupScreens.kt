@@ -229,6 +229,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                         if (info != null) ModelCard(name, info, USUAL) { tuning = id to it } else ModelNote("$name uses the model set on your computer")
                     }
                     modes.forEach { (info, name) -> ModeCard(hub, info.agent, name) }
+                    if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
@@ -247,7 +248,10 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
                 hub.tune(v.id, model ?: keyConn.model, effort)
                 tuning = null
             }
-            Connected(v, "API key", "Disconnect", onBack, onDone, extra = { ModelCard(v.name, info, "Standard") { tuning = v.id to it } }) { hub.disconnect(v.id) }
+            Connected(v, "API key", "Disconnect", onBack, onDone, extra = {
+                ModelCard(v.name, info, "Standard") { tuning = v.id to it }
+                NoModeCard(v.name, ONLY_CHATS)
+            }) { hub.disconnect(v.id) }
         }
         mode == "choose" -> Page(onBack, bottom = { QuietButton("Skip for now", onClick = onDone) }) {
             VendorHeader(v, 112.dp)
@@ -509,7 +513,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
             Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
                 if (v.id == Vendors.openclaw.id) {
                     ApprovalSwitch(hub)
-                    ModelNote("Its agents use the models set in OpenClaw")
+                    OpenClawAgents(hub)
                 }
             }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(
