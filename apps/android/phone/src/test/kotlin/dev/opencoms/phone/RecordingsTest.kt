@@ -119,7 +119,7 @@ class RecordingsTest {
 
     @Test fun aSavedFileBringsEverythingBack() {
         val c = center("back")
-        c.transcribe = { Transcript(listOf(TranscriptLine(0, "Hello")), raw = "{}") }
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hello")), raw = "{}") }
         runBlocking { c.writeAll() }
         c.name("back", 1, "Dana")
         val before = c.shelf.all().single { it.id == "back" }
@@ -170,7 +170,7 @@ class RecordingsTest {
 
     @Test fun textIsKeptAndDeletingRemovesTheSoundToo() = runBlocking {
         val c = center("two")
-        c.transcribe = { Transcript(listOf(TranscriptLine(0, "Hello")), raw = "{}") }
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hello")), raw = "{}") }
         assertTrue(c.writeAll())
         assertTrue(c.shelf.words("two").exists())
         assertEquals("Hello", c.shelf.all().single().lines!!.single().text)

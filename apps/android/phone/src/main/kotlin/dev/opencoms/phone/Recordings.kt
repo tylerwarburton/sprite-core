@@ -173,7 +173,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     val writing: StateFlow<String?> = _writing.asStateFlow()
 
     /** Replaced in tests, which have no account. */
-    internal var transcribe: suspend (File) -> Transcript = { f ->
+    internal var transcribe: suspend (File) -> WrittenDown = { f ->
         ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), f)
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }

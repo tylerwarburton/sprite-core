@@ -15,14 +15,14 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** [guesses] are names by speaker, counted like [TranscriptLine.speaker]. [raw] is the whole answer: every word with its own time. */
-internal data class Transcript(val lines: List<TranscriptLine>, val guesses: Map<Int, String> = emptyMap(), val raw: String? = null)
+internal data class WrittenDown(val lines: List<TranscriptLine>, val guesses: Map<Int, String> = emptyMap(), val raw: String? = null)
 
 /** Writes down a whole recording with ElevenLabs: who said what, and when. */
 internal object ElevenTranscriber {
     /** The answer only comes once all of it is written down. */
     private val http: OkHttpClient by lazy { speechHttp.newBuilder().writeTimeout(2, TimeUnit.MINUTES).readTimeout(20, TimeUnit.MINUTES).build() }
 
-    suspend fun transcribe(key: String, sound: File, url: String = "https://api.elevenlabs.io/v1/speech-to-text"): Transcript = withContext(Dispatchers.IO) {
+    suspend fun transcribe(key: String, sound: File, url: String = "https://api.elevenlabs.io/v1/speech-to-text"): WrittenDown = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("model_id", "scribe_v3")
             .addFormDataPart("diarize", "true")
@@ -41,7 +41,7 @@ internal object ElevenTranscriber {
     }
 
     /** A new line for another speaker, after a pause, and after a sentence once the line is long. */
-    internal fun read(body: String): Transcript {
+    internal fun read(body: String): WrittenDown {
         data class Open(val at: Long, val who: String?, val text: StringBuilder, var end: Long)
         val done = mutableListOf<Open>()
         var open: Open? = null
@@ -66,7 +66,7 @@ internal object ElevenTranscriber {
         val lines = done.map { l -> TranscriptLine(l.at, l.text.toString().trim(), if (speakers.size > 1) speakers.indexOf(l.who).takeIf { it >= 0 }?.plus(1) else null, l.end) }
         val heard = answer["speaker_names"] as? JsonObject
         val guesses = speakers.mapIndexedNotNull { i, who -> heard?.str(who)?.trim()?.takeIf { it.isNotEmpty() }?.let { i + 1 to it } }.toMap()
-        return Transcript(lines, guesses, body)
+        return WrittenDown(lines, guesses, body)
     }
 
     private const val PAUSE_MS = 2_000L
