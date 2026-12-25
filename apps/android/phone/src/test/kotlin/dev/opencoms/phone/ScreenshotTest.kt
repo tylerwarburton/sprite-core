@@ -31,6 +31,7 @@ import dev.opencoms.protocol.ModelsSetBody
 import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
+import dev.opencoms.protocol.AskBody
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonSetup
@@ -647,11 +648,26 @@ class ScreenshotTest {
         hub.inbox.add(ChatItem("a", "pc:claude", false, "Here's the short version of that article.", "computer"))
         hub.inbox.add(ChatItem("b", "pc:chatgpt", false, "I found three. The 2019 is the best deal.", "computer"), unread = true)
         settle(); shot("32-home-new-message")
-        press("Inbox"); shot("33-inbox")
-        // Opening it goes to that AI's chat, and it's no longer new.
-        tap("ChatGPT")
+        val now = System.currentTimeMillis()
+        val day = 24 * 3_600_000L
+        fun left(id: String, agent: String, text: String, kind: InboxKind, ago: Long, unread: Boolean, ask: AskBody? = null) =
+            hub.inbox.add(ChatItem(id, agent, false, text, "computer", ts = now - ago, kind = kind, reply = Emotions.reply(text), ask = ask, askedBy = "mcp:claude"), unread)
+        left("c", "pc:claude", "The report is ready. I checked **all 14 pages** and fixed the two broken charts.", InboxKind.TASK_DONE, day, false)
+        left("d", "pc:mcp:openclaw", "Backups ran fine this week.", InboxKind.NOTE, 3 * day, false)
+        left("e", "pc:claude", "The hotel wants an answer today. Should I book it?", InboxKind.QUESTION, 0, true, AskBody("q_1", "The hotel wants an answer today. Should I book it?", listOf("Book it", "Not yet"), false, now + day))
+        settle(); press("Inbox"); shot("33-inbox")
+        rule.onNodeWithText("Here's the short version of that article.").assertDoesNotExist()
+        // One tap reads it, and only it.
+        tap("I found three. The 2019 is the best deal."); shot("34-inbox-message")
+        assertTrue(hub.inbox.items.value.filter { !it.read }.map { it.id } == listOf("e"))
+        press("Back")
+        tap("The hotel wants an answer today. Should I book it?"); shot("35-inbox-question")
+        tap("Not yet") // no relay here, so it can't be sent
+        rule.onNodeWithText("Not sent. Try again.").assertExists()
+        tap("Delete")
+        rule.onNodeWithText("The hotel wants an answer today. Should I book it?").assertDoesNotExist()
+        tap("I found three. The 2019 is the best deal."); tap("Reply")
         rule.onNodeWithText("Message ChatGPT").assertExists()
-        assertTrue(hub.inbox.items.value.all { it.read })
     }
 
     @Test fun urgentCalls() {

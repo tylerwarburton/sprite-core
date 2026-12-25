@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.AnswerBody
+import dev.opencoms.protocol.AskBody
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Ulid
@@ -77,6 +79,60 @@ class InboxTest {
         a.add(from("pc:openclaw", "2"), unread = true)
         a.markRead("pc:claude")
         assertEquals(listOf("2"), a.items.value.filter { !it.read }.map { it.id })
+    }
+
+    @Test fun `the inbox holds what came while nobody looked, by day`() {
+        val a = open()
+        val noon = 1_800_014_400_000 // 2027-01-15 12:00 UTC
+        a.add(from("pc:claude", "chat").copy(ts = noon))
+        a.add(from("pc:claude", "missed").copy(ts = noon + 1), unread = true)
+        a.add(from("pc:claude", "task").copy(ts = noon - 86_400_000, kind = InboxKind.TASK_DONE))
+        a.markAllRead()
+        val days = mailByDay(open().items.value, java.time.ZoneOffset.UTC)
+        assertEquals("a quick answer stays in its chat; what was missed stays after reading", listOf(listOf("missed"), listOf("task")), days.map { d -> d.second.map { it.id } })
+        assertTrue(days.all { d -> d.second.all { it.read } })
+    }
+
+    @Test fun `one message can be read or deleted by itself`() {
+        val a = open()
+        a.add(from("pc:claude", "1"), unread = true)
+        a.add(from("pc:claude", "2"), unread = true)
+        assertFalse("another one is still new", a.markItemRead("1"))
+        assertTrue(a.markItemRead("2"))
+        a.delete("1")
+        assertEquals(listOf("2"), a.items.value.map { it.id })
+    }
+
+    /** What ask_me waits for. Said in the chat, on the phone or the watch, or tapped. */
+    @Test fun `the next words answer an agent's question`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
+        val hub = app.hub
+        val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        val prefs = app.getSharedPreferences("opencoms_relay", android.content.Context.MODE_PRIVATE)
+        try {
+            prefs.edit().putString("url", server.url("/").toString().trimEnd('/')).putString("pair", "p_1").putString("token", "d_p_1.x").commit()
+            fun ask(id: String) = hub.inbox.add(ChatItem(id, "pc:mcp:claude", false, "Book it?", "computer", kind = InboxKind.QUESTION, askedBy = "mcp:claude", ask = AskBody("q_$id", "Book it?", listOf("Yes", "No"), true, System.currentTimeMillis() + 60_000)), unread = true)
+            suspend fun sent(): Envelope {
+                val r = kotlinx.coroutines.withContext(Dispatchers.IO) { server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) }!!
+                return Envelope.decode(r.body.readByteArray())
+            }
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
+            ask("1")
+            hub.sendFromPhone("pc:mcp:claude", "yes.")
+            val first = sent()
+            assertEquals(Types.ANSWER to "mcp:claude", first.type to first.agent)
+            assertEquals(AnswerBody("q_1", choice = "Yes"), first.bodyAs<AnswerBody>())
+            withTimeout(10_000) { hub.inbox.chats.first { list -> list.any { it.id == "1" && it.answer == "Yes" } } }
+            withTimeout(10_000) { hub.inbox.items.first { list -> list.all { it.read } } }
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
+            ask("2")
+            hub.sendFromPhone("pc:mcp:claude", "Only if it's under 200")
+            assertEquals(AnswerBody("q_2", text = "Only if it's under 200"), sent().bodyAs<AnswerBody>())
+        } finally {
+            prefs.edit().clear().commit()
+            server.shutdown()
+        }
     }
 
     @Test fun `a busy AI doesn't push out another's messages`() {
