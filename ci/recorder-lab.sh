@@ -36,6 +36,12 @@ cycle(){ play; begin; for i in $(seq $1); do sleep 6; svc pause; sleep 4; svc re
 ######## phone
 APK=apps/android/phone/build/outputs/apk/debug/phone-debug.apk; SVC=dev.opencoms.phone.PhoneRecorderService; ACT=dev.opencoms.phone.MainActivity; LIVE=$D/recording; DONE=$D/recordings; STOP="svc stop"
 avd phone "$PIMG" pixel_6; boot phone; prefs $APK
+t "P0a Record pressed right after opening the app, with one left over from a killed app; 6 times"
+for i in $(seq 6); do begin; sleep 6; sh 'kill -9 $(pidof dev.opencoms)'; sleep 1; sh "am start -n dev.opencoms/$ACT >/dev/null; sleep 0.$i; am start-foreground-service -n dev.opencoms/$SVC >/dev/null"; sleep 6; $STOP; sleep 2; done
+echo "  12 recordings made, kept: $(sh "ls $DONE/*.json | wc -l; ls $DONE/*.aac | wc -l; ls $LIVE | wc -l" | tr '\n' ' ') (pages, sounds, still in the other folder)"; crash; wipe
+t "P0b app killed 0 to 0.45 s after Stop, 10 times"
+for i in $(seq 0 9); do begin; sleep 4; sh "(am start-foreground-service -n dev.opencoms/$SVC -a stop >/dev/null) & sleep 0.$((i*5/10))$((i*5%10)); kill -9 \$(pidof dev.opencoms)"; sleep 1; done; open; sleep 3
+echo "  10 recordings made, kept: $(sh "ls $DONE/*.json | wc -l; ls $DONE/*.aac | wc -l; ls $LIVE | wc -l" | tr '\n' ' ') (pages, sounds, still in the other folder)"; crash; wipe
 t "P1 plain, then 8 pauses with a highlight 0.4 s after each"; cycle 8; wipe
 t "P2 another app, screen off, deep sleep, 40 s"; play; begin; sleep 4; sh "input keyevent 3; sleep 2; svc power stayon false; input keyevent 223; dumpsys battery unplug; dumpsys deviceidle force-idle"; sleep 35; note; sh "dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; svc power stayon true"; $STOP; sleep 3; hush; compare; look; crash; wipe
 t "P3 swiped away from recent apps"; begin; sleep 5; sh "input keyevent 187"; sleep 2; sh "input swipe 540 1200 540 100 200"; sleep 8; running; $STOP; sleep 3; look; crash; wipe

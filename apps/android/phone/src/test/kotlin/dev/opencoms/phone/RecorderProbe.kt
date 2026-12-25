@@ -64,7 +64,7 @@ class RecorderProbe {
         val was = java.util.TimeZone.getDefault()
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Tokyo"))
         val r = SavedRecording(Recording("x", 1_798_207_200_000, 9_000, zone = "America/New_York"), listOf(TranscriptLine(0, "Hi")))
-        println("PROBE recorded 9:00 AM in New York, text shared in Tokyo: " + textToShare(ApplicationProvider.getApplicationContext(), r).getStringExtra(android.content.Intent.EXTRA_TEXT)!!.replace("\n", " | "))
+        println("PROBE recorded 9:00 AM in New York, text shared in Tokyo: " + textToShare(ApplicationProvider.getApplicationContext(), center(0).shelf, r).getStringExtra(android.content.Intent.EXTRA_TEXT)!!.replace("\n", " | "))
         java.util.TimeZone.setDefault(was)
     }
 }
