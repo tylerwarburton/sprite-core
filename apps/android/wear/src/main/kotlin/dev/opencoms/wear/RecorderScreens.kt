@@ -48,7 +48,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
-import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -76,7 +76,7 @@ internal fun RecorderPage(recorder: Recorder, onStart: () -> Unit, onOpen: () ->
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(52.dp).clip(CircleShape).background(Red)) }
         Spacer(Modifier.height(12.dp))
-        Text(if (now == null) "Record" else "Recording", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (now == null) "Record" else if (now?.paused == true) "Paused" else "Recording", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         val note = problem ?: when (delivery) {
             Delivery.SENDING -> "Sending to phone…"
             Delivery.WAITING -> "Waiting for your phone"
@@ -113,8 +113,8 @@ class RecordingActivity : ComponentActivity() {
             MaterialTheme {
                 val now by recorder.now.collectAsStateWithLifecycle()
                 val problem by recorder.problem.collectAsStateWithLifecycle()
-                now?.let { r ->
-                    RecordingScreen(r, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onStop = recorder::stop, onDim = ::dim)
+                now?.let { n ->
+                    RecordingScreen(n, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onPause = recorder::pause, onStop = recorder::stop, onDim = ::dim)
                 }
             }
         }
@@ -144,15 +144,16 @@ class RecordingActivity : ComponentActivity() {
 
 @Composable
 internal fun RecordingScreen(
-    r: Recording, elapsed: () -> Long, problem: String?, ambient: Boolean, minute: Int, onMark: () -> Unit, onStop: () -> Unit, onDim: (Boolean) -> Unit = {},
+    n: RecordingNow, elapsed: () -> Long, problem: String?, ambient: Boolean, minute: Int, onMark: () -> Unit, onPause: (Boolean) -> Unit, onStop: () -> Unit, onDim: (Boolean) -> Unit = {},
 ) {
+    val marks = n.recording.marks.size
     var time by remember { mutableLongStateOf(elapsed()) }
     var touches by remember { mutableIntStateOf(0) }
     var dim by remember { mutableStateOf(false) }
     var stopHint by remember { mutableStateOf(false) }
-    LaunchedEffect(ambient, minute) {
+    LaunchedEffect(ambient, minute, n.paused) {
         time = elapsed()
-        while (!ambient) {
+        while (!ambient && !n.paused) {
             delay(1000 - time % 1000)
             time = elapsed()
         }
@@ -177,7 +178,7 @@ internal fun RecordingScreen(
             Modifier.padding(bottom = 28.dp).offset(x = if (ambient) (minute % 3 * 3 - 3).dp else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(if (ambient) Red.copy(alpha = 0.6f) else Red))
+            Box(Modifier.size(10.dp).clip(CircleShape).background(if (n.paused) Muted else if (ambient) Red.copy(alpha = 0.6f) else Red))
             Spacer(Modifier.height(8.dp))
             // Without seconds where it can't keep up with them.
             Text(if (ambient) "${time / 60_000} min" else clock(time), color = ink, fontSize = 42.sp, fontWeight = FontWeight.Light)
@@ -185,17 +186,27 @@ internal fun RecordingScreen(
             Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     problem != null -> Text(problem, color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
-                    r.marks.isEmpty() -> Text("Tap to highlight", color = Muted, fontSize = 14.sp)
+                    n.paused -> Text("Paused", color = Muted, fontSize = 14.sp)
+                    marks == 0 -> Text("Tap to highlight", color = Muted, fontSize = 14.sp)
                     else -> {
                         Star(if (ambient) Gold.copy(alpha = 0.6f) else Gold, 16.dp)
                         Spacer(Modifier.width(5.dp))
-                        Text("${r.marks.size}", color = ink, fontSize = 15.sp, modifier = Modifier.semantics { contentDescription = "${r.marks.size} highlights" })
+                        Text("$marks", color = ink, fontSize = 15.sp, modifier = Modifier.semantics { contentDescription = "$marks highlights" })
                     }
                 }
             }
         }
         if (!ambient) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (stopHint) Text("Hold to stop", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(bottom = 3.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = if (n.paused) "Go on" else "Pause") { touches++; onPause(!n.paused) }
+                    .semantics { contentDescription = if (n.paused) "Go on" else "Pause" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (n.paused) Box(Modifier.size(16.dp).clip(CircleShape).background(Red))
+                else Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { repeat(2) { Box(Modifier.size(5.dp, 16.dp).clip(RoundedCornerShape(2.dp)).background(ink)) } }
+            }
             // Held, so a sleeve can't end a meeting.
             Box(
                 Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF181D25))
@@ -203,6 +214,7 @@ internal fun RecordingScreen(
                     .semantics { contentDescription = "Stop"; onClick("Stop") { onStop(); true } },
                 contentAlignment = Alignment.Center,
             ) { Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(if (dim) Red.copy(alpha = 0.6f) else Red)) }
+            }
         }
     }
 }

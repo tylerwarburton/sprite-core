@@ -9,11 +9,11 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * The recorder. The watch records, the phone keeps the recordings and gets them written down. Like [VoiceWire]
+ * The recorder on the watch. It records by itself, and the phone keeps the recordings. Like [VoiceWire]
  * this stays between watch and phone, outside envelopes.
  * - [PATH_ON]: a data item from the phone: whether the watch shows its recorder ([KEY] holds a Boolean).
  * - [PATH_NOW]: a data item from the watch with [RecorderNow], so the phone can show a running recording.
- * - [PATH_DO]: a message from the phone, [MARK] or [STOP].
+ * - [PATH_DO]: a message from the phone, [MARK], [PAUSE], [RESUME] or [STOP].
  * - [PATH_PING]: a message from the watch that keeps the phone's app awake while sound is on its way.
  * - [PATH_AUDIO]: a channel for one recording, see [AudioLane].
  */
@@ -25,6 +25,8 @@ object RecorderWire {
     const val PATH_AUDIO = "/opencoms/recorder/audio"
     const val KEY = "json"
     const val MARK = "mark"
+    const val PAUSE = "pause"
+    const val RESUME = "resume"
     const val STOP = "stop"
 }
 
@@ -43,8 +45,17 @@ data class Recording(
     val safe: Boolean get() = id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }
 }
 
+/**
+ * A running recording. [elapsedMs] is what was recorded until [since]; unless [paused] it has been running from then
+ * on. [since] is on the clock of whoever reads it: the time since boot on the device itself, wall time on the wire.
+ */
 @Serializable
-data class RecorderNow(val recording: Recording? = null)
+data class RecordingNow(val recording: Recording, val elapsedMs: Long, val since: Long, val paused: Boolean = false) {
+    fun at(now: Long): Long = elapsedMs + if (paused) 0 else (now - since).coerceAtLeast(0)
+}
+
+@Serializable
+data class RecorderNow(val now: RecordingNow? = null)
 
 @Serializable
 data class AudioOffer(val recording: Recording, val bytes: Long)
@@ -118,4 +129,28 @@ fun clock(ms: Long): String {
     val s = ms.coerceAtLeast(0) / 1000
     val tail = "%02d".format(java.util.Locale.ROOT, s % 60)
     return if (s < 3600) "${s / 60}:$tail" else "${s / 3600}:${"%02d".format(java.util.Locale.ROOT, s / 60 % 60)}:$tail"
+}
+
+/** How long an AAC file of this recorder plays: its frames say so themselves, also when the end is missing. */
+fun adtsMillis(file: File): Long {
+    val rates = intArrayOf(96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350)
+    var millis = 0.0
+    file.inputStream().buffered().use { s ->
+        val h = ByteArray(7)
+        while (true) {
+            var n = 0
+            while (n < h.size) n += s.read(h, n, h.size - n).also { if (it < 0) return millis.toLong() }
+            fun at(i: Int) = h[i].toInt() and 0xff
+            val rate = rates.getOrNull(at(2) shr 2 and 0xf)
+            val size = (at(3) and 3 shl 11) or (at(4) shl 3) or (at(5) shr 5)
+            if (at(0) != 0xff || at(1) and 0xf0 != 0xf0 || rate == null || size < h.size) return millis.toLong()
+            millis += 1024 * 1000.0 / rate
+            var skip = (size - h.size).toLong()
+            while (skip > 0) {
+                val k = s.skip(skip)
+                if (k <= 0) return millis.toLong()
+                skip -= k
+            }
+        }
+    }
 }

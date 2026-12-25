@@ -88,7 +88,7 @@ private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -97,6 +97,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
+    val recorderOn by hub.recorder.on.collectAsStateWithLifecycle()
     val writers = remember(messages) { messages.map { it.contactId }.toSet() }
     val contacts = remember(conns, agents, relayState, writers) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -156,11 +157,13 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
             right = {
                 Row {
+                    if (recorderOn) IconButton(Glyph.RECORD, "Recorder", onRecorder)
                     IconButton(Glyph.INBOX, "Inbox", onInbox, dot = if (unread.isNotEmpty()) Brand else null)
                     IconButton(Glyph.WATCH, "Watch: ${watchLabel(watches)}", onWatch, dot = watchColor(watches))
                 }
             },
         )
+        RecordingPill(hub.recorder, onRecorder)
         AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onSettings)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
@@ -463,7 +466,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         CardGroup {
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
             RowDivider()
-            ListRow("Recorder", "Experimental", onRecorder, leading = { Icon(Glyph.MIC, Ink, 24.dp) }) { RowStatus(false) }
+            ListRow("Recorder", "Experimental", onRecorder, leading = { Icon(Glyph.RECORD, Ink, 24.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
             VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }

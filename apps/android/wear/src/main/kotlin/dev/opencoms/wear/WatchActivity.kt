@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.InputDevice
@@ -111,7 +113,14 @@ class WatchActivity : ComponentActivity() {
     private var notHeard: String? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) record() }
+    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        when {
+            got[Manifest.permission.RECORD_AUDIO] != false -> startRecording()
+            // Refused for good: Android doesn't ask again, so go to where it can be allowed.
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ->
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+        }
+    }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val systemVoice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -307,11 +316,14 @@ class WatchActivity : ComponentActivity() {
         voice.stop()
     }
 
+    /** The microphone is a must. Without notifications there is no chip on the watch face to come back with. */
     private fun record() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
+        val missing = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) startRecording() else recordPermission.launch(missing.toTypedArray())
+    }
+
+    private fun startRecording() {
         hub.speaker.stop()
         hub.recorder.start()
         if (hub.recorder.problem.value == null) showRecording()

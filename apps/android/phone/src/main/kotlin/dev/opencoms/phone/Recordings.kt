@@ -1,13 +1,17 @@
 package dev.opencoms.phone
 
+import android.Manifest
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -22,7 +26,10 @@ import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.clock
+import dev.opencoms.ui.RecorderCore
+import dev.opencoms.ui.RecordingFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,10 +79,9 @@ data class SavedRecording(
         }
     }
 
-    private companion object {
-        const val LATE_MS = 2_000L
-    }
 }
+
+private const val LATE_MS = 2_000L
 
 /** The recordings on this phone: `<id>.aac` with its `<id>.json`. */
 class RecordingShelf(private val dir: File) {
@@ -97,6 +103,7 @@ class RecordingShelf(private val dir: File) {
 
     /** From the watch. The same one can come twice, when the watch didn't hear that it arrived. */
     fun keep(r: Recording, part: File) {
+        dir.mkdirs()
         if (!part.renameTo(sound(r.id))) throw IOException("can't save the recording")
         if (!meta(r.id).exists()) save(SavedRecording(r))
     }
@@ -111,7 +118,7 @@ class RecordingShelf(private val dir: File) {
     fun receive(input: java.io.InputStream, output: java.io.OutputStream) = AudioLane.receive(dir, input, output, ::keep)
 }
 
-/** The watch's recorder as the phone sees it: its switch, a running recording, and everything it recorded. */
+/** The recorder on phone and watch: its switch, a running recording on either, and everything recorded. */
 class RecorderCenter(private val context: Context, private val scope: CoroutineScope) : DataClient.OnDataChangedListener {
     private val prefs = context.getSharedPreferences("opencoms_recorder", Context.MODE_PRIVATE)
     internal val shelf = RecordingShelf(File(context.filesDir, "recordings"))
@@ -122,9 +129,12 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     private val _all = MutableStateFlow<List<SavedRecording>>(emptyList())
     val all: StateFlow<List<SavedRecording>> = _all.asStateFlow()
 
-    /** A recording that's running, by the watch's node id. */
-    private val _running = MutableStateFlow<Map<String, Recording>>(emptyMap())
-    val running: StateFlow<Map<String, Recording>> = _running.asStateFlow()
+    /** This phone's own microphone, held by [PhoneRecorderService]. */
+    val core = RecorderCore(context, RecordingFiles(File(context.filesDir, "recording")), deaf = { inCall -> if (inCall) NO_CALLS else "Can't hear anything. Is the microphone off?" })
+
+    /** A recording that's running on a watch, by its node id. */
+    private val _running = MutableStateFlow<Map<String, RecordingNow>>(emptyMap())
+    val running: StateFlow<Map<String, RecordingNow>> = _running.asStateFlow()
 
     private val _writing = MutableStateFlow<String?>(null)
     /** the one being written down right now */
@@ -136,7 +146,45 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
-    init { scope.launch(Dispatchers.IO) { reload() } }
+    init {
+        scope.launch(Dispatchers.IO) {
+            reload()
+            // One that the phone went off in, or that was closed with the app.
+            collect()
+        }
+    }
+
+    /** Explained once; the permissions themselves can be taken away again any time. */
+    val ready: Boolean get() = prefs.getBoolean("explained", false) && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun explained() = prefs.edit().putBoolean("explained", true).apply()
+
+    /** With this phone. Only from a screen the person is looking at, or Android gives no microphone. */
+    fun start() {
+        if (core.now.value != null) return
+        if (core.inCall) return core.say(NO_CALLS)
+        core.say(null)
+        // Nobody should hear an answer read out in the middle of a meeting.
+        OpenComsApp.instance.hub.tts.stop()
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, PhoneRecorderService::class.java))
+        } catch (e: Exception) {
+            Log.w(TAG, "can't start", e)
+            core.say(RecorderCore.MIC_BUSY)
+        }
+    }
+
+    /** Moves what this phone recorded to the others. */
+    internal fun collect() {
+        val new = core.files.waiting(core.now.value?.recording?.id)
+        if (new.isEmpty()) return
+        new.forEach { r ->
+            runCatching {
+                shelf.keep(r, core.files.sound(r.id))
+                core.files.delete(r.id)
+            }.onFailure { Log.w(TAG, "recording not moved", it) }
+        }
+        arrived()
+    }
 
     internal fun reload() { _all.value = shelf.all() }
 
@@ -180,11 +228,20 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         val watch = item.uri.host ?: return
         val json = DataMapItem.fromDataItem(item).dataMap.getString(RecorderWire.KEY) ?: return
         val now = runCatching { Protocol.json.decodeFromString(RecorderNow.serializer(), json) }.getOrNull() ?: return
-        _running.update { m -> now.recording?.let { m + (watch to it) } ?: (m - watch) }
+        _running.update { m -> now.now?.let { m + (watch to it) } ?: (m - watch) }
     }
 
-    /** [RecorderWire.MARK] or [RecorderWire.STOP]. The watch answers by changing what [running] shows. */
-    fun tell(watch: String, what: String) {
+    /** One of [RecorderWire]'s words, to the recorder that's running: this phone (null) or a watch, which answers by changing [running]. */
+    fun tell(watch: String?, what: String) {
+        if (watch == null) {
+            when (what) {
+                RecorderWire.MARK -> core.mark()
+                RecorderWire.PAUSE -> core.pause(true)
+                RecorderWire.RESUME -> core.pause(false)
+                RecorderWire.STOP -> context.startService(Intent(context, PhoneRecorderService::class.java).setAction(what))
+            }
+            return
+        }
         scope.launch {
             try {
                 Wearable.getMessageClient(context).sendMessage(watch, RecorderWire.PATH_DO, what.encodeToByteArray()).await()

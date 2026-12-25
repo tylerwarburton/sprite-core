@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -44,11 +45,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.clock
 import kotlinx.coroutines.delay
 import java.io.File
@@ -62,29 +65,56 @@ internal fun whenRecorded(context: Context, r: Recording): String = DateUtils.fo
 
 private fun stars(n: Int) = if (n == 1) "1 highlight" else "$n highlights"
 
-/** The watch's recorder: its switch, a running recording, and the finished ones. */
+/** Records with this phone, shows a recording that runs here or on the watch, and lists the finished ones. */
 @Composable
 internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: () -> Unit, onBack: () -> Unit) {
     val on by center.on.collectAsStateWithLifecycle()
     val all by center.all.collectAsStateWithLifecycle()
-    val running by center.running.collectAsStateWithLifecycle()
+    val watches by center.running.collectAsStateWithLifecycle()
+    val here by center.core.now.collectAsStateWithLifecycle()
+    val problem by center.core.problem.collectAsStateWithLifecycle()
     val writing by center.writing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var asking by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(center) {
         center.open()
         onDispose { center.close() }
+    }
+    if (asking) {
+        BackHandler { asking = false }
+        RecorderSetup(onReady = {
+            center.explained()
+            asking = false
+            center.turn(true)
+        }, onBack = { asking = false })
+        return
     }
     all.firstOrNull { it.id == opened }?.let {
         RecordingPage(center, it, linked, writing == it.id, onVoice) { opened = null }
         return
     }
-    Page(onBack, title = "Recorder") {
+    val busy = here != null || watches.isNotEmpty()
+    fun flip(to: Boolean) { if (to && !center.ready) asking = true else center.turn(to) }
+    Page(onBack, title = "Recorder", bottom = if (on && !busy) {
+        {
+            problem?.let { Text(it, color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp)) }
+            BigButton("Record") { if (center.ready) center.start() else asking = true }
+        }
+    } else null) {
         Spacer(Modifier.height(12.dp))
-        CardGroup {
-            ListRow("Recorder on your watch", "Experimental", onClick = { center.turn(!on) }, leading = { Icon(Glyph.MIC, Ink, 26.dp) }) {
+        here?.let { n ->
+            Running("This phone", n, SystemClock::elapsedRealtime, problem) { center.tell(null, it) }
+            Spacer(Modifier.height(12.dp))
+        }
+        watches.forEach { (watch, n) ->
+            Running("Your watch", n, System::currentTimeMillis, null) { center.tell(watch, it) }
+            Spacer(Modifier.height(12.dp))
+        }
+        if (!busy) CardGroup {
+            ListRow("Recorder", "On this phone and your watch", onClick = { flip(!on) }, leading = { Icon(Glyph.RECORD, Ink, 26.dp) }) {
                 Switch(
-                    on, { center.turn(it) },
+                    on, { flip(it) },
                     colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
                 )
             }
@@ -93,16 +123,7 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
                 ListRow("Link ElevenLabs", "It turns recordings into text", onClick = onVoice, leading = { Icon(Glyph.FILE, Ink, 24.dp) }) { RowStatus(false) }
             }
         }
-        running.forEach { (watch, r) ->
-            Spacer(Modifier.height(12.dp))
-            Running(r, onMark = { center.tell(watch, RecorderWire.MARK) }, onStop = { center.tell(watch, RecorderWire.STOP) })
-        }
-        if (all.isEmpty()) {
-            if (on && running.isEmpty()) {
-                Spacer(Modifier.height(40.dp))
-                Heading("Swipe past your agents on the watch", "ElevenLabs gets the sound and turns it into text. Tell people before you record them: in some places the law asks for their OK.")
-            }
-        } else {
+        if (all.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             CardGroup {
                 all.forEachIndexed { i, r ->
@@ -112,33 +133,68 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
                     ListRow(whenRecorded(context, r.recording), detail.joinToString(" · "), onClick = { opened = r.id }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) }
                 }
             }
+        } else if (on && !busy) {
+            Spacer(Modifier.height(40.dp))
+            Heading("Nothing recorded yet", if (linked) "ElevenLabs gets the sound and turns it into text." else null)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "On the watch, swipe past your agents. Record calls there too, on speaker.", color = Muted, fontSize = 15.sp, lineHeight = 21.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
-/** The watch is recording: count along, and highlight from here too. */
+/** [now] on the clock [RecordingNow.since] is on. */
 @Composable
-private fun Running(r: Recording, onMark: () -> Unit, onStop: () -> Unit) {
-    var time by remember(r.id) { mutableLongStateOf(System.currentTimeMillis() - r.startedAt) }
-    LaunchedEffect(r.id) {
-        while (true) {
+private fun countAlong(n: RecordingNow, now: () -> Long): Long {
+    var time by remember(n) { mutableLongStateOf(n.at(now())) }
+    LaunchedEffect(n) {
+        while (!n.paused) {
             delay(500)
-            time = System.currentTimeMillis() - r.startedAt
+            time = n.at(now())
         }
     }
+    return time
+}
+
+/** A recording that runs, here or on the watch, with the same buttons. */
+@Composable
+private fun Running(where: String, n: RecordingNow, now: () -> Long, problem: String?, onDo: (String) -> Unit) {
+    val marks = n.recording.marks.size
     CardGroup {
-        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(Red))
-                Spacer(Modifier.width(10.dp))
-                Text(clock(time), color = Ink, fontSize = 34.sp, fontWeight = FontWeight.Light)
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (n.paused) Muted else Red))
+                Spacer(Modifier.width(8.dp))
+                Text(if (n.paused) "$where, paused" else where, color = Muted, fontSize = 15.sp)
             }
-            if (r.marks.isNotEmpty()) Text("★ ${stars(r.marks.size)}", color = Gold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
-            Spacer(Modifier.height(16.dp))
-            BigButton("Highlight", onClick = onMark)
-            QuietButton("Stop recording", onClick = onStop)
+            Text(clock(countAlong(n, now)), color = Ink, fontSize = 56.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(vertical = 8.dp))
+            Text(problem ?: if (marks > 0) "★ ${stars(marks)}" else " ", color = if (problem != null) Warn else Gold, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            if (n.paused) BigButton("Go on") { onDo(RecorderWire.RESUME) } else BigButton("Highlight") { onDo(RecorderWire.MARK) }
+            Row {
+                if (!n.paused) QuietButton("Pause", Ink) { onDo(RecorderWire.PAUSE) }
+                QuietButton("Stop", Bad) { onDo(RecorderWire.STOP) }
+            }
         }
+    }
+}
+
+/** On the home screen while something records: how long already, and the way back to it. */
+@Composable
+internal fun RecordingPill(center: RecorderCenter, onOpen: () -> Unit) {
+    val n = center.core.now.collectAsStateWithLifecycle().value ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(CircleShape).background(Red.copy(alpha = 0.16f)).clickable(onClickLabel = "Show the recording", onClick = onOpen)
+            .heightIn(min = 44.dp).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (n.paused) Muted else Red))
+        Spacer(Modifier.width(10.dp))
+        Text(if (n.paused) "Paused" else "Recording", color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(clock(countAlong(n, SystemClock::elapsedRealtime)), color = Ink, fontSize = 15.sp)
     }
 }
 

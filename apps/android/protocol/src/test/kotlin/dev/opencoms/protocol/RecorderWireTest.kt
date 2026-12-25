@@ -71,6 +71,22 @@ class RecorderWireTest {
         assertFalse(rec.copy(id = "").safe)
     }
 
+    @Test fun pausesDontCount() {
+        val n = RecordingNow(rec, elapsedMs = 10_000, since = 500)
+        assertEquals(12_000L, n.at(2_500))
+        assertEquals(10_000L, n.copy(paused = true).at(2_500))
+        assertEquals("another clock can be a little behind", 10_000L, n.at(400))
+    }
+
+    @Test fun soundKnowsHowLongItIs() {
+        // 16 kHz: a frame is 64 ms
+        val size = 20
+        val frame = byteArrayOf(-1, 0xf1.toByte(), (1 shl 6 or (8 shl 2)).toByte(), 0x40, (size shr 3).toByte(), (size and 7 shl 5).toByte(), 0) + ByteArray(size - 7)
+        val f = tmp.newFile().apply { writeBytes(frame + frame + frame + frame.copyOf(4)) }
+        assertEquals(192L, adtsMillis(f))
+        assertEquals(0L, adtsMillis(tmp.newFile().apply { writeBytes(ByteArray(50)) }))
+    }
+
     @Test fun clockShowsHoursOnlyWhenThereAreAny() {
         assertEquals("0:07", clock(7_900))
         assertEquals("12:34", clock(754_000))

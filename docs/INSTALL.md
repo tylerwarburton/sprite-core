@@ -40,9 +40,10 @@ Manual steps:
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
   `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
 - Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
-- Recorder (experimental): switch it on in the phone app under **Settings > Recorder**. It's the watch's last page before settings.
-  Tap to record, tap anywhere for a highlight, hold the square to stop. The recording moves to the phone, and ElevenLabs (your key,
-  billed to your account) turns it into text. Phone calls can't be recorded directly, only what the watch hears.
+- Recorder (experimental): switch it on in the phone app under **Settings > Recorder**. Phone and watch each record by themselves, also
+  with the screen off or another app open. On the watch it's the last page before settings: tap anywhere for a highlight, hold the square
+  to stop. ElevenLabs (your key, billed to your account) turns recordings into text. Android keeps a phone from hearing its own calls:
+  put the call on speaker and record it with the watch.
 - Tap a character's face for quick prompts (handy in noisy rooms).
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 

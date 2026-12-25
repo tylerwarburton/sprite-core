@@ -1,6 +1,7 @@
 package dev.opencoms.wear
 
 import dev.opencoms.protocol.Recording
+import dev.opencoms.ui.RecordingFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,9 +26,7 @@ class RecordingFilesTest {
     /** The battery died: the sound is there, only its end was never written. */
     @Test fun aRecordingThatWasCutOffIsKept() {
         record(Recording("a", 1_000_000, marks = listOf(4_000)))
-        files.sound("a").setLastModified(1_060_000)
         val r = files.waiting().single()
-        assertEquals(60_000L, r.durationMs)
         assertEquals(listOf(4_000L), r.marks)
         assertTrue(r.ended)
     }

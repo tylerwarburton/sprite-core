@@ -37,6 +37,7 @@ import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.OpenRequest
 import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
@@ -133,16 +134,20 @@ class WatchScreenshotTest {
     @Test fun recording() {
         var marks = 0
         var stops = 0
-        var rec by mutableStateOf(Recording("a", 0))
+        val pauses = mutableListOf<Boolean>()
+        var now by mutableStateOf(RecordingNow(Recording("a", 0), 754_000, 0))
         var ambient by mutableStateOf(false)
         val dims = mutableListOf<Boolean>()
         rule.setContent {
-            MaterialTheme { RecordingScreen(rec, { 754_000 }, null, ambient, 0, onMark = { marks++ }, onStop = { stops++ }, onDim = { dims += it }) }
+            MaterialTheme { RecordingScreen(now, { 754_000 }, null, ambient, 0, onMark = { marks++ }, onPause = { pauses += it; now = now.copy(paused = it) }, onStop = { stops++ }, onDim = { dims += it }) }
         }
         settle(); sees("12:34"); sees("Tap to highlight"); shot("recording")
         rule.onRoot().performTouchInput { click(Offset(centerX, height * 0.3f)) }; settle()
         assertEquals(1, marks)
-        rec = rec.copy(marks = listOf(1_000, 2_000)); settle()
+        now = now.copy(recording = Recording("a", 0, marks = listOf(1_000, 2_000))); settle()
+        rule.onNodeWithContentDescription("Pause").performClick(); settle(); sees("Paused"); shot("recording-paused")
+        rule.onNodeWithContentDescription("Go on").performClick(); settle()
+        assertEquals(listOf(true, false), pauses); assertEquals(1, marks)
         rule.onNodeWithContentDescription("Stop").performTouchInput { click() }; settle()
         assertEquals("a touch isn't enough to stop", 0, stops); sees("Hold to stop")
         rule.mainClock.advanceTimeBy(6_000); settle()
