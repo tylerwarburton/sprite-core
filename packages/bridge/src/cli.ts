@@ -20,7 +20,7 @@ import { assignCharacters, defaultCharactersDir, loadCharacters } from "./charac
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
+import { agentAddress, createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
 import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
@@ -52,8 +52,7 @@ Without the phone
   npx opencoms ask "question" [--options "Yes,No"]
   npx opencoms simulate <opencoms://pair?...>   Terminal stand-in for the phone app
   npx opencoms relay            Run a standalone relay (self-hosting)
-  npx opencoms mcp-url          Print your personal MCP connector URL
-  npx opencoms startup [on|off] Start by itself when you sign in to this computer
+  npx opencoms mcp-url          Print your personal MCP connector URL (--new replaces it)
   npx opencoms reset            Forget the pairing
 
 Options
@@ -232,9 +231,21 @@ async function main() {
       return log(`relay listening on :${r.port}`);
     }
     case "mcp-url":
-      if (!cfg.pairing?.mcpUrl) return console.log("Not paired yet. Run `npx opencoms` first.");
-      console.log(cfg.pairing.mcpUrl);
-      if (cfg.pairing.mcpUrl.startsWith("http://")) console.log("(This is a LAN URL; Claude/ChatGPT connectors need a hosted https relay.)");
+      if (!cfg.pairing) return console.log("Not paired yet. Run `npx opencoms` first.");
+      let url = cfg.pairing.mcpUrl;
+      try {
+        const now = await agentAddress(cfg.pairing, flags.new);
+        if (now !== url) updateConfig((c) => void (c.pairing && (c.pairing.mcpUrl = now)));
+        url = now;
+      } catch (e) {
+        if (flags.new || !url) {
+          console.error(`Couldn't get ${flags.new ? "a new" : "the"} address: ${(e as Error).message}`);
+          process.exit(1);
+        }
+        console.error("(Couldn't ask the relay, so this may be an old address.)");
+      }
+      console.log(url);
+      if (url.startsWith("http://")) console.log("(This is a LAN URL; Claude/ChatGPT connectors need a hosted https relay.)");
       return;
     case "startup": {
       const act = positionals[1];
@@ -493,7 +504,7 @@ async function start(cfg: BridgeConfig) {
   }
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
-  if (!background) log(`MCP connector URL: ${pairing.mcpUrl}`);
+  log("For agents that run elsewhere: npx opencoms mcp-url");
   if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');
 

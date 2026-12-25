@@ -210,7 +210,7 @@ npx opencoms say "Build done"       message your wrist (scripts, cron, CI)
 npx opencoms say "Disk is full" --agent claude-code --urgent "The server is down"   can ring the phone
 npx opencoms ask "Deploy?" --options "Yes,No"
 npx opencoms simulate <link>        terminal phone
-npx opencoms mcp-url                personal MCP connector URL
+npx opencoms mcp-url                personal MCP connector URL (keep it private; --new replaces it)
 npx opencoms relay                  standalone relay
 npx opencoms reset                  forget the pairing
 ```

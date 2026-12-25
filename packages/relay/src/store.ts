@@ -114,6 +114,11 @@ export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: st
   return last;
 }
 
+/** A new address for agents. The one before it stops working at once. */
+export function renewMcpSecret(p: PairRecord) {
+  p.mcpSecret = randomToken(18);
+}
+
 /** Which side of the pair a token belongs to, if any. */
 export function authInPair(p: PairRecord, token: string | undefined | null): { side: Side; device?: DeviceRecord } | null {
   if (!token) return null;

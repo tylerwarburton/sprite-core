@@ -343,19 +343,19 @@ export interface SetupStateBody {
 export const AGENT_MODES = ["ask", "auto", "full"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
-/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, or look up and switch its connected tools. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, or say whether it may act. */
 export interface ApprovalsDoBody {
   /** `session` from the latest approvals.state; the bridge refuses any other */
   session: string;
-  action: "on" | "off" | "allow" | "deny" | "mode" | "tools" | "tool";
+  action: "on" | "off" | "allow" | "deny" | "mode" | "tools" | "tool" | "acts";
   /** allow and deny: which request, and its `seen` exactly as shown */
   id?: string;
   seen?: string;
-  /** mode, tools and tool: which agent */
+  /** mode, tools, tool and acts: which agent */
   agent?: string;
   /** mode: what it may do from now on */
   mode?: AgentMode;
-  /** tool: a `name` from that agent's `tools`, and whether the agent may use it */
+  /** tool: a `name` from that agent's `tools`, and whether the agent may use it. acts: only `to` */
   tool?: string;
   to?: "on" | "off";
 }
@@ -369,6 +369,8 @@ export interface AgentTools {
   tools: { name: string; on: boolean }[];
   /** none can be used now, whatever is on. version: this version of the agent wasn't checked yet. many: too many are on */
   blocked?: "version" | "many";
+  /** whether it may run commands and change files on the computer, without asking. Absent: the computer has no switch for that */
+  acts?: boolean;
 }
 
 /** Something an agent wants to do that needs the person's OK. */

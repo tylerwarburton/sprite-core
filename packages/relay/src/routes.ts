@@ -5,7 +5,7 @@
  */
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import type { Hub } from "./hub.js";
-import { authInPair, claimCode, refreshCode, removeDevice, type PairRecord, type Side } from "./store.js";
+import { authInPair, claimCode, refreshCode, removeDevice, renewMcpSecret, type PairRecord, type Side } from "./store.js";
 
 export interface PairHost {
   hub: Hub;
@@ -125,6 +125,16 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
     refreshCode(pair);
     h.save();
     return answer(200, { code: pair.code, codeExpiresAt: pair.codeExpiresAt });
+  }
+
+  // The address agents use (/mcp/<pair>/<secret>). GET shows it, POST makes a new one, for when it leaked.
+  if (action === "mcp-url" && (method === "GET" || method === "POST")) {
+    if (method === "POST") {
+      renewMcpSecret(pair);
+      h.save();
+      h.log?.(`pair ${pair.id} has a new address for agents`);
+    }
+    return answer(200, { mcpUrl: h.mcpUrl(pair) });
   }
 
   if (method === "GET" && !action) {

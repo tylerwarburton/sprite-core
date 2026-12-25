@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.InputDevice
@@ -111,6 +113,14 @@ class WatchActivity : ComponentActivity() {
     private var notHeard: String? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        when {
+            got[Manifest.permission.RECORD_AUDIO] != false -> startRecording()
+            // Refused for good: Android doesn't ask again, so go to where it can be allowed.
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ->
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+        }
+    }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val systemVoice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -155,6 +165,8 @@ class WatchActivity : ComponentActivity() {
                     turns = turns,
                     onAsking = { asking = it },
                     onSettings = { hub.updates.check(now = true) },
+                    onRecord = ::record,
+                    onRecording = ::showRecording,
                 )
             }
         }
@@ -304,6 +316,21 @@ class WatchActivity : ComponentActivity() {
         voice.stop()
     }
 
+    /** The microphone is a must. Without notifications there is no chip on the watch face to come back with. */
+    private fun record() {
+        val missing = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) startRecording() else recordPermission.launch(missing.toTypedArray())
+    }
+
+    private fun startRecording() {
+        hub.speaker.stop()
+        hub.recorder.start()
+        if (hub.recorder.problem.value == null) showRecording()
+    }
+
+    private fun showRecording() = startActivity(Intent(this, RecordingActivity::class.java))
+
     private fun launchSystemVoice() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -342,6 +369,8 @@ fun WatchScreen(
     turns: Flow<Int> = emptyFlow(),
     onAsking: (Boolean) -> Unit = {},
     onSettings: () -> Unit = {},
+    onRecord: () -> Unit = {},
+    onRecording: () -> Unit = {},
     wanted: Pair<String, Long>? = null,
 ) {
     val states by hub.states.collectAsStateWithLifecycle()
@@ -357,8 +386,12 @@ fun WatchScreen(
     val ask = approvals.open.filter { it.id !in later && !listening }.let { all -> all.firstOrNull { it.id == wanted?.first } ?: all.firstOrNull() }
     val pictures by hub.pictures.collectAsStateWithLifecycle()
     val onPhone by hub.opener.state.collectAsStateWithLifecycle()
-    // one page per AI, then settings
-    val pager = rememberPagerState { contacts.size + 1 }
+    // one page per AI, then the recorder if it's switched on (or still running), then settings
+    val recorderOn by hub.recorder.on.collectAsStateWithLifecycle()
+    val recording by hub.recorder.now.collectAsStateWithLifecycle()
+    val hasRecorder = recorderOn || recording != null
+    val settingsPage = contacts.size + if (hasRecorder) 1 else 0
+    val pager = rememberPagerState { settingsPage + 1 }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val focus = remember { FocusRequester() }
@@ -387,7 +420,7 @@ fun WatchScreen(
         if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
     fun goTo(page: Int) {
-        val target = page.coerceIn(0, contacts.size)
+        val target = page.coerceIn(0, settingsPage)
         if (target == pager.targetPage) return
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         scope.launch { pager.animateScrollToPage(target) }
@@ -414,15 +447,15 @@ fun WatchScreen(
             if (ix >= 0 && ix != pager.currentPage) pager.animateScrollToPage(ix)
         }
     }
-    LaunchedEffect(pager.currentPage, contacts) {
+    LaunchedEffect(pager.currentPage, contacts, settingsPage) {
         val contact = contacts.getOrNull(pager.currentPage)
-        if (contact != null) onPageAgent(contact.id) else onSettings()
+        if (contact != null) onPageAgent(contact.id) else if (pager.currentPage == settingsPage) onSettings()
     }
     LaunchedEffect(ask == null) {
         onAsking(ask != null)
         if (ask == null) focus.requestFocus()
     }
-    LaunchedEffect(turns, contacts) { turns.collect { goTo(pager.targetPage + it) } }
+    LaunchedEffect(turns, settingsPage) { turns.collect { goTo(pager.targetPage + it) } }
     // Neither a finger that holds still nor a side button keeps the screen on, and nothing does while you wait for
     // an answer and hear it.
     val thinking = shown != null && states[shown.id]?.thinking == true
@@ -498,7 +531,7 @@ fun WatchScreen(
                     pageDrag += up
                     // The first step comes early, so a short flick is enough.
                     val steps = ((abs(pageDrag) + PAGE_DRAG / 2) / PAGE_DRAG).toInt() * (if (pageDrag < 0) -1 else 1)
-                    val target = (pageFrom + steps).coerceIn(0, contacts.size)
+                    val target = (pageFrom + steps).coerceIn(0, settingsPage)
                     if (target != pageTo) {
                         pageTo = target
                         goTo(target)
@@ -509,6 +542,10 @@ fun WatchScreen(
         )
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(sides)) { page ->
             val contact = contacts.getOrNull(page)
+            if (contact == null && page < settingsPage) {
+                RecorderPage(hub.recorder, onStart = onRecord, onOpen = onRecording)
+                return@HorizontalPager
+            }
             if (contact == null) {
                 SettingsPage(phone, fallback, hub.updates, onCheck = { hub.lookForPhone() })
                 return@HorizontalPager
@@ -557,7 +594,7 @@ fun WatchScreen(
         }
         val onLogo = shown != null && faces[shown.id] != false
         // An open answer has the whole screen.
-        if (dial.onTurn == null) PageDots(pager.currentPage, contacts.size + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
+        if (dial.onTurn == null) PageDots(pager.currentPage, settingsPage + 1, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }

@@ -10,6 +10,8 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,6 +36,8 @@ import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.OpenRequest
+import dev.opencoms.protocol.Recording
+import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
@@ -116,6 +120,41 @@ class WatchScreenshotTest {
         sees(WatchHub.NO_PHONE)
         force("_contacts", listOf(Contact("demo", "Demo", "mock")))
         assertFalse(hub.outOfReach("demo")) // answers on the watch itself
+    }
+
+    /** Off, there is no recorder. On, it's the last page before settings. */
+    @Test fun recorderPage() {
+        show(); next(); next()
+        sees("Settings")
+        force("_on", true, hub.recorder); settle()
+        sees("Record"); shot("recorder")
+        next(); sees("Settings")
+    }
+
+    @Test fun recording() {
+        var marks = 0
+        var stops = 0
+        val pauses = mutableListOf<Boolean>()
+        var now by mutableStateOf(RecordingNow(Recording("a", 0), 754_000, 0))
+        var ambient by mutableStateOf(false)
+        val dims = mutableListOf<Boolean>()
+        rule.setContent {
+            MaterialTheme { RecordingScreen(now, { 754_000 }, null, ambient, 0, onMark = { marks++ }, onPause = { pauses += it; now = now.copy(paused = it) }, onStop = { stops++ }, onDim = { dims += it }) }
+        }
+        settle(); sees("12:34"); sees("Tap to highlight"); shot("recording")
+        rule.onRoot().performTouchInput { click(Offset(centerX, height * 0.3f)) }; settle()
+        assertEquals(1, marks)
+        now = now.copy(recording = Recording("a", 0, marks = listOf(1_000, 2_000))); settle()
+        rule.onNodeWithContentDescription("Pause").performClick(); settle(); sees("Paused"); shot("recording-paused")
+        rule.onNodeWithContentDescription("Go on").performClick(); settle()
+        assertEquals(listOf(true, false), pauses); assertEquals(1, marks)
+        rule.onNodeWithContentDescription("Stop").performTouchInput { click() }; settle()
+        assertEquals("a touch isn't enough to stop", 0, stops); sees("Hold to stop")
+        rule.mainClock.advanceTimeBy(6_000); settle()
+        assertEquals(true, dims.last()); shot("recording-dim")
+        rule.onNodeWithContentDescription("Stop").performTouchInput { longClick() }; settle()
+        assertEquals(1, stops); assertEquals(1, marks)
+        ambient = true; settle(); sees("12 min"); shot("recording-always-on")
     }
 
     /** Logo, then your words, then the answer, then the logo again. */

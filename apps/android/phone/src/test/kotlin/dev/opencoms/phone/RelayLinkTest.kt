@@ -48,6 +48,8 @@ class RelayLinkTest {
     private val addresses = CopyOnWriteArrayList<String>()
     private val goodbyes = CopyOnWriteArrayList<String>()
     private var leaveCode = 200
+    private val addressAsks = CopyOnWriteArrayList<String>()
+    private var addressCode = 200
     private var acceptSockets = true
     private var answerPings = true
 
@@ -57,6 +59,10 @@ class RelayLinkTest {
                 val path = request.path.orEmpty()
                 return when {
                     path.startsWith("/v0/ws") -> if (acceptSockets) MockResponse().withWebSocketUpgrade(relay) else MockResponse().setResponseCode(503)
+                    path.endsWith("/mcp-url") -> {
+                        addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
+                        MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
+                    }
                     request.method == "GET" -> {
                         polls += path
                         if (path.endsWith("wait=0")) MockResponse().setBody("""{"envelopes":[]}""") else MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
@@ -103,6 +109,15 @@ class RelayLinkTest {
 
     private suspend fun RelayLink.awaitOnline() = withTimeout(10_000) { state.first { it == RelayState.ONLINE } }
     private suspend fun until(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(20) }
+
+    @Test fun theAddressForAgentsCanBeShownAndReplaced() = runBlocking {
+        val link = link()
+        assertEquals("https://relay.example/mcp/p_1/1", link.agentAddress().getOrThrow())
+        assertEquals("https://relay.example/mcp/p_1/2", link.agentAddress(renew = true).getOrThrow())
+        assertEquals(listOf("GET", "POST").map { "$it /v0/pairs/p_1/mcp-url Bearer d_p_1.x" }, addressAsks.toList())
+        addressCode = 404 // a relay from before this
+        assertTrue(link.agentAddress().isFailure)
+    }
 
     @Test fun aLateFailedSendDoesNotHideAWorkingConnection() = runBlocking {
         val link = link()

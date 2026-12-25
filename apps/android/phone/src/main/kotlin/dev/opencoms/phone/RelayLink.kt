@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.PairAcceptBody
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
@@ -63,7 +64,7 @@ data class PairingLink(val relayUrl: String, val pair: String, val code: String,
 /** Google Play is told that everything is encrypted on its way, so its build takes no other pairing. Null when [link] is fine. */
 internal fun refusal(link: PairingLink, play: Boolean = BuildConfig.PLAY): String? =
     if (!play || link.secure && link.relayUrl.startsWith("https://")) null
-    else "This app needs an encrypted connection. On the computer, run npx opencoms without --local or --no-e2e, then scan the new code."
+    else "This app needs an encrypted connection. On the computer, run ${Problems.command()} without --local or --no-e2e. Then scan the new code."
 
 enum class RelayState { UNPAIRED, CONNECTING, ONLINE, OFFLINE }
 
@@ -259,6 +260,24 @@ class RelayLink(context: Context, private val scope: CoroutineScope, private val
                     if (gone) synchronized(this@RelayLink) { left = left - old }
                 }
             }
+        }
+    }
+
+    @Serializable
+    private data class AddressResp(val mcpUrl: String)
+
+    /** The address with which agents that run elsewhere can write to this person. [renew] replaces it, and the old one stops working. */
+    suspend fun agentAddress(renew: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = relayUrl ?: error("Connect your computer first.")
+            val (code, text) = try {
+                http(if (renew) "POST" else "GET", "$url/v0/pairs/$pair/mcp-url", if (renew) "{}" else null, token)
+            } catch (e: java.io.IOException) {
+                error("Can't connect. Check your phone's internet, then try again.")
+            }
+            if (code == 404) error("Your phone can't show it yet. On your computer, run npx opencoms mcp-url (Windows: npx.cmd).") // an older relay
+            if (code !in 200..299) error("That didn't work. Try again in a few minutes.")
+            Protocol.json.decodeFromString(AddressResp.serializer(), text).mcpUrl
         }
     }
 

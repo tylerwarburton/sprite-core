@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private val openAsk = mutableStateOf<String?>(null)
     /** the agent whose own app comes next, once this screen is really showing: a locked phone waits */
     private var openApp: String? = null
+    /** the notification of a running recording was tapped */
+    private val openRecorder = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,9 +50,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             openChat.value = intent?.getStringExtra(Notifier.EXTRA_CONTACT)
             openAsk.value = intent?.getStringExtra(Notifier.EXTRA_ASK)
+            openRecorder.value = intent?.getBooleanExtra(PhoneRecorderService.EXTRA_OPEN, false) == true
             intent?.let(::openLink)
         }
-        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }) { pairLink.value = null } } }
+        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }, openRecorder.value, { openRecorder.value = false }) { pairLink.value = null } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
         intent.dataString?.takeIf { it.startsWith("opencoms://pair") }?.let { pairLink.value = it }
         intent.getStringExtra(Notifier.EXTRA_CONTACT)?.let { openChat.value = it }
         intent.getStringExtra(Notifier.EXTRA_ASK)?.let { openAsk.value = it }
+        if (intent.getBooleanExtra(PhoneRecorderService.EXTRA_OPEN, false)) openRecorder.value = true
         openLink(intent)
     }
 
@@ -109,6 +113,7 @@ private sealed interface Screen {
     data object First : Screen
     data class Setup(val vendor: String, val from: Screen = Settings) : Screen
     data class Add(val from: Screen) : Screen
+    data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
     data object Home : Screen
     data object Inbox : Screen
@@ -118,12 +123,13 @@ private sealed interface Screen {
     data object Updates : Screen
     data object Urgent : Screen
     data object Privacy : Screen
+    data class Recorder(val from: Screen) : Screen
 }
 
 @Composable
 fun PhoneRoot(
     hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {},
-    openAsk: String? = null, onAskOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
+    openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
 ) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
@@ -140,17 +146,26 @@ fun PhoneRoot(
     var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openChat, openAsk) { if ((openChat != null || openAsk != null) && onboarded) screen = Screen.Home }
 
+    LaunchedEffect(openRecorder) {
+        if (openRecorder) {
+            if (onboarded) screen = Screen.Recorder(Screen.Home)
+            onRecorderOpened()
+        }
+    }
+
     fun backFrom(s: Screen): Screen? = when (s) {
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
         Screen.First -> Screen.Pick
         is Screen.Setup -> if (onboarded) s.from else Screen.First
         is Screen.Add -> s.from
+        is Screen.Reach -> s.from
         is Screen.Watch -> s.from
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Details -> Screen.Settings
         is Screen.Voice -> s.from
         Screen.Updates, Screen.Urgent, Screen.Privacy -> Screen.Settings
+        is Screen.Recorder -> s.from
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
@@ -181,12 +196,13 @@ fun PhoneRoot(
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }
                 Screen.First -> FirstScreen(hub, back, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch(Screen.First) })
                 is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onBack = back, onDone = { screen = nextAfterSetup(s) })
-                is Screen.Add -> AddAgentScreen(hub, back) { screen = Screen.Setup(it, s) }
+                is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
+                is Screen.Reach -> ReachScreen(Reach.byId(s.agent), hub.relay::agentAddress, back)
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.First) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) {
                     picked = it
                     screen = Screen.Home
@@ -196,6 +212,7 @@ fun PhoneRoot(
                 Screen.Updates -> UpdateScreen(hub, back)
                 Screen.Urgent -> UrgentSettingsScreen(hub, back)
                 Screen.Privacy -> PrivacyScreen(hub, back)
+                is Screen.Recorder -> RecorderScreen(hub.recorder, linked = hub.recorder.canTranscribe(), onVoice = { screen = Screen.Voice(s) }, onBack = back)
                 Screen.Settings -> SettingsScreen(
                     hub, back,
                     onSetup = { screen = Screen.Setup(it) },
@@ -206,6 +223,7 @@ fun PhoneRoot(
                     onUpdates = { screen = Screen.Updates },
                     onUrgent = { screen = Screen.Urgent },
                     onPrivacy = { screen = Screen.Privacy },
+                    onRecorder = { screen = Screen.Recorder(Screen.Settings) },
                     onRestart = {
                         hub.setOnboarded(false)
                         screen = Screen.Welcome

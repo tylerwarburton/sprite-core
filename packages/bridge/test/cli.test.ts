@@ -38,7 +38,7 @@ it("shows a new code when the relay dropped a pairing that never got a phone", a
     });
     let out = "";
     await new Promise<void>((resolve, reject) => {
-      child.stdout.on("data", (d) => (out += d).includes("MCP connector URL") && resolve());
+      child.stdout.on("data", (d) => (out += d).includes("opencoms mcp-url") && resolve());
       child.on("exit", (code) => reject(new Error(`stopped with ${code}: ${out}`)));
     });
     child.removeAllListeners("exit");
@@ -48,6 +48,21 @@ it("shows a new code when the relay dropped a pairing that never got a phone", a
   try {
     const first = await run();
     expect(await run()).toBe(first);
+
+    const address = (...args: string[]) => new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, ["--import", "tsx", at("src/cli.ts"), "mcp-url", ...args], { cwd: at("."), env: { ...process.env, OPENCOMS_HOME: home, OPENCOMS_NO_UPDATE: "1" }, stdio: ["ignore", "pipe", "inherit"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", () => resolve(out.split("\n")[0]!));
+    });
+    const now = () => `${relay.url}/mcp/${first}/${relay.store.pairs.get(first)!.mcpSecret}`;
+    const before = now();
+    expect(await address()).toBe(before);
+    expect(await address("--new")).toBe(now());
+    expect(now()).not.toBe(before);
+    relay.store.pairs.get(first)!.mcpSecret = "replaced-from-the-phone";
+    expect(await address()).toBe(now());
+
     relay.store.deletePair(first);
     const second = await run();
     expect(second).not.toBe(first);
