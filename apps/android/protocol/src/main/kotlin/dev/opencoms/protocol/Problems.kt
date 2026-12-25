@@ -50,6 +50,7 @@ object Problems {
             vendor == "copilot" && has("policy settings", "denied by policy", "denied by copilot", "copilot settings", "not authorized to use this copilot") ->
                 Problem("GitHub is blocking Copilot for this account.", listOf("Check that your GitHub plan includes Copilot.", "Turn on Copilot CLI in your Copilot settings.", again), WebLink("https://github.com/settings/copilot", "Open Copilot settings"))
             has("isn't running on this computer") -> Problem("$name isn't running on your computer.", start(vendor, name) + again)
+            has("isn't answering at http") -> Problem("$name isn't answering.", listOf("Check that it's running on its computer, and that yours can reach it.", again))
             vendor == "hermes" && has("needs a key") -> Problem("Hermes needs a key.", listOf("Add an API_SERVER_KEY to Hermes' .env file on your computer.", "Restart hermes gateway.", again))
             has("no model to talk to") -> Problem("$name has no model yet.", listOf("Download one in $name on your computer.", again))
             has("didn't accept the key in its settings") -> Problem("$name didn't accept the key.", listOf("Check $name's key or token on your computer.", again))

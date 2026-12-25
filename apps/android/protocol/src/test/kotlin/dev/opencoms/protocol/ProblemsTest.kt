@@ -38,6 +38,7 @@ class ProblemsTest {
         assertEquals("Your computer can't reach Ollama.", title("fetch failed", "ollama", "Ollama", Way.ON_COMPUTER))
         // packages/bridge/src/accounts/local.ts writes these
         assertEquals("Hermes isn't running on your computer.", title("Hermes isn't running on this computer. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /h/.hermes/.env, then run: hermes gateway", "hermes", "Hermes"))
+        assertEquals("OpenClaw isn't answering.", title("OpenClaw isn't answering at http://box:18789.", "openclaw", "OpenClaw"))
         assertEquals("Hermes needs a key.", title("Hermes needs a key. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /h/.hermes/.env, then run: hermes gateway", "hermes", "Hermes"))
         assertEquals("LM Studio has no model yet.", title("LM Studio has no model to talk to yet. Download one in LM Studio first.", "lmstudio", "LM Studio"))
         assertEquals("OpenClaw didn't accept the key.", title("OpenClaw didn't accept the key in its settings on this computer.", "openclaw", "OpenClaw"))

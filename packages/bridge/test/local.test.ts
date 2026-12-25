@@ -90,6 +90,10 @@ describe("what is said about it", () => {
     expect(ready).toEqual({ linked: false, installed: true, detail: "running on this computer" });
     expect((await localStatus("openclaw", { openclaw: { url, token: "k" } })).linked).toBe(true);
   });
+  it("names the address when it's on another computer", async () => {
+    const nobody = async () => { throw new Error("no route"); };
+    expect((await localStatus("openclaw", { openclaw: { url: "http://box:18789" } }, nobody as unknown as typeof fetch)).problem).toBe("OpenClaw isn't answering at http://box:18789.");
+  });
   it("fits in a note to the phone", async () => {
     for (const id of ["openclaw", "hermes", "ollama", "lmstudio"] as const) expect((await localStatus(id, nothing)).problem!.length).toBeLessThanOrEqual(200);
   });

@@ -52,7 +52,7 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
         hub.models.choose(agent, model, effort)
         tuning = null
     }
-    Connected(v, "On ${setup?.computer ?: "your computer"}", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
+    Connected(v, "Through ${setup?.computer ?: "your computer"}", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
         if (v.id == Vendors.openclaw.id) {
             ApprovalSwitch(hub)
             OpenClawAgents(hub)

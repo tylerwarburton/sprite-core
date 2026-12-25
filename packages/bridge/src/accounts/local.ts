@@ -127,7 +127,8 @@ export async function localStatus(id: LocalAgent, cfg: AgentConfig = {}, f: type
   }
   const list = r?.ok ? ((await r.json().catch(() => undefined)) as { data?: { id?: string }[] } | undefined)?.data : undefined;
   if (!Array.isArray(list)) {
-    const problem = `${NAMES[id]} isn't running on this computer. ${howToStart(id)}`;
+    const here = URL.canParse(url) && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+    const problem = here ? `${NAMES[id]} isn't running on this computer. ${howToStart(id)}` : `${NAMES[id]} isn't answering at ${url}.`;
     return { linked: false, installed: false, detail: problem, problem };
   }
   if ((id === "ollama" || id === "lmstudio") && !list.some((m) => CHAT_MODELS.test(m.id ?? ""))) {
