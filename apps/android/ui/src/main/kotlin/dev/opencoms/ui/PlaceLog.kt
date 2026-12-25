@@ -14,9 +14,10 @@ import android.os.SystemClock
 import android.util.Log
 
 /** Notes where a recording is made: the first fix, then every move of [STEP_M] meters, at most once a minute. */
-class PlaceLog(private val context: Context, private val onPlace: (lat: Double, lon: Double, accuracy: Float?) -> Unit) {
+class PlaceLog(private val context: Context, private val onPlace: (lat: Double, lon: Double, accuracy: Float?, time: Long) -> Unit) {
     private val manager = context.getSystemService(LocationManager::class.java)
     private var last: Location? = null
+    private var since = 0L
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) = note(l)
@@ -28,13 +29,19 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
     }
 
     /** Never stands in the way of recording: without a place there is just none. */
+    fun start() = follow(old = true)
+
+    /** Not during a pause. After it, only a new measurement counts: it may have gone anywhere meanwhile. */
+    fun pause(on: Boolean) = if (on) stop() else follow(old = false)
+
     @SuppressLint("MissingPermission")
-    fun start() {
+    private fun follow(old: Boolean) {
         last = null
+        since = SystemClock.elapsedRealtimeNanos() - if (old) FRESH_NS else 0
         if (!allowed(context)) return
         try {
             val from = provider() ?: return
-            manager.getLastKnownLocation(from)?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < FRESH_NS }?.let(::note)
+            if (old) manager.getLastKnownLocation(from)?.let(::note)
             manager.requestLocationUpdates(from, EVERY_MS, STEP_M, listener, Looper.getMainLooper())
         } catch (e: Exception) {
             Log.w(RecorderCore.TAG, "can't tell where", e)
@@ -44,9 +51,11 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
     fun stop() { runCatching { manager.removeUpdates(listener) } }
 
     private fun note(l: Location) {
+        // Android may begin with one that it still had from before.
+        if (l.elapsedRealtimeNanos < since) return
         if (last?.let { it.distanceTo(l) < STEP_M } == true) return
         last = l
-        onPlace(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null)
+        onPlace(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time)
     }
 
     /** The one that saves the most battery, among those that exist and are on. */
