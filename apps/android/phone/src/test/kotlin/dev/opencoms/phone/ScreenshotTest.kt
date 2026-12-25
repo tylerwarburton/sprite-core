@@ -162,7 +162,7 @@ class ScreenshotTest {
         paired()
         force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
         show(); computer()
-        press("Settings"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
+        press("Settings"); tap("Add an agent"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
         rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
         rule.onNodeWithText("npx opencoms", substring = true).assertDoesNotExist()
         computer(SetupJob("copilot", "confirm_install", installs = "npm install -g @github/copilot")); shot("12-install")
@@ -258,6 +258,47 @@ class ScreenshotTest {
         press("Settings"); computer(); tap("OpenClaw"); shot("49-agent-models")
         rule.onNodeWithText("gpt-6.3-astra").assertExists()
         rule.onNodeWithText("Thinking: off").assertExists()
+        press("Back"); tap("Connection details"); shot("52-details-openclaw")
+        rule.onNodeWithText("Mail").assertExists()
+        rule.onNodeWithText("grok-4.7").assertExists()
+        hub.models.clear()
+    }
+
+    /** From the chat screen straight to what can be added, and back to the chat when it's done. */
+    // Tall, so the whole list fits: scrolling to a row never ends while the clock is held.
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun addLocalAgent() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription")))
+        show()
+        fun now(job: SetupJob? = null, ollama: String = "off", vararg more: SetupVendorInfo) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
+                SetupVendorInfo("claude", "linked"), SetupVendorInfo("openclaw", "not_installed"), SetupVendorInfo("hermes", "not_installed"), SetupVendorInfo("ollama", ollama),
+            ) + more, job)); settle()
+        }
+        now()
+        tap("Add agent"); shot("53-add-agent")
+        rule.onNodeWithText("Claude").assertDoesNotExist()
+        rule.onNodeWithText("Found").assertExists()
+        // This computer never mentioned LM Studio, so it's too old for it.
+        tap("LM Studio"); shot("54-update-for-agent")
+        rule.onNodeWithText("Update your computer").assertExists()
+        press("Back"); tap("Hermes Agent")
+        now(SetupJob("hermes", "failed", note = "Hermes isn't running on this computer. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /home/me/.hermes/.env, then run: hermes gateway")); shot("55-hermes-steps")
+        rule.onNodeWithText("Run hermes gateway.").assertExists()
+        press("Back"); tap("OpenClaw")
+        now(SetupJob("openclaw", "failed", note = "OpenClaw isn't running on this computer. Start it, and turn on its chat address: openclaw config set gateway.http.endpoints.chatCompletions.enabled true")); shot("56-openclaw-steps")
+        press("Back"); tap("Ollama"); rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        now(SetupJob("ollama", "done"), "linked")
+        force(hub, "_agents", hub.agents.value + AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")); settle()
+        hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("ollama", models = listOf(AgentModel("qwen3:8b", "qwen3:8b", isDefault = true), AgentModel("gpt-oss:20b", "gpt-oss:20b")))))); settle(); shot("57-ollama")
+        rule.onNodeWithText("Ollama connected").assertExists()
+        rule.onNodeWithText("qwen3:8b").assertExists()
+        tap("Done"); rule.onNodeWithText("Add agent").assertExists()
+        press("Settings"); shot("58-settings-computer"); tap("DESKTOP-1"); shot("59-computer")
+        rule.onNodeWithText("Claude · Ollama").assertExists()
+        press("Back"); tap("Ollama"); tap("Unlink Ollama")
+        rule.onNodeWithText("Ollama").assertDoesNotExist()
         hub.models.clear()
     }
 
@@ -324,7 +365,7 @@ class ScreenshotTest {
         val all = listOf("ask", "auto", "full")
         force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
         show(); computer()
-        press("Settings"); tap("Claude"); tap("Use my Claude plan")
+        press("Settings"); tap("Add an agent"); tap("Claude"); tap("Use my Claude plan")
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"))))
         force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"))); settle()
         hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", all)))); settle()

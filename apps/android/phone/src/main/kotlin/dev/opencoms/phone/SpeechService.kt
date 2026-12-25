@@ -35,7 +35,7 @@ sealed class SpeechService(val id: String, val name: String, val keyUrl: String,
     fun defaultVoice(ai: String, available: List<VoiceOption> = voices): String? {
         defaults[ai]?.let { d -> if (available.any { it.id == d }) return d }
         if (available.isEmpty()) return null
-        val known = Vendors.ais.indexOfFirst { it.id == ai }
+        val known = Vendors.all.indexOfFirst { it.id == ai }
         return available[(if (known >= 0) known else Math.floorMod(ai.hashCode(), available.size)) % available.size].id
     }
 

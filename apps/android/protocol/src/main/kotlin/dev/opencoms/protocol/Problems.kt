@@ -49,6 +49,11 @@ object Problems {
         return when {
             vendor == "copilot" && has("policy settings", "denied by policy", "denied by copilot", "copilot settings", "not authorized to use this copilot") ->
                 Problem("GitHub is blocking Copilot for this account.", listOf("Check that your GitHub plan includes Copilot.", "Turn on Copilot CLI in your Copilot settings.", again), WebLink("https://github.com/settings/copilot", "Open Copilot settings"))
+            has("isn't running on this computer") -> Problem("$name isn't running on your computer.", start(vendor, name) + again)
+            has("isn't answering at http") -> Problem("$name isn't answering.", listOf("Check that it's running on its computer, and that yours can reach it.", again))
+            vendor == "hermes" && has("needs a key") -> Problem("Hermes needs a key.", listOf("Add an API_SERVER_KEY to Hermes' .env file on your computer.", "Restart hermes gateway.", again))
+            has("no model to talk to") -> Problem("$name has no model yet.", listOf("Download one in $name on your computer.", again))
+            has("didn't accept the key in its settings") -> Problem("$name didn't accept the key.", listOf("Check $name's key or token on your computer.", again))
             has("isn't set up on this bridge") ->
                 Problem("$name isn't linked on your computer.", listOf("On your phone, open Settings in OpenComs and tap $name.", "Link it, then resend your message."))
             has("voice-only messages") -> Problem("No words arrived.", listOf("Hold and say it again."))
@@ -89,7 +94,7 @@ object Problems {
                 Problem("$name took too long.", listOf(again.removePrefix("Then ").replaceFirstChar { it.uppercase() }, "If it happens again, ask for something smaller."))
             NETWORK.containsMatchIn(t) -> when {
                 way == Way.KEY_ON_PHONE -> Problem("Your phone can't reach $name.", listOf("Check your phone's internet.", again))
-                vendor == "openclaw" -> Problem("Your computer can't reach OpenClaw.", listOf("Check that OpenClaw is running.", again))
+                vendor in RUNS_THERE -> Problem("Your computer can't reach $name.", listOf("Check that $name is running.", again))
                 else -> Problem("Your computer can't reach $name.", listOf("Check your computer's internet.", again))
             }
             else -> Problem(
@@ -98,6 +103,19 @@ object Problems {
                 known = false,
             )
         }
+    }
+
+    /** Agents that run on the computer by themselves. */
+    private val RUNS_THERE = setOf("openclaw", "hermes", "ollama", "lmstudio")
+
+    private fun start(vendor: String, name: String): List<String> = when (vendor) {
+        "openclaw" -> listOf(
+            "Start OpenClaw there, with its chat address on: openclaw config set gateway.http.endpoints.chatCompletions.enabled true",
+            "Is it on another computer? Run this on yours: npx opencoms link openclaw --url <its address>",
+        )
+        "hermes" -> listOf("Add API_SERVER_ENABLED=true and an API_SERVER_KEY to Hermes' .env file.", "Run hermes gateway.")
+        "lmstudio" -> listOf("Run lms server start.")
+        else -> listOf("Open $name there.")
     }
 
     /** Speech services: one line, because it stands in a small notice. */

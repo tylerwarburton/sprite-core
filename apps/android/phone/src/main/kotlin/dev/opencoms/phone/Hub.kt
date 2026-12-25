@@ -184,7 +184,7 @@ class Hub(private val context: Context) {
             vendorId == Vendors.computer.id -> paired
             // OpenClaw etc. count only when the computer actually reports that agent.
             Vendors.byId(vendorId)?.style == ApiStyle.COMPUTER ->
-                paired && _agents.value.any { it.vendor == vendorId || it.kind == vendorId }
+                paired && computer.vendorState(vendorId) != "off" && _agents.value.any { it.vendor == vendorId || it.kind == vendorId }
             else -> _connections.value.any { it.vendor == vendorId } || subscriptionAgent(vendorId) != null
         }
     }

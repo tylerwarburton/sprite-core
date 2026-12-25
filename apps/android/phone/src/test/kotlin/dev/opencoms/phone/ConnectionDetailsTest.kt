@@ -1,6 +1,8 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.AgentModel
+import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
@@ -18,7 +20,8 @@ class ConnectionDetailsTest {
     private fun all(
         keys: List<Connection> = emptyList(), checks: Map<String, KeyCheck> = emptyMap(), agents: List<AgentInfo> = emptyList(),
         relay: RelayState = RelayState.ONLINE, reach: ComputerReach = ComputerReach.READY, setup: SetupStateBody? = null,
-    ) = ConnectionDetails.all(keys, checks, agents, relay, reach, setup, now, ZoneOffset.UTC)
+        models: List<AgentModels> = emptyList(),
+    ) = ConnectionDetails.all(keys, checks, agents, relay, reach, setup, models, now, ZoneOffset.UTC)
 
     @Test fun saysWhereEachAiRuns() {
         val setup = SetupStateBody("s", "ok", computer = "DESKTOP-1", vendors = listOf(SetupVendorInfo("claude", "linked", "signed in with your Claude account (max)"), SetupVendorInfo("grok", "off")))
@@ -29,6 +32,27 @@ class ConnectionDetailsTest {
         assertEquals(listOf("OpenRouter" to "This phone", "Claude" to "DESKTOP-1"), list.map { it.name to it.where })
         assertEquals("Signed in with your Claude account (max)", list[1].signIn)
         assertEquals("openrouter/auto", list[0].model)
+    }
+
+    @Test fun oneBlockForAllOfOpenClaw() {
+        val claws = listOf(AgentInfo("openclaw:mail", "Mail", "openclaw", "openclaw", true, "openclaw", "local"), AgentInfo("openclaw", "Scout", "openclaw", "openclaw", true, "openclaw", "local", primary = true))
+        val models = listOf(AgentModels("openclaw", models = listOf(AgentModel("a/big", "big", isDefault = true))))
+        val d = all(agents = claws, models = models).single()
+        assertEquals("OpenClaw", d.name)
+        assertEquals(listOf("Scout" to "big", "Mail" to null), d.agents)
+        assertNull(d.model)
+        val one = all(agents = claws.drop(1), models = models).single()
+        assertEquals("big", one.model)
+        assertEquals(emptyList<Pair<String, String?>>(), one.agents)
+    }
+
+    @Test fun saysWhenALocalAgentIsntRunning() {
+        fun ollama(detail: String) = all(
+            agents = listOf(AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")),
+            setup = SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("ollama", "linked", detail))),
+        ).single()
+        assertEquals(Health.GOOD to "Ready", ollama("running on this computer").let { it.health to it.status })
+        assertEquals(Health.BAD to "Ollama isn't running on your computer.", ollama("Ollama isn't running on this computer. Open Ollama.").let { it.health to it.status })
     }
 
     @Test fun neverMakesUpUsage() {
