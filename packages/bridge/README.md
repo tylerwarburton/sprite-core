@@ -104,6 +104,27 @@ can't connect. Your pairing and links stay.
 Turn it off with `npx opencoms --no-update` or `OPENCOMS_NO_UPDATE=1`. Versions
 before 0.1.2 can't do this: run `npx opencoms@latest` once.
 
+## Start with the computer
+
+Off until you turn it on: **Settings > your computer > Start with the computer** in
+the phone app, or `npx opencoms startup on` (`off`, or neither to see how it is).
+OpenComs then runs from the next time you sign in, without a window, and needs no
+administrator. It never starts next to a copy that is already running, and running
+`npx opencoms` yourself still takes over and shows you what it says.
+
+| | what is added | turned off there |
+|---|---|---|
+| Windows | `OpenComs` in your own `Run` registry key | Task Manager > Startup apps |
+| Mac | `~/Library/LaunchAgents/opencoms.plist` | System Settings > General > Login Items |
+| Linux (systemd) | `~/.config/systemd/user/opencoms.service` | `systemctl --user disable opencoms` |
+
+Each starts a small copy of the launcher in `~/.opencoms/start`, which runs the
+newest version. Turning it off removes all of this. On Mac and Linux it remembers
+the `PATH` you had when you turned it on, so turn it off and on again if an agent
+you install later isn't found. API keys in environment variables aren't saved, so
+agents that need one (`OPENROUTER_API_KEY`, `XAI_API_KEY`) are only there if your
+system sets it for every program. Not available with `--local` or `--tunnel`.
+
 ## Agents (found automatically, in this order)
 
 | agent | id | auth | needs |
