@@ -64,6 +64,8 @@ export interface ModelDeskOptions {
 const MAX_MODELS = 100;
 /** Models come and go rarely, and asking some tools takes seconds. */
 const KEEP_MS = 10 * 60_000;
+/** For an agent whose model is set in its own app: long enough to not ask twice for one look at the screen. */
+const KEEP_OWN_MS = 5_000;
 
 /**
  * Which model each agent uses for OpenComs and how long it thinks (SPEC.md §3,
@@ -90,6 +92,7 @@ export class ModelDesk {
 
   /** What to use for the next message. */
   choice(a: Adapter): Choice {
+    if (a.showsModel) return {};
     const list = this.lists.get(a.id)?.models;
     const saved = this.o.saved.get(a.id);
     if (!list?.length) return saved ?? {};
@@ -103,7 +106,7 @@ export class ModelDesk {
   /** What is known now. Lists that are missing or old are asked for, and follow through onChange. */
   state(): ModelsState {
     if (!this.o.allowed()) return { session: this.session, agents: [] };
-    for (const a of this.agents()) if (Date.now() - (this.lists.get(a.id)?.at ?? 0) > KEEP_MS) void this.look(a);
+    for (const a of this.agents()) if (Date.now() - (this.lists.get(a.id)?.at ?? 0) > (a.showsModel ? KEEP_OWN_MS : KEEP_MS)) void this.look(a);
     return this.snapshot();
   }
 
@@ -117,7 +120,7 @@ export class ModelDesk {
     const a = d && this.agents().find((x) => x.id === d.agent);
     const list = a && this.lists.get(a.id)?.models;
     const m = list && usedModel(list, d.model);
-    if (!d || !a || !m || !this.o.allowed() || d.session !== this.session || (d.model && m.id !== d.model) || (d.effort && !m.efforts?.includes(d.effort))) {
+    if (!d || !a || a.showsModel || !m || !this.o.allowed() || d.session !== this.session || (d.model && m.id !== d.model) || (d.effort && !m.efforts?.includes(d.effort))) {
       this.log("ignored a model choice this computer didn't offer");
       return this.state();
     }

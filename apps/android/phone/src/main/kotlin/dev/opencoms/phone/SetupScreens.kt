@@ -509,7 +509,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
             Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
                 if (v.id == Vendors.openclaw.id) {
                     ApprovalSwitch(hub)
-                    ModelNote("Its agents use the models set in OpenClaw")
+                    OpenClawAgents(hub)
                 }
             }) { hub.unpair() }
         state != RelayState.UNPAIRED -> Step(

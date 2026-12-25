@@ -342,13 +342,15 @@ data class AgentModel(
     val about: String? = null,
     /** how long it can be told to think, least first; empty = it can't be told */
     val efforts: List<String> = emptyList(),
+    /** how long it thinks while nothing is chosen, if its tool says so; "none" = it doesn't */
+    val thinks: String? = null,
     /** used while no model is chosen */
     val isDefault: Boolean? = null,
     /** a good balance of speed and quality for short questions */
     val recommended: Boolean? = null,
 )
 
-/** An agent whose model or thinking can be chosen. Null [model] or [effort]: the computer's own settings count. */
+/** An agent's models. Null [model] or [effort]: the computer's own settings count. With one model and no efforts there is nothing to choose, only to show. */
 @Serializable
 data class AgentModels(val agent: String, val model: String? = null, val effort: String? = null, val models: List<AgentModel> = emptyList())
 

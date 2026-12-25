@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { isToolName } from "./adapters/grok-tools.js";
-import { allAdapters, detectAdapters, linkedAdapters, openClawGateway } from "./adapters/index.js";
+import { allAdapters, detectAdapters, linkedAdapters, openClawGateway, OPENCLAW_URL } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { OpenClawApprovals } from "./openclaw-approvals.js";
@@ -368,7 +368,8 @@ async function start(cfg: BridgeConfig) {
     version: BRIDGE_VERSION,
     log,
   });
-  const claw = openClawGateway(cfg.agents?.openclaw);
+  // One at the usual address without a token needs no settings: it was just found.
+  const claw = openClawGateway(cfg.agents?.openclaw) ?? (adapters.some((x) => x.kind === "openclaw") ? { url: OPENCLAW_URL } : undefined);
   const mayDecide = () => secure && !!loadConfig().pairing?.verified;
   const openclaw = claw && secure ? new OpenClawApprovals({
     ...claw,
