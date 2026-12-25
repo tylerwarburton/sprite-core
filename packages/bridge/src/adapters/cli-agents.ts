@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configDir } from "../config.js";
 import { askGrokModels, copilotModels } from "../model-lists.js";
-import type { Adapter, AgentTurn } from "./types.js";
+import { AcpTalker, soFar } from "./acp.js";
+import type { Adapter, AgentMode, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
@@ -17,6 +18,11 @@ import { grokVersion, listGrokTools, toolNote, toolRules } from "./grok-tools.js
 export const COPILOT_BLOCKED = "GitHub doesn't let this account use Copilot CLI. Check the plan and Copilot CLI in your Copilot settings: https://github.com/settings/copilot";
 const blocked = (output: string) => /denied by (copilot )?policy|not authorized to use this copilot feature/i.test(output);
 
+/** Set to true it would allow everything in every mode, also where Copilot itself says it asks. Empty turns it off. */
+const COPILOT_ENV = { COPILOT_ALLOW_ALL: "" };
+/** `copilot -p` can't ask. What the person or GitHub's check would have to allow doesn't happen. */
+const COPILOT_MODE: Record<AgentMode, string[]> = { ask: [], auto: ["--assisted-approval"], full: ["--allow-all"] };
+
 /** The tool's own reason, without the startup lines some print before it. */
 export function cliReason(output: string): string {
   const lines = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/\r?\n/).map((l) => l.trim());
@@ -28,8 +34,10 @@ export function cliReason(output: string): string {
  * GitHub Copilot CLI (`copilot -p`), signed in with the person's own GitHub
  * Copilot plan (`copilot login`). One Copilot session per OpenComs thread via
  * `--session-id <uuid>` (new UUID starts a session, same UUID resumes it).
- * Tools that need approval are denied in non-interactive mode, so it chats and
- * reads but doesn't change files unless the person configures allow rules.
+ *
+ * With a phone that can answer, OpenComs talks to it as an editor does
+ * (`copilot --acp`): `-p` can't stop to ask, so there what needs an OK is
+ * refused. If this copilot can't do that, each message runs `copilot -p`.
  *
  * It has no option for instructions. Its documented way to add some for one run
  * is a folder named in COPILOT_CUSTOM_INSTRUCTIONS_DIRS, so OpenComs keeps one
@@ -46,18 +54,51 @@ export class CopilotAdapter implements Adapter {
   readonly sessions = new Map<string, string>();
   private told?: string;
   choice?: Adapter["choice"];
-  constructor(private o: CliOptions & { instructionsDir?: string } = {}) {}
+  askFirst?: Adapter["askFirst"];
+  mode?: Adapter["mode"];
+  onModeRefused?: Adapter["onModeRefused"];
+  private talker?: AcpTalker;
+  constructor(private o: CliOptions & { instructionsDir?: string; idleMs?: number } = {}) {}
 
-  private instructions(system: string): Record<string, string> {
-    const dir = this.o.instructionsDir ?? join(configDir(), "copilot");
-    if (this.told !== system) {
-      // Copilot 1.0.129 ignores an AGENTS.md in such a folder, whatever its docs say. This file works.
-      const files = join(dir, ".github", "instructions");
-      mkdirSync(files, { recursive: true });
-      writeFileSync(join(files, "opencoms.instructions.md"), `---\napplyTo: "**"\n---\n${system}\n`);
-      this.told = system;
-    }
-    return { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, dir].filter(Boolean).join(",") };
+  offers(): AgentMode[] {
+    return ["ask", "auto", "full"];
+  }
+
+  /** Someone who set this up to run without questions keeps that until they choose. */
+  ownMode() {
+    return /^\s*(true|1|yes|on|y)\s*$/i.test(process.env.COPILOT_ALLOW_ALL ?? "") ? ("full" as const) : undefined;
+  }
+
+  close() {
+    this.talker?.close();
+  }
+
+  /** Its own names for the modes are Manual, Assisted and Allow All. */
+  private talk() {
+    return (this.talker ??= new AcpTalker({
+      name: this.name, bin: this.o.bin ?? "copilot", cwd: this.o.cwd, timeoutMs: this.o.timeoutMs, idleMs: this.o.idleMs,
+      args: ["--acp"],
+      env: { ...COPILOT_ENV, ...this.dirs() },
+      modeOption: { id: "allow_all", values: { ask: "off", auto: "auto", full: "on" } },
+      instruct: (system) => this.instruct(system),
+    }, this));
+  }
+
+  private get dir() {
+    return this.o.instructionsDir ?? join(configDir(), "copilot");
+  }
+
+  private dirs() {
+    return { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, this.dir].filter(Boolean).join(",") };
+  }
+
+  private instruct(system: string) {
+    if (this.told === system) return;
+    // Copilot 1.0.129 ignores an AGENTS.md in such a folder, whatever its docs say. This file works.
+    const files = join(this.dir, ".github", "instructions");
+    mkdirSync(files, { recursive: true });
+    writeFileSync(join(files, "opencoms.instructions.md"), `---\napplyTo: "**"\n---\n${system}\n`);
+    this.told = system;
   }
 
   available() {
@@ -72,8 +113,17 @@ export class CopilotAdapter implements Adapter {
     return copilotModels(this.o.bin);
   }
 
-  async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
+  async send(turn: AgentTurn, onStatus: Parameters<Adapter["send"]>[1]): Promise<string> {
     onStatus({ state: "thinking" });
+    // Without a phone to ask, or with a test runner, there is nothing to gain.
+    if (this.askFirst && !this.o.runner) {
+      const said = await this.talk().send(turn, turn.system, onStatus).catch((e: Error) => {
+        throw blocked(e.message) ? new Error(COPILOT_BLOCKED) : e;
+      });
+      if (said !== undefined) return said;
+    }
+    this.instruct(turn.system);
+    const mode = this.mode?.() ?? "ask";
     let sid = this.sessions.get(turn.thread);
     const first = !sid;
     if (!sid) {
@@ -81,12 +131,16 @@ export class CopilotAdapter implements Adapter {
       this.sessions.set(turn.thread, sid);
     }
     const c = this.choice?.() ?? {};
-    const args = ["-p", turn.text, "-s", "--no-color", "--session-id", sid, ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--reasoning-effort", c.effort] : [])];
-    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", args, { cwd: this.o.cwd, env: this.instructions(turn.system), timeoutMs: this.o.timeoutMs, signal: turn.signal });
+    const args = ["-p", turn.text, "-s", "--no-color", "--session-id", sid, ...COPILOT_MODE[mode], ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--reasoning-effort", c.effort] : [])];
+    const r = await (this.o.runner ?? run)(this.o.bin ?? "copilot", args, { cwd: this.o.cwd, env: { ...COPILOT_ENV, ...this.dirs() }, timeoutMs: this.o.timeoutMs, signal: turn.signal });
     const out = r.stdout.trim();
     if (r.code !== 0 || !out) {
       if (first) this.sessions.delete(turn.thread);
       if (blocked(r.stderr + out)) throw new Error(COPILOT_BLOCKED);
+      if (mode === "auto" && /unknown (option|argument)/i.test(r.stderr) && this.onModeRefused) {
+        this.onModeRefused(mode); // an older one; from now on the mode is ask
+        return this.send(turn, onStatus);
+      }
       throw new Error(`Copilot failed (exit ${r.code}): ${cliReason(r.stderr || out).slice(0, 300)}`);
     }
     return out;
@@ -137,8 +191,7 @@ export class GrokBuildAdapter implements Adapter {
 
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void) {
     onStatus({ state: "thinking" });
-    const recent = turn.history.slice(-8).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.content}`).join("\n");
-    const prompt = `${recent ? `Conversation so far:\n${recent}\n\n` : ""}User: ${turn.text}`;
+    const prompt = `${soFar(turn.history)}User: ${turn.text}`;
     const tools = await this.rules();
     if (tools.closed && tools.closed !== this.said) (this.o.log ?? console.log)((this.said = tools.closed));
     const args = ["-p", prompt, "--rules", `${turn.system}\n\n${toolNote(tools)}`, ...tools.args];
