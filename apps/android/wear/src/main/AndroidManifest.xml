@@ -11,6 +11,10 @@
     <!-- To turn Wi-Fi on when Bluetooth to the phone is gone (WifiHold). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- The recorder: the microphone while the screen is off, then sending the sound to the phone (RecorderService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- For updating itself outside Google Play (WatchUpdates.kt). The Play build takes the last two out again (src/release). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -54,6 +58,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".RecordingActivity"
+            android:screenOrientation="nosensor"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.opencoms.recording" />
+        <service
+            android:name=".RecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|connectedDevice" />
 
         <!-- Started by the watch itself, so only the system may call it. -->
         <service

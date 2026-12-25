@@ -131,6 +131,8 @@ class Hub(private val context: Context) {
     /** What the buttons on the side of each watch do. */
     val watchButtons = ButtonCenter(context, scope)
 
+    val recorder = RecorderCenter(context, scope)
+
     val updates = Updates(context, scope)
 
     private val voice get() = VoiceCenter.get(context)

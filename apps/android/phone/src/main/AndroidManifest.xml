@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To wait for a connection before a recording is written down (TranscribeJob). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- An urgent message rings like a call (Urgent.kt). -->
@@ -124,6 +126,20 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Takes the watch's recordings, and gets them written down (Recordings.kt). -->
+        <service
+            android:name=".RecordingChannelService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/opencoms/recorder" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".TranscribeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Speech for the watch: it records and plays, the phone does the rest. -->
         <service

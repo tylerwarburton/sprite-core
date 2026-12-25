@@ -469,7 +469,7 @@ internal fun TypingDots(accent: Color, name: String, doing: Hub.Doing? = null) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRestart: () -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit, onDetails: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onUpdates: () -> Unit, onUrgent: () -> Unit, onPrivacy: () -> Unit, onRecorder: () -> Unit, onRestart: () -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -498,6 +498,8 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
         Spacer(Modifier.height(12.dp))
         CardGroup {
             ListRow("Voice", onClick = onVoice, leading = { Icon(Glyph.PLAY, Ink, 22.dp) }) { RowStatus(false) }
+            RowDivider()
+            ListRow("Recorder", "Experimental", onRecorder, leading = { Icon(Glyph.MIC, Ink, 24.dp) }) { RowStatus(false) }
         }
         if (on.isNotEmpty()) {
             VendorGroup("Your agents", on, true, onSetup) { v -> problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) } }

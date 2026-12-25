@@ -39,6 +39,7 @@ import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgUserBody
 import dev.opencoms.protocol.OpenWire
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
@@ -172,6 +173,8 @@ class WatchHub(private val context: Context) {
 
     val updates = WatchUpdates(context, scope)
 
+    val recorder = Recorder(context, scope, ::phoneNode)
+
     /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */
     private val _approvals = MutableStateFlow(ApprovalsStateBody("none", "unavailable"))
     val approvals: StateFlow<ApprovalsStateBody> = _approvals.asStateFlow()
@@ -301,6 +304,7 @@ class WatchHub(private val context: Context) {
     /** [node]: the phone it came from. */
     fun onEnvelope(env: Envelope, node: String? = null) {
         node?.let(finder::onHeard)
+        recorder.phoneSeen()
         val agent = env.agent ?: "demo"
         when (env.type) {
             Types.STATUS -> {
@@ -542,6 +546,7 @@ class WatchListenerService : WearableListenerService() {
             when (event.path) {
                 Protocol.WEAR_PATH -> hub.onEnvelope(Envelope.decode(event.data), event.sourceNodeId)
                 OpenWire.ANSWER_PATH -> hub.opener.onAnswer(event.data)
+                RecorderWire.PATH_DO -> hub.recorder.onDo(event.data.decodeToString())
             }
         } catch (e: Exception) {
             Log.w(WatchHub.TAG, "bad envelope", e)
