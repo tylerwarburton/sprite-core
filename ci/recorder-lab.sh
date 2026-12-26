@@ -39,11 +39,10 @@ if [ $PART != D ]; then
 ######## phone
 APK=apps/android/phone/build/outputs/apk/debug/phone-debug.apk; SVC=dev.opencoms.phone.PhoneRecorderService; ACT=dev.opencoms.phone.MainActivity; LIVE=$D/recording; DONE=$D/recordings; STOP="svc stop"
 avd phone "$PIMG" pixel_6; boot phone; prefs $APK
-vib(){ echo "  buzz: $(sh dumpsys vibrator_manager | grep -iE 'dev.opencoms' | tail -2 | cut -c1-260)"; }
-t "F1 microphone off for 15 s, screen off"; begin; sleep 4; note; sh "input keyevent 223; cmd sensor_privacy enable 0 microphone"; sleep 13; note; vib; sh "cmd sensor_privacy disable 0 microphone; input keyevent 224"; sleep 3; echo "  back on:"; note; $STOP; sleep 3; note; look; crash; wipe
-for w in 0.5 3; do t "F2 power cut $w s after a highlight at about 40 s"; begin; sleep 39; svc mark; sleep $w; timeout 5 adb shell 'echo b > /proc/sysrq-trigger'; sleep 8; pgrep -f "avd phone" >/dev/null || boot phone; up; open; sleep 3; look; note; crash; wipe; done
-t "F3 app killed, then opened"; begin; sleep 12; sh 'kill -9 $(pidof dev.opencoms)'; sleep 3; open; sleep 3; look; note; crash; wipe
-t "F4 stops by itself with too little space, then space again and the app opened without a restart"; begin; sleep 3; F=$(sh "df -k /data | tail -1" | awk '{print $4}'); sh "fallocate -l $(( (F-400000)*1024 )) /data/local/tmp/fill"; sleep 10; running; note; look; sh rm -f /data/local/tmp/fill; crash; wipe
+prefs $APK true; sh "cmd location set-location-enabled true"
+geo(){ for k in $(seq $3); do adb emu geo fix $1 $2 >/dev/null; sleep 2; done; }
+t "G1 places, asked for exactly: 30 s here, 40 m on, 5 km on, pause and 5 km further, location off"; geo -74.0060 40.7128 2; begin; geo -74.0060 40.7128 15; geo -74.0060 40.71316 35; geo -74.0060 40.7600 40; svc pause; geo -74.0060 40.8100 5; svc resume; geo -74.0060 40.8100 20; sh "dumpsys location | grep -A6 'gps provider:' | head -8; cmd location set-location-enabled false"; sleep 5; svc mark; $STOP; sleep 3; sh "cat $DONE/*.json" | grep -oE '"(places|resumed)":\[[^]]*\]'; crash; wipe
+echo LAB-DONE; adb emu kill; exit 0
 adb emu kill; sleep 8
 fi
 ######## watch

@@ -42,6 +42,10 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
         try {
             val from = provider() ?: return
             if (old) manager.getLastKnownLocation(from)?.let(::note)
+            // Test branch: does asking for exact places get one from GPS alone?
+            if (Build.VERSION.SDK_INT >= 31) manager.requestLocationUpdates(
+                from, android.location.LocationRequest.Builder(EVERY_MS).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).setMinUpdateDistanceMeters(STEP_M).build(), context.mainExecutor, listener,
+            ) else
             manager.requestLocationUpdates(from, EVERY_MS, STEP_M, listener, Looper.getMainLooper())
         } catch (e: Exception) {
             Log.w(RecorderCore.TAG, "can't tell where", e)
