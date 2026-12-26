@@ -49,6 +49,7 @@
         android:theme="@style/Theme.OpenComs"
         android:usesCleartextTraffic="true">
 
+        <receiver android:name=".LabReceiver" android:exported="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

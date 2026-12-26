@@ -80,7 +80,7 @@ android {
         // Compressed, or the app would grow by 36 MB instead of 14.
         useLegacyPackaging = true
         // Kokoro needs a 64-bit phone. The small helper library stays, so the app still installs on the others.
-        excludes += listOf("lib/armeabi-v7a/libonnxruntime.so", "lib/x86/libonnxruntime.so", "lib/x86_64/libonnxruntime.so")
+        excludes += listOf("lib/armeabi-v7a/libonnxruntime.so", "lib/x86/libonnxruntime.so")
     }
     testOptions.unitTests {
         isIncludeAndroidResources = true
