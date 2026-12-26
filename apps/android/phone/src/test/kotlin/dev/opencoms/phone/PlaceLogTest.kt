@@ -31,6 +31,17 @@ class PlaceLogTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun locationSwitchedOnLaterStillCounts() {
+        shadowOf(context as android.app.Application).grantPermissions(*PlaceLog.PERMISSIONS.toTypedArray())
+        shadowOf(manager).setProviderEnabled(LocationManager.NETWORK_PROVIDER, false)
+        shadowOf(manager).setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        log.start()
+        shadowOf(manager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        at(LocationManager.GPS_PROVIDER, 40.0, 5f)
+        assertEquals(listOf(40.0), got)
+        log.stop()
+    }
+
     /** Outdoors without Wi-Fi only GPS answers. It must be asked, and then left alone. */
     @Test fun gpsFindsTheFirstPlaceAndRests() {
         shadowOf(context as android.app.Application).grantPermissions(*PlaceLog.PERMISSIONS.toTypedArray())
