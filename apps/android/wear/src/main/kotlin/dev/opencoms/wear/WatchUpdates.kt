@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Log
 import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
+import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +63,10 @@ internal fun copyChecked(from: InputStream, to: OutputStream, file: AppFile, onP
     if (hash.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw WrongFile()
 }
 
+private class RecordingBegan : IOException("a recording began meanwhile")
+
 /** Looks for a newer watch app and installs it, without a computer. Android itself only accepts one signed with the same key. */
-class WatchUpdates(private val context: Context, private val scope: CoroutineScope) {
+class WatchUpdates(private val context: Context, private val scope: CoroutineScope, private val recording: () -> Boolean = { false }) {
     private val _release = MutableStateFlow<AppRelease?>(null)
     val release: StateFlow<AppRelease?> = _release.asStateFlow()
 
@@ -89,6 +92,7 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
     fun install() {
         val r = _release.value ?: return
         if (_step.value is UpdateStep.Downloading || _step.value == UpdateStep.Installing) return
+        if (recording()) { _step.value = UpdateStep.Failed(RecorderCore.UPDATE_LATER); return }
         if (!context.packageManager.canRequestPackageInstalls()) {
             askPermission()
             return
@@ -99,7 +103,7 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
                 overWifi { download(r.watch, it) }
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
-                _step.value = UpdateStep.Failed(if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
+                _step.value = UpdateStep.Failed(if (e is RecordingBegan) RecorderCore.UPDATE_LATER else if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
             }
         }
     }
@@ -162,6 +166,7 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
                         session.fsync(out)
                     }
                 }
+                if (recording()) throw RecordingBegan()
                 _step.value = UpdateStep.Installing
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 session.commit(PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java), flags).intentSender)

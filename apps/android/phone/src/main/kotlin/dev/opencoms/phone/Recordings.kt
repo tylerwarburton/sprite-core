@@ -234,15 +234,22 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         }
     }
 
+    private val collecting = Any()
+
     /** Moves what this phone recorded to the others. */
     internal fun collect() {
-        val new = core.finished()
-        if (new.isEmpty()) return
-        new.forEach { r ->
-            runCatching {
-                shelf.keep(r, core.files.sound(r.id))
-                core.files.delete(r.id)
-            }.onFailure { Log.w(TAG, "recording not moved", it) }
+        synchronized(collecting) {
+            val before = core.problem.value
+            val new = core.finished()
+            // Found just now: the phone went off, or Android closed the app.
+            if (before == null && core.problem.value == RecorderCore.ENDED_EARLY) endedEarly(context, RecorderCore.ENDED_EARLY)
+            if (new.isEmpty()) return
+            new.forEach { r ->
+                runCatching {
+                    shelf.keep(r, core.files.sound(r.id))
+                    core.files.delete(r.id)
+                }.onFailure { Log.w(TAG, "recording not moved", it) }
+            }
         }
         arrived()
     }

@@ -77,6 +77,9 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
 
     @Volatile internal var service: RecorderService? = null
 
+    // Above init, which may use it from another thread right away.
+    private val telling = Mutex()
+
     private val onData = DataClient.OnDataChangedListener { events -> events.forEach { read(it.dataItem) } }
 
     init {
@@ -134,8 +137,6 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
         RecorderWire.STOP -> stop()
         else -> {}
     }
-
-    private val telling = Mutex()
 
     /** One after the other, each with what's true at its turn, so the last word is the newest. */
     private fun tellPhone() {

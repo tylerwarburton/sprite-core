@@ -14,6 +14,7 @@ import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AppFile
 import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +111,7 @@ sealed interface Install {
 }
 
 /** Looks for a newer phone app and installs it. Android itself only accepts one signed with the same key. */
-class Updates(private val context: Context, private val scope: CoroutineScope) {
+class Updates(private val context: Context, private val scope: CoroutineScope, private val recording: () -> Boolean = { false }) {
     private val _release = MutableStateFlow<AppRelease?>(null)
     val release: StateFlow<AppRelease?> = _release.asStateFlow()
 
@@ -147,18 +148,20 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
     fun installPhone() {
         val r = _release.value ?: return
         if (_install.value is Install.Downloading) return
+        if (recording()) { _install.value = Install.Failed(RecorderCore.UPDATE_LATER); return }
         _install.value = Install.Downloading(0f)
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { download(r.phone) }
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
-                _install.value = Install.Failed(if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
+                _install.value = Install.Failed(if (e is RecordingBegan) RecorderCore.UPDATE_LATER else if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
             }
         }
     }
 
     private class WrongFile : IOException("not the published file")
+    private class RecordingBegan : IOException("a recording began meanwhile")
 
     /** Streams the app straight into Android's installer, and only hands it over once it is exactly the published file. */
     private fun download(file: AppFile) {
@@ -192,6 +195,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
                     }
                 }
                 if (hash.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw WrongFile()
+                if (recording()) throw RecordingBegan()
                 _install.value = Install.Confirming
                 session.commit(resultTo(id))
             } catch (e: Exception) {
