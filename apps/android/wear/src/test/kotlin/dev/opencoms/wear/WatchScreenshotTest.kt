@@ -60,7 +60,7 @@ import kotlin.math.sin
 /** Galaxy Watch 7, 44 mm. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w225dp-h225dp-small-notlong-round-watch-xxxhdpi")
+@Config(sdk = [34], qualifiers = "w225dp-h225dp-small-notlong-round-watch-xhdpi")
 class WatchScreenshotTest {
     @get:Rule val rule = createComposeRule()
     private val hub get() = ApplicationProvider.getApplicationContext<WatchApp>().hub
@@ -172,11 +172,11 @@ class WatchScreenshotTest {
 
     @Test fun talk() = conversation("")
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnSmallWatch() = conversation("small-")
 
     /** Galaxy Watch 8 Classic, 46 mm: 438 px. */
-    @Config(qualifiers = "w219dp-h219dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
     @Test fun talkOnClassic() {
         conversation("classic-")
         drag(0.15f, 0.7f, -0.2f); settle(); shot("classic-5-volume"); touch { up() }
@@ -255,7 +255,7 @@ class WatchScreenshotTest {
         rule.onNodeWithText("Your phone didn't answer").assertDoesNotExist(); page("Claude")
     }
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun opensOnPhoneFromSmallWatch() {
         show(); onPhone(OnPhone.Phase.LOCKED, "ChatGPT", OpenRequest("1", chat = "pc:chatgpt")); sees("Unlock your phone"); sees("ChatGPT app"); shot("small-20-phone-locked")
         hub.opener.close()
@@ -288,12 +288,12 @@ class WatchScreenshotTest {
         touch { down(center); up() }; settle(); sees(short)
     }
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun shortAnswerOnSmallWatch() {
         show(); claude(AgentState(last = Emotions.reply(long).short())); sees("More"); shot("small-15-short")
     }
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun bothButtonsFitASmallWatch() {
         val pressed = mutableListOf<String>()
         rule.setContent {
@@ -377,7 +377,7 @@ class WatchScreenshotTest {
         sees("More"); assertEquals(emptyList<String>(), events)
     }
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun linkAloneOnSmallWatch() {
         show()
         claude(AgentState(last = MsgAgentBody("[Best budget earbuds of the year](https://www.rtings.com/a)", listOf(Segment("Best budget earbuds of the year")), null, "x")))
@@ -568,7 +568,7 @@ class WatchScreenshotTest {
         assertEquals(emptyList<String>(), events)
     }
 
-    @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xxxhdpi")
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xhdpi")
     @Test fun squareHint() { hintSeen(false); show(); hint().assertIsDisplayed(); shot("14-hint-square") }
 
     /** Light and dark logos, one without a logo, and a long name. */
