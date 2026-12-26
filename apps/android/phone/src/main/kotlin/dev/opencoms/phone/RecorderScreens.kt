@@ -97,6 +97,8 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
     var places by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(center) {
         center.open()
+        // One that a full phone couldn't put away has room by now, perhaps.
+        center.recover()
         onDispose { center.close() }
     }
     if (asking) {
