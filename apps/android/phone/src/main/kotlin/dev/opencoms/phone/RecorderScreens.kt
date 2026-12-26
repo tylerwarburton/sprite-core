@@ -97,6 +97,8 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
     var places by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(center) {
         center.open()
+        // One that a full phone couldn't put away has room by now, perhaps.
+        center.recover()
         onDispose { center.close() }
     }
     if (asking) {
@@ -116,7 +118,8 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, onVoice: ()
         RecordingPage(center, it, linked, writing == it.id, onVoice) { opened = null }
         return
     }
-    val busy = here != null || watches.isNotEmpty()
+    // A watch doesn't count: it may have run empty in the middle, and the phone can always record by itself.
+    val busy = here != null
     fun flip(to: Boolean) { if (to && !center.ready) asking = true else center.turn(to) }
     Page(onBack, title = "Recorder", bottom = if (on && !busy) {
         {
@@ -176,7 +179,12 @@ private fun Backup(center: RecorderCenter, any: Boolean) {
     val state by center.saving.collectAsStateWithLifecycle()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { to -> if (to != null) center.saveAll(to) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from -> if (from != null) center.loadAll(from) }
+    val left = center.onWatch.collectAsStateWithLifecycle().value.values.sum()
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (left > 0) Text(
+            if (left == 1) "1 recording is still on your watch. Open OpenComs there to get it." else "$left recordings are still on your watch. Open OpenComs there to get them.",
+            color = Warn, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+        )
         Row {
             if (any) QuietButton("Save all to a file", Brand) { runCatching { save.launch("OpenComs recordings.zip") } }
             // Some file apps don't know a zip by its type.
@@ -347,7 +355,7 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
                 else -> itemsIndexed(lines) { i, l ->
                     val place = r.recording.placeOf(l.at)
                     if (place != null && (i == 0 || r.recording.placeOf(lines[i - 1].at) != place)) PlaceLine(place)
-                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars) { sound.play(l.at) }
+                    Line(l.at, time(l.at), r.label(l.who).takeIf { l.speaker != null || r.known(l.who) != null }, l.text, i in stars, r.speakers.map { it to r.label(it) }, { center.correct(r.id, i, it) }) { sound.play(l.at) }
                 }
             }
             item {
@@ -438,9 +446,9 @@ private fun ShareMenu(center: RecorderCenter, r: SavedRecording) {
     Box {
         IconButton(Glyph.SHARE, "Share", onClick = { open = true })
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Card) {
-            ShareItem("Text", "To read") { send { textToShare(context, r) } }
+            ShareItem("Text", "To read, also for an AI") { send { textToShare(context, center.shelf, r) } }
             ShareItem("Sound", "The recording itself") { send { soundToShare(context, center.shelf.sound(r.id), r.recording) } }
-            ShareItem("Data", "For a CRM or an AI") { send { dataToShare(context, center.shelf, r) } }
+            ShareItem("Data", "For a CRM or other software") { send { dataToShare(context, center.shelf, r) } }
         }
     }
 }
@@ -456,9 +464,10 @@ private fun ShareItem(title: String, detail: String, onClick: () -> Unit) = Drop
     onClick = onClick,
 )
 
-/** Tap = hear it from here. */
+/** Tap = hear it from here. Tap on the name = it was someone else: one of [speakers], or a new one. */
 @Composable
-private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, onClick: () -> Unit) {
+private fun Line(at: Long, time: String, speaker: String?, text: String, star: Boolean, speakers: List<Pair<Int, String>> = emptyList(), onSpeaker: (Int) -> Unit = {}, onClick: () -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (star) Gold.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClickLabel = "Play from here", onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -469,7 +478,13 @@ private fun Line(at: Long, time: String, speaker: String?, text: String, star: B
             if (star) Text("★", color = Gold, fontSize = 15.sp, modifier = Modifier.semantics { contentDescription = "Highlight" })
         }
         Column(Modifier.weight(1f)) {
-            if (speaker != null) Text(speaker, color = Brand, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            if (speaker != null) Box {
+                Text(speaker, color = Brand, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(onClickLabel = "Change who said this") { choosing = true })
+                DropdownMenu(choosing, { choosing = false }, shape = RoundedCornerShape(20.dp), containerColor = Card) {
+                    speakers.filter { it.second != speaker }.forEach { (n, label) -> ShareItem(label, "Said this line") { choosing = false; onSpeaker(n) } }
+                    ShareItem("Someone else", "A new speaker") { choosing = false; onSpeaker((speakers.maxOfOrNull { it.first } ?: 0) + 1) }
+                }
+            }
             Text(text, color = Ink, fontSize = 15.sp, lineHeight = 21.sp)
         }
     }

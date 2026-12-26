@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import android.Manifest
 import android.app.Activity
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,10 +11,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Android gives an ordinary app silence while a call runs on the same phone, on speaker too. The watch has its own microphone. */
@@ -68,10 +73,10 @@ class PhoneRecorderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            RecorderWire.MARK -> core.mark()
+            RecorderWire.MARK -> core.mark("phone")
             RecorderWire.PAUSE -> core.pause(true)
             RecorderWire.RESUME -> core.pause(false)
-            RecorderWire.STOP -> finish()
+            RecorderWire.STOP -> finish(RecorderCore.STOPPED)
             else -> begin()
         }
         // A button of an old notification, with nothing running.
@@ -83,39 +88,64 @@ class PhoneRecorderService : Service() {
         if (core.now.value != null) return
         try {
             where = center.places.value && PlaceLog.allowed(this)
-            show(null)
-            core.begin(onBroken = ::finish)
-            if (where) places.start()
+            ServiceCompat.startForeground(this, ID, notification(null, null), types())
+            core.begin(onBroken = { finish(RecorderCore.BROKEN) })
+            if (where) {
+                places.start()
+                core.onPause = places::pause
+            }
             val id = core.now.value?.recording?.id ?: return
             awake.acquire(RecorderCore.MAX_MS + 60_000)
             scope.launch { core.lookAfter(id, ::finish) }
             // Highlights, pauses and trouble show in the notification too.
-            scope.launch { core.now.collect { n -> if (n != null) show(n) } }
+            scope.launch {
+                var deaf = false
+                combine(core.now, core.problem) { n, problem -> n to problem }.collect { (n, problem) ->
+                    if (n == null || core.now.value == null) return@collect // over by now
+                    getSystemService(NotificationManager::class.java).notify(ID, notification(n, problem))
+                    // Nobody looks at a phone that lies on the table with its screen off.
+                    if (problem != null && !deaf) buzz()
+                    deaf = problem != null
+                }
+            }
         } catch (e: Exception) {
             Log.w(RecorderCore.TAG, "can't record", e)
             core.say(RecorderCore.MIC_BUSY)
         }
     }
 
-    private fun finish() {
+    private fun finish(why: String) {
         if (core.now.value == null) return
         places.stop()
-        core.end()
+        core.end(why)
         if (awake.isHeld) awake.release()
         center.collect()
+        if (why != RecorderCore.STOPPED) endedEarly(this, core.problem.value ?: RecorderCore.ENDED_EARLY)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        finish()
+        finish(RecorderCore.CLOSED)
         scope.cancel()
         super.onDestroy()
     }
 
-    private fun show(n: RecordingNow?) {
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Recorder", NotificationManager.IMPORTANCE_LOW))
+    private fun buzz() {
+        // As a notification, or Android keeps quiet while the app isn't open.
+        val use = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+        @Suppress("DEPRECATION")
+        runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 150, 200), -1), use) }
+    }
+
+    private fun types(): Int {
+        val mic = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val location = if (where && Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        return mic or location
+    }
+
+    private fun notification(n: RecordingNow?, problem: String?): Notification {
+        recorderChannel(this)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         fun button(what: String, label: String) =
             NotificationCompat.Action(0, label, PendingIntent.getService(this, what.hashCode(), Intent(this, javaClass).setAction(what), flags))
@@ -123,7 +153,7 @@ class PhoneRecorderService : Service() {
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (n?.paused == true) "Paused" else "Recording")
-            .setContentText(if (marks > 0) "★ $marks" else null)
+            .setContentText(problem ?: if (marks > 0) "★ $marks" else null)
             .setContentIntent(PendingIntent.getActivity(this, ID, Intent(this, MainActivity::class.java).putExtra(EXTRA_OPEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))
             .setOngoing(true)
             .setLocalOnly(true)
@@ -138,16 +168,32 @@ class PhoneRecorderService : Service() {
             b.addAction(button(RecorderWire.PAUSE, "Pause"))
         }
         b.addAction(button(RecorderWire.STOP, "Stop"))
-        val mic = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        val location = if (where && Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        ServiceCompat.startForeground(this, ID, b.build(), mic or location)
+        return b.build()
     }
 
     companion object {
         const val EXTRA_OPEN = "recorder"
-        private const val CHANNEL = "recorder"
         private const val ID = 7
     }
+}
+
+private const val CHANNEL = "recorder"
+private const val ENDED_ID = 8
+
+private fun recorderChannel(context: Context) = context.getSystemService(NotificationManager::class.java)
+    .createNotificationChannel(NotificationChannel(CHANNEL, "Recorder", NotificationManager.IMPORTANCE_LOW))
+
+/** Nobody pressed Stop, so say so outside the app too: the notification that was there while it ran is gone. */
+internal fun endedEarly(context: Context, why: String) {
+    recorderChannel(context)
+    val open = PendingIntent.getActivity(
+        context, ENDED_ID, Intent(context, MainActivity::class.java).putExtra(PhoneRecorderService.EXTRA_OPEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("The recording ended").setContentText(why).setStyle(NotificationCompat.BigTextStyle().bigText(why))
+        .setContentIntent(open).setAutoCancel(true).build()
+    runCatching { context.getSystemService(NotificationManager::class.java).notify(ENDED_ID, note) }
 }
 
 private fun allowed(context: Context, permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

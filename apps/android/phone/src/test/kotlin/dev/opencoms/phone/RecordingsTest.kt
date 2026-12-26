@@ -5,10 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.Happened
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.Resumed
+import dev.opencoms.protocol.SoundSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -46,6 +48,47 @@ class RecordingsTest {
         assertEquals(emptyList<TranscriptLine>(), ElevenTranscriber.read("""{"text":"","words":[]}""").lines)
     }
 
+    @Test fun aPauseSplitsLinesAndHighlights() {
+        val words = body(word("See", 9.0, 9.4), word("you.", 9.6, 9.98), word("Back", 9.97, 10.3), word("again.", 10.4, 10.8))
+        val lines = ElevenTranscriber.read(words, listOf(10_000)).lines
+        assertEquals(listOf(TranscriptLine(9_000, "See you.", null, 9_980), TranscriptLine(10_000, "Back again.", null, 10_800)), lines)
+        assertEquals(setOf(1), SavedRecording(Recording("x", 0, 30_000, listOf(10_500), resumed = listOf(Resumed(10_000, 3_600_000))), lines).highlighted)
+    }
+
+    @Test fun anAnswerThatMakesNoSenseIsAskedForOnlyOnce() {
+        val c = center("odd")
+        var asked = 0
+        c.transcribe = { asked++; ElevenTranscriber.read("<html>") }
+        runBlocking { c.writeAll(); c.writeAll() }
+        assertEquals(1, asked)
+        assertTrue(c.all.value.single { it.id == "odd" }.problem!!.contains("can't read"))
+        c.delete("odd")
+    }
+
+    @Test fun aBrokenPageOnTheShelfIsWrittenAgain() {
+        val dir = java.nio.file.Files.createTempDirectory("shelf").toFile()
+        val shelf = RecordingShelf(dir)
+        File(dir, "a.aac").writeText("s"); File(dir, "a.json").writeText("{\"rec")
+        shelf.facts("a").writeText("""{"recording":{"id":"a","startedAt":77},"bytes":1}"""); shelf.words("a").writeText(body(word("Hi", 0.0, 0.4)))
+        File(dir, "b.aac").writeText("s")
+        shelf.rescue()
+        assertEquals(setOf("a", "b"), shelf.all().map { it.id }.toSet())
+        shelf.all().single { it.id == "a" }.let { assertEquals(77L, it.recording.startedAt); assertEquals("Hi", it.lines!!.single().text) }
+    }
+
+    @Test fun anOldListNeitherLosesANameNorPaysTwice() {
+        val c = center("stale")
+        val before = c.all.value
+        var asked = 0
+        c.transcribe = { asked++; WrittenDown(listOf(TranscriptLine(0, "Hello"))) }
+        fun old() = RecorderCenter::class.java.getDeclaredField("_all").apply { isAccessible = true }.get(c).let { @Suppress("UNCHECKED_CAST") (it as kotlinx.coroutines.flow.MutableStateFlow<List<SavedRecording>>).value = before }
+        runBlocking { c.writeAll() }; old(); runBlocking { c.writeAll() }
+        assertEquals(1, asked)
+        old(); c.name("stale", 1, "Dana")
+        assertEquals("Hello", c.shelf.page("stale")!!.lines!!.single().text)
+        c.delete("stale")
+    }
+
     @Test fun aHighlightBelongsToWhatWasJustSaid() {
         val lines = listOf(TranscriptLine(0, "a"), TranscriptLine(10_000, "b"), TranscriptLine(20_000, "c"))
         fun at(vararg ms: Long) = SavedRecording(Recording("x", 0, 30_000, ms.toList()), lines).highlighted
@@ -57,7 +100,24 @@ class RecordingsTest {
 
     @Test fun sharedTextHasTimesSpeakersAndStars() {
         val r = SavedRecording(Recording("x", 0, 30_000, listOf(15_000)), listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(10_000, "Friday it is", 2)))
-        assertEquals("Meeting\n\n[0:00 · t0] Speaker 1: Hi\n★ [0:10 · t10000] Dana: Friday it is", r.copy(names = mapOf(2 to "Dana")).asText("Meeting") { "t$it" })
+        val t = r.copy(names = mapOf(2 to "Dana")).asText()
+        assertTrue(t, "] S1: Hi\n[0:10 | " in t && t.trimEnd().endsWith("] Dana: Friday it is\n★1 (highlight tapped here)"))
+        assertTrue(t, "- S2: Dana (confirmed). 3 words." in t && "- S1: unknown" in t)
+    }
+
+    @Test fun sharedTextExplainsTheGaps() {
+        val rec = Recording(
+            "x", 1_798_207_200_000, 60_000, ended = true, resumed = listOf(Resumed(20_000, 1_798_210_800_000)), zone = "America/New_York",
+            places = listOf(Place(0, 40.5, -74.25, 12f, 1_798_207_200_000), Place(20_000, 41.0, -75.0, null, 1_798_209_000_000)),
+            events = listOf(Happened(Happened.SILENCED, 30_000, 1_798_210_810_000), Happened(Happened.HEARD, 40_000, 1_798_210_820_000), Happened(Happened.ENDED, 60_000, 1_798_210_840_000, why = "microphone error")),
+        )
+        val laugh = Protocol.json.parseToJsonElement("""{"words":[{"text":"(laughs)","start":2.0,"end":3.0,"type":"audio_event"}]}""").jsonObject
+        val t = SavedRecording(rec, listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(21_000, "Back", 2)), guesses = mapOf(2 to "Dana")).asText(laugh)
+        listOf(
+            "# Recording, Friday, December 25, 2026, 9:00:00 AM to 10:00:40 AM (America/New_York)", "It ended early: microphone error.",
+            "Maybe Dana", "- Part 1: 9:00:00 AM to 9:00:20 AM, sound 0:00 to 0:20, at 40.50000, -74.25000 (within 12 m)", "sound 0:20 to 1:00, place not known",
+            "S1: Hi\n(laughs)\n--- paused 9:00:20 AM to 10:00:00 AM, nothing recorded ---\n[0:21 | 10:00:01 AM] S2: Back\n--- the microphone was taken away", "microphone is back at 10:00:20 AM",
+        ).forEach { assertTrue("$it\nnot in\n$t", it in t) }
     }
 
     @Test fun theSoundCanBeSharedUnderAReadableName() {
@@ -93,16 +153,33 @@ class RecordingsTest {
     }
 
     @Test fun dataSaysWhoWhenAndWhere() {
-        val rec = Recording("x", 1_798_207_200_000, 30_000, listOf(15_000), true, listOf(Resumed(9_000, 1_798_210_800_000)), listOf(Place(0, 40.5, -74.25, 12f)), "America/New_York", "SM-L500")
+        val rec = Recording("x", 1_798_207_200_000, 30_000, listOf(15_000), true, listOf(Resumed(9_000, 1_798_210_800_000)), listOf(Place(0, 40.5, -74.25, 12f, 1_798_207_190_000)), "America/New_York", "SM-L500",
+            listOf(Happened(Happened.PAUSE, 9_000, 1_798_207_209_000), Happened(Happened.ENDED, 30_000, 1_798_210_821_000, why = "stopped by the person")), SoundSource("MIC", 16_000, 32_000, effects = listOf("automatic gain")))
         val r = SavedRecording(rec, listOf(TranscriptLine(0, "Hi", 1, 400), TranscriptLine(10_000, "Friday it is", 2, 11_000)), names = mapOf(2 to "Dana"), me = setOf(1))
-        val d = r.asData(ElevenTranscriber.read(body(word("Hi", 0.0, 0.4))).raw!!.let { Protocol.json.parseToJsonElement(it).jsonObject["words"] })
+        val d = r.asData(ElevenTranscriber.read(body(word("Hi", 0.0, 0.4))).raw!!.let { Protocol.json.parseToJsonElement(it).jsonObject })
         fun JsonObject.s(k: String) = get(k)!!.jsonPrimitive.content
         assertEquals("2026-12-25T09:00:00-05:00", d.s("startedAt"))
         val last = d["lines"]!!.jsonArray[1].jsonObject
         assertEquals("an hour's pause before it", "2026-12-25T10:00:01-05:00", last.s("time"))
-        assertEquals("Dana", last.s("name")); assertEquals("true", last.s("highlight")); assertEquals("40.5", last.s("lat"))
+        assertEquals("Dana", last.s("name")); assertEquals("true", last.s("highlight")); assertEquals("40.5", d["lines"]!!.jsonArray[0].jsonObject.s("lat"))
+        assertEquals("after the pause it may be anywhere", null, last["lat"])
         assertEquals("true", d["speakers"]!!.jsonArray[0].jsonObject.s("me"))
-        assertEquals("Hi", d["words"]!!.jsonArray[0].jsonObject.s("text"))
+        assertEquals("measured before it began", "2026-12-25T08:59:50-05:00", d["places"]!!.jsonArray[0].jsonObject.s("time"))
+        assertEquals("2026-12-25T09:00:09-05:00", d["events"]!!.jsonArray[0].jsonObject.s("time")); assertEquals("stopped by the person", d["events"]!!.jsonArray[1].jsonObject.s("why"))
+        assertEquals("automatic gain", d["recordedWith"]!!.jsonObject["effects"]!!.jsonArray[0].jsonPrimitive.content)
+        assertEquals("in a file of their own", null, d["words"])
+    }
+
+    @Test fun aLineCanGoToSomeoneElse() {
+        val c = center("fix")
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(1_000, "Hello", 2))) }
+        runBlocking { c.writeAll() }
+        fun lines() = c.shelf.all().single { it.id == "fix" }.lines!!
+        c.correct("fix", 1, 3); c.correct("fix", 1, 1)
+        assertEquals("still says what was heard first", TranscriptLine(1_000, "Hello", 1, heard = 2), lines()[1])
+        c.correct("fix", 1, 2)
+        assertEquals(TranscriptLine(1_000, "Hello", 2), lines()[1])
+        c.delete("fix")
     }
 
     @Test fun allOfThemFitInOneFile() {
@@ -112,7 +189,7 @@ class RecordingsTest {
         val files = mutableMapOf<String, String>()
         java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { z -> generateSequence { z.nextEntry }.forEach { files[it.name.substringAfterLast('/').let { n -> if (n.startsWith("Recording")) n.substringAfterLast('.') else n }] = z.readBytes().decodeToString() } }
         assertEquals("s", files["aac"])
-        assertTrue(files.toString(), "\"id\":\"zip\"" in files.getValue("json"))
+        assertTrue(files.toString(), "\"id\": \"zip\"" in files.getValue("json") && files.getValue("txt").startsWith("# Recording"))
         assertEquals("what is here stays as it is", 0, readAllFrom(c.shelf, out.toByteArray().inputStream()))
         c.delete("zip")
     }
@@ -123,13 +200,33 @@ class RecordingsTest {
         runBlocking { c.writeAll() }
         c.name("back", 1, "Dana")
         val before = c.shelf.all().single { it.id == "back" }
+        c.shelf.facts("back").writeText("{\"new\":1}")
         val out = java.io.ByteArrayOutputStream()
         writeAllTo(c.shelf, listOf(before), out)
         c.delete("back")
         assertEquals(1, readAllFrom(c.shelf, out.toByteArray().inputStream()))
         assertEquals(before, c.shelf.all().single { it.id == "back" })
         assertEquals("s", c.shelf.sound("back").readText()); assertEquals("{}", c.shelf.words("back").readText())
+        assertEquals("{\"new\":1}", c.shelf.facts("back").readText())
         c.delete("back")
+    }
+
+    @Test fun textComesBackWithoutItsSoundButNothingFromABrokenFile() {
+        val c = center("mute")
+        c.transcribe = { WrittenDown(listOf(TranscriptLine(0, "Hello"))) }
+        runBlocking { c.writeAll() }
+        val whole = java.io.ByteArrayOutputStream().also { writeAllTo(c.shelf, c.shelf.all().filter { it.id == "mute" }, it) }.toByteArray()
+        c.shelf.sound("mute").delete()
+        val out = java.io.ByteArrayOutputStream()
+        assertEquals("says so", 1, writeAllTo(c.shelf, c.shelf.all().filter { it.id == "mute" }, out))
+        c.delete("mute")
+        for (cut in whole.indices step 7) if (runCatching { readAllFrom(c.shelf, whole.copyOf(cut).inputStream()) }.isSuccess) break
+        // Whatever was cut, it's either whole or not there.
+        if (c.shelf.has("mute")) assertEquals("s", c.shelf.sound("mute").readText())
+        c.delete("mute")
+        assertEquals(1, readAllFrom(c.shelf, out.toByteArray().inputStream()))
+        assertEquals("Hello", c.shelf.all().single { it.id == "mute" }.lines!!.single().text)
+        c.delete("mute")
     }
 
     @Test fun asksForSpeakersAndSaysWhyItFailed() = runBlocking {
@@ -138,11 +235,11 @@ class RecordingsTest {
         server.enqueue(MockResponse().setBody(body(word("Yes", 0.0, 0.2))))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":{"status":"missing_permissions","message":"needs speech_to_text"}}"""))
         val url = server.url("/v1/speech-to-text").toString()
-        assertEquals("Yes", ElevenTranscriber.transcribe("k", sound, url).lines.single().text)
+        ElevenTranscriber.transcribe("k", sound, url = url).let { assertEquals("Yes", it.lines.single().text); assertEquals("scribe_v3", it.by?.model) }
         val sent = server.takeRequest()
         assertEquals("k", sent.getHeader("xi-api-key"))
         sent.body.readUtf8().let { b -> assertTrue("diarize" in b && "sound" in b && "scribe_v3" in b && "infer_speaker_names" in b) }
-        val why = runCatching { ElevenTranscriber.transcribe("k", sound, url) }.exceptionOrNull()
+        val why = runCatching { ElevenTranscriber.transcribe("k", sound, url = url) }.exceptionOrNull()
         assertEquals("This key needs access to Speech to Text.", why?.message)
         server.shutdown()
     }
@@ -180,5 +277,17 @@ class RecordingsTest {
         c.delete("two")
         assertFalse(c.shelf.sound("two").exists() || c.shelf.words("two").exists())
         assertTrue(c.shelf.all().isEmpty())
+    }
+
+    @Test fun soundWithABrokenPageIsNotLost() {
+        val dir = java.nio.file.Files.createTempDirectory("rec").toFile()
+        val files = dev.opencoms.ui.RecordingFiles(dir)
+        File(dir, "a.aac").writeText("sound"); File(dir, "a.json").writeText("{\"id\":\"a")
+        File(dir, "b.aac").writeText("sound")
+        File(dir, "c.aac").writeText("sound"); File(dir, "d.aac").writeText("")
+        val found = files.waiting(running = "c")
+        assertEquals(setOf("a", "b"), found.map { it.id }.toSet())
+        assertTrue(found.all { it.ended && it.events.single().why == "cut off" })
+        assertEquals("the same the next time", found.toSet(), files.waiting(running = "c").toSet())
     }
 }

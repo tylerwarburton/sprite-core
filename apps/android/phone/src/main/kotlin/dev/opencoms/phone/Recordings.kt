@@ -27,9 +27,11 @@ import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
-import dev.opencoms.protocol.clock
+import dev.opencoms.protocol.recordingOf
+import dev.opencoms.protocol.writeWhole
 import dev.opencoms.ui.RecorderCore
 import dev.opencoms.ui.RecordingFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,12 +49,16 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.UnknownHostException
 
-/** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. */
+/** One stretch by one speaker. [speaker] counts from 1, null when only one person talks. [heard] is who it was before the person corrected it. */
 @Serializable
-data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null, val end: Long? = null) {
+data class TranscriptLine(val at: Long, val text: String, val speaker: Int? = null, val end: Long? = null, val heard: Int? = null) {
     /** The only one who talks is the first. */
     val who: Int get() = speaker ?: 1
 }
+
+/** What wrote it down, and when, so a later try can be told apart from this one. */
+@Serializable
+data class WrittenBy(val service: String, val model: String, val time: Long, val settings: Map<String, String> = emptyMap())
 
 @Serializable
 data class SavedRecording(
@@ -67,13 +73,21 @@ data class SavedRecording(
     val me: Set<Int> = emptySet(),
     /** names that were heard in the talk, until the person says */
     val guesses: Map<Int, String> = emptyMap(),
+    /** null for those from before this was noted, all by ElevenLabs */
+    val by: WrittenBy? = null,
 ) {
     val id: String get() = recording.id
 
     /** Lines with a highlight. People press just after they heard it, so the line said a moment earlier counts. */
     val highlighted: Set<Int> get() {
         val all = lines.orEmpty()
-        return recording.marks.mapNotNull { m -> all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0).takeIf { all.isNotEmpty() } }.toSet()
+        if (all.isEmpty()) return emptySet()
+        return recording.marks.map { m ->
+            val said = all.indexOfLast { it.at <= m - LATE_MS }.coerceAtLeast(0)
+            // Right after a pause, what was said before it is long over.
+            val on = recording.resumed.lastOrNull { it.at <= m }?.at ?: 0
+            if (all[said].at >= on) said else all.indexOfFirst { it.at in on..m }.takeIf { it >= 0 } ?: said
+        }.toSet()
     }
 
     val speakers: List<Int> get() = lines.orEmpty().map { it.who }.distinct().sorted()
@@ -82,64 +96,78 @@ data class SavedRecording(
     fun known(speaker: Int): String? = if (speaker in me) ME else names[speaker]
 
     fun label(speaker: Int): String = known(speaker) ?: guesses[speaker]?.let { "$it?" } ?: "Speaker $speaker"
-
-    /** What Share hands to another app. [time] writes the clock time of a moment. */
-    fun asText(title: String, time: (Long) -> String): String = buildString {
-        append(title).append('\n')
-        val stars = highlighted
-        if (lines == null) recording.marks.forEach { append("★ ").append(clock(it)).append(" · ").append(time(recording.timeOf(it))).append('\n') }
-        lines.orEmpty().forEachIndexed { i, l ->
-            append('\n').append(if (i in stars) "★ " else "").append('[').append(clock(l.at)).append(" · ").append(time(recording.timeOf(l.at))).append("] ")
-            if (l.speaker != null || known(l.who) != null) append(label(l.who)).append(": ")
-            append(l.text)
-        }
-    }
-
 }
 
 internal const val ME = "Me"
 
 private const val LATE_MS = 2_000L
 
-/** The recordings on this phone: `<id>.aac` with its `<id>.json`, and `<id>.words` with every single word once it is written down. */
+/**
+ * The recordings on this phone: `<id>.aac` with its `<id>.json`, `<id>.words` with every single word once
+ * it is written down, and `<id>.facts` as the watch or a saved file put it, for what only a newer app understands.
+ */
 class RecordingShelf(private val dir: File) {
     fun sound(id: String) = File(dir, "$id.aac")
     private fun meta(id: String) = File(dir, "$id.json")
+    private fun broken(id: String) = File(dir, "$id.broken")
     fun words(id: String) = File(dir, "$id.words")
+    fun facts(id: String) = File(dir, "$id.facts")
+
+    private fun read(page: File): SavedRecording? = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), page.readText()) }.getOrNull()
+
+    fun page(id: String): SavedRecording? = read(meta(id))
+
+    /** Sound whose page is missing or broken gets a new one, from whatever is still there. A page that only this version can't read stays next to it. */
+    fun rescue() {
+        dir.listFiles { f -> f.extension == "aac" && f.length() > 0 }.orEmpty().map { it.nameWithoutExtension }.filter { read(meta(it)) == null }.forEach { id ->
+            meta(id).renameTo(broken(id))
+            val said = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), facts(id).readText()) }.getOrNull()
+            val r = said ?: SavedRecording(recordingOf(id, sound(id)))
+            val text = runCatching { ElevenTranscriber.read(words(id).readText(), r.recording.resumed.map { it.at }) }.getOrNull()
+            save(if (r.lines != null || text == null) r else r.copy(lines = text.lines, guesses = text.guesses))
+        }
+    }
 
     /** Newest first. */
     fun all(): List<SavedRecording> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
-        .mapNotNull { f -> runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), f.readText()) }.getOrNull() }
+        .mapNotNull { f -> read(f) }
         .sortedByDescending { it.recording.startedAt }
 
-    /** Written aside first, so being closed in the middle can't lose a transcript. */
     fun save(r: SavedRecording) {
         dir.mkdirs()
-        val tmp = File(dir, "${r.id}.tmp")
-        tmp.writeText(Protocol.json.encodeToString(SavedRecording.serializer(), r))
-        if (!tmp.renameTo(meta(r.id))) throw IOException("can't save the recording")
+        meta(r.id).writeWhole(Protocol.json.encodeToString(SavedRecording.serializer(), r))
     }
 
     /** From the watch. The same one can come twice, when the watch didn't hear that it arrived. */
-    fun keep(r: Recording, part: File) {
+    fun keep(r: Recording, part: File, said: String? = null) {
         dir.mkdirs()
-        if (!part.renameTo(sound(r.id))) throw IOException("can't save the recording")
-        if (!meta(r.id).exists()) save(SavedRecording(r))
+        said?.let { facts(r.id).writeText(it) }
+        // The page first: sound that lies here without one would never show up.
+        val new = !has(r.id)
+        if (new) save(SavedRecording(r))
+        if (part.renameTo(sound(r.id))) return
+        if (new) meta(r.id).delete()
+        throw IOException("can't save the recording")
     }
 
     fun has(id: String) = meta(id).exists()
 
-    /** Back from a file. Its page comes last, so one that broke off in the middle isn't there at all. */
-    fun load(r: SavedRecording, words: String?, sound: java.io.InputStream) {
+    /** Back from a file. The sound counts only once it's whole, so one that broke off in the middle isn't there at all. */
+    fun load(r: SavedRecording, words: String?, facts: String, sound: java.io.InputStream?) {
         dir.mkdirs()
-        sound(r.id).outputStream().use { sound.copyTo(it) }
+        val part = File(dir, "${r.id}.loading")
+        if (sound != null) try { part.outputStream().use { sound.copyTo(it) } } catch (e: IOException) { part.delete(); throw e }
         words?.let { words(r.id).writeText(it) }
+        facts(r.id).writeText(facts)
         save(r)
+        if (sound != null && !part.renameTo(sound(r.id))) { delete(r.id); throw IOException("can't save the sound") }
     }
 
     fun delete(id: String) {
         sound(id).delete()
         words(id).delete()
+        facts(id).delete()
+        broken(id).delete()
         meta(id).delete()
     }
 
@@ -168,17 +196,21 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     private val _running = MutableStateFlow<Map<String, RecordingNow>>(emptyMap())
     val running: StateFlow<Map<String, RecordingNow>> = _running.asStateFlow()
 
+    /** Finished recordings that are still on a watch, by its node id. */
+    private val _onWatch = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val onWatch: StateFlow<Map<String, Int>> = _onWatch.asStateFlow()
+
     private val _writing = MutableStateFlow<String?>(null)
     /** the one being written down right now */
     val writing: StateFlow<String?> = _writing.asStateFlow()
 
     /** Replaced in tests, which have no account. */
-    internal var transcribe: suspend (File) -> WrittenDown = { f ->
-        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), f)
+    internal var transcribe: suspend (SavedRecording) -> WrittenDown = { r ->
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at })
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
-    init { scope.launch(Dispatchers.IO) { reload() } }
+    init { scope.launch(Dispatchers.IO) { runCatching { shelf.rescue() }; reload() } }
 
     /** Once the app is up: one that the phone went off in, or that was closed with the app. */
     fun recover() { scope.launch(Dispatchers.IO) { collect() } }
@@ -202,19 +234,27 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         }
     }
 
+    private val collecting = Any()
+
     /** Moves what this phone recorded to the others. */
     internal fun collect() {
-        val new = core.files.waiting(core.now.value?.recording?.id)
-        if (new.isEmpty()) return
-        new.forEach { r ->
-            runCatching {
-                shelf.keep(r, core.files.sound(r.id))
-                core.files.delete(r.id)
-            }.onFailure { Log.w(TAG, "recording not moved", it) }
+        synchronized(collecting) {
+            val before = core.problem.value
+            val new = core.finished()
+            // Found just now: the phone went off, or Android closed the app.
+            if (before == null && core.problem.value == RecorderCore.ENDED_EARLY) endedEarly(context, RecorderCore.ENDED_EARLY)
+            if (new.isEmpty()) return
+            new.forEach { r ->
+                runCatching {
+                    shelf.keep(r, core.files.sound(r.id))
+                    core.files.delete(r.id)
+                }.onFailure { Log.w(TAG, "recording not moved", it) }
+            }
         }
         arrived()
     }
 
+    @Synchronized
     internal fun reload() { _all.value = shelf.all() }
 
     fun turn(on: Boolean) {
@@ -268,6 +308,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         val watch = item.uri.host ?: return
         val json = DataMapItem.fromDataItem(item).dataMap.getString(RecorderWire.KEY) ?: return
         val now = runCatching { Protocol.json.decodeFromString(RecorderNow.serializer(), json) }.getOrNull() ?: return
+        _onWatch.update { it + (watch to now.waiting) }
         _running.update { m -> now.now?.let { m + (watch to it) } ?: (m - watch) }
     }
 
@@ -275,7 +316,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     fun tell(watch: String?, what: String) {
         if (watch == null) {
             when (what) {
-                RecorderWire.MARK -> core.mark()
+                RecorderWire.MARK -> core.mark("phone")
                 RecorderWire.PAUSE -> core.pause(true)
                 RecorderWire.RESUME -> core.pause(false)
                 RecorderWire.STOP -> context.startService(Intent(context, PhoneRecorderService::class.java).setAction(what))
@@ -309,6 +350,11 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         r.copy(me = if (mine) r.me + speaker else r.me - speaker, names = if (mine || n.isEmpty()) r.names - speaker else r.names + (speaker to n), guesses = if (n.isEmpty()) r.guesses - speaker else r.guesses)
     }
 
+    /** Says that a line belongs to another speaker, maybe a new one. */
+    fun correct(id: String, line: Int, speaker: Int) = change(id) { r ->
+        r.copy(lines = r.lines?.mapIndexed { i, l -> if (i != line) l else (l.heard ?: l.who).let { l.copy(speaker = speaker, heard = it.takeIf { h -> h != speaker }) } })
+    }
+
     /** Names given before, the latest recording's first. */
     fun people(): List<String> = _all.value.flatMap { it.names.values }.distinct()
 
@@ -337,8 +383,11 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         scope.launch(Dispatchers.IO) {
             _saving.value = "Saving…"
             _saving.value = try {
-                writeAllTo(shelf, _all.value, context.contentResolver.openOutputStream(to) ?: throw IOException("no file"))
-                "Saved"
+                when (val n = writeAllTo(shelf, _all.value, context.contentResolver.openOutputStream(to) ?: throw IOException("no file"))) {
+                    0 -> "Saved"
+                    1 -> "Saved. 1 recording has no sound anymore, only its text."
+                    else -> "Saved. $n recordings have no sound anymore, only their text."
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "not saved", e)
                 "Couldn't save. Is there enough space?"
@@ -346,6 +395,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         }
     }
 
+    @Synchronized
     fun delete(id: String) {
         shelf.delete(id)
         sharedDir(context).deleteRecursively()
@@ -354,9 +404,8 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     @Synchronized
     private fun change(id: String, f: (SavedRecording) -> SavedRecording) {
-        // Deleted while it was being written down.
-        if (!shelf.has(id)) return
-        val old = _all.value.firstOrNull { it.id == id } ?: return
+        // From the disk, which is never behind. Not there = deleted while it was being written down.
+        val old = shelf.page(id) ?: return
         val new = f(old)
         shelf.save(new)
         _all.update { l -> l.map { if (it.id == id) new else it } }
@@ -372,20 +421,29 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
      */
     internal suspend fun writeAll(): Boolean = busy.withLock {
         while (true) {
-            val next = _all.value.lastOrNull { it.lines == null && it.problem == null } ?: return true
+            val waits = _all.value.lastOrNull { it.lines == null && it.problem == null } ?: return true
             if (!canTranscribe()) return true
+            // The list can be a moment old, and writing down twice costs twice.
+            val next = shelf.page(waits.id)?.takeIf { it.lines == null && it.problem == null }
+            if (next == null) {
+                reload()
+                continue
+            }
             _writing.value = next.id
             try {
-                val t = transcribe(shelf.sound(next.id))
+                val t = transcribe(next)
                 if (t.raw != null && shelf.has(next.id)) shelf.words(next.id).writeText(t.raw)
-                change(next.id) { it.copy(lines = t.lines, guesses = t.guesses) }
+                change(next.id) { it.copy(lines = t.lines, guesses = t.guesses, by = t.by) }
             } catch (e: UnknownHostException) {
                 return false
             } catch (e: ConnectException) {
                 return false
-            } catch (e: IOException) {
-                Log.w(TAG, "not written down: ${e.message}")
-                change(next.id) { it.copy(problem = e.message ?: "That didn't work.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Also an answer that makes no sense. Whatever it is, it must not close the app and cost money again next time.
+                Log.w(TAG, "not written down", e)
+                change(next.id) { it.copy(problem = e.message?.takeIf { _ -> e is IOException } ?: "ElevenLabs gave an answer that OpenComs can't read.") }
             } finally {
                 _writing.value = null
             }
@@ -410,7 +468,7 @@ class RecordingChannelService : WearableListenerService() {
             try {
                 val input = client.getInputStream(channel).await()
                 val output = client.getOutputStream(channel).await()
-                input.use { i -> output.use { o -> recorder.shelf.receive(i, o) } }
+                input.use { i -> output.use { o -> AudioLane.watched(i, o, close = { client.close(channel) }, work = recorder.shelf::receive) } }
                 recorder.arrived()
             } catch (e: Exception) {
                 // The watch still has it, and goes on from here the next time.
