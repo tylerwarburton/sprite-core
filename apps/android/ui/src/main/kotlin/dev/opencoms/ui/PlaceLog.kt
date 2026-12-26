@@ -25,6 +25,7 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
     private var since = 0L
     private var searching = false
     private val main = Handler(Looper.getMainLooper())
+    private val retry = Runnable { follow(old = false) }
     private val giveUp = Runnable { if (searching) thrifty() }
 
     private val listener = object : LocationListener {
@@ -48,6 +49,8 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
         since = SystemClock.elapsedRealtimeNanos() - if (old) FRESH_NS else 0
         if (!allowed(context)) return
         val from = providers()
+        // Location is off in Android. The person may switch it on while this runs.
+        if (from.isEmpty()) { main.postDelayed(retry, RETRY_MS); return }
         if (old) from.firstOrNull()?.let { runCatching { manager.getLastKnownLocation(it) }.getOrNull()?.let(::note) }
         if (last != null) return thrifty()
         searching = true
@@ -73,6 +76,7 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
     fun stop() {
         searching = false
         main.removeCallbacks(giveUp)
+        main.removeCallbacks(retry)
         runCatching { manager.removeUpdates(listener) }
     }
 
@@ -100,6 +104,7 @@ class PlaceLog(private val context: Context, private val onPlace: (lat: Double, 
         fun allowed(context: Context) = PERMISSIONS.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
         private const val FIRST_EVERY_MS = 1_000L
+        private const val RETRY_MS = 30_000L
         /** indoors GPS may never find anything */
         private const val SEARCH_MS = 120_000L
         private const val EVERY_MS = 60_000L

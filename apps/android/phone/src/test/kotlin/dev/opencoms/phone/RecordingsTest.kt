@@ -258,7 +258,7 @@ class RecordingsTest {
         c.transcribe = { tries++; throw UnknownHostException() }
         assertFalse(c.writeAll())
         assertNull(c.all.value.single().problem)
-        c.transcribe = { tries++; throw IOException("Out of credits.") }
+        c.transcribe = { tries++; throw Told("Out of credits.") }
         assertTrue(c.writeAll()); assertTrue(c.writeAll())
         assertEquals("a paid try isn't repeated", 2, tries)
         assertEquals("Out of credits.", c.all.value.single().problem)

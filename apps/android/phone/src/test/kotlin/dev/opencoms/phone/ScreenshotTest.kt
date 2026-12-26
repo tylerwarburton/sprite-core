@@ -164,6 +164,10 @@ class ScreenshotTest {
         press("Share"); menu("67-share"); tap("Text")
         tap("Who is this?"); rule.onNodeWithText("Heard in the talk").assertExists(); shot("68-who")
         press("Back")
+        tap("Look closer"); rule.onNodeWithText("Tone of voice").assertExists(); shot("70-look-closer")
+        tap("Who is speaking"); tap("Me"); rule.onNodeWithText("Remember your voice?").assertExists(); tap("Not now"); shot("71-voices"); press("Back")
+        tap("Write it down again"); rule.onNodeWithText("How many people talk?").assertExists(); shot("72-again"); press("Back")
+        tap("Ask an AI"); shot("73-ask"); tap("What was decided?"); rule.onNodeWithText("Who do you ask?").assertExists(); shot("74-ask-who"); press("Back"); press("Back"); press("Back")
         press("Back"); rule.onNodeWithText("5:12 · No text yet").performClick(); settle()
         rule.onNodeWithText("Out of credits.").assertExists(); rule.onNodeWithText("Try again").assertExists()
     }
