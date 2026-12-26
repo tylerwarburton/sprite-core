@@ -104,6 +104,7 @@ class AnalyzeTest {
         book.remember("Dana", v(1f, 0f, 0f)); book.remember("Sam", v(0f, 1f, 0f))
         assertEquals("Dana", book.who(v(1f, 0.2f, 0.3f)))
         assertNull("could be either", book.who(v(1f, 0.95f, 0f)))
+        assertNull("alike, but not enough", book.who(v(0.52f, 0.1f, 0.85f)))
         assertNull("a stranger", book.who(v(0.1f, 0f, 1f)))
         now += 364L * 86_400_000; book.who(v(1f, 0f, 0f))
         now += 2L * 86_400_000
@@ -128,6 +129,12 @@ class AnalyzeTest {
         c.recover(); wait { !file.exists() && voices().isEmpty() }
         assertEquals("a name the person gave stays", mapOf(1 to "Dana"), c.shelf.page("guess")!!.names)
         c.delete("guess")
+    }
+
+    @Test fun onlyOurOwnWordsReachTheScreen() {
+        assertEquals("Out of credits.", inWords(Told("Out of credits.")))
+        assertEquals("No connection. Try again.", inWords(java.net.SocketException("Software caused connection abort")))
+        assertNull(inWords(IllegalStateException("codec")))
     }
 
     @Test fun aLongTextGoesInPartsThatFit() {

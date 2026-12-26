@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import dev.opencoms.protocol.Protocol
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.io.IOException
 
 /** How a line sounded: loudness in dB, pitch in Hz, letters a second. [notes] are "louder", "slower"... than this person usually is here. */
 @Serializable
@@ -100,4 +101,14 @@ internal fun inParts(text: String, name: String, most: Int = 90_000): List<Pair<
         parts.last().append(l).append('\n')
     }
     return parts.mapIndexed { i, p -> "$name, part ${i + 1} of ${parts.size}.md" to if (i == 0) p.toString() else "(Part ${i + 1} of ${parts.size}. Who is who is in part 1.)\n\n$p" }
+}
+
+/** Went wrong in a way that its message already explains to the person. */
+internal class Told(message: String) : IOException(message)
+
+/** For the screen. Android's and the network's own messages are for the log. Null when it had nothing to do with either. */
+internal fun inWords(e: Exception): String? = when (e) {
+    is Told -> e.message
+    is IOException -> "No connection. Try again."
+    else -> null
 }

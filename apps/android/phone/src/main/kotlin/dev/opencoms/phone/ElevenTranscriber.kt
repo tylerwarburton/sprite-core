@@ -31,7 +31,7 @@ internal object ElevenTranscriber {
             .build()
         http.newCall(Request.Builder().url(url).header("xi-api-key", key).post(body).build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw java.io.IOException(ElevenSpeech.problem(r.code, text))
+            if (!r.isSuccessful) throw Told(ElevenSpeech.problem(r.code, text))
             read(text, pauses).copy(by = WrittenBy("ElevenLabs", MODEL, System.currentTimeMillis(), settings))
         }
     }

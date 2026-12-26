@@ -70,8 +70,11 @@ internal class VoiceBook(private val file: File, private val wrap: (String) -> S
 
     companion object {
         private const val FORGET_MS = 365L * 86_400_000
-        /** On clean test clips the same person scored 0.50 to 0.77 and strangers up to 0.38, compressed like our recordings. */
-        const val SURE = 0.5f
+        /**
+         * On clean test clips the same person scored 0.50 to 0.77 and strangers up to 0.38. A stranger with an
+         * artificial voice reached 0.52. A missed name is better than a wrong one.
+         */
+        const val SURE = 0.55f
         const val AHEAD = 0.1f
     }
 }
@@ -90,7 +93,7 @@ internal class VoiceModel(private val file: File, private val url: String = URL,
         val hash = MessageDigest.getInstance("SHA-256")
         speechHttp.newCall(Request.Builder().url(url).build()).execute().use { r ->
             val body = r.body
-            if (!r.isSuccessful || body == null) throw IOException("Couldn't download the voice model. Try again.")
+            if (!r.isSuccessful || body == null) throw Told("Couldn't download the voice model. Try again.")
             val total = body.contentLength()
             part.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
@@ -109,7 +112,7 @@ internal class VoiceModel(private val file: File, private val url: String = URL,
         val ok = hash.digest().joinToString("") { "%02x".format(it) } == sum
         if (!ok || !part.renameTo(file)) {
             part.delete()
-            throw IOException("The voice model didn't arrive whole. Try again.")
+            throw Told("The voice model didn't arrive whole. Try again.")
         }
     }
 
@@ -154,8 +157,8 @@ internal fun decodeSound(file: File, onPcm: (ShortArray) -> Unit) {
     val source = MediaExtractor()
     var codec: MediaCodec? = null
     try {
-        source.setDataSource(file.path)
-        val track = (0 until source.trackCount).firstOrNull { source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: throw IOException("There's no sound in it.")
+        try { source.setDataSource(file.path) } catch (e: IOException) { throw Told("The sound of this recording can't be read.") }
+        val track = (0 until source.trackCount).firstOrNull { source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: throw Told("There's no sound in it.")
         source.selectTrack(track)
         val format = source.getTrackFormat(track)
         val c = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
@@ -186,7 +189,7 @@ internal fun decodeSound(file: File, onPcm: (ShortArray) -> Unit) {
             }
             if (o < 0) continue
             if (info.size > 0) {
-                if (rate != SOUND_RATE) throw IOException("This sound has an unknown format.")
+                if (rate != SOUND_RATE) throw Told("This sound has an unknown format.")
                 val b = c.getOutputBuffer(o)!!.position(info.offset).limit(info.offset + info.size) as java.nio.ByteBuffer
                 val s = b.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
                 onPcm(ShortArray(s.remaining() / channels) { s.get(it * channels) })

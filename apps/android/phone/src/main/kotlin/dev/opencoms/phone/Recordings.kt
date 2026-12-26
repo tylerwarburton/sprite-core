@@ -213,10 +213,10 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     /** Replaced in tests, which have no account. */
     internal var transcribe: suspend (SavedRecording) -> WrittenDown = { r ->
-        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at })
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw Told("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at })
     }
     internal var transcribeAgain: suspend (SavedRecording, Int?) -> WrittenDown = { r, people ->
-        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at }, people)
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw Told("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at }, people)
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
@@ -449,7 +449,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "not analyzed", e)
-                Working(id, e.message?.takeIf { _ -> e is IOException && e !is UnknownHostException } ?: if (e is IOException) "No connection. Try again." else "That didn't work.", failed = true)
+                Working(id, inWords(e) ?: "That didn't work.", failed = true)
             }
         }
     }
@@ -464,7 +464,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         // Where Android evened out the loudness, it says nothing any more.
         val level = "automatic gain" !in r.recording.source?.effects.orEmpty()
         val tones = Tones.of(lines, heard, level)
-        if (tones.isEmpty()) throw IOException("There's too little talk to compare.")
+        if (tones.isEmpty()) throw Told("There's too little talk to compare.")
         change(id) { it.copy(tones = tones) }
     }
 
@@ -491,14 +491,14 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     /** Only after its owner agreed. */
     fun rememberVoice(id: String, speaker: Int) = work(id, "Listening…") { r ->
         val name = r.known(speaker) ?: return@work
-        book.remember(name, printsOf(r, listOf(speaker))[speaker] ?: throw IOException("$name says too little here. Try a longer recording."))
+        book.remember(name, printsOf(r, listOf(speaker))[speaker] ?: throw Told("$name says too little here. Try a longer recording."))
     }
 
     /** Only after everyone in it agreed. */
     fun checkVoices(id: String) = work(id, "Listening…") { r ->
         val found = printsOf(r, r.speakers).mapNotNull { (who, p) -> book.who(p)?.let { who to it } }.toMap()
         change(id) { it.copy(voices = found) }
-        if (found.isEmpty()) throw IOException("None of your saved voices is in it.")
+        if (found.isEmpty()) throw Told("None of your saved voices is in it.")
     }
 
     /** Costs as much as the first time. The old text stays. [people] = how many talk, when the person knows. */
@@ -556,7 +556,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
             } catch (e: Exception) {
                 // Also an answer that makes no sense. Whatever it is, it must not close the app and cost money again next time.
                 Log.w(TAG, "not written down", e)
-                change(next.id) { it.copy(problem = e.message?.takeIf { _ -> e is IOException } ?: "ElevenLabs gave an answer that OpenComs can't read.") }
+                change(next.id) { it.copy(problem = inWords(e) ?: "ElevenLabs gave an answer that OpenComs can't read.") }
             } finally {
                 _writing.value = null
             }
