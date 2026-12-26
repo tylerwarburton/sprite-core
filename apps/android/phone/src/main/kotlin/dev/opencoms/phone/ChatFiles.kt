@@ -113,6 +113,15 @@ class ChatFiles(private val context: Context, private val scope: CoroutineScope,
         return FileShelf.safeName(name) to (found?.second ?: 0L)
     }
 
+    /** Something the app wrote itself, ready to send. */
+    fun offer(name: String, text: String): Attachment {
+        val id = Ulid.next()
+        val file = shelf.place(id, FileShelf.safeName(name))
+        file.writeText(text)
+        shelf.offered(id)
+        return Attachment("file", id = id, name = file.name, mime = "text/markdown", size = file.length())
+    }
+
     /** Smaller, turned the right way up, and without the place it was taken. */
     private fun picture(from: Bitmap, name: String, side: Int = PICTURE_SIDE): Attachment {
         val bmp = fit(from, side)

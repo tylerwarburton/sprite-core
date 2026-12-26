@@ -46,9 +46,11 @@ internal fun SavedRecording.asText(answer: JsonObject? = null, hours24: Boolean 
                 val words = lines.orEmpty().filter { it.who == s }.sumOf { l -> l.text.split(' ').count { it.isNotBlank() } }
                 val name = known(s)
                 val guess = guesses[s]
+                val voice = voices[s]
                 val who = when {
                     name == ME -> "Me, the person who made this recording (confirmed)"
                     name != null -> "$name (confirmed)"
+                    voice != null -> "not confirmed. Maybe $voice: the voice sounds like theirs"
                     guess != null -> "not confirmed. Maybe $guess: that name was heard in the talk, but it may be someone else's"
                     else -> "unknown, nobody named this speaker"
                 }
@@ -92,11 +94,12 @@ internal fun SavedRecording.asText(answer: JsonObject? = null, hours24: Boolean 
         if (lines.isNullOrEmpty() && between.isEmpty()) return@buildString
         line(); line("## Transcript"); line()
         line("[time into the sound | clock time] speaker: words")
+        if (tones.any { it.value.notes.isNotEmpty() }) line("Notes in {braces} say how a line sounded next to how that speaker usually sounds here. They are measured and say nothing about feelings.")
         line()
         var next = 0
-        lines.orEmpty().forEach { l ->
+        lines.orEmpty().forEachIndexed { i, l ->
             while (next < between.size && between[next].first <= l.at) line(between[next++].second)
-            line("[${clock(l.at)} | ${time(rec.timeOf(l.at))}] ${known(l.who) ?: "S${l.who}"}: ${l.text}")
+            line("[${clock(l.at)} | ${time(rec.timeOf(l.at))}] ${known(l.who) ?: "S${l.who}"}${tones[i]?.notes?.takeIf { it.isNotEmpty() }?.joinToString(prefix = " {", postfix = "}").orEmpty()}: ${l.text}")
         }
         while (next < between.size) line(between[next++].second)
     }

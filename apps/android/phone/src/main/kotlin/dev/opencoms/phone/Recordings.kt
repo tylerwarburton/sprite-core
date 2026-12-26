@@ -75,6 +75,10 @@ data class SavedRecording(
     val guesses: Map<Int, String> = emptyMap(),
     /** null for those from before this was noted, all by ElevenLabs */
     val by: WrittenBy? = null,
+    /** how each line sounded, by its number, once that was measured */
+    val tones: Map<Int, LineTone> = emptyMap(),
+    /** names of saved voices that sound like these speakers, until the person says */
+    val voices: Map<Int, String> = emptyMap(),
 ) {
     val id: String get() = recording.id
 
@@ -95,7 +99,7 @@ data class SavedRecording(
     /** Who that is, as far as the person said. */
     fun known(speaker: Int): String? = if (speaker in me) ME else names[speaker]
 
-    fun label(speaker: Int): String = known(speaker) ?: guesses[speaker]?.let { "$it?" } ?: "Speaker $speaker"
+    fun label(speaker: Int): String = known(speaker) ?: (voices[speaker] ?: guesses[speaker])?.let { "$it?" } ?: "Speaker $speaker"
 }
 
 internal const val ME = "Me"
@@ -112,6 +116,7 @@ class RecordingShelf(private val dir: File) {
     private fun broken(id: String) = File(dir, "$id.broken")
     fun words(id: String) = File(dir, "$id.words")
     fun facts(id: String) = File(dir, "$id.facts")
+    internal fun old(id: String) = OldTexts(File(dir, "$id.old"))
 
     private fun read(page: File): SavedRecording? = runCatching { Protocol.json.decodeFromString(SavedRecording.serializer(), page.readText()) }.getOrNull()
 
@@ -153,12 +158,13 @@ class RecordingShelf(private val dir: File) {
     fun has(id: String) = meta(id).exists()
 
     /** Back from a file. The sound counts only once it's whole, so one that broke off in the middle isn't there at all. */
-    fun load(r: SavedRecording, words: String?, facts: String, sound: java.io.InputStream?) {
+    fun load(r: SavedRecording, words: String?, facts: String, old: Map<String, String>, sound: java.io.InputStream?) {
         dir.mkdirs()
         val part = File(dir, "${r.id}.loading")
         if (sound != null) try { part.outputStream().use { sound.copyTo(it) } } catch (e: IOException) { part.delete(); throw e }
         words?.let { words(r.id).writeText(it) }
         facts(r.id).writeText(facts)
+        old.forEach { (name, text) -> File(dir, "${r.id}.old").apply { mkdirs() }.resolve(name).writeText(text) }
         save(r)
         if (sound != null && !part.renameTo(sound(r.id))) { delete(r.id); throw IOException("can't save the sound") }
     }
@@ -168,6 +174,7 @@ class RecordingShelf(private val dir: File) {
         words(id).delete()
         facts(id).delete()
         broken(id).delete()
+        old(id).delete()
         meta(id).delete()
     }
 
@@ -207,6 +214,9 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     /** Replaced in tests, which have no account. */
     internal var transcribe: suspend (SavedRecording) -> WrittenDown = { r ->
         ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at })
+    }
+    internal var transcribeAgain: suspend (SavedRecording, Int?) -> WrittenDown = { r, people ->
+        ElevenTranscriber.transcribe(VoiceCenter.get(context).keyFor(ElevenSpeech) ?: throw IOException("Link ElevenLabs first."), shelf.sound(r.id), r.recording.resumed.map { it.at }, people)
     }
     internal var canTranscribe: () -> Boolean = { VoiceCenter.get(context).keyFor(ElevenSpeech) != null }
 
@@ -347,12 +357,12 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     fun name(id: String, speaker: Int, name: String?) = change(id) { r ->
         val n = name?.trim().orEmpty()
         val mine = n.equals(ME, ignoreCase = true)
-        r.copy(me = if (mine) r.me + speaker else r.me - speaker, names = if (mine || n.isEmpty()) r.names - speaker else r.names + (speaker to n), guesses = if (n.isEmpty()) r.guesses - speaker else r.guesses)
+        r.copy(me = if (mine) r.me + speaker else r.me - speaker, names = if (mine || n.isEmpty()) r.names - speaker else r.names + (speaker to n), guesses = if (n.isEmpty()) r.guesses - speaker else r.guesses, voices = if (n.isEmpty()) r.voices - speaker else r.voices)
     }
 
     /** Says that a line belongs to another speaker, maybe a new one. */
     fun correct(id: String, line: Int, speaker: Int) = change(id) { r ->
-        r.copy(lines = r.lines?.mapIndexed { i, l -> if (i != line) l else (l.heard ?: l.who).let { l.copy(speaker = speaker, heard = it.takeIf { h -> h != speaker }) } })
+        r.copy(lines = r.lines?.mapIndexed { i, l -> if (i != line) l else (l.heard ?: l.who).let { l.copy(speaker = speaker, heard = it.takeIf { h -> h != speaker }) } }, tones = r.tones - line)
     }
 
     /** Names given before, the latest recording's first. */
@@ -410,6 +420,89 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         shelf.save(new)
         _all.update { l -> l.map { if (it.id == id) new else it } }
     }
+
+    // ------------------------------------------------ once more, in another way
+
+    internal val book = VoiceBook(File(context.filesDir, "voices"), Secrets::wrap, Secrets::unwrap)
+    private val model = VoiceModel(File(context.filesDir, "voice-model.onnx"))
+
+    private val _working = MutableStateFlow<Working?>(null)
+    internal val working: StateFlow<Working?> = _working.asStateFlow()
+
+    /** One at a time, also with writing down: each reads the text that another may be replacing. */
+    private fun work(id: String, what: String, f: suspend (SavedRecording) -> Unit) {
+        if (_working.value?.failed == false) return
+        _working.value = Working(id, what)
+        scope.launch(Dispatchers.IO) {
+            _working.value = try {
+                busy.withLock { _all.value.firstOrNull { it.id == id }?.let { f(it) } }
+                null
+            } catch (e: CancellationException) {
+                _working.value = null
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "not analyzed", e)
+                Working(id, e.message?.takeIf { _ -> e is IOException && e !is UnknownHostException } ?: if (e is IOException) "No connection. Try again." else "That didn't work.", failed = true)
+            }
+        }
+    }
+
+    private fun sound(id: String): ((ShortArray) -> Unit) -> Unit = { onPcm -> decodeSound(shelf.sound(id), onPcm) }
+
+    fun measureTone(id: String) = work(id, "Listening…") { r ->
+        val lines = r.lines.orEmpty()
+        val meters = lines.map { ToneMeter() }
+        eachLine(lines, sound(id)) { i, pcm, a, b -> meters[i].hear(pcm, a, b) }
+        val heard = meters.mapIndexedNotNull { i, m -> m.result()?.let { i to it } }.toMap()
+        // Where Android evened out the loudness, it says nothing any more.
+        val level = "automatic gain" !in r.recording.source?.effects.orEmpty()
+        val tones = Tones.of(lines, heard, level)
+        if (tones.isEmpty()) throw IOException("There's too little talk to compare.")
+        change(id) { it.copy(tones = tones) }
+    }
+
+    private fun printsOf(r: SavedRecording, speakers: List<Int>): Map<Int, FloatArray> {
+        model.get { p -> _working.value = Working(r.id, "Getting the voice model, ${(p * 100).toInt()}%") }
+        _working.value = Working(r.id, "Listening…")
+        val voices = voicesOf(r.lines.orEmpty(), speakers, sound(r.id))
+        return speakers.zip(model.prints(speakers.map { voices.getValue(it) })).mapNotNull { (who, p) -> p?.let { who to it } }.toMap()
+    }
+
+    /** Only after its owner agreed. */
+    fun rememberVoice(id: String, speaker: Int) = work(id, "Listening…") { r ->
+        val name = r.known(speaker) ?: return@work
+        book.remember(name, printsOf(r, listOf(speaker))[speaker] ?: throw IOException("$name says too little here. Try a longer recording."))
+    }
+
+    /** Only after everyone in it agreed. */
+    fun checkVoices(id: String) = work(id, "Listening…") { r ->
+        val found = printsOf(r, r.speakers).mapNotNull { (who, p) -> book.who(p)?.let { who to it } }.toMap()
+        change(id) { it.copy(voices = found) }
+        if (found.isEmpty()) throw IOException("None of your saved voices is in it.")
+    }
+
+    /** Costs as much as the first time. The old text stays. [people] = how many talk, when the person knows. */
+    fun writeAgain(id: String, people: Int?) = work(id, "Writing it down again…") { r ->
+        val t = transcribeAgain(r, people)
+        if (!shelf.has(id)) return@work
+        shelf.old(id).add(_all.value.first { it.id == id }, shelf.words(id))
+        t.raw?.let { shelf.words(id).writeWhole(it) }
+        change(id) { it.rewritten(t) }
+    }
+
+    /** Swaps the text with the one before it, so doing it twice changes nothing. */
+    fun goBack(id: String) = work(id, "One moment…") { r ->
+        val old = shelf.old(id)
+        val page = old.all().lastOrNull() ?: return@work
+        val (before, words) = old.read(page)
+        old.add(r, shelf.words(id))
+        old.remove(page)
+        if (words != null) shelf.words(id).writeWhole(words) else shelf.words(id).delete()
+        change(id) { before }
+    }
+
+    /** What it was before can only be a failure that has been read. */
+    fun seen() = _working.update { w -> w?.takeIf { !it.failed } }
 
     fun writeDown() { scope.launch(Dispatchers.IO) { writeAll() } }
 
