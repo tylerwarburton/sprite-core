@@ -41,7 +41,13 @@ APK=apps/android/phone/build/outputs/apk/debug/phone-debug.apk; SVC=dev.opencoms
 avd phone "$PIMG" pixel_6; boot phone; prefs $APK
 prefs $APK true; sh "cmd location set-location-enabled true"
 geo(){ for k in $(seq $3); do adb emu geo fix $1 $2 >/dev/null; sleep 2; done; }
-t "G1 places, asked for exactly: 30 s here, 40 m on, 5 km on, pause and 5 km further, location off"; geo -74.0060 40.7128 2; begin; geo -74.0060 40.7128 15; geo -74.0060 40.71316 35; geo -74.0060 40.7600 40; svc pause; geo -74.0060 40.8100 5; svc resume; geo -74.0060 40.8100 20; sh "dumpsys location | grep -A6 'gps provider:' | head -8; cmd location set-location-enabled false"; sleep 5; svc mark; $STOP; sleep 3; sh "cat $DONE/*.json" | grep -oE '"(places|resumed)":\[[^]]*\]'; crash; wipe
+gps(){ echo "  $1: $(sh dumpsys location | grep -A3 'gps provider:' | grep service:)"; }
+seen(){ echo "  $1 after ${2}s: $(sh "cat $LIVE/*.json $DONE/*.json 2>/dev/null" | grep -oE '"(places|resumed)":\[[^]]*\]' | tr '\n' ' ')"; }
+t "H1 first place, GPS off again, pause and 5 km, 2nd pause with location off"; geo -74.0060 40.7128 2; begin; gps "just begun"; geo -74.0060 40.7128 5; seen "first" 10; sleep 5; gps "with a place"
+svc pause; sleep 1; gps "paused"; geo -74.0060 40.7600 4; svc resume; geo -74.0060 40.7600 6; seen "after the pause" 12; sleep 3; gps "with a place"
+svc pause; sh "cmd location set-location-enabled false"; sleep 3; svc resume; sleep 8; seen "location off" 8; $STOP; sleep 3; running; look; crash; wipe
+t "H2 location off at the start, on after 20 s"; begin; sleep 20; sh "cmd location set-location-enabled true"; geo -73.9 40.8 25; seen "switched on late" 50; $STOP; sleep 3; crash; wipe
+t "H3 no position at all for 130 s: does GPS give up"; adb emu geo status >/dev/null; begin; sleep 100; gps "after 100 s"; sleep 35; gps "after 135 s"; $STOP; sleep 3; crash; wipe
 echo LAB-DONE; adb emu kill; exit 0
 adb emu kill; sleep 8
 fi
