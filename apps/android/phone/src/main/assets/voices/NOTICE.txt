@@ -1,0 +1,5 @@
+Recognizing saved voices uses the speaker model ResNet34-LM of the WeSpeaker project (https://github.com/wenet-e2e/wespeaker),
+trained on VoxCeleb, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Unchanged, in the ONNX form
+published by sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx).
+
+The model isn't part of the app. The phone downloads it when the person first uses it.

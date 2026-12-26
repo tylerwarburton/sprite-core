@@ -40,14 +40,14 @@ internal fun SavedRecording.rewritten(t: WrittenDown): SavedRecording {
 
 private fun spans(lines: List<TranscriptLine>) = lines.mapIndexed { i, l -> Triple(l.who, l.at, maxOf(l.end ?: lines.getOrNull(i + 1)?.at ?: (l.at + 1_000), l.at + 1)) }
 
-/** Texts from before a recording was written down again, one page each with its words. The newest comes last. */
+/** Texts from before a recording was written down again, one page each with its words. The newest comes last. Without guesses by voice: a deleted voice must not live on here. */
 internal class OldTexts(private val dir: File) {
     fun all(): List<File> = dir.listFiles { f -> f.extension == "page" }.orEmpty().sortedBy { it.name }
 
     fun add(r: SavedRecording, words: File, now: Long = System.currentTimeMillis()) {
         dir.mkdirs()
         if (words.exists()) words.copyTo(File(dir, "$now.words"), overwrite = true)
-        File(dir, "$now.page").writeText(Protocol.json.encodeToString(SavedRecording.serializer(), r))
+        File(dir, "$now.page").writeText(Protocol.json.encodeToString(SavedRecording.serializer(), r.copy(voices = emptyMap())))
     }
 
     fun read(page: File): Pair<SavedRecording, String?> =

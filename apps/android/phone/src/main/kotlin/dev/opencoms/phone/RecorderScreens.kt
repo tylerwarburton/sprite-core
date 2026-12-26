@@ -234,7 +234,7 @@ private fun PlacesSetup(center: RecorderCenter, onDone: () -> Unit) {
         Spacer(Modifier.height(32.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(Glyph.PIN, Brand, 72.dp) }
         Spacer(Modifier.height(20.dp))
-        Heading("Where it was said", if (blocked) "Location is turned off for OpenComs in Android's settings." else "${PlaceLog.WHY} It stays on your phone unless you share it.")
+        Heading("Where it was said", if (blocked) "Location is turned off for OpenComs in Android's settings." else "${PlaceLog.WHY} It stays on your phone unless you share it or ask an AI about the recording.")
         Spacer(Modifier.height(24.dp))
     }
 }

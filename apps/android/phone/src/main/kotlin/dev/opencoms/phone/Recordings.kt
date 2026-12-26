@@ -223,7 +223,13 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     init { scope.launch(Dispatchers.IO) { runCatching { shelf.rescue() }; reload() } }
 
     /** Once the app is up: one that the phone went off in, or that was closed with the app. */
-    fun recover() { scope.launch(Dispatchers.IO) { collect() } }
+    fun recover() {
+        scope.launch(Dispatchers.IO) {
+            collect()
+            // Voices nobody used for a year go now, not only when somebody looks at them.
+            dropGuesses()
+        }
+    }
 
     /** Explained once; the permissions themselves can be taken away again any time. */
     val ready: Boolean get() = prefs.getBoolean("explained", false) && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -423,7 +429,8 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     // ------------------------------------------------ once more, in another way
 
-    internal val book = VoiceBook(File(context.filesDir, "voices"), Secrets::wrap, Secrets::unwrap)
+    /** Replaced in tests, which have no keystore. */
+    internal var book = VoiceBook(File(context.filesDir, "voices"), Secrets::wrap, Secrets::unwrap)
     private val model = VoiceModel(File(context.filesDir, "voice-model.onnx"))
 
     private val _working = MutableStateFlow<Working?>(null)
@@ -466,6 +473,19 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
         _working.value = Working(r.id, "Listening…")
         val voices = voicesOf(r.lines.orEmpty(), speakers, sound(r.id))
         return speakers.zip(model.prints(speakers.map { voices.getValue(it) })).mapNotNull { (who, p) -> p?.let { who to it } }.toMap()
+    }
+
+    /** Null is all of them. What a deleted voice was recognized as goes with it; a name the person gave stays. */
+    fun forgetVoice(name: String?) {
+        book.forget(name)
+        scope.launch(Dispatchers.IO) { dropGuesses() }
+    }
+
+    private fun dropGuesses() {
+        val saved = book.all().map { it.name }.toSet()
+        shelf.all().filter { r -> r.voices.values.any { it !in saved } }.forEach { r ->
+            change(r.id) { it.copy(voices = it.voices.filterValues { v -> v in saved }) }
+        }
     }
 
     /** Only after its owner agreed. */

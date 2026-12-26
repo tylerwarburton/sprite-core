@@ -111,6 +111,25 @@ class AnalyzeTest {
         book.forget(null); assertFalse(file.exists())
     }
 
+    /** Without anyone opening the page of voices: the start of the app is enough. */
+    @Test fun voicesNobodyUsesGoByThemselves() {
+        val c = RecorderCenter(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined))
+        val file = File(dir, "voices")
+        var now = 1_000L
+        c.book = VoiceBook(file, { "w$it" }, { it.removePrefix("w") }, { now })
+        c.book.remember("Dana", floatArrayOf(1f, 0f)); c.book.remember("Sam", floatArrayOf(0f, 1f))
+        c.shelf.keep(Recording("guess", 1_000, 5_000), File(dir, "p").apply { writeText("s") })
+        fun guess() = c.shelf.save(c.shelf.page("guess")!!.copy(lines = listOf(TranscriptLine(0, "Hi", 1), TranscriptLine(1, "Ho", 2)), names = mapOf(1 to "Dana"), voices = mapOf(1 to "Dana", 2 to "Sam")))
+        fun wait(what: () -> Boolean) = runBlocking { withTimeout(10_000) { while (!what()) kotlinx.coroutines.delay(20) } }
+        fun voices() = c.shelf.page("guess")!!.voices
+        guess()
+        c.forgetVoice("Sam"); wait { voices() == mapOf(1 to "Dana") }
+        now += 366L * 86_400_000
+        c.recover(); wait { !file.exists() && voices().isEmpty() }
+        assertEquals("a name the person gave stays", mapOf(1 to "Dana"), c.shelf.page("guess")!!.names)
+        c.delete("guess")
+    }
+
     @Test fun aLongTextGoesInPartsThatFit() {
         val text = (1..500).joinToString("\n") { "[$it] S1: ${"word ".repeat(20)}" }
         assertEquals(listOf("r.md" to text), inParts(text, "r"))

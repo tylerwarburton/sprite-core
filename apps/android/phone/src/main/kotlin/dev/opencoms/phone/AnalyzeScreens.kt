@@ -122,7 +122,7 @@ private fun VoicesPage(center: RecorderCenter, r: SavedRecording, onBack: () -> 
     if (who != null && name != null) {
         Consent(
             "Remember ${if (name == ME) "your" else "$name's"} voice?",
-            "OpenComs makes a voiceprint from this recording to recognize ${if (name == ME) "you" else name} in recordings you check. It stays on this phone until you delete it or this person." +
+            "OpenComs makes a voiceprint from this recording to recognize ${if (name == ME) "you" else name} in recordings you check. It stays on this phone until you delete it, or until a year without use." +
                 if (name == ME) "" else " $name must agree first. Some places, such as Illinois, require this in writing.",
             if (name == ME) "Remember" else "$name agreed", { remembering = null },
         ) { center.rememberVoice(r.id, who) }
@@ -156,10 +156,10 @@ private fun VoicesPage(center: RecorderCenter, r: SavedRecording, onBack: () -> 
             CardGroup {
                 saved.forEachIndexed { i, n ->
                     if (i > 0) RowDivider()
-                    ListRow(n, "Deleted after a year without use", onClick = {}, leading = { Face(n, true) }) { QuietButton("Delete", Bad) { center.book.forget(n); changed++ } }
+                    ListRow(n, "Deleted after a year without use", onClick = {}, leading = { Face(n, true) }) { QuietButton("Delete", Bad) { if (idle) { center.forgetVoice(n); changed++ } } }
                 }
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Delete all voices", Bad) { center.book.forget(null); changed++ } }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Delete all voices", Bad) { if (idle) { center.forgetVoice(null); changed++ } } }
         }
         Spacer(Modifier.height(24.dp))
     }
