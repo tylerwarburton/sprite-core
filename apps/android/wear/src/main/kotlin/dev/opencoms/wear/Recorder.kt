@@ -20,6 +20,7 @@ import dev.opencoms.protocol.RecorderNow
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.ui.PlaceLog
 import dev.opencoms.ui.RecorderCore
 import dev.opencoms.ui.RecordingFiles
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** What the recorder's page says under its button. */
@@ -56,6 +58,16 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     /** Switched on in the phone app. */
     val on: StateFlow<Boolean> = _on.asStateFlow()
 
+    /** Switched on in the phone app: note where it records. */
+    @Volatile var places = false
+        private set
+
+    /** What the person said to [PlaceLog.WHY]. Null until then, and again when the app was closed. */
+    @Volatile var placesOk: Boolean? = null
+
+    /** Said before Android asks, so ask only once that was read. */
+    val explainPlaces: Boolean get() = places && placesOk == null && !PlaceLog.allowed(context)
+
     val now: StateFlow<RecordingNow?> get() = core.now
 
     private val _delivery = MutableStateFlow(Delivery.NONE)
@@ -64,6 +76,9 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     val problem: StateFlow<String?> get() = core.problem
 
     @Volatile internal var service: RecorderService? = null
+
+    // Above init, which may use it from another thread right away.
+    private val telling = Mutex()
 
     private val onData = DataClient.OnDataChangedListener { events -> events.forEach { read(it.dataItem) } }
 
@@ -84,7 +99,10 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     private fun read(item: DataItem) {
-        if (item.uri.path == RecorderWire.PATH_ON) _on.value = DataMapItem.fromDataItem(item).dataMap.getBoolean(RecorderWire.KEY)
+        if (item.uri.path != RecorderWire.PATH_ON) return
+        val map = DataMapItem.fromDataItem(item).dataMap
+        _on.value = map.getBoolean(RecorderWire.KEY)
+        places = map.getBoolean(RecorderWire.PLACES)
     }
 
     val elapsed: Long get() = core.elapsed
@@ -102,7 +120,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
         }
     }
 
-    fun mark() { if (core.mark()) buzz(60) }
+    fun mark(by: String = "watch") { if (core.mark(by)) buzz(60) }
 
     fun pause(on: Boolean) {
         core.pause(on)
@@ -110,27 +128,30 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     }
 
     /** Also from the phone, on another thread. */
-    fun stop() { service?.let { Handler(Looper.getMainLooper()).post(it::finish) } }
+    fun stop() { service?.let { Handler(Looper.getMainLooper()).post { it.finish(RecorderCore.STOPPED) } } }
 
     fun onDo(what: String) = when (what) {
-        RecorderWire.MARK -> mark()
+        RecorderWire.MARK -> mark("phone")
         RecorderWire.PAUSE -> pause(true)
         RecorderWire.RESUME -> pause(false)
         RecorderWire.STOP -> stop()
         else -> {}
     }
 
+    /** One after the other, each with what's true at its turn, so the last word is the newest. */
     private fun tellPhone() {
-        val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(core.now.value?.let { it.copy(elapsedMs = core.elapsed, since = System.currentTimeMillis()) }))
-        scope.launch {
+        scope.launch { telling.withLock {
             try {
+                val waiting = withContext(Dispatchers.IO) { core.finished().size }
+                val now = core.now.value?.let { it.copy(recording = it.recording.copy(places = emptyList(), events = emptyList()), elapsedMs = core.elapsed, since = System.currentTimeMillis()) }
+                val json = Protocol.json.encodeToString(RecorderNow.serializer(), RecorderNow(now, waiting))
                 val req = PutDataMapRequest.create(RecorderWire.PATH_NOW)
                 req.dataMap.putString(RecorderWire.KEY, json)
                 Wearable.getDataClient(context).putDataItem(req.asPutDataRequest().setUrgent()).await()
             } catch (e: Exception) {
                 Log.w(TAG, "can't tell the phone", e)
             }
-        }
+        } }
     }
 
     // ------------------------------------------------ to the phone
@@ -157,7 +178,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             triedAt = SystemClock.elapsedRealtime()
             for (i in 0 until tries) {
                 if (i > 0) delay(5_000L * i)
-                val left = withContext(Dispatchers.IO) { core.files.waiting(now.value?.recording?.id) }
+                val left = withContext(Dispatchers.IO) { core.finished() }
                 if (left.isEmpty()) {
                     if (_delivery.value != Delivery.NONE) _delivery.value = Delivery.SENT
                     return
@@ -177,13 +198,14 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             _delivery.value = Delivery.WAITING
         } finally {
             awake.set(false)
+            tellPhone()
         }
     }
 
     private suspend fun sendOne(r: Recording) = withContext(Dispatchers.IO) {
-        val phone = node() ?: throw PhoneAway()
+        val phone = withTimeoutOrNull(OPEN_MS) { node() } ?: throw PhoneAway()
         val channels = Wearable.getChannelClient(context)
-        val ch = channels.openChannel(phone, RecorderWire.PATH_AUDIO).await()
+        val ch = withTimeoutOrNull(OPEN_MS) { channels.openChannel(phone, RecorderWire.PATH_AUDIO).await() } ?: throw PhoneAway()
         coroutineScope {
             // Reads and writes block, so giving up closes the channel to free them.
             val watcher = launch { try { awaitCancellation() } finally { channels.close(ch) } }
@@ -197,7 +219,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
             try {
                 val output = channels.getOutputStream(ch).await()
                 val input = channels.getInputStream(ch).await()
-                if (!AudioLane.send(r, core.files.sound(r.id), input, output)) throw java.io.IOException("the phone didn't keep it")
+                if (!AudioLane.watched(input, output, close = { channels.close(ch) }) { i, o -> AudioLane.send(r, core.files.sound(r.id), i, o) }) throw java.io.IOException("the phone didn't keep it")
                 core.files.delete(r.id)
                 Log.i(TAG, "a recording of ${r.durationMs} ms is on the phone")
             } finally {
@@ -218,6 +240,7 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     companion object {
         internal const val TAG = RecorderCore.TAG
         private const val RETRY_MS = 60_000L
+        private const val OPEN_MS = 30_000L
         private const val PING_MS = 5_000L
     }
 }

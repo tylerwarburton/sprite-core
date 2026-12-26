@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import dev.opencoms.ui.PlaceLog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -150,24 +151,26 @@ class WatchActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme {
-                WatchScreen(
-                    hub = hub,
-                    requested = requested.value,
-                    wanted = wanted.value,
-                    listening = listening.value,
-                    heard = heard.value,
-                    level = level.value,
-                    onPageAgent = { currentAgent = it },
-                    onPressStart = ::touchTalking,
-                    onPressEnd = ::stopTalking,
-                    byButton = byButton.value,
-                    released = released.value,
-                    turns = turns,
-                    onAsking = { asking = it },
-                    onSettings = { hub.updates.check(now = true) },
-                    onRecord = ::record,
-                    onRecording = ::showRecording,
-                )
+                Upright {
+                    WatchScreen(
+                        hub = hub,
+                        requested = requested.value,
+                        wanted = wanted.value,
+                        listening = listening.value,
+                        heard = heard.value,
+                        level = level.value,
+                        onPageAgent = { currentAgent = it },
+                        onPressStart = ::touchTalking,
+                        onPressEnd = ::stopTalking,
+                        byButton = byButton.value,
+                        released = released.value,
+                        turns = turns,
+                        onAsking = { asking = it },
+                        onSettings = { hub.updates.check(now = true) },
+                        onRecord = ::record,
+                        onRecording = ::showRecording,
+                    )
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -320,7 +323,9 @@ class WatchActivity : ComponentActivity() {
     private fun record() {
         val missing = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
             .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isEmpty()) startRecording() else recordPermission.launch(missing.toTypedArray())
+        // Without the place it records just the same. Android stops asking by itself after a second no.
+        val where = if (hub.recorder.places && hub.recorder.placesOk == true && !PlaceLog.allowed(this)) PlaceLog.PERMISSIONS else emptyList()
+        if (missing.isEmpty() && where.isEmpty()) startRecording() else recordPermission.launch((missing + where).toTypedArray())
     }
 
     private fun startRecording() {

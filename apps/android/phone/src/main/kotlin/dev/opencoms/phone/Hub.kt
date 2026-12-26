@@ -146,7 +146,7 @@ class Hub(private val context: Context) {
 
     val recorder = RecorderCenter(context, scope)
 
-    val updates = Updates(context, scope)
+    val updates = Updates(context, scope, recording = { recorder.core.now.value != null })
 
     private val voice get() = VoiceCenter.get(context)
 

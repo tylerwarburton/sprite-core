@@ -67,6 +67,11 @@ private key. Android never updates an app to a different key, so on the day the
 key is switched each phone and watch needs one uninstall and reinstall, a new QR
 scan, and any typed keys again. Do it once, and give Play the same key.
 
+**Recordings first.** They live only in the phone app, and uninstalling deletes them.
+Before anyone uninstalls: open OpenComs on the watch until every recording has reached
+the phone, then on the phone's recorder page tap **Save all to a file** and keep that
+file outside the app. After the reinstall, **Load** brings them back. Tell testers too.
+
 1. On the owner's computer, not in this repo (Java's `keytool`; it asks for a password):
    ```bash
    keytool -genkeypair -v -keystore opencoms.keystore -storetype PKCS12 -alias opencoms \

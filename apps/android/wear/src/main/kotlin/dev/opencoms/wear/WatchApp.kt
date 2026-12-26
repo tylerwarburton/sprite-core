@@ -171,9 +171,8 @@ class WatchHub(private val context: Context) {
         phoneNode()?.let { send(Envelope.make(Types.PING, EmptyBody(), from = Senders.WATCH), it) }
     }
 
-    val updates = WatchUpdates(context, scope)
-
     val recorder = Recorder(context, scope, ::phoneNode)
+    val updates = WatchUpdates(context, scope, recording = { recorder.now.value != null })
 
     /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */
     private val _approvals = MutableStateFlow(ApprovalsStateBody("none", "unavailable"))

@@ -50,6 +50,7 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.clock
+import dev.opencoms.ui.PlaceLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -61,17 +62,44 @@ private val Red = Color(0xFFE5484D)
 private val Gold = Color(0xFFFFD166)
 private val Amber = Color(0xFFF6AD55)
 
+/** Either way the recording starts then. */
+@Composable
+internal fun PlacesNotice(onAnswer: (Boolean) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Text(PlaceLog.WHY, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        for ((text, ok) in listOf("Continue" to true, "Not now" to false)) {
+            Text(
+                text, color = if (ok) Color.White else Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.clip(CircleShape).background(if (ok) Color(0xFF181D25) else Color.Transparent).clickable { onAnswer(ok) }.padding(horizontal = 22.dp, vertical = 9.dp),
+            )
+        }
+    }
+}
+
 /** The page between the last agent and settings, once the phone has switched the recorder on. */
 @Composable
 internal fun RecorderPage(recorder: Recorder, onStart: () -> Unit, onOpen: () -> Unit) {
     val now by recorder.now.collectAsStateWithLifecycle()
     val delivery by recorder.delivery.collectAsStateWithLifecycle()
     val problem by recorder.problem.collectAsStateWithLifecycle()
+    var explain by remember { mutableStateOf(false) }
+    if (explain) {
+        PlacesNotice { ok ->
+            recorder.placesOk = ok
+            explain = false
+            onStart()
+        }
+        return
+    }
+    fun start() { if (recorder.explainPlaces) explain = true else onStart() }
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(92.dp).clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = if (now == null) "Record" else "Show the recording", onClick = if (now == null) onStart else onOpen)
+            Modifier.size(92.dp).clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = if (now == null) "Record" else "Show the recording", onClick = if (now == null) ::start else onOpen)
                 .semantics { contentDescription = "Recorder" },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(52.dp).clip(CircleShape).background(Red)) }
@@ -111,10 +139,12 @@ class RecordingActivity : ComponentActivity() {
         )
         setContent {
             MaterialTheme {
-                val now by recorder.now.collectAsStateWithLifecycle()
-                val problem by recorder.problem.collectAsStateWithLifecycle()
-                now?.let { n ->
-                    RecordingScreen(n, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onPause = recorder::pause, onStop = recorder::stop, onDim = ::dim)
+                Upright {
+                    val now by recorder.now.collectAsStateWithLifecycle()
+                    val problem by recorder.problem.collectAsStateWithLifecycle()
+                    now?.let { n ->
+                        RecordingScreen(n, { recorder.elapsed }, problem, ambient.value, minute.intValue, onMark = recorder::mark, onPause = recorder::pause, onStop = recorder::stop, onDim = ::dim)
+                    }
                 }
             }
         }
