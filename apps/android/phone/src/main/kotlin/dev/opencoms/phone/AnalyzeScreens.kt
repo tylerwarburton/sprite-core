@@ -45,7 +45,7 @@ internal fun AnalyzePage(
             Page(leave, title = "Look closer") {
                 Spacer(Modifier.height(12.dp))
                 CardGroup {
-                    ListRow("Ask an AI", "What was promised, what was decided…", onClick = { at = Closer.ASK }, leading = { Icon(Glyph.SEND, Ink, 24.dp) }) { RowStatus(false) }
+                    ListRow("Ask an agent", "What was promised, what was decided…", onClick = { at = Closer.ASK }, leading = { Icon(Glyph.SEND, Ink, 24.dp) }) { RowStatus(false) }
                     RowDivider()
                     ListRow("Tone of voice", "Who gets louder, faster or higher", onClick = { if (idle) center.measureTone(r.id) }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(r.tones.isNotEmpty()) }
                     // Not in Google Play's version until the rules for voiceprints are checked.
@@ -83,7 +83,7 @@ private fun AskPage(r: SavedRecording, center: RecorderCenter, agents: List<Hub.
     val back = { if (question != null) question = null else onBack() }
     BackHandler(onBack = back)
     val q = question
-    if (q == null) Page(back, title = "Ask an AI", bottom = { BigButton("Next", enabled = typed.isNotBlank()) { question = typed.trim() } }) {
+    if (q == null) Page(back, title = "Ask an agent", bottom = { BigButton("Next", enabled = typed.isNotBlank()) { question = typed.trim() } }) {
         Spacer(Modifier.height(12.dp))
         CardGroup {
             Question.entries.filter { it != Question.HIGHLIGHTS || r.recording.marks.isNotEmpty() }.forEachIndexed { i, one ->
@@ -94,9 +94,9 @@ private fun AskPage(r: SavedRecording, center: RecorderCenter, agents: List<Hub.
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(typed, { typed = it }, placeholder = { Text("Or ask something else", color = Muted) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))
-    } else Page(back, title = "Ask an AI") {
+    } else Page(back, title = "Ask an agent") {
         Spacer(Modifier.height(24.dp))
-        Heading("Who do you ask?", if (agents.isEmpty()) "Connect an AI first." else "It gets the whole text, with names and times" + (if (r.recording.places.isEmpty()) "" else " and places") + ". Not the sound.")
+        Heading("Who do you ask?", if (agents.isEmpty()) "Connect an agent first." else "It gets the whole text, with names and times" + (if (r.recording.places.isEmpty()) "" else " and places") + ". Not the sound.")
         Spacer(Modifier.height(24.dp))
         if (agents.isNotEmpty()) CardGroup {
             agents.forEachIndexed { i, a ->

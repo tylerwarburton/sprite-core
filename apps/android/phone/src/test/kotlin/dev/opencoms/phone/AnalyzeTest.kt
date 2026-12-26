@@ -131,6 +131,23 @@ class AnalyzeTest {
         c.delete("guess")
     }
 
+    /** The keystore can fail. A deleted voice must be gone all the same, even if the others go with it. */
+    @Test fun deletingAVoiceNeverFailsSilently() {
+        var works = true
+        var now = 1_000L
+        val file = File(dir, "voices")
+        val book = VoiceBook(file, { t -> "w$t".takeIf { works } }, { it.removePrefix("w") }, { now })
+        fun fill() { works = true; book.remember("Dana", floatArrayOf(1f, 0f)); now += 1_000; book.remember("Sam", floatArrayOf(0f, 1f)); works = false }
+        fill()
+        assertTrue(runCatching { book.remember("Kim", floatArrayOf(1f, 1f)) }.exceptionOrNull() is Told)
+        assertEquals("not saved, and nothing lost", setOf("Dana", "Sam"), book.all().map { it.name }.toSet())
+        assertEquals("still recognized", "Dana", book.who(floatArrayOf(1f, 0f)))
+        book.forget("Dana"); assertFalse(file.exists())
+        fill()
+        now += 365L * 86_400_000 - 500 // Dana's year is over, Sam's isn't
+        assertTrue(book.all().isEmpty()); assertFalse(file.exists())
+    }
+
     @Test fun onlyOurOwnWordsReachTheScreen() {
         assertEquals("Out of credits.", inWords(Told("Out of credits.")))
         assertEquals("No connection. Try again.", inWords(java.net.SocketException("Software caused connection abort")))

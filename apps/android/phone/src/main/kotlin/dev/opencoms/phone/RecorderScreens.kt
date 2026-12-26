@@ -234,7 +234,7 @@ private fun PlacesSetup(center: RecorderCenter, onDone: () -> Unit) {
         Spacer(Modifier.height(32.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(Glyph.PIN, Brand, 72.dp) }
         Spacer(Modifier.height(20.dp))
-        Heading("Where it was said", if (blocked) "Location is turned off for OpenComs in Android's settings." else "${PlaceLog.WHY} It stays on your phone unless you share it or ask an AI about the recording.")
+        Heading("Where it was said", if (blocked) "Location is turned off for OpenComs in Android's settings." else "${PlaceLog.WHY} It stays on your phone unless you share it or ask an agent about the recording.")
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -321,7 +321,7 @@ private fun RecordingPage(center: RecorderCenter, r: SavedRecording, linked: Boo
                 Spacer(Modifier.height(12.dp))
             }
             if (!r.lines.isNullOrEmpty()) item {
-                CardGroup { ListRow("Look closer", "Ask an AI, tone of voice, who is speaking", onClick = { sound.stop(); analyzing = true }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) } }
+                CardGroup { ListRow("Look closer", "Ask an agent, tone of voice, who is speaking", onClick = { sound.stop(); analyzing = true }, leading = { Icon(Glyph.BARS, Ink, 24.dp) }) { RowStatus(false) } }
                 Spacer(Modifier.height(12.dp))
             }
             if (r.speakers.isNotEmpty()) item {
@@ -455,7 +455,7 @@ private fun ShareMenu(center: RecorderCenter, r: SavedRecording) {
     Box {
         IconButton(Glyph.SHARE, "Share", onClick = { open = true })
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Card) {
-            ShareItem("Text", "To read, also for an AI") { send { textToShare(context, center.shelf, r) } }
+            ShareItem("Text", "To read, also for an agent") { send { textToShare(context, center.shelf, r) } }
             ShareItem("Sound", "The recording itself") { send { soundToShare(context, center.shelf.sound(r.id), r.recording) } }
             ShareItem("Data", "For a CRM or other software") { send { dataToShare(context, center.shelf, r) } }
         }

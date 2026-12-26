@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.util.Log
 import dev.opencoms.protocol.Protocol
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -30,8 +31,7 @@ internal class VoiceBook(private val file: File, private val wrap: (String) -> S
     fun all(): List<SavedVoice> {
         val saved = runCatching { Protocol.json.decodeFromString(list, unwrap(file.readText())!!) }.getOrNull().orEmpty()
         val kept = saved.filter { now() - it.usedAt < FORGET_MS }
-        if (kept.size < saved.size) write(kept)
-        return kept
+        return if (kept.size < saved.size) shrink(kept) else kept
     }
 
     /** The more recordings a voice comes from, the better it's known. */
@@ -40,7 +40,8 @@ internal class VoiceBook(private val file: File, private val wrap: (String) -> S
         val all = all()
         val old = all.firstOrNull { it.name == name }
         val sum = if (old == null) print else FloatArray(print.size) { old.print[it] * old.from + print[it] }
-        write(all.filter { it.name != name } + SavedVoice(name, sum.toLengthOne().toList(), (old?.from ?: 0) + 1, now()))
+        val new = SavedVoice(name, sum.toLengthOne().toList(), (old?.from ?: 0) + 1, now())
+        if (!write(all.filter { it.name != name } + new)) throw Told("This phone couldn't lock the voice away, so it isn't saved. Try again.")
     }
 
     /** Null when it's nobody here, or could be two of them. */
@@ -55,17 +56,27 @@ internal class VoiceBook(private val file: File, private val wrap: (String) -> S
     }
 
     @Synchronized
-    fun forget(name: String?) = write(if (name == null) emptyList() else all().filter { it.name != name })
+    fun forget(name: String?) { shrink(if (name == null) emptyList() else all().filter { it.name != name }) }
 
-    private fun write(voices: List<SavedVoice>) {
-        if (voices.isEmpty()) {
-            file.delete()
-            return
-        }
+    /** Deleting never fails: when the rest can't be saved without the deleted voice, everything goes. Returns what is left. */
+    private fun shrink(voices: List<SavedVoice>): List<SavedVoice> {
+        if (voices.isNotEmpty() && write(voices)) return voices
+        tmp.delete()
+        file.delete()
+        return emptyList()
+    }
+
+    private val tmp get() = File(file.path + ".tmp")
+
+    /** False when it couldn't, and then the file is as it was. */
+    private fun write(voices: List<SavedVoice>): Boolean = try {
         file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(wrap(Protocol.json.encodeToString(list, voices)) ?: return)
-        if (!tmp.renameTo(file)) throw IOException("can't save the voice")
+        val locked = wrap(Protocol.json.encodeToString(list, voices))
+        if (locked != null) tmp.writeText(locked)
+        locked != null && tmp.renameTo(file)
+    } catch (e: Exception) {
+        Log.w(RecorderCenter.TAG, "voices not saved", e)
+        false
     }
 
     companion object {
