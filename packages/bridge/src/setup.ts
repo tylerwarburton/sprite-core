@@ -39,9 +39,10 @@ export interface SetupState {
   job?: SetupJob;
   update?: UpdateState;
   startup?: { on: boolean; note?: string };
+  looking?: true;
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup"; vendor?: SetupVendor; install?: boolean; switch?: true; on?: boolean }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup" | "look"; vendor?: SetupVendor; install?: boolean; switch?: true; on?: boolean }
 
 const DO_KEYS = ["session", "action", "vendor", "install", "switch", "on"];
 
@@ -51,10 +52,10 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   const b = body as Record<string, unknown>;
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
-  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup") return null;
+  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup" && b.action !== "look") return null;
   if (b.action === "startup") return typeof b.on === "boolean" && b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.on !== undefined) return null;
-  if (b.action === "update") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
+  if (b.action === "update" || b.action === "look") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.vendor !== undefined && !SETUP_VENDORS.includes(b.vendor as SetupVendor)) return null;
   if (b.action !== "cancel" && b.vendor === undefined) return null;
   if (b.install !== undefined && typeof b.install !== "boolean") return null;
@@ -73,6 +74,8 @@ export interface SetupHostOptions {
   choose: (vendor: SetupVendor, v: "on" | "off") => void;
   /** find agents again and swap them in */
   refresh: () => Promise<void>;
+  /** the vendors of the agents that can be talked to right now */
+  using?: () => string[];
   /** send one short message through the vendor's agent; an error message, or null when it answered */
   test: (vendor: SetupVendor, signal: AbortSignal) => Promise<string | null>;
   /** how much of the plan is used, when the vendor reports it */
@@ -88,6 +91,7 @@ export interface SetupHostOptions {
   accounts?: Account[];
   runStep?: RunStep;
   installed?: (bin: string) => Promise<boolean>;
+  findTools?: () => Promise<void>;
   chatGptSignIn?: (signal: AbortSignal) => Promise<unknown>;
   chatGptUnlink?: () => void;
   microsoftSignIn?: (signal: AbortSignal) => Promise<unknown>;
@@ -112,6 +116,11 @@ export class SetupHost {
   private vendors: SetupVendorInfo[] = [];
   private startup?: { on: boolean; note?: string };
   private looks = 0;
+  /** the phone asked to look again, and that isn't done yet */
+  private looking = false;
+  private toolsAt = 0;
+  /** what was missing or too many when the agents were last found again, so one that can't start isn't tried forever */
+  private triedFor = "";
   private accounts: Account[];
   private log: (m: string) => void;
 
@@ -131,8 +140,44 @@ export class SetupHost {
   private async lookAgain() {
     const seen = () => JSON.stringify([this.vendors, this.startup]);
     const before = seen();
+    await this.findTools(5 * MINUTES);
     await this.look().catch(() => {});
+    await this.useWhatIsHere().catch((e) => this.log(`couldn't change the agents: ${(e as Error).message}`));
     if (seen() !== before) this.onChange(this.snapshot());
+  }
+
+  /** The person asked, so nothing remembered counts, and the phone hears when it's done. */
+  private async lookNow() {
+    this.looking = true;
+    forgetAccounts();
+    this.triedFor = "";
+    this.toolsAt = 0;
+    try {
+      await this.lookAgain();
+    } finally {
+      this.looking = false;
+      this.onChange(this.snapshot());
+    }
+  }
+
+  /** An installer changes where programs are found only for windows opened later, and this one keeps running. */
+  private async findTools(every: number) {
+    if (Date.now() - this.toolsAt < every) return;
+    this.toolsAt = Date.now();
+    await (this.o.findTools ?? addInstallDirs)().catch(() => {});
+  }
+
+  /** An agent signed in or out on the computer itself comes or goes without the phone linking it. */
+  private async useWhatIsHere() {
+    if (!this.o.using || this.running) return;
+    const using = new Set(this.o.using());
+    const wrong = this.vendors
+      // A local agent that only isn't running stays: its conversations go on when it's back.
+      .filter((v) => (v.state === "linked" ? !using.has(v.id) : gone(v) && using.has(v.id) && !this.account(v.id).local))
+      .map((v) => v.id)
+      .join();
+    if (wrong && wrong !== this.triedFor) await this.o.refresh();
+    this.triedFor = wrong;
   }
 
   /** Handle one setup.do. `id` is the envelope id, which is authenticated and used once. */
@@ -148,6 +193,10 @@ export class SetupHost {
     }
     if (r.action === "startup") {
       await this.setStartup(r.on!);
+      return this.snapshot();
+    }
+    if (r.action === "look") {
+      if (!this.looking && !this.running) void this.lookNow();
       return this.snapshot();
     }
     if (r.action === "cancel") {
@@ -223,6 +272,7 @@ export class SetupHost {
       ...(ok && this.job ? { job: this.job } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
       ...(ok && this.startup ? { startup: this.startup } : {}),
+      ...(ok && this.looking ? { looking: true as const } : {}),
     };
   }
 
@@ -243,10 +293,13 @@ export class SetupHost {
       // One this copy can't link at all is left out, and the phone says so.
       SETUP_VENDORS.filter((id) => this.account(id).ready?.() !== false).map(async (id): Promise<SetupVendorInfo> => {
         const a = this.account(id);
-        const s = await a.status();
+        const read = (s: AccountStatus) => (a.local ? localState(s, choices[id]) : vendorState(s, choices[id]));
+        let s = await a.status();
+        // One slow or failed answer doesn't mean it's gone.
+        if (gone(read(s)) && this.vendors.some((v) => v.id === id && v.state === "linked") && choices[id] !== "off") s = await a.status();
         const v: SetupVendorInfo = {
           id,
-          ...(a.local ? localState(s, choices[id]) : vendorState(s, choices[id])),
+          ...read(s),
           ...(s.account ? { account: s.account.slice(0, 200) } : {}),
           ...(s.runs ? { runs: s.runs } : {}),
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
@@ -368,6 +421,8 @@ export class SetupHost {
     return (this.o.installed ?? onPath)(bin);
   }
 }
+
+const gone = (v: { state: SetupVendorInfo["state"] }) => v.state === "off" || v.state === "not_installed";
 
 function vendorState(s: AccountStatus, choice?: "on" | "off"): Omit<SetupVendorInfo, "id"> {
   if (s.installed === false) return { state: "not_installed" };

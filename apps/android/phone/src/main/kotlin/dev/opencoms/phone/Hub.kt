@@ -297,8 +297,11 @@ class Hub(private val context: Context) {
         return Problems.of(vendor, c?.name ?: Brands.of(vendor).name, raw, way).on(computer.state.value?.computer)
     }
 
+    /** Which of the computer's agents came or went. */
+    val agentNews: AgentNews = AgentNews(prefs.getString(KEY_NEWS, null)) { prefs.edit().putString(KEY_NEWS, it).apply() }
+
     /** Setup of the paired computer, run from here. */
-    val computer = ComputerLink(scope) { type, body -> sendToComputer(type, body) }
+    val computer = ComputerLink(scope, news = agentNews) { type, body -> sendToComputer(type, body) }
 
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
@@ -735,6 +738,7 @@ class Hub(private val context: Context) {
         private const val COMPUTER_MS = 8_000L
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
+        private const val KEY_NEWS = "agent_news"
         private const val KEY_WATCHES = "known_watches"
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"

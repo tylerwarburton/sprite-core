@@ -170,6 +170,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onAdd)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
+        AgentNewsBanner(hub, onAgent, onAdd)
 
         val thread = items.filter { it.agent == contact.id }
         // the reply shows itself growing, so dots only until its first words arrive
@@ -448,7 +449,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val trouble by hub.relay.trouble.collectAsStateWithLifecycle()
+    val news by hub.agentNews.news.collectAsStateWithLifecycle()
     val (on, off) = remember(conns, relayState, agents, setup) { Vendors.all.partition { hub.isConnected(it.id) } }
+    // They stay here until they are back or the person lets them go, so nothing just vanishes.
+    val lost = off.filter { news[it.id] == AgentChange.LOST && relayState != RelayState.UNPAIRED }
     val (health, problem) = computerHealth(relayState, reach, trouble)
     KeepAsking(hub, relayState)
     val parts = rememberParts(hub)
@@ -481,13 +485,18 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             RowDivider()
             ListRow("Recorder", "Experimental", onRecorder, leading = { Tile(Glyph.RECORD) }) { RowStatus(false) }
         }
-        if (on.isNotEmpty()) {
+        if (on.isNotEmpty() || lost.isNotEmpty()) {
             SectionLabel("Your agents")
             CardGroup {
                 on.forEachIndexed { i, v ->
                     if (i > 0) RowDivider()
                     val trouble = problem.takeIf { health == Health.BAD && hub.runsOnComputer(v.id) }
+                        ?: AgentNews.silent(setup?.vendors?.firstOrNull { it.id == v.id }, setup?.computer)?.let { AgentNews.lost(v, setup) }
                     ListRow(v.name, trouble, onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(trouble == null) }
+                }
+                lost.forEachIndexed { i, v ->
+                    if (i > 0 || on.isNotEmpty()) RowDivider()
+                    ListRow(v.name, AgentNews.lost(v, setup), onClick = { onSetup(v.id) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) { RowStatus(false) }
                 }
                 if (off.isNotEmpty()) {
                     RowDivider()

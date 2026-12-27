@@ -210,6 +210,11 @@ export class Bridge {
     if (JSON.stringify(this.agents()) !== before) await this.send("agents.list.result", { agents: this.agents() });
   }
 
+  /** Whose agents can be talked to right now. */
+  vendors(): string[] {
+    return this.adapters.flatMap((a) => a.vendor ?? []);
+  }
+
   /** How much of this AI's plan is used, if its tool reports it. */
   async usage(vendor: string) {
     return this.adapters.find((a) => a.vendor === vendor && a.usage)?.usage?.();

@@ -462,6 +462,7 @@ async function start(cfg: BridgeConfig) {
     choices: () => loadConfig().accounts ?? {},
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
     refresh: async () => bridge.setAdapters(await findAgents()),
+    using: () => bridge.vendors(),
     test: (id, signal) => testAgent(accountById(id)!.agents[0]!, loadConfig().agents ?? {}, workDir(), signal),
     usage: async (id) => bridge.usage(id),
     version: BRIDGE_VERSION,

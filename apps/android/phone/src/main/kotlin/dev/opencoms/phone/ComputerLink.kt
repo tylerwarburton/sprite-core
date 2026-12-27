@@ -36,6 +36,7 @@ enum class ComputerReach {
 class ComputerLink(
     private val scope: CoroutineScope,
     private val waitMs: Long = 12_000,
+    private val news: AgentNews? = null,
     private val send: suspend (type: String, body: JsonObject) -> Boolean,
 ) {
     private val _state = MutableStateFlow<SetupStateBody?>(null)
@@ -57,6 +58,12 @@ class ComputerLink(
         ask { send(Types.SETUP_GET, JsonObject(emptyMap())) }
     }
 
+    /** Have the computer look for agents again. [SetupStateBody.looking] is true until it's done; an older computer can't say. */
+    fun look() {
+        act(SetupActions.LOOK, null)
+        _state.update { it?.copy(looking = true) }
+    }
+
     // Link and unlink show at once; the computer's answer then replaces the guess.
     fun link(vendor: String, install: Boolean = false) {
         act(SetupActions.LINK, vendor, if (install) true else null)
@@ -76,6 +83,7 @@ class ComputerLink(
 
     fun unlink(vendor: String) {
         act(SetupActions.UNLINK, vendor)
+        news?.unlinked(vendor)
         _state.update { s -> s?.copy(job = null, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
     }
 
@@ -121,6 +129,7 @@ class ComputerLink(
             delay(waitMs / 2)
             send(Types.SETUP_GET, JsonObject(emptyMap()))
             delay(waitMs / 2)
+            _state.update { it?.copy(looking = null) }
             _reach.value = when {
                 !heard -> ComputerReach.SILENT
                 // It has answered this before, so it's only slow.
@@ -140,6 +149,7 @@ class ComputerLink(
         timer?.cancel()
         _reach.value = ComputerReach.READY
         _state.value = s
+        news?.onState(s)
         val again = unanswered
         unanswered = null
         if (again != null && again.session != s.session && s.control == "ok") submit(again.copy(session = s.session), retry = false)
@@ -148,6 +158,7 @@ class ComputerLink(
     fun clear() {
         timer?.cancel()
         unanswered = null
+        news?.clear()
         _state.value = null
         _reach.value = ComputerReach.WAITING
     }

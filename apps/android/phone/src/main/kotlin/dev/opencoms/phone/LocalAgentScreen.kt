@@ -1,13 +1,21 @@
 package dev.opencoms.phone
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.AgentInfo
+import dev.opencoms.protocol.Problem
 import dev.opencoms.protocol.SetupStateBody
 
 /** The page of an agent that runs on the computer by itself: OpenClaw, Hermes, Ollama, LM Studio. */
@@ -22,8 +30,12 @@ internal fun LocalAgentScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: (
     when {
         mine.isNotEmpty() -> {
             KeepAsking(hub, relay)
-            if (relay != RelayState.ONLINE || computerHealth(relay, reach).first == Health.BAD) ComputerAway(hub, v, onBack)
-            else Linked(hub, v, mine, s, onBack, onDone)
+            val problem = AgentNews.silent(s?.vendors?.firstOrNull { it.id == v.id }, s?.computer)
+            when {
+                relay != RelayState.ONLINE || computerHealth(relay, reach).first == Health.BAD -> ComputerAway(hub, v, onBack)
+                problem != null -> NotAnswering(hub, v, problem, s?.looking == true, onBack)
+                else -> Linked(hub, v, mine, s, onBack, onDone)
+            }
         }
         // It answers, but was made before this agent could be linked.
         relay != RelayState.UNPAIRED && reach == ComputerReach.READY && s != null && s.control == "ok" && s.vendors.none { it.id == v.id } -> {
@@ -62,6 +74,24 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
             hub.computer.unlink(v.id)
             onBack() // staying would link it again
         } else hub.unpair()
+    }
+}
+
+/** Linked, but not running or not reachable: what to do about it, then look again. */
+@Composable
+private fun NotAnswering(hub: Hub, v: Vendor, problem: Problem, looking: Boolean, onBack: () -> Unit) {
+    Step(v, Scene.TERMINAL, 2, 3, problem.title.removeSuffix("."), onBack = onBack, bottom = {
+        BigButton(if (looking) "Checking…" else "Try again", enabled = !looking) { hub.computer.look() }
+        QuietButton("Unlink ${v.name}", Bad) {
+            hub.computer.unlink(v.id)
+            onBack()
+        }
+    }) {
+        CardGroup {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                problem.steps.forEachIndexed { i, step -> Text(if (problem.steps.size > 1) "${i + 1}. $step" else step, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) }
+            }
+        }
     }
 }
 

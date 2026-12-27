@@ -59,6 +59,7 @@ function host(o: Partial<SetupHostOptions> = {}) {
     test: async (v) => (world[v]!.linked ? null : "not signed in"),
     accounts: ACCOUNTS.map((a): Account => ({ ...a, status: async () => world[a.id] ?? a.status() })),
     installed: async (bin) => world[bin]?.installed !== false,
+    findTools: async () => {},
     runStep: async (s) => {
       ran.push([s.cmd, ...s.args].join(" "));
       const v = ["grok", "copilot", "claude"].find((x) => s.cmd === x || s.display.includes(x) || s.display.includes("x.ai"))!;
@@ -91,6 +92,87 @@ it("signs in to Microsoft on the computer, and leaves Microsoft out where it can
   await t.go({ action: "unlink", vendor: "microsoft365" });
   expect(microsoftUnlink).toHaveBeenCalledTimes(1);
   expect(t.choices).toEqual({ microsoft365: "off" });
+});
+
+describe("agents that come and go on the computer", () => {
+  const signedIn: AccountStatus = { linked: true, installed: true, detail: "signed in" };
+  const signedOut: AccountStatus = { linked: false, installed: true, signedOut: true, detail: "" };
+  const states = (s: SetupState) => Object.fromEntries(s.vendors.map((v) => [v.id, v.state]));
+
+  /** A computer whose agents in use are found the way the bridge does it. */
+  async function computer(more: Partial<SetupHostOptions> = {}) {
+    let using: string[] = [];
+    const refresh = vi.fn(async () => void (using = Object.keys(t.world).filter((v) => t.world[v]!.linked)));
+    const t = host({ refresh, using: () => using, ...more });
+    const seen: SetupState[] = [];
+    t.h.onChange = (s) => void seen.push(s);
+    await t.h.state();
+    const look = async () => {
+      seen.length = 0;
+      const first = await t.go({ action: "look" });
+      await vi.waitFor(() => expect(seen.at(-1)).not.toHaveProperty("looking"));
+      return { first, last: seen.at(-1)! };
+    };
+    return { ...t, refresh, look, using: () => using, seen };
+  }
+
+  it("finds one that was installed later, and says when it's done", async () => {
+    const found = vi.fn(async () => void (t.world.grok = { linked: false, installed: true, unchecked: true, signedIn: true, detail: "" }));
+    const t = await computer({ findTools: found });
+    expect(found).not.toHaveBeenCalled();
+    const { first, last } = await t.look();
+    expect(first.looking).toBe(true);
+    expect([states(first).grok, states(last).grok]).toEqual(["not_installed", "unknown"]);
+    expect(t.refresh).not.toHaveBeenCalled(); // only a test message can tell, so the person adds it
+    for (const s of [first, last]) expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it("uses one that was signed in there, and stops when it's signed out", async () => {
+    const t = await computer();
+    t.world.claude = signedIn;
+    expect(states((await t.look()).last).claude).toBe("linked");
+    expect(t.using()).toEqual(["claude"]);
+    t.world.claude = signedOut;
+    expect(states((await t.look()).last).claude).toBe("off");
+    expect(t.using()).toEqual([]);
+    expect(t.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("notices without being asked, when the phone only wants to know the state", async () => {
+    const t = await computer();
+    t.world.claude = signedIn;
+    await t.h.state();
+    await vi.waitFor(() => expect(t.seen.at(-1)).toBeDefined());
+    expect([states(t.seen.at(-1)!).claude, t.using()]).toEqual(["linked", ["claude"]]);
+  });
+
+  it("asks twice before it says that one is gone", async () => {
+    const answers = [signedIn, signedOut, signedIn];
+    const status = vi.fn(async () => answers.shift() ?? signedOut);
+    const t = await computer({ accounts: ACCOUNTS.map((a) => ({ ...a, status: a.id === "claude" ? status : async () => ({ linked: false, installed: false, detail: "" }) })) });
+    expect(states((await t.look()).last).claude).toBe("linked");
+    expect(states((await t.look()).last).claude).toBe("off");
+  });
+
+  it("doesn't try forever, and keeps a local agent that only isn't running", async () => {
+    const refresh = vi.fn(async () => {});
+    const t = await computer({ refresh, using: () => ["openclaw"] });
+    t.world.claude = signedIn; // but its agent never starts
+    await t.look();
+    for (let i = 0; i < 2; i++) {
+      await t.h.state();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(refresh).toHaveBeenCalledTimes(1);
+    t.world.claude = signedOut;
+    await t.look();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing for a phone that may not", async () => {
+    const t = host({ allowed: () => false });
+    expect((await t.go({ action: "look" })).looking).toBeUndefined();
+  });
 });
 
 describe("what a phone may ask for", () => {

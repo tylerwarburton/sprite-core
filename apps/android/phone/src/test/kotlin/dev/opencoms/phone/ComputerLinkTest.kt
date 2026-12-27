@@ -66,6 +66,26 @@ class ComputerLinkTest {
         assertEquals(SetupDoBody("s_1", "startup", on = false), Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), c.stopStarting()!!))
     }
 
+    @Test fun looksAgainUntilTheComputerIsDone() {
+        val c = link()
+        c.onState(state("s_1"))
+        c.look()
+        assertEquals(SetupDoBody("s_1", "look"), asked(0))
+        assertEquals(true, c.state.value?.looking)
+        c.onState(state("s_1").copy(looking = true))
+        assertEquals(true, c.state.value?.looking)
+        c.onState(state("s_1"))
+        assertNull(c.state.value?.looking)
+    }
+
+    @Test fun stopsLookingWhenNothingAnswers() = runBlocking {
+        val c = link(waitMs = 50)
+        c.onState(state("s_1"))
+        c.look()
+        withTimeout(5_000) { c.state.first { it?.looking == null } }
+        Unit
+    }
+
     @Test fun tellsAnOldComputerFromOneThatIsOff() = runBlocking {
         val off = link(waitMs = 50)
         off.refresh()

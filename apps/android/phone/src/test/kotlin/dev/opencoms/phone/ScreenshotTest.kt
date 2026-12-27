@@ -456,6 +456,39 @@ class ScreenshotTest {
         rule.onNodeWithText("AB12-CD34").assertExists()
     }
 
+    /** Agents installed, signed out or stopped on the computer after it was paired. */
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun agentsComeAndGo() {
+        paired()
+        force(hub, "_agents", listOf("claude", "chatgpt").map { AgentInfo(it, it, it, it, true, it, "subscription") } + AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local"))
+        show()
+        fun now(claude: String = "linked", grok: String = "not_installed", ollama: String = "running on home-server", looking: Boolean? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
+                SetupVendorInfo("claude", claude), SetupVendorInfo("chatgpt", "linked"), SetupVendorInfo("grok", grok), SetupVendorInfo("kimi", "not_installed"),
+                SetupVendorInfo("ollama", "linked", ollama, runs = AgentPlace("elsewhere", "home-server")),
+            ), looking = looking)); settle()
+        }
+        now()
+        tap("Add agent"); shot("61-check-again")
+        tap("Check again"); now(looking = true); rule.onNodeWithText("Looking on DESKTOP-1…").assertExists()
+        now(); rule.onNodeWithText("Nothing new on DESKTOP-1").assertExists()
+        tap("Check again"); now(grok = "unknown"); shot("62-found-again")
+        rule.onNodeWithText("Found Grok").assertExists()
+        rule.onNodeWithText("Found on DESKTOP-1").assertExists()
+        press("Back"); shot("63-news-found")
+        rule.onNodeWithText("Found Grok").assertExists()
+        press("Dismiss"); rule.onNodeWithText("Found Grok").assertDoesNotExist()
+        now(claude = "off", grok = "unknown"); shot("64-news-lost")
+        rule.onNodeWithText("You lost Claude").assertExists()
+        press("Settings"); shot("65-settings-lost")
+        rule.onNodeWithText("Signed out on DESKTOP-1").assertExists()
+        press("Back"); now(grok = "unknown"); rule.onNodeWithText("Claude is connected").assertExists()
+        press("Dismiss")
+        now(grok = "unknown", ollama = "Ollama isn't answering at http://home-server:11434."); tap("You lost Ollama"); shot("66-local-silent")
+        tap("Try again"); assertEquals(true, hub.computer.state.value?.looking)
+        now(grok = "unknown"); rule.onNodeWithText("Ollama connected").assertExists()
+    }
+
     @Test fun approvalSwitch() {
         claws(); show(); computer(); press("Settings"); tap("OpenClaw")
         rule.onNodeWithText("Ask me on this phone").assertDoesNotExist()
