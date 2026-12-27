@@ -51,6 +51,12 @@ class ProtocolTest {
                 Types.UNSUPPORTED -> assertEquals("setup.get", env.bodyAs<UnsupportedBody>().type)
                 Types.SETUP_STATE -> {
                     val s = env.bodyAs<SetupStateBody>()
+                    if (f.name == "setup-state-looking.json") {
+                        assertEquals(true, s.looking)
+                        assertEquals(listOf(SetupVendorInfo("grok", "not_installed")), s.vendors)
+                        continue
+                    }
+                    assertEquals(null, s.looking)
                     assertEquals("ABCD-1234", s.job?.code)
                     assertEquals(81.5, s.vendors[0].usage?.limits?.first()?.usedPercent)
                     assertEquals(null, s.vendors[1].usage)
