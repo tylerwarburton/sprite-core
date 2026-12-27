@@ -1,0 +1,7 @@
+{
+  "name": "opencoms-agent-videos",
+  "private": true,
+  "type": "module",
+  "scripts": { "still": "node render.mjs still", "video": "node render.mjs video", "sound": "node render.mjs sound" },
+  "dependencies": { "esbuild": "^0.25.0", "three": "0.170.0" }
+}
