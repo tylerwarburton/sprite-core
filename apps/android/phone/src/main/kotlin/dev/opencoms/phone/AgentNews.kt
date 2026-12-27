@@ -143,7 +143,7 @@ internal fun AgentNewsBanner(hub: Hub, onSetup: (String) -> Unit, onAdd: () -> U
     val found = those(AgentChange.FOUND)
     val on = those(AgentChange.CONNECTED)
     when {
-        lost != null -> Notice("You lost ${lost.name}", AgentNews.lost(lost, setup), Warn, if (lost.style == ApiStyle.COMPUTER) "Fix" else "Connect", { onSetup(lost.id) }) { hub.agentNews.dismiss(listOf(lost.id)) }
+        lost != null -> Notice("Lost connection to ${lost.name}", AgentNews.lost(lost, setup), Warn, if (lost.style == ApiStyle.COMPUTER) "Fix" else "Connect", { onSetup(lost.id) }) { hub.agentNews.dismiss(listOf(lost.id)) }
         found.isNotEmpty() -> Notice("Found ${names(found)}", "On $computer", Good, "Add", {
             hub.agentNews.dismiss(found.map { it.id })
             found.singleOrNull()?.let { onSetup(it.id) } ?: onAdd()

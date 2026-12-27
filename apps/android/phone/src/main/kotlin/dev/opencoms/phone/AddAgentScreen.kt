@@ -77,7 +77,7 @@ private fun CheckAgain(s: SetupStateBody, onLook: () -> Unit) {
             "Check again",
             when {
                 looking -> "Looking on $computer…"
-                then == null -> "Installed one on $computer? Find it here."
+                then == null -> "Finds new ones on $computer"
                 more.isEmpty() -> "Nothing new on $computer"
                 else -> "Found ${names(more)}"
             },
