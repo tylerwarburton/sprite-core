@@ -20,7 +20,7 @@ import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
  * that can run is in accounts/index.ts; nothing from a message ever reaches a
  * command line.
  */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", ...LOCAL_AGENTS] as const;
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "gemini", ...LOCAL_AGENTS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";

@@ -48,6 +48,8 @@ data class Vendor(
     val chooseModels: Regex? = null,
     /** plans that can be linked through the bridge (setup.do); null = no plan linking */
     val plans: String? = null,
+    /** what someone should know before they link the plan */
+    val planNote: String? = null,
     /** shown when a plan can't be linked, to say why */
     val noPlanNote: String? = null,
     /** the vendor gives out keys that cost nothing */
@@ -123,7 +125,9 @@ object Vendors {
         preferModels = listOf("flash", "pro"),
         chooseModels = Regex("^gemini-"),
         avoidModels = listOf("embed", "tts", "audio", "image", "live", "lite", "thinking", "exp", "aqa", "imagen", "veo", "learnlm", "gemma"),
-        noPlanNote = "Google doesn't allow other apps to use a Gemini plan, so Gemini connects with a free Google AI Studio key instead.",
+        plans = "Google AI Pro, Ultra or free",
+        planNote = "With your plan, Google may use what you send, unless you turn that off in its settings.",
+        addedLater = true,
         freeKey = true,
         alsoKnownAs = listOf("google"),
         app = "com.google.android.apps.bard",
@@ -164,7 +168,7 @@ object Vendors {
         short = "GitHub",
     )
     /** docs/subscriptions.md says how each of these two may be used. */
-    val opencode = Vendor("opencode", "OpenCode", ApiStyle.SUBSCRIPTION_ONLY, plans = "OpenCode Go or its free models", addedLater = true)
+    val opencode = Vendor("opencode", "OpenCode", ApiStyle.SUBSCRIPTION_ONLY, plans = "OpenCode Go or its free models", planNote = "The makers of its free models may learn from what you send.", addedLater = true)
     val kimi = Vendor("kimi", "Kimi Code", ApiStyle.SUBSCRIPTION_ONLY, plans = "Kimi membership", signInHosts = listOf("kimi.com", "kimi.ai"), addedLater = true)
     val openclaw = Vendor("openclaw", "OpenClaw", ApiStyle.COMPUTER)
     val hermes = Vendor("hermes", "Hermes Agent", ApiStyle.COMPUTER)

@@ -12,7 +12,7 @@ class VendorsTest {
             mapOf(
                 "claude" to listOf(Way.PLAN, Way.KEY),
                 "chatgpt" to listOf(Way.PLAN, Way.KEY),
-                "gemini" to listOf(Way.FREE_KEY),
+                "gemini" to listOf(Way.PLAN, Way.FREE_KEY),
                 "grok" to listOf(Way.PLAN, Way.KEY),
                 "copilot" to listOf(Way.PLAN),
                 "opencode" to listOf(Way.PLAN),

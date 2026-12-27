@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import JSON5 from "json5";
 import { AcpTalker, type AcpAgent } from "./acp.js";
 import type { CliOptions } from "./claude-code.js";
@@ -15,6 +18,8 @@ interface Spec {
   env?: () => Record<string, string>;
   /** the command that signs it in, on the computer */
   signIn: string;
+  /** why it wouldn't ask even when told to, and what the person can do about it */
+  wontAsk?: () => string | undefined;
 }
 
 type Options = CliOptions & { idleMs?: number };
@@ -53,6 +58,8 @@ class AcpAdapter implements Adapter {
   async send(turn: AgentTurn, onStatus: Parameters<Adapter["send"]>[1]): Promise<string> {
     onStatus({ state: "thinking" });
     const { spec, o } = this;
+    const wontAsk = this.mode?.() === "full" ? undefined : spec.wontAsk?.();
+    if (wontAsk) throw new Error(wontAsk);
     this.talker ??= new AcpTalker({
       name: spec.name, bin: o.bin ?? spec.bin, args: spec.args, cwd: o.cwd, timeoutMs: o.timeoutMs, idleMs: o.idleMs,
       env: spec.env?.(), modeOption: spec.modes, mustSetMode: spec.mustSetMode, retryMs: 0,
@@ -115,4 +122,32 @@ export class KimiCodeAdapter extends AcpAdapter {
       modes: { id: "mode", values: { ask: "default", auto: "yolo", full: "auto" } }, mustSetMode: true,
     }, o);
   }
+}
+
+/**
+ * Gemini through Google's own Antigravity CLI (`agy acp`), signed in with the
+ * person's Google account. Google's terms allow running the unmodified tool
+ * this way, and forbid taking its sign-in out of it, which OpenComs never does.
+ * It can only be told to stop asking when it starts, so there is no Full auto.
+ */
+export class GeminiAdapter extends AcpAdapter {
+  constructor(o: Options & { settings?: string } = {}) {
+    super({
+      id: "gemini", name: "Gemini", bin: "agy", args: ["acp"], signIn: "agy login",
+      modes: { id: "mode", values: { ask: "default", auto: "auto" } }, mustSetMode: true,
+      wontAsk: () => agyWontAsk(o.settings),
+    }, o);
+  }
+}
+
+/** This one setting of the person's own beats the mode: with it, agy does everything without a question. */
+export function agyWontAsk(file = join(homedir(), ".gemini", "antigravity-cli", "settings.json")): string | undefined {
+  let s: { toolPermission?: unknown } | undefined;
+  try {
+    s = JSON5.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return; // none, or agy can't read it either
+  }
+  if (s?.toolPermission !== "always-proceed") return;
+  return "Gemini is set to do everything without asking. On the computer, run agy, type /config and set Tool Permission to request-review.";
 }

@@ -254,12 +254,12 @@ describe("why a CLI failed", () => {
 
 describe("accounts", () => {
   it("lists subscriptions first and says which plans can't be linked", () => {
-    expect(allAdapters({}).slice(0, 7).map((a) => a.id)).toEqual(["claude-code", "chatgpt", "codex", "grok-build", "copilot", "opencode", "kimi"]);
-    expect(allAdapters({}).slice(0, 7).every((a) => a.auth === "subscription")).toBe(true);
-    expect(accountById("gemini")?.planLink).toBe(false);
-    expect(accountById("gemini")?.why).toMatch(/Google/);
+    expect(allAdapters({}).slice(0, 8).map((a) => a.id)).toEqual(["claude-code", "chatgpt", "codex", "grok-build", "copilot", "opencode", "kimi", "gemini"]);
+    expect(allAdapters({}).slice(0, 8).every((a) => a.auth === "subscription")).toBe(true);
+    expect(accountById("microsoft")?.planLink).toBe(false);
+    expect(accountById("microsoft")?.why).toMatch(/Microsoft/);
     expect(accountById("openai")?.id).toBe("chatgpt");
-    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365"]);
+    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "gemini"]);
   });
 });
 

@@ -226,7 +226,7 @@ class ScreenshotTest {
         show(); shot("1-welcome")
         tap("Get started")
         rule.onNodeWithText("Which agents do you use?").assertExists()
-        rule.onAllNodesWithText("Your plan").assertCountEquals(6)
+        rule.onAllNodesWithText("Your plan").assertCountEquals(7)
         rule.onAllNodesWithText("Free API key").assertCountEquals(1)
         tap("Claude"); tap("ChatGPT"); shot("2-pick")
         tap("Continue"); shot("3-first")
@@ -454,6 +454,25 @@ class ScreenshotTest {
         press("Back"); press("Back"); tap("Kimi Code"); tap("Use my Kimi Code plan")
         now(SetupJob("kimi", "sign_in", url = "https://www.kimi.com/code/authorize_device?user_code=AB12-CD34", code = "AB12-CD34")); shot("63-kimi-sign-in")
         rule.onNodeWithText("AB12-CD34").assertExists()
+    }
+
+    /** Google's plan through the computer, or a free key without one. */
+    @Test fun addGemini() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription")))
+        show()
+        fun now(vararg more: SetupVendorInfo, job: SetupJob? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), *more), job)); settle()
+        }
+        now()
+        tap("Add agent"); tap("Gemini"); shot("64-gemini-choice")
+        rule.onNodeWithText("Free, with limits").assertExists()
+        rule.onNodeWithText("Google may use what you send", substring = true).assertExists()
+        // a computer from before the plan could be linked
+        tap("Use my Gemini plan")
+        rule.onNodeWithText("Update your computer").assertExists()
+        now(SetupVendorInfo("gemini", "unknown"), job = SetupJob("gemini", "confirm_install", installs = "irm https://antigravity.google/cli/install.ps1 | iex")); shot("65-gemini-install")
+        rule.onNodeWithText("Install Gemini on DESKTOP-1?").assertExists()
     }
 
     @Test fun approvalSwitch() {

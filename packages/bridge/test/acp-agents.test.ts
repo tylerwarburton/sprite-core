@@ -1,22 +1,27 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeAcp } from "../src/adapters/acp-actions.js";
-import { openCodeConfig } from "../src/adapters/acp-agents.js";
-import { KimiCodeAdapter, OpenCodeAdapter } from "../src/index.js";
+import { accountById } from "../src/accounts/index.js";
+import { agyWontAsk, openCodeConfig } from "../src/adapters/acp-agents.js";
+import { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "../src/index.js";
 import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
 import { fakeCli } from "./fake-cli.js";
 
-// Stands in for `opencode acp` 1.19.6 and `kimi acp` 2.9.1, with what the real ones sent on Dec 27 2026.
+// Stands in for `opencode acp` 1.19.6 and `kimi acp` 2.9.1 and `agy acp` 1.6.2, with what the real ones sent on Dec 27 2026.
 const FAKE = `#!/usr/bin/env node
 const fs = require("node:fs");
 const has = (f) => fs.existsSync(__dirname + "/" + f);
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\\n");
 const log = (o) => fs.appendFileSync(__dirname + "/log.jsonl", JSON.stringify(o) + "\\n");
-const kimi = __filename.includes("kimi");
+const kimi = __filename.includes("kimi"), agy = __filename.includes("agy");
+if (process.argv[2] === "login") {
+  if (has("signed-out")) console.error("Error: not signed in; run 'antigravity login' to sign in");
+  process.exit(has("signed-out") ? 1 : 0);
+}
 log({ start: process.argv.slice(2), config: process.env.OPENCODE_CONFIG_CONTENT });
-let mode = kimi ? "default" : "build", ask;
+let mode = kimi || agy ? "default" : "build", ask;
 const options = () => has("no-modes") ? [] : [{ id: "mode", currentValue: mode }];
 const once = [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }];
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
@@ -26,13 +31,17 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const say = (text) => up({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   if (m.method === "initialize") return ok({ protocolVersion: 1 });
   if (m.method === "session/new") return has("signed-out") ? out({ id: m.id, error: { code: -32000, message: "Authentication required" } }) : ok({ sessionId: "s1", configOptions: options() });
+  if (m.method === "session/set_config_option" && agy && p.value === "auto" && !has("sandbox")) return out({ id: m.id, error: { code: -32602, message: "invalid mode" } });
   if (m.method === "session/set_config_option") { mode = p.value; return ok({ configOptions: options() }); }
   if (m.method === "session/prompt") {
     if (!p.prompt[0].text.endsWith("do it") || /full|^auto$/.test(mode)) { say("Done."); return ok({ stopReason: "end_turn" }); }
     ask = m.id;
     const args = { path: "/w/a.txt", content: "one\\ntwo" };
     if (kimi) up({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Write", kind: "edit", status: "pending", content: [{ type: "content", content: { type: "text", text: JSON.stringify(args).slice(0, has("half") ? 20 : 999) } }] });
-    const toolCall = kimi
+    const agyCall = has("command")
+      ? { title: "touch a.txt", kind: "execute", rawInput: { CommandLine: "touch a.txt", WaitMsBeforeAsync: 5000, toolSummary: "Make a file", IsDaemon: true } }
+      : { title: "File a.txt", kind: "edit", rawInput: { Path: "/w/a.txt", Content: "one\\ntwo" }, content: [{ type: "diff", path: "/w/a.txt", newText: "one\\ntwo" }] };
+    const toolCall = agy ? { toolCallId: "t1", status: "pending", ...agyCall } : kimi
       ? { toolCallId: "t1", title: "Write", content: [{ type: "content", content: { type: "text", text: "Requesting approval to Writing /w/a.txt" } }] }
       : { toolCallId: "t1", title: "/w/a.txt", kind: "edit", rawInput: { filepath: "/w/a.txt", diff: "+one" } };
     return out({ id: 900, method: "session/request_permission", params: { sessionId: "s1", options: once, toolCall } });
@@ -48,10 +57,11 @@ afterEach(() => {
   for (const a of open.splice(0)) a.close();
 });
 
-function setup(which: "opencode" | "kimi", o: { mode?: AgentMode; answer?: ActionAnswer; files?: string[] } = {}) {
+function setup(which: "opencode" | "kimi" | "agy", o: { mode?: AgentMode; answer?: ActionAnswer; files?: string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "acp-agents-"));
   for (const f of o.files ?? []) writeFileSync(join(dir, f), "");
-  const a = new (which === "kimi" ? KimiCodeAdapter : OpenCodeAdapter)({ bin: fakeCli(dir, which, FAKE), cwd: dir });
+  const bin = fakeCli(dir, which, FAKE);
+  const a = which === "agy" ? new GeminiAdapter({ bin, cwd: dir, settings: join(dir, "settings.json") }) : new (which === "kimi" ? KimiCodeAdapter : OpenCodeAdapter)({ bin, cwd: dir });
   const asked: ActionRequest[] = [];
   const refused: AgentMode[] = [];
   const s = { mode: o.mode ?? ("ask" as AgentMode) };
@@ -62,7 +72,7 @@ function setup(which: "opencode" | "kimi", o: { mode?: AgentMode; answer?: Actio
   const send = (text: string, t: Partial<AgentTurn> = {}) => a.send({ text, thread: "a", history: [], system: "SYS", ...t }, quiet);
   const log = (): any[] => readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const calls = (method: string) => log().filter((l) => l.method === method).map((l) => l.params);
-  return { a, dir, s, asked, refused, send, log, calls, modes: () => calls("session/set_config_option").map((p) => p.value) };
+  return { a, dir, bin, s, asked, refused, send, log, calls, modes: () => calls("session/set_config_option").map((p) => p.value) };
 }
 
 describe("OpenCode", () => {
@@ -145,6 +155,55 @@ describe("Kimi Code", () => {
     const t = setup("kimi", { files: ["signed-out"] });
     for (let i = 0; i < 2; i++) await expect(t.send("hi")).rejects.toThrow("Kimi Code is not signed in. On the computer, run: kimi login");
     expect(t.calls("session/new")).toHaveLength(2);
+  });
+});
+
+describe("Gemini", () => {
+  it("shows the whole change, and the whole command", async () => {
+    const t = setup("agy");
+    expect(await t.send("do it")).toBe("Written.");
+    expect(t.modes()).toEqual([]); // it starts in the one that asks
+    expect(t.asked).toEqual([{ title: "Change a file", summary: "/w/a.txt", text: "/w/a.txt\n\nContent:\none\ntwo" }]);
+    writeFileSync(join(t.dir, "command"), "");
+    await t.send("do it");
+    expect(t.asked[1]).toEqual({ title: "Run a command", summary: "Make a file", text: 'touch a.txt\n\n{\n  "IsDaemon": true\n}' });
+  });
+
+  it("says that it left it when Google's tool stops at a no without a word", async () => {
+    expect(await setup("agy", { answer: "denied" }).send("do it")).toBe("Okay, I left that.");
+  });
+
+  it("offers Google's own Auto, and asks where that isn't available", async () => {
+    const t = setup("agy", { mode: "auto" });
+    expect(t.a.offers()).toEqual(["ask", "auto"]);
+    await t.send("do it");
+    expect(t.refused).toEqual(["auto"]);
+    expect(t.asked).toHaveLength(1);
+    const boxed = setup("agy", { mode: "auto", files: ["sandbox"] });
+    expect(await boxed.send("do it")).toBe("Done.");
+    expect(boxed.asked).toEqual([]);
+  });
+
+  it("doesn't start when the person's own settings would let it act without asking", async () => {
+    const t = setup("agy");
+    const set = (s: string) => writeFileSync(join(t.dir, "settings.json"), s);
+    set('\uFEFF{ "toolPermission": "always-proceed" }');
+    await expect(t.send("do it")).rejects.toThrow("set Tool Permission to request-review");
+    expect(() => t.log()).toThrow(); // never ran
+    for (const fine of ['{ "toolPermission": "strict" }', "{ broken", "null"]) {
+      set(fine);
+      expect(agyWontAsk(join(t.dir, "settings.json"))).toBeUndefined();
+    }
+  });
+
+  it("knows whether someone is signed in, and never takes that for a plan that works", async () => {
+    const t = setup("agy");
+    if (process.platform !== "win32") symlinkSync(t.bin, join(t.dir, "agy"));
+    vi.stubEnv("PATH", t.dir + delimiter + process.env.PATH);
+    expect(await accountById("gemini")!.status()).toMatchObject({ linked: false, signedIn: true, unchecked: true });
+    writeFileSync(join(t.dir, "signed-out"), "");
+    expect(await accountById("gemini")!.status()).toMatchObject({ linked: false, signedOut: true });
+    await expect(t.send("hi")).rejects.toThrow("Gemini is not signed in. On the computer, run: agy login");
   });
 });
 
