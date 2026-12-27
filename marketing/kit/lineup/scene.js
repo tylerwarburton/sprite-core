@@ -19,8 +19,8 @@ window.ready = (async () => {
   scene.add(...d, finger);
 })();
 window.frame = t => {
-  d.slice(0, 3).forEach((w, i) => w.setScreen(c => drawWatch(c, { pages: [{ agent: 'claude' }, { agent: 'chatgpt' }, { agent: 'grok' }], page: i }, { logos: !new URLSearchParams(location.search).has("letters") })));
-  d.slice(3).forEach(p => p.setScreen(c => drawPhone(c, { screen: 'welcome' }, { logos: !new URLSearchParams(location.search).has("letters") })));
+  d.slice(0, 3).forEach((w, i) => w.setScreen(c => drawWatch(c, { pages: [{ agent: 'claude' }, { agent: 'chatgpt' }, { agent: 'grok' }], page: i }, { logos: new URLSearchParams(location.search).has("letters") ? "letters" : "all" })));
+  d.slice(3).forEach(p => p.setScreen(c => drawPhone(c, { screen: 'welcome' }, { logos: new URLSearchParams(location.search).has("letters") ? "letters" : "all" })));
   d[4].setFold(t === 2 ? 1.2 : .3);
   if (t === 1) { d[2].setDial(.6); finger.turn(d[2], .6); } else finger.touch(d[4], .5, t === 2 ? .8 : .3);
   renderer.render(scene, camera);
