@@ -226,7 +226,7 @@ export interface PairAcceptBody {
 export const LOCAL_VENDORS = ["openclaw", "hermes", "ollama", "lmstudio"] as const;
 
 /** What the phone can link on the computer: the person's AI accounts, then agents that run there. */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", ...LOCAL_VENDORS] as const;
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "gemini", ...LOCAL_VENDORS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update", "startup"] as const;
