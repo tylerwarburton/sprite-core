@@ -4,7 +4,7 @@
 
 The [announcement](https://elevenlabs.io/blog/chroma-awards-season-two-announcement) says January 7, 11:45 PM Pacific. The terms say January 10. Go by the earlier one, and aim for January 6.
 
-A video contest, so nothing has to be built. The entry is the 56-second launch video, in a version with neutral agent names and no other company's name or logo.
+A video contest, so nothing has to be built. The entry is the 36-second launch video, in a version with neutral agent names and no other company's name or logo.
 
 ## Category
 
@@ -20,7 +20,7 @@ A video contest, so nothing has to be built. The entry is the 56-second launch v
 
 **Description:**
 
-> An AI agent can work for an hour and then wait for one small answer. OpenComs is an open source app that brings that question to your watch and phone. In under a minute the ad shows the idea: talk, listen, decide, and get on with your day. The product is real and in testing. The watches, phone and hand are animated, and the agent names are made up for the ad.
+> An AI agent can work for an hour and then wait for one small answer. OpenComs is an open source app that brings that question to your watch and phone. In 36 seconds the ad shows the idea: talk, listen, decide, and get on with your day. The product is real and in testing. The watches, phone and hand are animated, and the agent names are made up for the ad.
 
 **How AI was used:**
 
@@ -43,7 +43,7 @@ On YouTube it has to be in the description before the video goes public. The com
 |---|---|
 | At least one AI tool | Claude and Kokoro |
 | Open about how AI was used | The text above |
-| No other company's brand, logo or character without written permission | Neutral names: Home, Work, News, Mail and Code agent. No Android or Wear OS either |
+| No other company's brand, logo or character without written permission | Neutral names: Home, Work, News and Mail agent. No Android or Wear OS either |
 | Original, licensed or fully AI-made music | "Favorite" by Alexander Nakarada, licensed under CC BY 4.0 on [the composer's page](https://creatorchords.com/music/favorite/). The terms accept licensed music. The credit above has to go with the video. Sound effects made by our own program |
 | No copied voices or faces of real people | Kokoro's stock voices. We know of no real person behind them, but haven't checked beyond the license |
 | Made after February 1, 2026, not in an earlier season | December 2026 |
@@ -62,7 +62,7 @@ On YouTube it has to be in the description before the video goes public. The com
 ## Before it goes in
 
 - [ ] The version without company names was watched once more, with sound
-- [ ] The page with several waiting messages (about 0:35 to 0:40) is in the app by then. Otherwise cut it
+- [ ] The page with several waiting messages (about 0:22 to 0:26) is in the app by then. Otherwise cut it
 - [ ] No claim on screen that a real watch hasn't shown yet
 - [ ] Length limit read in the form. The category page names none
 - [ ] The owner's yes to making it public, then to submitting
