@@ -4,9 +4,9 @@ Four drafts for a blog, DEV or Medium. **Nothing here is published, and nothing 
 
 | Article | For | Before it goes out |
 |---|---|---|
-| [Your AI agents belong on your wrist](agents-on-your-wrist.md) | Anyone who uses AI agents | The app version with Deny and Allow on one screen (after 0.1.837) is out, and both were tried once on a real wrist. Tyler may fill in the marked opening. |
+| [Your AI agents belong on your wrist](agents-on-your-wrist.md) | Anyone who uses AI agents | Deny and Allow (on one screen since app 0.1.900) were tried once each on a real wrist. Tyler may fill in the marked opening. |
 | [One app, many AI agents](many-agents-one-app.md) | Developers | Tyler's yes |
-| [How a relay can deliver your agent's messages without reading them](encrypted-relay.md) | Developers, security readers | Tyler is fine with naming the limits. People had time to update to `opencoms` 0.1.18 and the phone app released with it, because the article describes a gap that older versions still have. |
+| [How a relay can deliver your agent's messages without reading them](encrypted-relay.md) | Developers, security readers | Tyler is fine with naming the limits. People had time to update to `opencoms` 0.1.18 and app 0.1.900, both out since December 27, because the article describes a gap that older versions still have. |
 | [Put Claude, ChatGPT or Grok on your Wear OS watch](getting-started.md) | People who want to try it | Follow it once from start to finish on a clean phone and computer |
 
 ## Where each one may go

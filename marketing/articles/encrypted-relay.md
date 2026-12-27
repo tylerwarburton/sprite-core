@@ -102,7 +102,7 @@ Each field goes in with its length in front, so that the end of one can't pass a
 
 The first fix had a hole as well. A message without `h` had to be accepted, because older versions don't send it, so a relay could have deleted `h` from every message and passed one side off as an older version. The line break closes that hole. JSON allows it at the end, so older versions read the message as before, and nobody has to pair again.
 
-Both sides need the fix: `opencoms` 0.1.18 on the computer, and the phone app released with it or a later one.
+Both sides need the fix: `opencoms` 0.1.18 or later on the computer, and app 0.1.900 or later on the phone. Both came out on December 27, 2026.
 
 ## Pushing without telling Google
 
