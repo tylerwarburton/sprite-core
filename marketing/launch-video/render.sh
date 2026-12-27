@@ -1,14 +1,14 @@
 #!/bin/sh
-# Makes the finished video: ./render.sh [output.mp4] [--cast=letters|neutral]
+# Makes the finished video: ./render.sh [output.mp4] [--cast=letters|neutral] [--shape=tall] [--track=none]
 # FPS=30 halves the time. Frames go to a folder of their own in /tmp.
 set -e
 cd "$(dirname "$0")"
-out="opencoms-launch.mp4"; cast=""
-for a in "$@"; do case "$a" in --cast=*) cast="$a" ;; *) out="$a" ;; esac; done
+out="opencoms-launch.mp4"; cast=""; track=""
+for a in "$@"; do case "$a" in --cast=*|--shape=*) cast="$cast $a" ;; --track=*) track="$a" ;; *) out="$a" ;; esac; done
 fps="${FPS:-60}"; jobs="${JOBS:-$(nproc)}"; frames="$(mktemp -d)"
 pids=""
 trap 'kill $pids 2>/dev/null || true; wait; rm -rf "$frames"' EXIT
-python3 audio/music.py
+python3 audio/music.py $track
 npm run --silent build -- --log-level=error
 i=0
 while [ "$i" -lt "$jobs" ]; do node shoot.js frames "$frames" "$i" "$jobs" "$fps" $cast & pids="$pids $!"; i=$((i + 1)); done

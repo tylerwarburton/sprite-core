@@ -1,6 +1,6 @@
 // Takes frames of the video in a browser without a window.
-//   node shoot.js still <folder> 3.5 12 [--cast=letters]          single pictures
-//   node shoot.js frames <folder> <i> <n> <fps> [--cast=letters]  every n-th frame from i, so n of these can run side by side
+//   node shoot.js still <folder> 3.5 12 [--cast=letters] [--shape=tall]          single pictures
+//   node shoot.js frames <folder> <i> <n> <fps> [--cast=letters] [--shape=tall]  every n-th frame from i, so n of these can run side by side
 import { createRequire } from 'node:module';
 import { mkdirSync, readFile, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..');
-const args = process.argv.slice(2), cast = args.find(a => a.startsWith('--cast='))?.slice(7) ?? 'logos';
+const args = process.argv.slice(2), cast = args.find(a => a.startsWith('--cast='))?.slice(7) ?? 'logos', shape = args.find(a => a.startsWith('--shape='))?.slice(8) ?? 'wide';
 const [mode, folder, ...rest] = args.filter(a => !a.startsWith('--'));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.glb': 'model/gltf-binary' };
 
@@ -29,7 +29,7 @@ server.listen(0, async () => {
     const page = await browser.newPage();
     page.on('pageerror', e => { failed = true; console.error(e.message); });
     page.on('console', m => m.type() === 'error' && console.error(m.text().slice(0, 300)));
-    await page.goto(`http://localhost:${server.address().port}/marketing/launch-video/index.html?cast=${cast}`);
+    await page.goto(`http://localhost:${server.address().port}/marketing/launch-video/index.html?cast=${cast}&shape=${shape}`);
     await page.evaluate(() => film.init());
     mkdirSync(folder, { recursive: true });
     const shot = async (t, name) => {

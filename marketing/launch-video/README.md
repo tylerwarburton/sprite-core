@@ -29,13 +29,15 @@ Needs Node 22, Playwright with Chromium, ffmpeg, Python 3 with numpy and scipy, 
 ./render.sh opencoms-launch.mp4              # with the agents' logos
 ./render.sh letters.mp4 --cast=letters       # real names, letters instead of logos
 ./render.sh neutral.mp4 --cast=neutral       # Home, Work, News and Mail agents: no brands at all, for contests
+./render.sh tall.mp4 --shape=tall             # upright, 1080 x 1920, for phones
+./render.sh no-music.mp4 --track=none         # only the sounds and voices
 npm run build && node shoot.js still /tmp/look 11.8 31.5    # single pictures, to check a change
 ```
 
 | To change | Look in |
 |---|---|
 | When something happens (picture and sound together) | `timeline.json`, in seconds. Scenes start on a bar of the music, which is 2 seconds long |
-| Words and movement | `src/film.js`, one block per scene |
+| Words and movement | `src/film.js`, one block per scene. `by(wide, upright)` holds what differs between the two shapes |
 | Which agents, and their colours | `src/agents.js` |
 | Example messages and requests | `src/screens.js` |
 | Sounds, and how loud the music is when | `audio/music.py` (`--track=none` keeps the sounds and voices and leaves the music out) |
