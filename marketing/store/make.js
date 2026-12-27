@@ -15,12 +15,12 @@ srv.listen(0, async () => {
   await pg.goto(`http://localhost:${srv.address().port}/marketing/store/index.html`);
   for (const d of ['phone', 'watch', 'wide']) fs.mkdirSync(`${out}/${d}`, { recursive: true });
   const save = async f => { await pg.locator('#p').screenshot({ path: '/tmp/_s.png' }); flat('/tmp/_s.png', f); };
-  for (const o of cfg.phone) if (!only || only === o.name) { await pg.evaluate(([o, s]) => phone(o, s), [o, set]); await save(`${out}/phone/${o.name}.png`); }
+  for (const o of cfg.phone) if (!o.extra && (!only || only === o.name)) { await pg.evaluate(([o, s]) => phone(o, s), [o, set]); await save(`${out}/phone/${o.name}.png`); }
   for (const o of cfg.phone) if (!only || only === o.name) { await pg.evaluate(([o, s]) => wide(o, s, 1800, 1200), [o, set]); await save(`${out}/wide/${o.name}.png`); }
   if (!only) for (const [n, w, h] of [['post-wide', 1920, 1080], ['post-square', 1440, 1440]]) { await pg.evaluate(([o, s, w, h]) => wide(o, s, w, h), [cfg.phone[0], set, w, h]); await save(`${out}/wide/${n}.png`); }
   if (!only || only === 'feature') { await pg.evaluate(l => feature(l), letters); await save(`${out}/feature-graphic.png`); }
   if (!only) cfg.watch.forEach((n, i) => flat(`screens/${letters ? n.replace('store-', 'letters-') : n}.png`, `${out}/watch/${i + 1}-${n.replace('store-watch-', '')}.png`));
-  if (!only) { await pg.evaluate(([c, s]) => overview(c, s), [cfg, set]); await save(`${out}/overview.png`); }
+  if (!only) { await pg.evaluate(([c, s]) => overview(c, s), [{ ...cfg, phone: cfg.phone.filter(o => !o.extra) }, set]); await save(`${out}/overview.png`); }
   await b.close();
   srv.close();
 });

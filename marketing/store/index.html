@@ -14,9 +14,9 @@ async function wide(o,set,w,h){const el=document.getElementById('p');el.style.cs
  const sq=w===h,dh=sq?h*1.02:h*1.26,dw=dh*1080/1920;
  el.innerHTML=`<img style="position:absolute;height:${dh}px;width:${dw}px;${sq?`left:${(w-dw)/2}px;top:${h*.075}px`:`left:${w-dw-w*.025}px;top:${-h*.25}px`};filter:drop-shadow(0 36px 34px #0005)"><div style="position:absolute;font-weight:800;letter-spacing:-.034em;line-height:1.04;white-space:pre-line;font-size:${w*(sq?.082:.051)}px;${sq?`left:0;right:0;top:${h*.06}px;text-align:center`:`left:${w*.06}px;top:0;bottom:0;display:flex;align-items:center`}"><span></span></div>`+(sq?'':`<div style="position:absolute;left:${w*.06}px;top:${h*.08}px;font-weight:700;font-size:${w*.024}px;display:flex;align-items:center;gap:.5em"><img src="../press-kit/logo/icon-rounded-512.png" style="height:2.2em;border-radius:.5em">OpenComs</div>`);
  el.querySelector('span').textContent=o.title;const i=el.querySelector('img');i.src='layers/'+set+'/'+o.name+'.png?'+Date.now();await Promise.all([...el.querySelectorAll('img')].map(x=>x.decode()));await document.fonts.ready}
-async function overview(cfg,set){const el=document.getElementById('p');el.style.cssText='width:2000px;height:1754px;background:#fff';
+async function overview(cfg,set){const el=document.getElementById('p');el.style.cssText='width:2000px;height:1100px;background:#fff';
  const at=(f,x,y,w,h)=>`<img src="out/${set}/${f}?${Date.now()}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px">`;
- el.innerHTML=cfg.phone.map((o,i)=>at(`phone/${o.name}.png`,16+i%4*496,16+(i>>2)*869,480,853)).join('')+cfg.watch.map((n,i)=>at(`watch/${i+1}-${n.replace('store-watch-','')}.png`,1524+i%2*224,887+(i>>1)*212,204,204)).join('');
+ el.innerHTML=cfg.phone.map((o,i)=>at(`phone/${o.name}.png`,16+i*397,16,380,676)).join('')+cfg.watch.map((n,i)=>at(`watch/${i+1}-${n.replace('store-watch-','')}.png`,214+i*397,708,376,376)).join('');
  await Promise.all([...el.querySelectorAll('img')].map(x=>x.decode()))}
 const AG=[['C','#E07A5F','#fff','claude','#F5F4ED'],['GPT','#10A37F','#fff','chatgpt','#0D0D0D'],['Gr','#E9EBEF','#15161A','grok','#050505'],['OC','#F2545B','#fff','openclaw','#1A1A1F']];
 async function feature(letters){const el=document.getElementById('p');el.style.cssText='width:1024px;height:500px;background:#FFCA25;color:#0D1117';

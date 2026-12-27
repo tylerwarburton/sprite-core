@@ -1,6 +1,9 @@
 """Writes the devices of kit.py to models/*.glb for kit.js: python3 export.py"""
+import json
 import os
+import sys
 import bpy
+import hand
 import kit
 from PIL import Image
 
@@ -13,6 +16,8 @@ Image.new('RGB', (8, 8)).save(BLANK)
 
 
 def export(name, make):
+    if ONLY and name not in ONLY:
+        return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     make()
     for o in list(bpy.data.objects):
@@ -44,9 +49,12 @@ def export(name, make):
 
 
 if __name__ == '__main__':
+    ONLY = sys.argv[1:]  # names, or everything
     export('classic', lambda: kit.classic(BLANK, font=FONT))
     export('slim', lambda: kit.slim(BLANK))
     export('pebble', lambda: kit.pebble(BLANK))
     export('slab', lambda: kit.phone(BLANK, aspect=2340 / 1080))
     export('flip', lambda: kit.flip(BLANK))
-    export('finger', kit.finger)
+    hand.build(kit.mat('skin', '#FFFFFF'), draw=True)
+    export('finger', lambda: kit.finger(pose=None))
+    json.dump({'pads': hand.pads(), 'poses': hand.POSES}, open(os.path.join(OUT, 'hand.json'), 'w'))

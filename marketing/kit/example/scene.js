@@ -5,7 +5,7 @@ import { loadScreens } from '../../app-screens/lib.js';
 import { drawWatch } from '../../app-screens/watch.js';
 import { drawPhone } from '../../app-screens/phone.js';
 
-const W = 1600, H = 1000, logos = !new URLSearchParams(location.search).has('letters');
+const W = 1600, H = 1000, logos = new URLSearchParams(location.search).has('letters') ? 'letters' : 'all';
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 document.body.append(renderer.domElement);

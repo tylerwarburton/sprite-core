@@ -1,6 +1,6 @@
 # 3D kit
 
-Watches, phones and a finger for pictures and videos, as three.js modules. The app is drawn live on their screens.
+Watches, phones and a hand for pictures and videos, as three.js modules. The app is drawn live on their screens.
 
 ```js
 import * as THREE from 'three';                     // 0.170
@@ -21,6 +21,17 @@ scene.add(finger);
 finger.touch(watch, u, v, lift);                    // u, v from the top left, 0 to 1. lift in cm: 0 touches
 finger.turn(watch, angle, lift);                    // on the edge of the dial, at the angle it has turned to
 ```
+
+`swipe(t)`, `between(a, b, k)` and `strokes(t)` move it the way a person does. The finger leads and the arm follows by itself:
+
+```js
+const s = swipe(t);                                 // down, along, off again: about 0.9 seconds
+finger.touch(watch, s.u, s.v, s.lift);              // s.moved, 0 to 1, moves the page along
+const d = strokes(t, { count: 3, by: .8 });         // push the dial, lift, go back, push again
+watch.setDial(d.dial); finger.turn(watch, d.angle, d.lift);
+```
+
+`between` is the way back from one swipe to the next. `hand/scene.js` shows all of it in 10 seconds: `node shoot.js hand 1.2 5.3 8.5`. A lift above about 1.4 takes the hand out of the picture past the lower edge.
 
 Nothing keeps time by itself, so the same calls always give the same picture. Logos or letters is a choice of whoever draws the screen.
 
@@ -57,7 +68,9 @@ kit.save('out.png')
 
 `python3 all-devices.py` makes one picture of the four shapes with the app's screens from [store/](../store/README.md), `--letters` the same without company logos.
 
-`python3 export.py` turns the devices into `models/` for three.js. Change a shape in `kit.py`, never in the models.
+`python3 export.py` turns the devices into `models/` for three.js. Change a shape in `kit.py`, never in the models. `python3 export.py finger` does only the hand.
+
+The hand's shape (`hand.npz`) is from the [MakeHuman](https://static.makehumancommunity.org/oldsite/faq/what_changed_regarding_the_license_in_2020.html) base mesh, which is CC0. Its skin, folds, nails and poses are ours, in `hand.py`.
 
 ## Rules
 

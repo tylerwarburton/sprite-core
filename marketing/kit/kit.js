@@ -1,6 +1,7 @@
 // Watches, phones and a finger for three.js. How to use them: README.md. The shapes come from kit.py through export.py.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 const METAL = { silver: '#C9CCD1', graphite: '#4A4D52', black: '#17181A', gold: '#D8BE9A' };
 export const WATCHES = ['classic', 'slim', 'pebble'];
@@ -9,12 +10,17 @@ const loaded = {};
 
 export async function loadKit(base = './models/') {
   const l = new GLTFLoader();
-  await Promise.all([...WATCHES, ...PHONES, 'finger'].map(async n => { loaded[n] ??= (await l.loadAsync(base + n + '.glb')).scene; }));
+  await Promise.all([hand(base), ...[...WATCHES, ...PHONES, 'finger'].map(async n => { loaded[n] ??= (await l.loadAsync(base + n + '.glb')).scene; })]);
+}
+
+async function hand(base) {
+  const pic = async (n, color) => { const t = await new THREE.TextureLoader().loadAsync(base + n); t.flipY = false; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  loaded.hand ??= { ...await (await fetch(base + 'hand.json')).json(), map: await pic('hand-skin.jpg', true), bumpMap: await pic('hand-bump.jpg') };
 }
 
 function copy(name) {
   if (!loaded[name]) throw new Error(`No model "${name}". Call loadKit() first. There are: ${Object.keys(loaded).join(', ')}`);
-  const g = loaded[name].clone(true), mats = {};
+  const g = clone(loaded[name]), mats = {};
   g.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true;
@@ -125,32 +131,143 @@ function statusBar(g, clock) {
 }
 
 /** A right hand that points. Its tip is where the group is; it leans towards the camera. */
-export function makeFinger({ skin, sleeve, size = .85 } = {}) {
-  const f = copy('finger');
-  f.mats.skin.color.set(skin ?? '#A86B48');
-  f.mats.skin.envMapIntensity = f.mats.nail.envMapIntensity = .5;
-  f.mats.nail.color.set(skin ?? '#A86B48').lerp(new THREE.Color('#F3D9C8'), .3);
+export function makeFinger({ skin = '#BF8A6E', sleeve, size = .78 } = {}) {
+  const f = copy('finger'), info = loaded.hand, bones = {}, rest = {};
+  const tint = new THREE.Color(skin).multiplyScalar(1.2);
+  f.traverse(o => {
+    if (o.isBone) { bones[o.name] = o; rest[o.name] = o.quaternion.clone(); }
+    if (o.isMesh) { o.frustumCulled = false; o.receiveShadow = true; }
+  });
+  const old = f.mats.skin;
+  f.mats.skin = new THREE.MeshPhysicalMaterial({ map: info.map, bumpMap: info.bumpMap, bumpScale: 2.2, color: tint, roughness: .5, envMapIntensity: .5, sheen: .3, sheenColor: new THREE.Color('#E88A70'), sheenRoughness: .5 });
+  f.traverse(o => { if (o.material === old) o.material = f.mats.skin; });
   paint(f, ['sleeve'], sleeve);
-  const q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3(), e = new THREE.Euler();
-  const place = (d, at, lean, side) => {
-    d.matrixWorld.decompose(t, q, s);
-    f.position.copy(at); f.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(e.set(lean, 0, side))); f.scale.copy(s).multiplyScalar(size);
+  // The pulp of the index finger, as a point on its last bone.
+  const pad = new THREE.Object3D(), [px, py, pz] = info.pads.finger2;
+  f.updateMatrixWorld(true);
+  pad.position.copy(bones['finger2-3'].worldToLocal(new THREE.Vector3(px, pz, -py)));
+  bones['finger2-3'].add(pad);
+
+  const spot = document.createElement('canvas'), sc = spot.getContext('2d');
+  spot.width = spot.height = 128;
+  const fade = sc.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [k, a] of [[0, 1], [.35, .8], [.7, .22], [1, 0]]) fade.addColorStop(k, `rgba(0,0,0,${a})`);
+  sc.fillStyle = fade; sc.fillRect(0, 0, 128, 128);
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.25), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(spot), transparent: true, depthWrite: false }));
+  shade.matrixAutoUpdate = false; shade.renderOrder = 2;
+  f.add(shade);
+
+  const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), RAD = Math.PI / 180, eu = new THREE.Euler();
+  const bend = (name, x, z = 0) => bones[name].quaternion.copy(rest[name]).multiply(new THREE.Quaternion().setFromEuler(eu.set(x * RAD, 0, z * RAD)));
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), soft = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  /** The fingers for one moment. curl: how far the index finger is drawn in, in degrees. press: 0 in the air, 1 on the glass. */
+  const fingers = (curl, press) => {
+    for (const [n, [a, b, c, side]] of Object.entries(info.poses.point)) {
+      const k = n === 'finger2' ? 1 : n === 'finger1' ? .12 : .16; // the others move along a little
+      bend(n + '-1', a + curl * k * .45, side);
+      bend(n + '-2', b + curl * k * .75);
+      bend(n + '-3', c + curl * k * .3 - (n === 'finger2' ? press * 14 : 0)); // the tip gives way when it presses
+    }
+  };
+  const tip = new THREE.Vector3(), q = new THREE.Quaternion(), local = new THREE.Vector3();
+  /** Where the tip is, seen from the wrist, for these angles. */
+  const reach = (yaw, pitch, curl, press, out) => {
+    fingers(curl, press);
+    for (const n of ['lowerarm01', 'lowerarm02', 'wrist', 'metacarpal1', 'finger2-1', 'finger2-2', 'finger2-3']) bones[n].updateMatrix();
+    out.copy(pad.position);
+    for (let o = pad.parent; o && o !== f; o = o.parent) { o.updateMatrix(); out.applyMatrix4(o.matrix); }
+    return out.applyQuaternion(q.setFromAxisAngle(Z, yaw)).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(X, pitch)).multiplyScalar(size);
+  };
+  const BASE = -38 * RAD;
+  /**
+   * Puts the tip on a point of the device. The finger and the wrist share the way from home: the finger leads, the arm follows.
+   * at and home are in the device's own space, in centimetres.
+   */
+  const place = (d, part, at, home, lift, lean, side, follow = .45, flat = false) => {
+    const press = 1 - soft(lift / .25), pitch0 = BASE + lean, far = Math.max(0, lift - 1.4), glass = at.clone();
+    glass.z -= lift;
+    // From further away it comes and goes past the lower edge, not straight at the camera.
+    const slide = new THREE.Vector3(far * .3, -far, -far * .6);
+    at = at.clone().add(slide); home = home.clone().add(slide);
+    const wrist = home.clone().sub(reach(side, pitch0, 0, 1, tip)).add(new THREE.Vector3((at.x - home.x) * follow, (at.y - home.y) * follow, (at.z - home.z) * .8));
+    // Three angles share the way. Each is held back a little, so the hand stays near its relaxed pose and never jumps to another one.
+    const v0 = [side, pitch0, 0], hold = [25, 40, .0012], v = [...v0];
+    const miss = w => reach(w[0], w[1], w[2], press, local).add(wrist).sub(at);
+    for (let n = 0; n < 6; n++) {
+      const e = miss(v).clone(), J = [.01, .01, 1].map((h, i) => { const w = [...v]; w[i] += h; return miss(w).clone().sub(e).divideScalar(h); });
+      const g = new THREE.Vector3(...J.map((j, i) => j.dot(e) + hold[i] * (v[i] - v0[i])));
+      const m = J.flatMap((r, i) => J.map((c, k) => r.dot(c) + (i === k ? hold[i] : 0)));
+      g.applyMatrix3(new THREE.Matrix3().set(...m).invert());
+      v[0] -= g.x; v[1] -= g.y; v[2] -= g.z;
+    }
+    wrist.sub(miss(v)); // what the angles can't reach, the arm does
+    part.updateWorldMatrix(true, false);
+    const t = new THREE.Vector3(), s = new THREE.Vector3(), r = new THREE.Quaternion();
+    part.matrixWorld.decompose(t, r, s);
+    f.position.copy(part.localToWorld(wrist));
+    f.quaternion.copy(r).multiply(new THREE.Quaternion().setFromAxisAngle(X, v[1])).multiply(new THREE.Quaternion().setFromAxisAngle(Z, v[0]));
+    f.scale.copy(s).multiplyScalar(size);
     if (f.parent) { f.parent.updateWorldMatrix(true, false); f.applyMatrix4(f.parent.matrixWorld.clone().invert()); }
+    // The dark spot under the tip, which makes it look as if it touches.
+    shade.visible = flat && lift < 1.6;
+    f.updateMatrixWorld(true);
+    shade.matrix.copy(f.matrixWorld).invert().multiply(part.matrixWorld).multiply(new THREE.Matrix4().compose(glass.add(new THREE.Vector3(0, -.12, .01)), new THREE.Quaternion(), new THREE.Vector3().setScalar((1.5 + lift * 1.2) * size)));
+    shade.material.opacity = .6 * (1 - soft(lift / 1.6));
   };
   /** Tip on the screen at u, v (0 to 1 from the top left), lift centimetres above it. It stays there when the device moves, if you call it for every frame. side turns the hand, in radians: more than 0 brings it in from the right. */
-  f.touch = (d, u, v, lift = 0, { lean = 0, side = .25 } = {}) => place(d.part(v), d.point(u, v, lift), lean, side);
+  f.touch = (d, u, v, lift = 0, { lean = 0, side = 0, home = [.5, .5], follow } = {}) => {
+    const part = d.part(v), own = p => part.worldToLocal(p);
+    d.updateWorldMatrix(true, true);
+    place(d, part, own(d.point(u, v, lift)), own(d.point(home[0], d.part(home[1]) === part ? home[1] : v, 0)), lift, lean, side, follow, true);
+  };
   /** Tip on the ring, or on the crown, moved along by angle from where it started (clockwise from the top, in radians). */
-  f.turn = (w, angle, lift = 0, { start = 1.9, lean = 0, side = .25 } = {}) => {
+  f.turn = (w, angle, lift = 0, { start = 1.2, lean = 0, side = 0 } = {}) => {
     if (!w.dialKind) throw new Error('This watch has no dial. Swipe with touch() instead.');
-    w.updateWorldMatrix(true, false);
+    w.updateWorldMatrix(true, true);
     if (w.dialKind === 'crown') { // a stroke upwards, as far as a finger reaches
-      const c = w.crown.position, b = Math.min(.9, Math.max(-.9, angle - .5));
-      return place(w, w.localToWorld(new THREE.Vector3(c.x + .13, c.y + .33 * Math.sin(b), c.z + .33 * Math.cos(b) + lift)), lean, side);
+      const c = w.crown.position, on = (b, l) => new THREE.Vector3(c.x + .13, c.y + .33 * Math.sin(b), c.z + .33 * Math.cos(b) + l);
+      return place(w, w, on(clamp(angle - .5, -.9, .9), lift), on(0, 0), lift, lean, side, .3);
     }
-    const a = start + angle, r = 1.95;
-    place(w, w.localToWorld(new THREE.Vector3(r * Math.sin(a), r * Math.cos(a), .4 + lift)), lean, side);
+    const on = (a, l) => new THREE.Vector3(1.95 * Math.sin(a), 1.95 * Math.cos(a), .4 + l);
+    place(w, w, on(start + angle, lift), on(start + .5, 0), lift, lean, side, .5);
   };
   return f;
+}
+
+const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (6 * x - 15) + 10); };
+
+/**
+ * One swipe, the way a finger does it: down, along, and off again while it still moves. t in seconds.
+ * Gives { u, v, lift } for touch(), and moved, 0 to 1: how far the page has gone. While the finger is on the glass the page sticks to it, then it glides on.
+ */
+export function swipe(t, { from = [.78, .55], to = [.3, .5], down = .22, drag = .30, up = .34, high = 1.1 } = {}) {
+  const a = (t - down) / drag, k = a <= 0 ? 0 : a < 1 ? a * a * (2.2 - 1.2 * a) : 1 + (1 - Math.exp(-(t - down - drag) * 7)) * .16;
+  const lift = t < down ? high * (1 - ease(t / down)) : a < 1 ? 0 : high * ease((t - down - drag) / up);
+  const bow = Math.sin(Math.PI * Math.min(1, Math.max(0, k))) * .03; // a wrist swings, it doesn't draw straight lines
+  const held = Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]), left = 1 - Math.min(1, held);
+  const moved = a <= 0 ? 0 : a < 1 ? k * (1 - left) : 1 - left * Math.exp(-(t - down - drag) * 9) ;
+  return { u: from[0] + (to[0] - from[0]) * k, v: from[1] + (to[1] - from[1]) * k - bow, lift, moved, touching: t >= down && a < 1 };
+}
+
+/** The way back from one swipe to the next, through the air. k from 0 to 1, over about half a second that starts when the first one lifts off. */
+export function between(a, b, k) {
+  k = ease(k);
+  const m = n => a[n] + (b[n] - a[n]) * k;
+  return { ...(k < .5 ? a : b), u: m('u'), v: m('v'), lift: m('lift') };
+}
+
+/**
+ * Turning a dial in strokes: the finger pushes it round, lifts, goes back and takes it again. t in seconds.
+ * Gives { angle, lift } for turn(), and dial, how far the dial has turned altogether, for setDial().
+ */
+export function strokes(t, { count = 2, by = .9, push = .55, back = .35, down = .25, high = .9 } = {}) {
+  t -= down;
+  if (t < 0) return { angle: 0, lift: high * (1 - ease(1 + t / down)), dial: 0 };
+  const n = Math.min(count - 1, Math.floor(t / (push + back))), x = t - n * (push + back), last = n === count - 1;
+  if (x < push) { const k = ease(x / push); return { angle: by * k, lift: 0, dial: by * (n + k) }; }
+  const k = (x - push) / back;
+  if (last) return { angle: by * (1 + .12 * ease(k)), lift: high * ease(k), dial: by * count };
+  return { angle: by * (1 - ease(k)), lift: high * .45 * Math.sin(Math.PI * Math.min(1, k)), dial: by * (n + 1) };
 }
 
 /** Light, and a room for metal and glass to mirror. Leaves the background alone. shadow: 0 to 1, for backdrop(). */

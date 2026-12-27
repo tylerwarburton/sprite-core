@@ -9,6 +9,7 @@
 Front faces -Y, up is +Z, so a device stands facing the camera.
 """
 import math
+import os
 import bpy  # before bmesh, which it brings along
 import bmesh
 from mathutils import Matrix, Vector
@@ -500,69 +501,44 @@ def backdrop(color, floor=-4., behind=7., curve=5.):
     return o
 
 
-def capsules(name, bones, material, voxel=.035, smooth=14, parent=None):
-    """One soft skin over balls joined by lines. bones: ((from, radius), (to, radius))."""
-    bm = bmesh.new()
-    for (a, ra), (b, rb) in bones:
-        a, b = Vector(a), Vector(b)
-        n = max(2, int((b - a).length / (min(ra, rb) * .22)))
-        for i in range(n + 1):
-            t = i / n
-            bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=ra + (rb - ra) * t, matrix=Matrix.Translation(a.lerp(b, t)))
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    o = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(o)
-    me.materials.append(material)
-    r = o.modifiers.new('one', 'REMESH')
-    r.mode, r.voxel_size = 'VOXEL', voxel
-    m = o.modifiers.new('soft', 'SMOOTH')
-    m.factor, m.iterations = .5, smooth
-    bpy.context.view_layer.objects.active = o
-    for x in ('one', 'soft'):
-        bpy.ops.object.modifier_apply(modifier=x)
-    o.data.shade_smooth()
-    o.parent = parent
-    return o
-
-
-def finger(skin='#C68A66', sleeve='#1B2028'):
-    """A right hand pointing. The fingertip touches (0, 0, 0) from the front, the hand is below and nearer to the viewer."""
+def finger(skin='#D9A583', sleeve='#1B2028', pose='point'):
+    """A right hand, see hand.py. pose=None leaves it at rest. The tip of the index finger touches (0, 0, 0) from the front, the hand is below and nearer to the viewer."""
+    import hand
     g = group('finger')
-    m = mat('skin', skin, 0, .6)
-    m.node_tree.nodes['Principled BSDF'].inputs['Subsurface Weight'].default_value = .12
-    m.node_tree.nodes['Principled BSDF'].inputs['Subsurface Radius'].default_value = (.5, .2, .12)
-    # Built lying along +Z (tip up), then leaned back.
-    h = group('hand')
-    h.parent = g
-    b = []
-    row = lambda *p: b.extend(((p[i], p[i + 1]) for i in range(len(p) - 1)))
-    row(((0, 0, -.72), .68), ((0, -.05, -2.5), .73), ((-.02, .02, -4.7), .80), ((.1, .08, -7.6), .86))       # index
-    row(((1.42, -.02, -7.5), .86), ((1.46, 1.35, -5.9), .74), ((1.42, 2.15, -7.2), .68), ((1.38, 1.5, -8.2), .62))   # the others, curled
-    row(((2.68, .02, -7.8), .82), ((2.70, 1.28, -6.35), .71), ((2.62, 2.05, -7.6), .65), ((2.56, 1.45, -8.5), .6))
-    row(((3.78, .14, -8.4), .72), ((3.76, 1.2, -7.2), .61), ((3.66, 1.85, -8.2), .56), ((3.6, 1.35, -8.9), .52))
-    row(((-.25, .75, -10.9), 1.0), ((-.45, 1.75, -9.2), .80), ((.55, 2.5, -7.9), .70), ((1.6, 2.75, -7.2), .60))  # thumb over them
-    row(((.15, .15, -8.0), .95), ((.7, .15, -11.0), 1.2), ((1.35, .1, -13.6), 1.25))
-    row(((1.45, .08, -8.0), .98), ((1.6, .1, -11.0), 1.28), ((1.65, .1, -13.6), 1.3))
-    row(((2.68, .12, -8.4), .92), ((2.45, .1, -11.0), 1.2), ((2.0, .1, -13.6), 1.25))
-    row(((3.6, .2, -9.0), .8), ((3.0, .15, -11.4), 1.1))
-    row(((1.7, .1, -13.2), 1.5), ((1.7, 0, -17), 1.6))
-    capsules('skin', b, m, voxel=.09, smooth=14, parent=h)
-    nail = mat('nail', '#E3B498', 0, .22, coat=.5)
-    v = []
-    for sc, y in ((1, .575), (.93, .64), (.6, .672)):
-        v.append([(x * sc, .02 - y - (.12 * (1 - (x / .5) ** 2) - .1), -.86 + z * sc) for x, z in superellipse(.44, .56, 2.8, 48)])
-    loft('nail', v, nail, True, h)
+    m = mat('skin', skin, 0, .5)
+    n, k = m.node_tree.nodes, m.node_tree.links
+    b = n['Principled BSDF']
+    b.inputs['Subsurface Weight'].default_value = .15
+    b.inputs['Subsurface Radius'].default_value = (.4, .15, .08)
+    draw = not os.path.exists(hand.SKIN)
+    a, o = hand.build(m, g, draw=draw)
+    pic, tint, relief, bump = n.new('ShaderNodeTexImage'), n.new('ShaderNodeMix'), n.new('ShaderNodeTexImage'), n.new('ShaderNodeBump')
+    pic.image, relief.image = bpy.data.images.load(hand.SKIN), bpy.data.images.load(hand.BUMP)
+    relief.image.colorspace_settings.name = 'Non-Color'
+    tint.data_type, tint.blend_type = 'RGBA', 'MULTIPLY'
+    tint.inputs[0].default_value, tint.inputs[6].default_value = 1, [c * 1.25 for c in rgb(skin)[:3]] + [1]
+    bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = .6, .05
+    k.new(pic.outputs['Color'], tint.inputs[7])
+    k.new(tint.outputs[2], b.inputs['Base Color'])
+    k.new(relief.outputs['Color'], bump.inputs['Height'])
+    k.new(bump.outputs['Normal'], b.inputs['Normal'])
     cloth = mat('sleeve', sleeve, 0, .85, bump=(60, .2), sheen=.4)
+    d = hand.data()
+    along = Vector(d['head'][1].tolist()).normalized()  # from the wrist down the arm
+    turn = Vector((0, 0, -1)).rotation_difference(along)
     rings = []
-    for r, z in ((1.75, -13.0), (2.0, -12.95), (2.1, -13.1), (2.12, -14.2), (2.3, -18), (2.6, -34)):
-        rings.append([(1.7 + r * 1.06 * math.cos(a), .1 + r * .92 * math.sin(a), z) for a in (i / 64 * TAU for i in range(64))])
-    loft('sleeve', rings, cloth, True, h)
-    h.scale = (.62,) * 3
-    lean = math.radians(-50)
-    h.rotation_euler = (lean, 0, 0)
-    h.location = (0, -.62 * (.70 - .72 * math.sin(lean)), .62 * .72 * math.cos(lean))  # the skin's foremost point
+    for r, z in ((3.0, -1.15), (3.25, -1), (3.37, -1.25), (3.4, -3), (3.7, -11), (4.5, -26), (5, -46)):
+        rings.append([tuple(turn @ Vector((r * 1.04 * math.cos(q), r * .84 * math.sin(q), z))) for q in (i / 64 * TAU for i in range(64))])
+    loft('sleeve', rings, cloth, True, g)
+    if pose:
+        hand.pose(a, pose)
+        lean = math.radians(-38)
+        bone = a.pose.bones['finger2-3']
+        tip = bone.matrix @ bone.bone.matrix_local.inverted() @ Vector(hand.pads(d)['finger2'])
+        tip.rotate(Matrix.Rotation(lean, 3, 'X'))
+        for c in (a, bpy.context.scene.objects['sleeve']):
+            c.rotation_euler = (lean, 0, 0)
+            c.location = -tip
     return g
 
 

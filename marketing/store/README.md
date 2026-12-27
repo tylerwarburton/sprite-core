@@ -6,7 +6,7 @@ Makes the phone pictures, watch pictures and the wide banner for the store listi
 2. `npm install`, and once `npx playwright install chromium`. You also need `ffmpeg`, the `gh` command and the free [Inter](https://rsms.me/inter/) font.
 3. `node screens.js <CI run id>` takes the screens, `python3 devices.py` puts them on the 3D devices (needs `pip install bpy pillow`, about a minute a picture), and `node make.js` adds the words. The pictures land in `out/logos/`: `phone/`, `watch/` and the banner for the store, `wide/` for contest galleries and posts, and `overview.png` with the store set on one sheet.
 
-Words, colors and which device stands where: `pictures.json`. Chats: the two tests. The devices come from [the 3D kit](../kit/README.md).
+Words, colors and which device stands where: `pictures.json`. `"extra": true` keeps a picture out of the store set and makes only its wide version. Chats: the two tests. The devices come from [the 3D kit](../kit/README.md).
 
 **Logos or letters:** the logos are the default. Add `--letters` to `devices.py` and `make.js` for a set without company logos, in `out/letters/`. Use it for contests that forbid other companies' logos, and anywhere an owner hasn't agreed: publishing the logos needs their permission.
 
