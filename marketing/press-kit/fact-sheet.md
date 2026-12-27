@@ -7,7 +7,9 @@ Hold your watch, ask, let go, and hear the answer. When an agent finishes a job 
 | | |
 |---|---|
 | What it is | An app for Android phones and Wear OS watches, and a small program for your computer |
-| Works with | Claude, ChatGPT, Codex and Grok through the plan you already pay for. OpenClaw on your own computer. Other models through an OpenRouter key |
+| Works with | Claude, ChatGPT, Codex and Grok through the plan you already pay for. OpenClaw on your own computer or server |
+| In testing | GitHub Copilot, Gemini, OpenRouter, Hermes Agent, Ollama and LM Studio |
+| Voices | ElevenLabs with your own key, or Kokoro, free on the phone |
 | Needs | A phone with Android 8 or newer, and a computer with Node 22 or newer. A watch with Wear OS 3 or newer is optional |
 | Setup | Run `npx opencoms` on the computer, scan the code with the phone |
 | Price | Free. The AI plans and keys are your own |
@@ -36,4 +38,5 @@ Your agents run on your own computer, signed in as you. A small relay passes mes
 - **OpenComs**: one word, capital O, capital C, one m.
 - Don't call it the first or the only one. Other apps bring a single AI to a watch.
 - There is no iPhone or Apple Watch app.
-- OpenComs isn't affiliated with Anthropic, OpenAI, xAI, OpenClaw or any other company named here. Their names and logos belong to them.
+- **GitHub Copilot** in full. Microsoft 365 Copilot is a different product, and OpenComs doesn't work with it.
+- Where logos show, add: "Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them."
