@@ -111,7 +111,7 @@ internal fun ComputerPage(hub: Hub, onBack: () -> Unit, onWithout: (() -> Unit)?
     var desk by rememberSaveable { mutableStateOf(Desk.WINDOWS) }
     var help by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (help) help = false else onBack() }
-    if (help) return ComputerHelp(scan, desk) { help = false }
+    if (help) return ComputerHelp(scan) { help = false }
     Page(onBack, bottom = {
         BigButton(if (scan.working) "Connecting…" else "Scan the code", enabled = !scan.working, onClick = scan.start)
         Row {
@@ -141,7 +141,7 @@ internal fun ComputerPage(hub: Hub, onBack: () -> Unit, onWithout: (() -> Unit)?
 
 /** What can go wrong there, with what to do about each, and the way in without a camera. */
 @Composable
-private fun ComputerHelp(scan: Scan, desk: Desk, onBack: () -> Unit) {
+internal fun ComputerHelp(scan: Scan, onBack: () -> Unit) {
     val context = LocalContext.current
     var link by remember { mutableStateOf("") }
     Page(onBack, title = "It didn't work", bottom = {
@@ -149,7 +149,7 @@ private fun ComputerHelp(scan: Scan, desk: Desk, onBack: () -> Unit) {
     }) {
         Spacer(Modifier.height(12.dp))
         CardGroup {
-            Trouble("It says npx isn't found", "Install Node.js 22 or newer from nodejs.org. Then open a new ${desk.window} window and type the command again.")
+            Trouble("It says npx isn't found", "Install Node.js 22 or newer from nodejs.org. Then open a new window there and type the command again.")
             RowDivider(16.dp)
             Trouble("No code, or an old one", "Type qr in that window and press Enter.")
             RowDivider(16.dp)

@@ -78,14 +78,24 @@ internal fun ComputerFirst(hub: Hub, v: Vendor, onBack: () -> Unit, onWithout: (
             BridgeCommand("@latest")
         }
         s == null -> Step(v, Scene.TERMINAL, 1, STEPS, "Finding your computer…", onBack = onBack, bottom = {}) { Spinner(v) }
-        s.control != "ok" -> {
-            val scan = rememberScan(hub)
-            Step(v, Scene.SCAN, 1, STEPS, "Scan a new code", "Once, so this phone can set up your computer.", onBack, bottom = {
-                BigButton(if (scan.working) "Connecting…" else "Scan the code", enabled = !scan.working, onClick = scan.start)
-            }) { Text(scan.problem ?: "No code? Type qr where the command runs.", color = if (scan.problem != null) Bad else Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
-        }
+        s.control != "ok" -> ScanAgain(hub, v, onBack)
         else -> ready(s)
     }
+}
+
+/** An old pairing can't set up the computer yet; a new code settles that. */
+@Composable
+private fun ScanAgain(hub: Hub, v: Vendor, onBack: () -> Unit) {
+    val scan = rememberScan(hub)
+    var help by rememberSaveable { mutableStateOf(false) }
+    if (help) {
+        BackHandler { help = false }
+        return ComputerHelp(scan) { help = false }
+    }
+    Step(v, Scene.SCAN, 1, STEPS, "Scan a new code", "Once, so this phone can set up your computer.", onBack, bottom = {
+        BigButton(if (scan.working) "Connecting…" else "Scan the code", enabled = !scan.working, onClick = scan.start)
+        QuietButton("It didn't work") { help = true }
+    }) { Text(scan.problem ?: "No code? Type qr where the command runs.", color = if (scan.problem != null) Bad else Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
 }
 
 @Composable
