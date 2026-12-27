@@ -1,6 +1,6 @@
 // The launch video, scene by scene. frame(t) draws the picture at t seconds.
 import * as THREE from 'three';
-import { loadKit, makeWatch, makePhone, studio } from '../../kit/kit.js';
+import { loadKit, makeWatch, makePhone, makeFinger, studio, swipe, strokes } from '../../kit/kit.js';
 import { loadScreens, watchScreen, phoneScreen } from './screens.js';
 import { AGENTS, LOGOS, NEUTRAL, makeBadge } from './agents.js';
 import { makeLaptop, laptopDesk, laptopSetup, fakeCode } from './laptop.js';
@@ -18,8 +18,8 @@ const { ink, yellow, sky, green, white, coral } = COL;
 const main = canvas(W, H), renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H, false); renderer.setClearColor(0, 0);
 const world = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 200);
-let icon, hero, coralWatch, yellowWatch, phone, laptop, badges, plane;
-let actors = [];
+let icon, hero, coralWatch, yellowWatch, phone, laptop, badges, plane, finger;
+let actors = [], starAt; // starAt: the height of the Highlight button
 let g; // the picture being drawn; two at once while one scene opens over another
 
 export async function init() {
@@ -33,7 +33,8 @@ export async function init() {
   laptop = makeLaptop();
   badges = AGENTS.map(a => makeBadge(a));
   plane = makePlane();
-  actors = [hero, coralWatch, yellowWatch, phone, laptop, plane, ...badges];
+  finger = makeFinger({ size: 0.72 });
+  actors = [hero, coralWatch, yellowWatch, phone, laptop, plane, finger, ...badges];
   for (const a of actors) world.add(a);
 }
 
@@ -46,9 +47,12 @@ function put(o, x, y, z, size, rx = 0, ry = 0, rz = 0) {
 }
 const watchAt = (o, x, y, z, size, ...turn) => put(o, x, y, z, size * WATCH, ...turn);
 const phoneAt = (x, y, z, size, ...turn) => put(phone, x, y, z, size * PHONE, ...turn);
-function look(x = 0, y = 0, z = 12, tx = x, ty = y) {
-  camera.position.set(x, y, z); camera.lookAt(tx, ty, 0); camera.updateMatrixWorld();
+/** `far` moves the camera back and zooms in as much: the same picture, with less of a wide angle. A hand near the camera needs that. */
+function look(x = 0, y = 0, z = 12, tx = x, ty = y, far = 1) {
+  camera.fov = 2 * Math.atan(Math.tan(Math.PI / 12) / far) * 180 / Math.PI; camera.updateProjectionMatrix();
+  camera.position.set(x, y, z * far); camera.lookAt(tx, ty, 0); camera.updateMatrixWorld();
 }
+const HAND = 1.75; // `far` for the scenes with the hand
 const point = new THREE.Vector3();
 /** Where a place in the world is in the picture, in pixels. */
 function seen(x, y, z = 0) {
@@ -68,39 +72,21 @@ function logo(x, y, size, turn = 0) {
 /** Slow drift, so nothing ever stands quite still. */
 const sway = (t, speed = 1, size = 1, seed = 0) => Math.sin(t * speed + seed) * size;
 
-// ---------- touches: a soft round mark, as in a screen recording, so nothing on the screen is hidden
-let marks = [];
-/** A mark at u, v on a device's screen. `down` = 0 (away) to 1 (touching). */
-function touch(device, u, v, down) {
-  if (down <= 0) return;
-  const p = device.point(u, v, 0), [x, y] = seen(p.x, p.y, p.z);
-  marks.push({ x, y, down });
+// ---------- the hand
+/** Extra height that brings the hand in from below the picture before `from`, and takes it away again after `to`. */
+const away = (t, from, to) => 9 * (1 - inOut(prog(t, from - 0.6, 0.55))) + 9 * inOut(prog(t, to + 0.05, 0.5));
+/** The fingertip on a screen. path: moments [t, u, v, lift] it passes, resting at each. */
+function tipAt(device, t, path, from, to, side) {
+  const i = Math.max(0, path.findLastIndex(p => t >= p[0])), a = path[i], b = path[i + 1] ?? a, k = b === a ? 0 : inOut(prog(t, a[0], b[0] - a[0]));
+  reach(device, lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k) + away(t, from, to), side);
 }
-/** How far down a touch is that starts at `from` and ends at `to`. */
-const held = (t, from, to) => Math.min(out(prog(t, from - 0.16, 0.16)), 1 - out(prog(t, to, 0.22)));
-/** A mark on the watch's ring that pushes it from angle a to b (clockwise from the top), with the way it came behind it. */
-function pushRing(watch, a, b, down) {
-  if (down <= 0) return;
-  watch.updateWorldMatrix(true, false);
-  const at = q => { const p = watch.localToWorld(new THREE.Vector3(1.98 * Math.sin(q), 1.98 * Math.cos(q), 0.4)); return seen(p.x, p.y, p.z); };
-  const [x, y] = at(b);
-  marks.push({ x, y, down, trail: Array.from({ length: 25 }, (_, i) => at(lerp(a, b, i / 24))) });
+/** side: more than 0 brings the hand in from the right, so it covers less. */
+function reach(device, u, v, lift, side = 0) {
+  finger.visible = lift < 8.95;
+  if (finger.visible) finger.touch(device, u, v, lift, { side });
 }
-function drawMarks() {
-  for (const { x, y, down, trail } of marks) {
-    g.save(); g.lineCap = g.lineJoin = 'round';
-    if (trail) for (let i = 1; i < trail.length; i++) {
-      g.globalAlpha = 0.85 * down * (i / trail.length); g.strokeStyle = white; g.lineWidth = 12 + 34 * i / trail.length;
-      g.beginPath(); g.moveTo(...trail[i - 1]); g.lineTo(...trail[i]); g.stroke();
-    }
-    const size = lerp(88, 50, down);
-    g.globalAlpha = down; g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 26; g.shadowOffsetY = 6;
-    g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(x, y, size, 0, 7); g.fill();
-    g.shadowColor = 'transparent'; g.strokeStyle = white; g.lineWidth = 6; g.beginPath(); g.arc(x, y, size, 0, 7); g.stroke();
-    g.restore();
-  }
-  marks = [];
-}
+/** A tap at time t, as moments for tipAt(). */
+const tap = (t, u, v) => [[t - 0.22, u, v, 0.9], [t - 0.04, u, v, 0], [t + 0.1, u, v, 0], [t + 0.3, u, v, 0.9]];
 /** What the phone's camera sees while it scans: the laptop's code, a little crooked. */
 function finderView(x, w, h) {
   x.fillStyle = '#0B0F15'; x.fillRect(0, 0, w, h);
@@ -109,7 +95,7 @@ function finderView(x, w, h) {
 }
 
 /** How far one push turns the ring. */
-const TURN = Math.PI * 0.42;
+const TURN = 0.8;
 
 // ---------- the scenes: `back` is drawn behind the 3D things, `front` over them
 const scenes = {
@@ -166,7 +152,7 @@ const scenes = {
   talk: {
     back(t) {
       const answer = inOut(prog(t, C.answer - 0.35, 0.9));
-      look(lerp(0, 0.35, answer), 0, lerp(12, 11, inOut(prog(t, S.talk, 6))));
+      look(lerp(0, 0.35, answer), 0, lerp(12, 11, inOut(prog(t, S.talk, 6))), undefined, 0, HAND);
       gradient('#0B0F16', '#10151E');
       const holding = t > C.hold && t < C.letGo, talking = t > C.answer && t < C.answer + 2.6, at = [2.6, -0.05];
       const [cx, cy] = seen(...at);
@@ -185,7 +171,7 @@ const scenes = {
       else if (t >= C.ask + 0.05) page = { stage: 'you', from: 'logo', k: since(C.ask + 0.05), listening: true, level: 0.25 + 0.7 * voice, said, saidShown: Math.ceil(said.length * prog(t, C.ask + 0.1, 1.3)) };
       else if (t >= C.hold) page = { listening: true, level: 0.3 + 0.4 * voice };
       coralWatch.setScreen(x => watchScreen.talk(x, page, t));
-      touch(coralWatch, 0.5, 0.7, held(t, C.hold, C.letGo));
+      tipAt(coralWatch, t, [[C.hold - 0.22, 0.66, 0.8, 0.9], [C.hold, 0.66, 0.8, 0], [C.letGo, 0.66, 0.8, 0], [C.letGo + 0.2, 0.68, 0.82, 0.9]], C.hold, C.letGo, 0.4);
     },
     front(t) {
       const lit = (from, to) => (t >= from && t < to ? white : '#5B6675');
@@ -201,7 +187,7 @@ const scenes = {
   dial: {
     back(t) {
       const turns = C.turns, now = turns.findLastIndex(x => t >= x - 0.12) + 1, i = now % AGENTS.length, since = now ? t - turns[now - 1] + 0.12 : t - S.dial;
-      look(0, 0, 12);
+      look(0, 0, 12, 0, 0, HAND);
       const from = AGENTS[Math.max(0, now - 1) % AGENTS.length], to = AGENTS[i];
       fill(now ? from.back : to.back);
       if (now) disc(g, 1400, 540, 1560 * outQuint(prog(since, 0, 0.6)), to.back);
@@ -215,12 +201,14 @@ const scenes = {
       if (now && k < 1) name(from, -240 * k, 1 - k);
       name(to, now ? 240 * (1 - k) : 240 * (1 - outQuint(prog(t, S.dial + 0.1, 0.7))), 1);
       const [sx] = seen(2.65, 0); shadow(g, sx, 1000, 420, 0.34);
-      const angle = turns.reduce((a, x) => a + inOut(prog(t, x - 0.3, 0.5)), 0) * TURN;
+      // The finger pushes the ring round, lifts, goes back and takes it again.
+      const s = strokes(t - turns[0] + 0.55, { count: turns.length, by: TURN, push: 0.5, back: 0.5 }), page = Math.min(turns.length, s.dial / TURN), at = Math.min(turns.length - 1, Math.floor(page));
       watchAt(hero, 2.65, -0.05 + sway(t, 1.7, 0.03), 0, 1.52 * lerp(0.7, 1, back(prog(t, S.dial - 0.2, 0.6))), 0.06 + sway(t, 1.2, 0.04), -0.22 + sway(t, 0.9, 0.14), 0);
-      hero.setDial(angle);
-      hero.setScreen(x => watchScreen.face(x, Math.max(0, now - 1) % AGENTS.length, i, now ? inOut(prog(since, 0, 0.32)) : 1));
-      // Push the ring round, let go, and start again from the top.
-      for (const x of turns) pushRing(hero, 0.35, 0.35 + TURN * inOut(prog(t, x - 0.3, 0.5)), held(t, x - 0.34, x + 0.2));
+      hero.setDial(s.dial);
+      hero.setScreen(x => watchScreen.face(x, at % AGENTS.length, (at + 1) % AGENTS.length, page - at));
+      const lift = s.lift + away(t, turns[0] - 0.35, turns.at(-1) + 0.25);
+      finger.visible = lift < 8.95;
+      if (finger.visible) finger.turn(hero, s.angle, lift, { side: 0.4 });
     },
     front(t) { words(g, 'One dial. All your agents.', 118, 424, 62, t, S.dial + 0.15, { step: 0.07, weight: 700 }); },
   },
@@ -228,7 +216,7 @@ const scenes = {
   allow: {
     back(t) {
       const yes = t >= C.allowTap, u = t - S.allow, x0 = -2.65, buzz = [0, 0.42].some(d => t > C.buzz + d && t < C.buzz + d + 0.32) ? 1 : 0;
-      look(lerp(0, -0.25, inOut(prog(t, C.read - 0.5, 1.6))), 0, lerp(12, 11.3, inOut(prog(t, C.read - 0.5, 1.8))) + out(prog(t, C.allowTap, 0.5)) * 0.7);
+      look(lerp(0, -0.25, inOut(prog(t, C.read - 0.5, 1.6))), 0, lerp(12, 11.3, inOut(prog(t, C.read - 0.5, 1.8))) + out(prog(t, C.allowTap, 0.5)) * 0.7, undefined, 0, HAND);
       gradient('#0B0F16', '#141A24');
       const [cx, cy] = seen(x0, -0.05);
       glow(g, cx, cy, 860, '#5A4610', 0.9);
@@ -240,12 +228,16 @@ const scenes = {
       shadow(g, cx, 1000, 420, 0.55);
       const press = yes ? lerp(0.965, 1, spring(prog(t, C.allowTap + 0.1, 0.8))) : 1 - 0.035 * prog(t, C.allowTap - 0.1, 0.1);
       watchAt(yellowWatch, x0 + buzz * sway(t, 95, 0.035), lerp(-6.5, -0.05, back(prog(u, -0.15, 0.7), 1)), 0, 1.52 * press, 0.04 + sway(t, 1.1, 0.04), 0.3 + sway(t, 0.8, 0.12), buzz * sway(t, 80, 0.03));
-      // A flick: the page follows the touch, then glides on by itself.
-      const drag = prog(t, C.read, 0.3) ** 1.6, glide = Math.max(0, t - C.read - 0.3), scroll = glide ? 1 - 0.55 * Math.exp(-glide / 0.23) : 0.45 * drag;
+      // A flick: the page sticks to the finger, then glides on by itself.
+      const flick = swipe(t - C.read + 0.22, { from: [0.62, 0.78], to: [0.58, 0.36] }), scroll = flick.moved;
       let spots = {};
       yellowWatch.setScreen(x => { spots = watchScreen.approval(x, { t, scroll, pressed: prog(t, C.allowTap - 0.1, 0.1) * (1 - prog(t, C.allowTap + 0.25, 0.2)), done: prog(t, C.allowTap + 0.45, 0.35) }); });
-      touch(yellowWatch, 0.56, lerp(0.74, 0.33, drag), held(t, C.read, C.read + 0.3));
-      touch(yellowWatch, 0.77, (spots.allow ?? [0, 0.5])[1], held(t, C.allowTap - 0.06, C.allowTap + 0.1));
+      const lifted = C.read + 0.36, allowAt = [0.74, (spots.allow ?? [0, 0.5])[1] + 0.01];
+      if (t < lifted) reach(yellowWatch, flick.u, flick.v, flick.lift + away(t, C.read - 0.1, 99));
+      else { // it waits beside the screen while the page can be read, then taps
+        const end = swipe(lifted - C.read + 0.22, { from: [0.62, 0.78], to: [0.58, 0.36] });
+        tipAt(yellowWatch, t, [[lifted, end.u, end.v, end.lift], [lifted + 0.55, 0.98, 0.95, 1.3], [C.allowTap - 0.65, 0.98, 0.95, 1.3], ...tap(C.allowTap, ...allowAt)], 0, C.allowTap + 0.15);
+      }
       const q = prog(t, C.allowTap + 0.35, 1.4), e = inOut(q);
       if (q > 0 && q < 1) put(plane, lerp(-2.65, 8.2, e), lerp(0.4, 2.45, out(q)), 2.2, 0.8 * back(prog(q, 0, 0.2)), -0.5, 0, lerp(-0.3, 0.6, e));
     },
@@ -284,7 +276,7 @@ const scenes = {
   record: {
     back(t) {
       const u = t - S.record, x0 = 2.6, on = t >= C.recordTap + 0.1;
-      look(0, 0, lerp(12, 11.5, prog(u, 0, 3)));
+      look(0, 0, lerp(12, 11.5, prog(u, 0, 3)), 0, 0, HAND);
       gradient('#0B0F16', '#141A24');
       const [cx, cy] = seen(x0, 0);
       glow(g, cx, cy, 880, '#6A1F24', on ? 0.75 + 0.25 * Math.sin(u * 6.283) : 0.4);
@@ -296,8 +288,8 @@ const scenes = {
       let spots = {};
       const seconds = Math.max(0, t - C.recordTap), marked = t >= C.star;
       hero.setScreen(x => { spots = on ? watchScreen.recording(x, { seconds, marks: marked ? 1 : 0, pressed: 1 - clamp(Math.abs(t - C.star) / 0.15), pop: marked ? 1 - prog(t, C.star, 0.9) : 0, t }) : watchScreen.recorder(x, prog(t, C.recordTap - 0.08, 0.08), t); });
-      touch(hero, 0.5, 0.44, held(t, C.recordTap - 0.06, C.recordTap + 0.08));
-      if (on) touch(hero, 0.68, spots.highlight[1], held(t, C.star - 0.06, C.star + 0.1));
+      starAt ??= watchScreen.recording(hero.canvas.cloneNode().getContext('2d'), { seconds: 0, marks: 0, pressed: 0, pop: 0, t: 0 }).highlight[1];
+      tipAt(hero, t, [...tap(C.recordTap, 0.56, 0.47), ...tap(C.star, 0.76, starAt)], C.recordTap - 0.1, C.star + 0.15, 0.4);
     },
     front(t) {
       words(g, 'Record', 130, 440, 168, t, S.record + 0.2);
@@ -383,7 +375,6 @@ function draw(name, t, into) {
   scenes[name].back(t);
   renderer.render(world, camera);
   g.drawImage(renderer.domElement, 0, 0);
-  drawMarks();
   scenes[name].front(t);
   return into;
 }

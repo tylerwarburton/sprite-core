@@ -2,7 +2,7 @@
 
 The main OpenComs video: 36 seconds, 1920 x 1080, 60 frames a second, with music and a spoken question and answer. It is made with code, so a changed screen, word or time is a small edit and a new render.
 
-The watches and phone come from [`../kit`](../kit), the app on their screens from [`../app-screens`](../app-screens). When the app changes, change it there and render again.
+The watches, phone and hand come from [`../kit`](../kit), the app on their screens from [`../app-screens`](../app-screens). When the app changes, change it there and render again.
 
 ## Script
 
@@ -10,8 +10,8 @@ The watches and phone come from [`../kit`](../kit), the app on their screens fro
 |---|---|---|
 | 0:00 | Your AI agents live on your computer. **You don't.** | A laptop, four agents at work. They jump out of it. |
 | 0:03 | **OpenComs.** All your agents, on your wrist. | The agents land in a watch. |
-| 0:06 | **Hold. Ask. Let go.** It answers out loud. | A touch holds the watch. You hear the question and the answer. |
-| 0:12 | One dial. All your agents. | A touch pushes the ring round: Claude, ChatGPT, Grok, OpenClaw. |
+| 0:06 | **Hold. Ask. Let go.** It answers out loud. | A finger holds the watch. You hear the question and the answer. |
+| 0:12 | One dial. All your agents. | A finger pushes the ring round: Claude, ChatGPT, Grok, OpenClaw. |
 | 0:16 | They can **ask first**. You say yes or no, right on your wrist. | The watch buzzes, a flick scrolls the email, a tap on Allow. |
 | 0:21 | They message you when it's **done**. Or when they need an answer. | Messages arrive on a phone, close up, and on the watch. |
 | 0:25 | Record **a meeting**. Star the part that matters. | A tap on record, a tap on Highlight. |
