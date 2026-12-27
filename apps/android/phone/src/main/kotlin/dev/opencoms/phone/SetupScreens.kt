@@ -296,7 +296,11 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             OptionCard("Use my ${v.name} plan", "${v.plans}, through your computer", recommended = true) { mode = "sub" }
             if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
                 Spacer(Modifier.height(12.dp))
-                OptionCard("Use an API key", "Billed separately") { mode = "key" }
+                OptionCard("Use an API key", if (v.freeKey) "Free, with limits" else "Billed separately") { mode = "key" }
+            }
+            v.planNote?.let {
+                Spacer(Modifier.height(20.dp))
+                Text(it, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
         mode == "sub" -> ComputerFlow(hub, v, onBack = if (withPlan) onBack else ({ mode = "choose" }))
@@ -446,7 +450,7 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
     var showAdvanced by remember { mutableStateOf(false) }
     if (step == 0) {
         Step(
-            v, Scene.KEY, 0, 2, "Get a ${v.name} API key", if (v.plans != null) "Billed separately from your plan" else v.noPlanNote, onBack = onBack,
+            v, Scene.KEY, 0, 2, "Get a ${v.name} API key", if (v.plans == null) v.noPlanNote else if (v.freeKey) "Free, and separate from your plan" else "Billed separately from your plan", onBack = onBack,
             bottom = {
                 BigButton("Open ${v.name}") {
                     openUrl(context, v.keyUrl)

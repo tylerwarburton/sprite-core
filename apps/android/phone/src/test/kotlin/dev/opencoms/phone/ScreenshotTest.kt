@@ -285,8 +285,31 @@ class ScreenshotTest {
         hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude", "ask", all), AgentModeInfo("chatgpt", "full", all), AgentModeInfo("copilot", "ask", all)))); settle(); shot("9-all-linked")
         rule.onNodeWithText("Before they act").assertExists()
         assertTrue(hub.approvals.choosing.value.isEmpty())
+        rule.onNodeWithText("You decide each time").assertExists()
+        tap("Auto"); rule.onNodeWithText("Their own safety check decides").assertExists()
+        assertTrue(hub.approvals.choosing.value.isEmpty())
         tap("Next: your watch")
         assertEquals(mapOf("claude" to "auto", "copilot" to "auto"), hub.approvals.choosing.value)
+        hub.approvals.clear()
+    }
+
+    /** What Google may do with the messages is said before the plan is linked, and nobody gets Auto unasked. */
+    @Test fun linkAllSaysWhatToKnowFirst() {
+        hub.setPicked(setOf("claude", "gemini"))
+        force(hub.relay, "_state", RelayState.ONLINE)
+        show(); tap("Get started"); tap("Continue")
+        fun now(vararg linked: String, job: SetupJob? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("claude", "gemini").map { SetupVendorInfo(it, if (it in linked) "linked" else "off") }, job))
+            force(hub, "_agents", linked.map { AgentInfo(it, it, it, it, true, it, "subscription") }); settle()
+        }
+        now(); now("claude", job = SetupJob("claude", "done")); settle(); shot("9-linking-note")
+        rule.onNodeWithText("Google may use what you send", substring = true).assertExists()
+        assertEquals("claude", hub.computer.state.value?.job?.vendor)
+        tap("Link"); assertEquals("gemini", hub.computer.state.value?.job?.vendor)
+        now("claude", "gemini", job = SetupJob("gemini", "done"))
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude", "ask", listOf("ask", "auto", "full"))))); settle()
+        rule.onNodeWithText("You decide each time").assertExists()
+        tap("Next: your watch"); assertTrue(hub.approvals.choosing.value.isEmpty())
         hub.approvals.clear()
     }
 
@@ -521,6 +544,28 @@ class ScreenshotTest {
         press("Back"); press("Back"); tap("Kimi Code"); tap("Use my Kimi Code plan")
         now(SetupJob("kimi", "sign_in", url = "https://www.kimi.com/code/authorize_device?user_code=AB12-CD34", code = "AB12-CD34")); shot("63-kimi-sign-in")
         rule.onNodeWithText("AB12-CD34").assertExists()
+    }
+
+    /** Google's plan through the computer, or a free key without one. */
+    @Test fun addGemini() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription")))
+        show()
+        fun now(vararg more: SetupVendorInfo, job: SetupJob? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), *more), job)); settle()
+        }
+        now()
+        tap("Add agent"); tap("Gemini"); shot("64-gemini-choice")
+        rule.onNodeWithText("Free, with limits").assertExists()
+        rule.onNodeWithText("Google may use what you send", substring = true).assertExists()
+        // a computer from before the plan could be linked
+        tap("Use my Gemini plan")
+        rule.onNodeWithText("Update your computer").assertExists()
+        // once it's updated the phone asks by itself, and then the computer answers
+        now(SetupVendorInfo("gemini", "unknown"))
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
+        now(SetupVendorInfo("gemini", "unknown"), job = SetupJob("gemini", "confirm_install", installs = "irm https://antigravity.google/cli/install.ps1 | iex")); shot("65-gemini-install")
+        rule.onNodeWithText("Install Gemini on DESKTOP-1?").assertExists()
     }
 
     @Test fun approvalSwitch() {

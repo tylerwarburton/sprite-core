@@ -25,12 +25,13 @@ For most of them, that means running the vendor's own command line tool, unmodif
 | Codex | `codex app-server`, kept running | Your ChatGPT plan |
 | Grok | Grok Build, `grok -p` | Your Grok plan |
 | GitHub Copilot | `copilot --acp` | Your Copilot plan |
+| Gemini | Google's Antigravity CLI, `agy acp` | Your Google AI plan |
 | OpenClaw, Hermes, Ollama, LM Studio | The local server each one offers | Whatever you set up there |
 | OpenRouter | Its API | An API key |
 
 ![Four ways in: command line tools, local servers and web APIs through the bridge, and agents that run elsewhere through the relay.](images/adapters.jpg)
 
-Two big names are missing from the plan rows. Google's terms don't let other apps use a Gemini plan's sign-in, so Gemini works with an API key instead. Microsoft offers no public way for apps to use Microsoft Copilot.
+One big name is missing from the plan rows. Microsoft offers no public way for apps to use Microsoft Copilot.
 
 Claude, ChatGPT, Grok and OpenClaw have answered on real devices. Copilot's sign-in works, but it hasn't given a real answer yet, because the test account has no Copilot plan. Hermes, Ollama and LM Studio are built but haven't been tried with the real programs.
 

@@ -40,7 +40,7 @@ Usage
 
 Without the phone
   npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot |
-                                opencode | kimi | microsoft365,
+                                opencode | kimi | microsoft365 | gemini,
                                 or an agent here: openclaw | hermes | ollama | lmstudio
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink <account> Stop using that subscription
@@ -85,7 +85,7 @@ Your subscriptions (no API keys, uses the plan you already pay for):
   Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
   OpenCode     what you set up in it   OpenCode (\`opencode auth login\`)
   Kimi Code    Kimi membership Kimi Code (\`kimi login\`)
-  Gemini       not possible: Google forbids other apps using its subscription sign-in; use an AI Studio key
+  Gemini       Google AI Pro/Ultra or free  Google's Antigravity CLI (\`agy login\`)
 
 Agents that run on this computer (link them in the phone app or with \`link\`):
   Hermes       its API server on 127.0.0.1:8642 (API_SERVER_ENABLED and API_SERVER_KEY in Hermes' .env)
@@ -207,7 +207,7 @@ async function main() {
       }
       if (a?.login) return console.log(`OpenComs won't use ${a.name} any more. You're still signed in to ${a.name}'s own app on this computer.`);
       if (a?.local) return console.log(`OpenComs won't use ${a.name} any more. ${a.name} itself is unchanged.`);
-      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|opencode|kimi|microsoft365|openclaw|hermes|ollama|lmstudio>");
+      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|opencode|kimi|microsoft365|gemini|openclaw|hermes|ollama|lmstudio>");
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));

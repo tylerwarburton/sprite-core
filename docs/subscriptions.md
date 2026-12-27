@@ -26,7 +26,7 @@ We only use a subscription the way its vendor allows:
 | **GitHub Copilot** | Free, Pro, Pro+ | **Yes, through Copilot CLI** | The bridge runs GitHub's `copilot` CLI (`copilot login`, `copilot -p`). GitHub's Copilot SDK documents apps using the signed-in user's subscription. | Yes |
 | **OpenCode** | OpenCode Go, free models, or any AI the person set up in it | **Yes, through OpenCode** | The bridge runs `opencode acp`, the interface OpenCode documents for other apps. Its Go plan is meant for coding agents, and here it's OpenCode itself that uses it. The free models may use what is sent to them for training. | Yes |
 | **Kimi Code** (Moonshot) | Kimi membership | **Yes, for personal use** | The bridge runs Moonshot's `kimi` CLI (`kimi login`, `kimi acp`). Its [guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html) allow interactive, personal use from other tools. They rule out scripted batch runs, reselling, sharing an account and hiding which tool is asking. | Yes |
-| **Gemini** (Google) | AI Pro, Ultra | **No** | Google's Gemini CLI terms name third-party use of its sign-in as a violation that can get the account suspended, and Google has banned accounts for it. Use a free Google AI Studio API key instead. | No (phone calls the API) |
+| **Gemini** (Google) | AI Pro, Ultra, or free | **Yes, through Antigravity CLI** | The bridge runs Google's unmodified `agy` CLI (`agy login`, `agy acp`). Since about November 30, 2026 its terms allow that. For personal Google accounts, not Workspace. See "Gemini" below. A free Google AI Studio API key works too. | Yes (with a key, no) |
 | **Microsoft 365 Copilot** | Work or school, with the license | **Built, not tested** | The bridge asks Microsoft's Copilot Chat API with the person's own sign-in. See "Microsoft 365 Copilot" below. | Yes |
 | **Personal Copilot** | personal Microsoft account | **No** | No API, and [its terms](https://www.microsoft.com/en-us/microsoft-copilot/for-individuals/termsofuse) forbid tools and programs. GitHub Copilot works, and has a free plan. | |
 | **OpenClaw / Hermes** | n/a | Uses whatever accounts the person configured in OpenClaw/Hermes | Local gateway on the computer. | Yes |
@@ -46,8 +46,8 @@ What each vendor rules out:
   has to go through OpenAI's interest form first. The token only works on the
   Responses API with `store:false` and `stream:true`; no `previous_response_id`,
   no hosted tools.
-- **Gemini:** don't drive `gemini` or `agy` from OpenComs with a consumer
-  login, even though it's technically possible.
+- **Gemini:** never take the sign-in (OAuth token) out of `agy`, change the tool,
+  use it as a bare model for another agent, or share one account between people.
 
 ## How the person links an account
 
@@ -66,7 +66,7 @@ message. Where the sign-in finishes:
 | Grok | On the phone: a link to its sign-in page on cursor.com, with no code (grok 1 showed a code on x.ai) |
 | Kimi Code | On the phone: Kimi's page plus a one-time code |
 | OpenCode | In a terminal on the computer: `opencode auth login` asks which AI to use. The phone says so |
-| Claude, ChatGPT, Microsoft 365 | In the computer's browser; the vendor's sign-in has to finish there |
+| Claude, ChatGPT, Microsoft 365, Gemini | In the computer's browser; the vendor's sign-in has to finish there |
 
 Unlinking makes OpenComs stop using the account. It deletes the ChatGPT and
 Microsoft 365 sign-ins, which OpenComs made, and leaves the person's own CLI sign-ins alone.
@@ -75,15 +75,53 @@ The phone onboarding is: Welcome → pick your AIs → pair the computer → all
 link one after another → say hello from the watch. Each AI also has its own page,
 which offers:
 
-1. **Use my plan** for Claude, ChatGPT, Grok, Copilot: pairs the computer if
-   needed, then links as above. The first run starts with this by itself.
+1. **Use my plan** for Claude, ChatGPT, Gemini, Grok, Copilot: pairs the computer if
+   needed, then links as above. The first run starts with this by itself, except where
+   there is something to know first (Gemini, OpenCode): that agent's row says it and
+   waits for "Link".
 2. **Use an API key instead**: the existing paste-and-verify screen, with the
-   note that keys bill separately from the plan.
-3. For Gemini and a personal Copilot, a plain sentence saying why a plan can't
-   be linked, then the key option (Gemini) or "not available" (Copilot).
+   note that keys bill separately from the plan (Gemini: free, with limits).
+3. For a personal Copilot, a plain sentence saying why it can't be linked.
 
 Copilot is one entry that asks which one is meant, because its products have
 separate accounts.
+
+## Gemini
+
+Checked December 27, 2026. Tried with the real `agy` 1.6.2 on Linux against a
+stand-in model; nobody has used it with a real Google account yet.
+
+**What is run:** Google's own Antigravity CLI, `agy`, as Google ships it, through
+its Agent Client Protocol interface (`agy acp`). The person signs in with
+`agy login`. OpenComs is the screen: it never reads, stores or passes on that sign-in.
+
+**Google's words**, read December 27, 2026:
+
+- [Antigravity terms](https://antigravity.google/terms), section 6: "running the
+  unmodified Antigravity harness through its supported interfaces", "such as
+  wrapping it with a third-party user interface (e.g., via agent client
+  protocol)", "is permitted".
+- [Antigravity FAQ](https://antigravity.google/docs/faq): "Running the unmodified
+  Antigravity harness through its supported interfaces is permitted."
+- Still not allowed: "using entitlements or credentials (such as OAuth tokens)" in
+  other software, "modifying or bypassing the Antigravity runtime", using it as "a
+  raw model proxy", and "sharing, pooling, or reselling individual entitlements".
+- Breaking the terms can suspend Antigravity access, with "no impact on your
+  broader Google account".
+
+**Since when:** Google's page has no date. The change was
+[reported on November 30, 2026](https://9to5google.com/2026/11/30/google-antigravity-terms-account-bans/).
+Before it, consumer plans didn't cover this, and Google had suspended accounts. This
+page said so until then. Read the terms again before each release.
+
+- Unless the person turns it off, Google may use what they send to improve the
+  tool. The phone says so before it links.
+- `agy` asks before it changes a file or runs a command. Rules the person saved in
+  its settings still apply, and files in the system's temp folder need no OK. With
+  `toolPermission: always-proceed` in those settings it would never ask, so then
+  the bridge doesn't use it and says how to change that.
+- Auto is Google's own. It needs `agy`'s sandbox, and without it OpenComs asks.
+  Not tried yet. Full auto isn't offered: `agy` takes it only when it starts.
 
 ## Microsoft 365 Copilot
 
@@ -199,4 +237,4 @@ during the research preview, so it stays a later option.
 - xAI, Grok Build CLI: https://x.ai/news/grok-build-cli ; Grok in OpenCode: https://x.ai/news/grok-opencode
 - GitHub, Copilot SDK authentication: https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate
 - Microsoft, Copilot Chat API: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview ; terms: https://learn.microsoft.com/en-us/legal/m365-copilot-apis/terms-of-use
-- Gemini CLI terms: https://www.geminicli.com/docs/resources/tos-privacy
+- Google, Antigravity terms: https://antigravity.google/terms ; ACP: https://antigravity.google/docs/ide/extensions/acp

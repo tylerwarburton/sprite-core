@@ -40,7 +40,7 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 | GitHub Copilot | Free, Pro, Pro+ | GitHub's Copilot CLI (`copilot login`, `copilot -p`). | `npx opencoms link copilot` |
 | OpenCode | OpenCode Go, its free models, or any AI set up in it | OpenCode (`opencode acp`), with what you set up in it (`opencode auth login`, in a terminal). | `npx opencoms link opencode` |
 | Kimi Code | Kimi membership | Moonshot's Kimi Code CLI (`kimi login`, `kimi acp`). On Windows it needs Git for Windows. | `npx opencoms link kimi` |
-| Gemini | AI Pro, Ultra | **Not possible.** Google's terms forbid other apps from using Gemini/Antigravity CLI sign-in. Use a free AI Studio key in the phone app. | |
+| Gemini | Google AI Pro, Ultra, or free | Google's own Antigravity CLI (`agy login`, `agy acp`), for personal Google accounts. Google may use what you send unless you turn that off in its settings. | `npx opencoms link gemini` |
 | Microsoft 365 Copilot | Work or school, with a Microsoft 365 Copilot license | Microsoft's Copilot Chat API (preview). Browser sign-in, tokens stay in `~/.opencoms/microsoft365.json` (0600). **Not tested with a real account, and off until there is an app registration**: [how to add one](../../docs/subscriptions.md#microsoft-365-copilot). | `npx opencoms link microsoft365` |
 | Personal Copilot | personal Microsoft account | **Not possible.** Microsoft gives other apps no way to use it. | |
 
@@ -177,10 +177,11 @@ Copilot has them too, under its own names Manual, Assisted and Allow All. OpenCo
 - **Auto**: GitHub's [assisted permissions](https://docs.github.com/en/copilot/concepts/agents/allowing-safe-commands). A model checks each step, and what it doesn't allow goes to the phone.
 - **Full auto**: nothing is checked. This is where Copilot starts if `COPILOT_ALLOW_ALL` is set on the computer.
 
-OpenCode and Kimi Code run through the same interface (`opencode acp`, `kimi acp`). If that can't start or can't be set to ask, they don't answer.
+OpenCode, Kimi Code and Gemini run through the same interface (`opencode acp`, `kimi acp`, `agy acp`). If that can't start or can't be set to ask, they don't answer.
 
 - **OpenCode** does everything without asking unless its settings say otherwise. So OpenComs brings two agents of its own for its own process (`OPENCODE_CONFIG_CONTENT`): one that asks, whatever the person's settings allow, and one for **Full auto**. There is no Auto, because OpenCode has no safety check of its own. While it asks, it can't start helper agents, since those follow their own rules.
 - **Kimi Code** has all three, as its own Default, YOLO and Auto. In **Auto** it does routine work by itself and asks about risky steps. "Always allow" rules in Kimi's own config still count.
+- **Gemini** has Ask and Google's own Auto, which needs the sandbox of Google's tool; without it the bridge asks. "Allow" rules in its own settings still count, and files in the system's temp folder need no OK. If those settings say `"toolPermission": "always-proceed"`, the bridge doesn't use it.
 
 Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So OpenComs has Grok refuse every command and file change until the person turns on "Change things on my computer" on Grok's page (or runs `npx opencoms tools allow commands`). After that it acts without asking. While it is off, OpenComs also looks once at what a Grok version it doesn't know would offer its model, and doesn't start one that could still change something. Connected tools have their own switches and are off as well. A computer where Grok was already in use when this arrived keeps it on until the person changes it; pairing another phone turns it off.
 

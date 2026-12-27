@@ -5,7 +5,7 @@ import { CodexAdapter } from "./codex.js";
 import { FakeAdapter } from "./fake.js";
 import { ChatGptAdapter } from "./chatgpt.js";
 import { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
-import { KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
+import { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
 import { Microsoft365Adapter } from "./microsoft365.js";
 import { ACCOUNTS } from "../accounts/index.js";
 import { CHAT_MODELS, isLocalAgent, LOCAL_AGENTS, localAddress, type LocalAgent } from "../accounts/local.js";
@@ -18,7 +18,7 @@ export { FakeAdapter } from "./fake.js";
 export { ChatGptAdapter, readResponseStream } from "./chatgpt.js";
 export { Microsoft365Adapter } from "./microsoft365.js";
 export { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
-export { KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
+export { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
 
 export interface AgentConfig {
   openrouter?: { apiKey?: string; model?: string };
@@ -35,6 +35,7 @@ export interface AgentConfig {
   copilot?: { cwd?: string };
   opencode?: { cwd?: string };
   kimi?: { cwd?: string };
+  gemini?: { cwd?: string };
   /** an app registration of your own at Microsoft, instead of the one that comes with OpenComs */
   microsoft365?: { clientId?: string; tenant?: string };
   /** include the built-in echo agent (always works, handy for first pairing) */
@@ -54,6 +55,7 @@ export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: 
     new CopilotAdapter({ cwd: cfg.copilot?.cwd ?? workDir }),
     new OpenCodeAdapter({ cwd: cfg.opencode?.cwd ?? workDir }),
     new KimiCodeAdapter({ cwd: cfg.kimi?.cwd ?? workDir }),
+    new GeminiAdapter({ cwd: cfg.gemini?.cwd ?? workDir }),
     new Microsoft365Adapter(),
     ...LOCAL_AGENTS.map((id) => localAdapter(id, cfg)),
     openRouter(cfg.openrouter),

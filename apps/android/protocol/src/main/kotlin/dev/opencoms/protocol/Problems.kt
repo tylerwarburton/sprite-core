@@ -70,6 +70,8 @@ object Problems {
             vendor == "copilot" && has("policy settings", "denied by policy", "denied by copilot", "copilot settings", "not authorized to use this copilot") ->
                 Problem("GitHub is blocking Copilot for this account.", listOf("Check that your GitHub plan includes Copilot.", "Turn on Copilot CLI in your Copilot settings.", again), WebLink("https://github.com/settings/copilot", "Open Copilot settings"))
             // It asks which AI to use in a terminal, so the phone can't do this part.
+            vendor == "gemini" && has("without asking") ->
+                Problem("Gemini may do everything without asking.", listOf("On your computer, open a terminal and run agy.", "Type /config and set Tool Permission to request-review.", again))
             vendor == "opencode" && has("opencode auth login") ->
                 Problem("OpenCode has no AI to use yet.", listOf("On your computer, open a terminal and run opencode auth login.", again))
             has("isn't running on this computer") -> Problem("$name isn't running on your computer.", start(vendor, name) + again)

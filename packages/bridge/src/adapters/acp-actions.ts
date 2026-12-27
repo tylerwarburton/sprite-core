@@ -10,7 +10,7 @@ export interface AcpPermission {
 }
 
 /** Said elsewhere already, or nothing a person decides on. */
-const QUIET = new Set(["description", "commands"]);
+const QUIET = new Set(["description", "commands", "toolSummary", "WaitMsBeforeAsync", "NotificationTimeoutSeconds"]);
 const TITLE: Record<string, string> = { read: "Read a file", delete: "Delete a file", move: "Move a file", fetch: "Go online", search: "Search" };
 const firstLine = (s: string) => s.split("\n")[0]!.slice(0, 200);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
@@ -52,15 +52,16 @@ export function describeAcp(p: AcpPermission, before?: AcpCall): { ask: ActionRe
   const whole = (...parts: (string | undefined)[]) => [...parts, rest()].filter(Boolean).join("\n\n");
 
   if (kind === "execute") {
-    const command = take("command");
+    const command = take("command") ?? take("CommandLine");
     if (!command) return;
-    return { ask: { title: "Run a command", summary: firstLine(str(raw.description) ?? command), text: whole(command) }, yes };
+    return { ask: { title: "Run a command", summary: firstLine(str(raw.description) ?? str(raw.toolSummary) ?? command), text: whole(command) }, yes };
   }
   if (kind === "edit") {
-    const file = take("fileName") ?? take("filepath") ?? take("path");
+    const whatItWasGiven = !own || "Path" in own;
+    const file = take("fileName") ?? take("filepath") ?? take("path") ?? take("Path");
     const diff = take("diff")?.trim();
-    // Copilot and OpenCode send the change as a diff, Kimi Code as what the tool was given.
-    const change = own ? [] : unread().map(([k, v]) => `${k}:\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
+    // Copilot and OpenCode send the change as a diff, Kimi Code and Antigravity as what the tool was given.
+    const change = !whatItWasGiven ? [] : unread().map(([k, v]) => `${k}:\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
     // Without the change itself there is nothing to decide on.
     if (!file || !(diff || change.length)) return;
     return { ask: { title: "Change a file", summary: file, text: diff ? whole(file, diff) : [file, ...change].join("\n\n") }, yes };

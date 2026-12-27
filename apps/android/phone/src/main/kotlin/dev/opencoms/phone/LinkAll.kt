@@ -45,8 +45,8 @@ internal enum class LinkStep {
     NEXT,
     /** a sign-in page is waiting, on this phone or in the computer's browser */
     SIGN_IN, SIGN_IN_THERE,
-    /** these wait for the person */
-    INSTALL, KEY, COMPUTER, CHOOSE, UPDATE, STOPPED;
+    /** these wait for the person; AGREE has something to read before it links */
+    AGREE, INSTALL, KEY, COMPUTER, CHOOSE, UPDATE, STOPPED;
 
     /** something is still going on, or about to */
     val moving: Boolean get() = this == WORKING || this == NEXT || this == SIGN_IN || this == SIGN_IN_THERE
@@ -58,20 +58,23 @@ internal class LinkRun {
     var tried by mutableStateOf(emptySet<String>())
     /** the person has no computer at hand */
     var without by mutableStateOf(false)
-    var mode by mutableStateOf(AgentModes.AUTO)
+    /** linked although there is something to know first ([Vendor.planNote]) */
+    var agreed by mutableStateOf(emptySet<String>())
+    /** null until the person picks one: then nothing is changed */
+    var mode by mutableStateOf<String?>(null)
 
     fun triedOn(s: SetupStateBody?): Set<String> = if (s == null) emptySet() else tried.filter { it.startsWith(s.session + " ") }.mapTo(HashSet()) { it.substringAfter(' ') }
     fun trying(s: SetupStateBody, id: String) { tried = tried + "${s.session} $id" }
 }
 
 /** [setup]: what the computer says; null when there is none. */
-internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tried: Set<String>): LinkStep {
+internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tried: Set<String>, agreed: Set<String> = emptySet()): LinkStep {
     if (connected) return LinkStep.READY
     val job = setup?.job
     if (v.style == ApiStyle.FAMILY) {
         // One of them may be on its way already.
         val m = v.members.firstOrNull { job?.vendor == it.id && job.step in RUNNING }
-        return if (m == null) LinkStep.CHOOSE else linkStep(m, false, setup, tried)
+        return if (m == null) LinkStep.CHOOSE else linkStep(m, false, setup, tried, agreed)
     }
     val key = v.style == ApiStyle.OPENAI_COMPAT || v.style == ApiStyle.ANTHROPIC
     if (key && v.plans == null) return LinkStep.KEY
@@ -85,6 +88,7 @@ internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tri
         else -> LinkStep.SIGN_IN_THERE
     }
     return when {
+        v.planNote != null && v.id !in agreed -> LinkStep.AGREE
         v.id !in tried -> LinkStep.NEXT
         // Linked, only the list of agents isn't here yet.
         state == "linked" || (job?.vendor == v.id && job.step == "done") -> LinkStep.WORKING
@@ -125,7 +129,7 @@ private fun LinkList(
 ) {
     val context = LocalContext.current
     KeepAsking(hub, relay)
-    val steps = list.map { it to linkStep(it, it.id in on, setup, run.triedOn(setup)) }
+    val steps = list.map { it to linkStep(it, it.id in on, setup, run.triedOn(setup), run.agreed) }
     val next = setup?.let { nextToLink(steps, it) }
     LaunchedEffect(next, setup?.session) {
         if (next == null || setup == null) return@LaunchedEffect
@@ -147,7 +151,7 @@ private fun LinkList(
 
     Page(onBack, bottom = {
         if (!moving && ready > 0) BigButton("Next: your watch") {
-            modes.forEach { if (it.mode != run.mode) hub.approvals.choose(it.agent, run.mode) }
+            run.mode?.let { m -> modes.forEach { if (it.mode != m) hub.approvals.choose(it.agent, m) } }
             onNext()
         } else QuietButton("Skip for now", onClick = onNext)
     }) {
@@ -162,7 +166,7 @@ private fun LinkList(
         CardGroup {
             steps.forEachIndexed { i, (v, step) ->
                 if (i > 0) RowDivider()
-                ListRow(v.name, line(step, setup, computer), onClick = { onAgent(v.id, false) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) {
+                ListRow(v.name, if (step == LinkStep.AGREE) v.planNote else line(step, setup, computer), onClick = { onAgent(v.id, false) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) {
                     // Of a family, the one that is being linked.
                     val id = if (v.style == ApiStyle.FAMILY && step != LinkStep.CHOOSE) setup?.job?.vendor ?: v.id else v.id
                     when (step) {
@@ -174,11 +178,13 @@ private fun LinkList(
                             // A code has to be seen; without one the page is all there is.
                             if (job?.code == null) signInUrl(id, job?.url)?.let { openUrl(context, it) } else onAgent(id, true)
                         }
+                        LinkStep.AGREE -> Do("Link") { run.agreed = run.agreed + v.id }
                         LinkStep.INSTALL -> Do("Install") { onAgent(id, true) }
                         LinkStep.KEY -> Do("Add key") { onAgent(id, false) }
                         LinkStep.COMPUTER -> Do("Connect") { run.without = false }
                         LinkStep.CHOOSE -> Do("Choose") { onAgent(id, false) }
-                        LinkStep.UPDATE -> Do("Update") { onAgent(id, true) }
+                        // Its page links by itself after the update, so one with a note shows that first.
+                        LinkStep.UPDATE -> Do("Update") { onAgent(id, v.planNote == null || v.id in run.agreed) }
                         LinkStep.STOPPED -> Do("Try again") { onAgent(id, true) }
                     }
                     if (step != LinkStep.READY) {
@@ -193,7 +199,7 @@ private fun LinkList(
             // Something may have been installed or signed in there meanwhile.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SoftButton("Check again", glyph = Glyph.AGAIN) { run.tried = emptySet() } }
         }
-        if (!moving && ready > 0 && modes.isNotEmpty()) BeforeThey(if (modes.size == 1) agents.firstOrNull { it.id == modes[0].agent }?.let { a -> list.firstOrNull { it.id == a.vendor }?.name ?: a.name } else null, run)
+        if (!moving && ready > 0 && modes.isNotEmpty()) BeforeThey(if (modes.size == 1) agents.firstOrNull { it.id == modes[0].agent }?.let { a -> list.firstOrNull { it.id == a.vendor }?.name ?: a.name } else null, modes, run)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -208,6 +214,7 @@ private fun line(step: LinkStep, setup: SetupStateBody?, computer: String): Stri
     LinkStep.NEXT -> "Next"
     LinkStep.SIGN_IN -> "Not signed in yet"
     LinkStep.SIGN_IN_THERE -> "Sign in on $computer. Its browser shows the page."
+    LinkStep.AGREE -> "Not linked yet"
     LinkStep.INSTALL -> "Not on $computer yet"
     LinkStep.KEY -> "Needs a key"
     LinkStep.COMPUTER -> "Needs your computer"
@@ -226,15 +233,18 @@ private fun Do(label: String, onClick: () -> Unit) {
 
 /** Asked once for all of them. Full auto stays on each agent's own page, with its warning. Nothing changes before "Next". */
 @Composable
-private fun BeforeThey(only: String?, run: LinkRun) {
+private fun BeforeThey(only: String?, modes: List<AgentModeInfo>, run: LinkRun) {
+    // What the computer uses now; none when they differ.
+    val mode = run.mode ?: modes.map { it.mode }.distinct().singleOrNull()
     Spacer(Modifier.height(16.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp)) {
         Text(if (only == null) "Before they act" else "Before $only acts", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
-        Choice(listOf(AgentModes.ASK to "Ask me", AgentModes.AUTO to "Auto"), run.mode, fill = Hairline, on = Brand, onInk = Bg) { run.mode = it }
+        Choice(listOf(AgentModes.ASK to "Ask me", AgentModes.AUTO to "Auto"), mode, fill = Hairline, on = Brand, onInk = Bg) { run.mode = it }
         Spacer(Modifier.height(12.dp))
         val line = when {
-            run.mode != AgentModes.AUTO -> "You decide each time"
+            mode == null -> "Each keeps its own"
+            mode != AgentModes.AUTO -> "You decide each time"
             only == null -> "Their own safety check decides"
             else -> "Its own safety check decides"
         }

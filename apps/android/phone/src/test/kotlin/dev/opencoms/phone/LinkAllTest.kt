@@ -27,7 +27,17 @@ class LinkAllTest {
         // OpenComs doesn't install these; their page says what to do
         assertEquals(LinkStep.STOPPED, step(Vendors.openclaw, state(null, "openclaw" to "not_installed"), "openclaw"))
         assertEquals(LinkStep.UPDATE, step(Vendors.kimi, state(null, "claude" to "off")))
-        assertEquals(LinkStep.KEY, step(Vendors.gemini, state()))
+        assertEquals(LinkStep.KEY, step(Vendors.openrouter, state()))
+    }
+
+    @Test fun `an agent with something to know first waits for a yes`() {
+        val s = state(null, "gemini" to "off")
+        assertEquals(LinkStep.AGREE, step(Vendors.gemini, s))
+        assertNull(nextToLink(listOf(Vendors.gemini to LinkStep.AGREE), s))
+        assertEquals(LinkStep.NEXT, linkStep(Vendors.gemini, false, s, emptySet(), setOf("gemini")))
+        assertEquals(LinkStep.KEY, step(Vendors.gemini, null))
+        assertEquals(LinkStep.UPDATE, step(Vendors.gemini, state(null, "claude" to "off")))
+        assertNull(LinkRun().mode)
     }
 
     @Test fun `only the vendor's own page can be opened from a row`() {

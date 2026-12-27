@@ -64,7 +64,7 @@ export interface Account {
 const win = process.platform === "win32";
 const npmInstall = (pkg: string): Step => ({ display: `npm install -g ${pkg}`, cmd: "npm", args: ["install", "-g", pkg] });
 
-async function cliStatus(bin: string, check?: () => Promise<{ linked: boolean; detail: string; signedOut?: boolean }>): Promise<AccountStatus> {
+async function cliStatus(bin: string, check?: () => Promise<Omit<AccountStatus, "installed">>): Promise<AccountStatus> {
   if (!(await onPath(bin))) return { linked: false, installed: false, detail: `\`${bin}\` isn't installed` };
   if (!check) return { linked: false, installed: true, unchecked: true, detail: "installed (sign-in is checked when you link)" };
   try {
@@ -209,12 +209,26 @@ export const ACCOUNTS: Account[] = [
     id: "gemini",
     aliases: ["google"],
     name: "Gemini",
-    plans: "Google AI Pro or Ultra",
-    planLink: false,
-    how: "Free Google AI Studio API key, pasted in the phone app.",
-    why: "Google's terms forbid other apps from using the Gemini/Antigravity CLI sign-in, and Google has suspended accounts for it. A free AI Studio key (aistudio.google.com/apikey) works instead.",
-    agents: [],
-    status: async () => ({ linked: false, detail: "plan linking not allowed by Google; use an AI Studio key in the phone app" }),
+    plans: "Google AI Pro or Ultra, or its free use",
+    planLink: true,
+    how: "Runs Google's own Antigravity CLI on this computer, signed in with your Google account. Google's terms allow running it from another app, for personal accounts; OpenComs never sees your Google login. Unless you turn that off in its settings, Google may use what you send to improve it.",
+    agents: ["gemini"],
+    bin: "agy",
+    // Google's words on this, with their date: docs/subscriptions.md, "Gemini". The installers: https://github.com/google-antigravity/antigravity-cli
+    install: () =>
+      win
+        ? { display: "irm https://antigravity.google/cli/install.ps1 | iex", cmd: "powershell", args: ["-NoProfile", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"] }
+        : { display: "curl -fsSL https://antigravity.google/cli/install.sh | bash", cmd: "bash", args: ["-c", "set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | bash"] },
+    // Its other way prints a page and waits for a code typed back in, which the phone can't do.
+    login: { display: "agy login", cmd: "agy", args: ["login"] },
+    status: () =>
+      cliStatus("agy", async () => {
+        const r = await run("agy", ["login", "--status"], { timeoutMs: 20_000 });
+        // Being signed in doesn't mean there is any use left: a test message shows that.
+        if (r.code === 0) return { linked: false, unchecked: true, signedIn: true, detail: "signed in with your Google account" };
+        if (/not signed in/i.test(r.stdout + r.stderr)) return { linked: false, signedOut: true, detail: "installed, not signed in" };
+        return { linked: false, unchecked: true, detail: "installed (sign-in is checked when you link)" };
+      }),
   },
   {
     id: "microsoft",
