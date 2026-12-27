@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAALK3","from":"bridge","type":"setup.state","body":{"session":"s_1","control":"ok","computer":"DESKTOP-1","vendors":[{"id":"grok","state":"not_installed"}],"looking":true}}

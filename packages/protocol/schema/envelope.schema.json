@@ -1025,7 +1025,8 @@
             "unlink",
             "cancel",
             "update",
-            "startup"
+            "startup",
+            "look"
           ]
         },
         "vendor": {
@@ -1098,7 +1099,10 @@
           "if": {
             "properties": {
               "action": {
-                "const": "update"
+                "enum": [
+                  "update",
+                  "look"
+                ]
               }
             }
           },
@@ -1349,6 +1353,9 @@
               "maxLength": 200
             }
           }
+        },
+        "looking": {
+          "const": true
         },
         "startup": {
           "type": "object",

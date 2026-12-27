@@ -442,6 +442,8 @@ object SetupActions {
     const val CANCEL = "cancel"
     const val UPDATE = "update"
     const val STARTUP = "startup"
+    /** look for agents that were added or removed since */
+    const val LOOK = "look"
 }
 
 /** Everything the phone may ask of the computer: no command, path or argument, on purpose. */
@@ -567,4 +569,6 @@ data class SetupStateBody(
     val update: SetupUpdate? = null,
     /** null when the computer can't start OpenComs by itself */
     val startup: SetupStartup? = null,
+    /** true while it does what [SetupActions.LOOK] asked for */
+    val looking: Boolean? = null,
 )
