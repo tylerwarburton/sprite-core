@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModel
 import dev.opencoms.protocol.AgentModels
+import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.UsageLimit
@@ -53,6 +54,31 @@ class ConnectionDetailsTest {
         ).single()
         assertEquals(Health.GOOD to "Ready", ollama("running on this computer").let { it.health to it.status })
         assertEquals(Health.BAD to "Ollama isn't running on your computer.", ollama("Ollama isn't running on this computer. Open Ollama.").let { it.health to it.status })
+    }
+
+    @Test fun saysWhereALocalAgentReallyRuns() {
+        fun ollama(runs: AgentPlace?) = all(
+            agents = listOf(AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")),
+            setup = SetupStateBody("s", "ok", computer = "DESKTOP-1", vendors = listOf(SetupVendorInfo("ollama", "linked", runs = runs))),
+        ).single().let { it.runsOn to it.where }
+        assertEquals("DESKTOP-1" to "DESKTOP-1", ollama(AgentPlace("here")))
+        assertEquals("home-server" to "DESKTOP-1", ollama(AgentPlace("elsewhere", "home-server")))
+        assertEquals("Another computer" to "DESKTOP-1", ollama(AgentPlace("elsewhere")))
+        assertEquals(null to "DESKTOP-1", ollama(null))
+    }
+
+    @Test fun placesInWords() {
+        val away = AgentPlace("elsewhere", "home-server")
+        assertEquals("Runs on D", Places.line(AgentPlace("here"), "D"))
+        assertEquals("Runs on home-server, through D", Places.line(away, "D"))
+        assertEquals("Runs on another computer, through D", Places.line(AgentPlace("elsewhere"), "D"))
+        assertEquals("Through D.\nWhere it runs isn't known.", Places.line(null, "D"))
+        assertEquals("Found on D", Places.found("off", AgentPlace("here"), "D"))
+        assertEquals("Found on home-server", Places.found("off", away, "D"))
+        assertEquals("Found through D", Places.found("off", null, "D"))
+        assertEquals("Not found on D", Places.found("not_installed", null, "D"))
+        assertEquals("Not answering on home-server", Places.found("not_installed", away, "D"))
+        assertNull(Places.found(null, null, "D"))
     }
 
     @Test fun neverMakesUpUsage() {

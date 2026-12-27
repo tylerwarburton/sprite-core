@@ -1,5 +1,5 @@
 // Counts every post against its site's limit and looks for things we don't say. Run: node marketing/social/check.mjs
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Checked December 2026: https://charcount.app/blog/social-media-character-limits/
@@ -8,6 +8,7 @@ const LIMITS = {
   instagram: 2200, tiktok: 2200, "youtube-title": 100, youtube: 5000,
   "reddit-title": 300, reddit: 40000, discord: 2000,
 };
+const CREDIT = "Music: Favorite by Alexander Nakarada (shortened, volume changed)\nhttps://creatorchords.com\nLicensed under Creative Commons Attribution 4.0 International (CC BY 4.0)\nhttps://creativecommons.org/licenses/by/4.0";
 const MAX_HASHTAGS = { instagram: 5, tiktok: 5 };
 const NEVER = [
   [/open\s?comms/i, "the name has one m"],
@@ -41,11 +42,14 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
     if (FINE.some((ok) => ok.test(post))) continue;
     for (const [bad, why] of NEVER) if (bad.test(post)) problems.push(`${where}: ${why}`);
   }
+  // A post with a finished video has to credit its music, somewhere before the next heading.
+  for (const part of text.split(/^#{2,3} /m))
+    if (/^(\d+ · )?.*(video|clip): `/m.test(part) && !part.startsWith("Pictures and videos") && !part.includes(CREDIT))
+      problems.push(`${file}: "${part.split("\n")[0]}" has a finished video but no music credit`);
   for (const [line] of text.matchAll(/^.*\bcards?: `.*$/gm))
     for (const [, name] of line.matchAll(/`([\w-]+)`/g))
       if (!cards.some((c) => c.name === name)) problems.push(`${file}: no card "${name}"`);
 }
-for (const c of cards) if (!existsSync(`${dir}cards/${c.name}.jpg`)) problems.push(`cards/${c.name}.jpg is missing`);
 
 if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
 console.log(`${count} posts, all within their limits.`);

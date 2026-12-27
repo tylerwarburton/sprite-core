@@ -10,7 +10,8 @@ const repo = 'https://github.com/tylerwarburton/sprite-core/';
 
 test('every file the page asks for is here', () => {
   const files = [...html.matchAll(/(?:src|href|poster|content)="((?:img|media|fonts)\/[^"]+|site\.\w+)"/g), ...css.matchAll(/url\((fonts\/[^)]+)\)/g)].map(m => m[1]);
-  assert.ok(files.length > 10);
+  files.push(...[...html.matchAll(/data-demo="(\w+)"/g)].map(m => `media/${m[1]}.mp4`));
+  assert.ok(files.length > 14);
   for (const f of files) assert.ok(existsSync(at(f)), f);
 });
 
@@ -18,7 +19,7 @@ test('links on the page go somewhere', () => {
   const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
   for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) assert.ok(ids.has(id), id);
   for (const [, path] of html.matchAll(/blob\/claude\/project-thread-wgjjcl\/([^"]+)"/g)) assert.ok(existsSync(at('../../' + path)), path);
-  for (const [, url] of html.matchAll(/ href="(https:[^"]+)"/g)) assert.ok(url.startsWith(repo) || url === 'https://nodejs.org', url);
+  for (const [, url] of html.matchAll(/ href="(https:[^"]+)"/g)) assert.ok(url.startsWith(repo) || ['https://nodejs.org', 'https://creatorchords.com', 'https://creativecommons.org/licenses/by/4.0/'].includes(url), url);
 });
 
 test('nothing private, and nothing we may not claim', () => {
@@ -27,24 +28,27 @@ test('nothing private, and nothing we may not claim', () => {
   assert.doesNotMatch(words, /OpenComms/i);
   assert.doesNotMatch(words, /\bthe (first|only)\b (app|way|watch)|fully encrypted|any Wear OS watch/i);
   assert.match(html, /early test version/);
-  assert.match(html, /isn't affiliated/);
+  assert.match(html, /not affiliated with or endorsed by/);
+  assert.match(html, /Alexander Nakarada.*CC BY 4\.0/);
 });
 
 test('logos are the vendor files, unchanged', () => {
   const list = js.slice(js.indexOf('const A = {'), js.indexOf('\n};'));
   const agents = list.split(/\n(?=  \w+\s*:\s*\{)/).slice(1).filter(a => a.includes('logo:')).map(a => a.match(/\w+/)[0]);
-  assert.equal(agents.length, 8);
+  assert.equal(agents.length, 10);
   for (const id of agents) assert.deepEqual(readFileSync(at(`logos/${id}.svg`)), readFileSync(at(`../../characters/logos/${marks[id === 'copilot' ? 'github' : id].file}`)), id);
 });
 
-test('only cleared logos show by default', () => {
+test('only cleared logos show by default, and every agent has a logo file', () => {
   assert.match(js, /const LOGOS = 'cleared';/);
+  assert.equal([...js.matchAll(/ letter:'/g)].length, [...js.matchAll(/ logo:[\d.]/g)].length);
   const ok = [...js.matchAll(/^  (\w+)\s*:\s*\{.*ok:1/gm)].map(m => m[1]);
   assert.ok(ok.length);
   for (const id of ok) assert.equal(marks[id === 'copilot' ? 'github' : id].cleared, true, id);
 });
 
 test('the page stays light', () => {
-  for (const f of ['dial-body', 'dial-ring', 'slim', 'ring']) assert.ok(statSync(at(`img/${f}.webp`)).size < 150_000, f);
-  assert.ok(statSync(at('media/launch.mp4')).size < 4_000_000, 'link a larger video instead');
+  for (const f of ['dial-body', 'dial-ring', 'slim', 'pebble']) assert.ok(statSync(at(`img/${f}.webp`)).size < 150_000, f);
+  for (const [f, max] of [['launch', 4], ['approve', 1.5], ['messages', 1.5], ['record', 1.5], ['setup', 1.5]]) assert.ok(statSync(at(`media/${f}.mp4`)).size < max * 1e6, `${f}: make it smaller`);
+  assert.match(html, /<video controls playsinline preload="none"/);
 });

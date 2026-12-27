@@ -124,7 +124,7 @@ Check what your agents read before they read you.
 
 ## 7. Writing for a wrist
 
-picture: `2-talk`
+picture: `1-talk`
 
 ```x
 A watch shows about 15 words at once.

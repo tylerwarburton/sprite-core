@@ -157,7 +157,7 @@ fun PhoneRoot(
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
         Screen.First -> Screen.Pick
-        is Screen.Setup -> if (onboarded) s.from else Screen.First
+        is Screen.Setup -> if (onboarded || s.from is Screen.Setup) s.from else Screen.First
         is Screen.Add -> s.from
         is Screen.Reach -> s.from
         is Screen.Watch -> s.from
@@ -171,9 +171,11 @@ fun PhoneRoot(
 
     val nextAfterSetup: (Screen.Setup) -> Screen = { s ->
         if (onboarded) {
-            (s.from as? Screen.Add)?.from ?: s.from
+            // Past the page where one of a family was chosen.
+            val from = (s.from as? Screen.Setup)?.from ?: s.from
+            (from as? Screen.Add)?.from ?: from
         } else {
-            val next = Vendors.all.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
+            val next = Vendors.choices.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
             if (next != null) Screen.First else Screen.Watch(Screen.First)
         }
     }
@@ -195,7 +197,11 @@ fun PhoneRoot(
                 Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }
                 Screen.First -> FirstScreen(hub, back, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch(Screen.First) })
-                is Screen.Setup -> SetupScreen(hub, Vendors.byId(s.vendor) ?: Vendors.claude, onBack = back, onDone = { screen = nextAfterSetup(s) })
+                is Screen.Setup -> {
+                    val v = Vendors.byId(s.vendor) ?: Vendors.claude
+                    if (v.style == ApiStyle.FAMILY) FamilyScreen(hub, v, back) { screen = Screen.Setup(it, s) }
+                    else SetupScreen(hub, v, onBack = back, onDone = { screen = nextAfterSetup(s) })
+                }
                 is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
                 is Screen.Reach -> ReachScreen(Reach.byId(s.agent), hub.relay::agentAddress, back)
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {

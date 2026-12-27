@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SentenceStream } from "../src/emotion.js";
 import { ClaudeCodeAdapter } from "../src/index.js";
-import type { AgentMode, AgentTurn } from "../src/index.js";
+import type { ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
 import { fakeCli } from "./fake-cli.js";
 
 // Stands in for the real `claude` binary and speaks its stream-json format.
@@ -20,6 +20,11 @@ let n = 0;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.type === "control_request") {
+    if (m.request.subtype === "mcp_status") {
+      if (process.env.FAKE_NO_LIST) return out({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "not supported" } });
+      const tools = [{ name: "list_events", annotations: { readOnly: true } }, { name: "send_email", annotations: { destructive: true } }, { name: "mystery" }];
+      return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mcpServers: [{ name: "kb", status: "failed" }, { name: "claude.ai Gmail", status: "connected", tools }] } } });
+    }
     const mode = m.request.mode;
     fs.appendFileSync(__dirname + "/modes.txt", mode + "\\n");
     const no = process.env.FAKE_NO_AUTO && mode === "auto";
@@ -51,6 +56,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "act") return want("Bash", { command: "touch b.txt", description: "Make a file" });
   if (said === "act, then die") return want("Bash", { command: "ls" }), setTimeout(() => process.exit(2), 200);
   if (said === "act, then drop it") return want("Bash", { command: "ls" }), setTimeout(() => (process.stdout.write(JSON.stringify({ type: "control_cancel_request", request_id: "r1" }) + "\\n"), out({ type: "result", result: "Moved on." })), 200);
+  if (said.startsWith("connector ")) return process.stdout.write(JSON.stringify({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "mcp__claude_ai_Gmail__" + said.split(" ")[1], input: { to: "sam" }, decision_reason_type: "rule", decision_reason_rule_source: said.split(" ")[2] ?? "flagSettings" } }) + "\\n");
   if (said === "ask a question") return want("AskUserQuestion", { questions: [] });
   if (said === "long task") {
     let left = 6;
@@ -268,6 +274,40 @@ describe("asking the person before claude acts", () => {
     expect(await answer(a, "act")).toEqual({ behavior: "allow", updatedInput: { command: "touch b.txt", description: "Make a file" } });
     expect(seen).toEqual([{ title: "Run a command", summary: "Make a file", text: "touch b.txt" }]);
     expect(starts()[0]!.join(" ")).toContain("--permission-mode default --permission-prompt-tool stdio");
+  });
+
+  it("asks about a connector unless it only reads, in every mode", async () => {
+    const { a, starts } = make();
+    const seen: ActionRequest[] = [];
+    a.askFirst = async (r) => (seen.push(r), "denied");
+    for (const mode of ["ask", "auto", "full"] as const) {
+      a.mode = () => mode;
+      seen.length = 0;
+      expect(await answer(a, "connector list_events")).toEqual({ behavior: "allow", updatedInput: { to: "sam" } });
+      expect(seen).toEqual([]);
+      // One that doesn't say what it does counts as sending, and so does one that isn't in the list.
+      for (const tool of ["send_email", "mystery", "new_tool"]) expect((await answer(a, `connector ${tool}`)).behavior).toBe("deny");
+      expect(seen.map((r) => r.title)).toEqual(["Use send email (Gmail)", "Use mystery (Gmail)", "Use new tool (Gmail)"]);
+      expect(seen[0]!.text).toBe("to: sam");
+    }
+    for (const args of starts()) expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual({ permissions: { ask: ["mcp__claude_ai_*"] } });
+  });
+
+  it("asks about reading too when the rule isn't ours, or claude can't list its connectors", async () => {
+    const { a } = make();
+    let asked = 0;
+    a.askFirst = async () => (asked++, "allowed");
+    await answer(a, "connector list_events policySettings");
+    expect(asked).toBe(1);
+    process.env.FAKE_NO_LIST = "1";
+    try {
+      const old = make();
+      old.a.askFirst = a.askFirst;
+      await answer(old.a, "connector list_events");
+      expect(asked).toBe(2);
+    } finally {
+      delete process.env.FAKE_NO_LIST;
+    }
   });
 
   it("takes anything else as a no", async () => {

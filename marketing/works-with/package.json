@@ -1,0 +1,8 @@
+{
+  "name": "opencoms-works-with",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

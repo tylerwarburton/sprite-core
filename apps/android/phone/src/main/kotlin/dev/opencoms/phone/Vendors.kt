@@ -23,9 +23,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** What someone needs to connect an AI, as the few words shown next to its name. */
-enum class Way(val label: String) { PLAN("Your plan"), KEY("API key"), FREE_KEY("Free API key"), COMPUTER("On your computer") }
+enum class Way(val label: String) { PLAN("Your plan"), KEY("API key"), FREE_KEY("Free API key"), COMPUTER("Run it yourself") }
 
-enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOON }
+/** FAMILY = several separate products under one name; the person picks which one next. */
+enum class ApiStyle { OPENAI_COMPAT, ANTHROPIC, COMPUTER, SUBSCRIPTION_ONLY, SOON, FAMILY }
 
 /**
  * An AI provider the user can connect. Names say which service a connection
@@ -62,6 +63,14 @@ data class Vendor(
     val signInHosts: List<String> = emptyList(),
     /** a computer from before it was added can't link it, and says so by leaving it out */
     val addedLater: Boolean = false,
+    /** one line that tells it apart from its relatives */
+    val about: String? = null,
+    /** its name where the family is clear or there is little room */
+    val short: String = name,
+    /** built from the vendor's documentation, but nobody has used it with a real account yet */
+    val untested: Boolean = false,
+    /** of a family: the separate products in it, each set up on its own */
+    val members: List<Vendor> = emptyList(),
 ) {
     /** Follows from what the setup screens offer, so the two can't disagree. */
     val ways: List<Way>
@@ -70,6 +79,7 @@ data class Vendor(
             when (style) {
                 ApiStyle.OPENAI_COMPAT, ApiStyle.ANTHROPIC -> add(if (freeKey) Way.FREE_KEY else Way.KEY)
                 ApiStyle.COMPUTER -> add(Way.COMPUTER)
+                ApiStyle.FAMILY -> members.flatMap { it.ways }.distinct().forEach(::add)
                 ApiStyle.SUBSCRIPTION_ONLY, ApiStyle.SOON -> {}
             }
         }
@@ -150,6 +160,8 @@ object Vendors {
         app = "com.github.android", // Copilot lives in the GitHub app
         planUsageUrl = COPILOT_SETTINGS,
         signInHosts = listOf("github.com"),
+        about = "For code, with your GitHub account",
+        short = "GitHub",
     )
     /** docs/subscriptions.md says how each of these two may be used. */
     val opencode = Vendor("opencode", "OpenCode", ApiStyle.SUBSCRIPTION_ONLY, plans = "OpenCode Go or its free models", addedLater = true)
@@ -158,15 +170,36 @@ object Vendors {
     val hermes = Vendor("hermes", "Hermes Agent", ApiStyle.COMPUTER)
     val ollama = Vendor("ollama", "Ollama", ApiStyle.COMPUTER)
     val lmStudio = Vendor("lmstudio", "LM Studio", ApiStyle.COMPUTER)
-    val msCopilot = Vendor(
-        "ms-copilot", "Microsoft Copilot", ApiStyle.SOON,
-        noPlanNote = "Microsoft doesn't let other apps use Microsoft Copilot. GitHub Copilot works.",
+    val microsoft365 = Vendor(
+        "microsoft365", "Microsoft 365 Copilot", ApiStyle.SUBSCRIPTION_ONLY,
+        plans = "Work or school account with Copilot",
+        noPlanNote = "It needs a work or school account with a Copilot license. Your computer can't link one yet.",
+        about = "For a work or school account",
+        short = "365",
+        untested = true,
     )
+    val copilotStudio = Vendor(
+        "copilot-studio", "Copilot Studio", ApiStyle.SOON,
+        noPlanNote = "Agents your company builds itself. They can't be connected yet.",
+        about = "Agents your company built",
+    )
+    val msCopilot = Vendor(
+        "ms-copilot", "Personal Copilot", ApiStyle.SOON,
+        noPlanNote = "Microsoft doesn't let other apps use a personal Copilot account. GitHub Copilot works, and has a free plan.",
+        about = "The one in Windows and on copilot.com",
+    )
+    /** Four products share this name, with separate accounts. The ones that can't be connected are there to say so. */
+    val copilots = Vendor("copilots", "Copilot", ApiStyle.FAMILY, members = listOf(githubCopilot, microsoft365, copilotStudio, msCopilot))
 
     /** Only AIs that can really be set up today (no "not available" rows). */
-    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, opencode, kimi, openrouter, openclaw, hermes, ollama, lmStudio)
+    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, opencode, kimi, microsoft365, openrouter, openclaw, hermes, ollama, lmStudio)
 
-    fun byId(id: String?): Vendor? = (all + listOf(computer, msCopilot)).firstOrNull { it.id == id }
+    fun familyOf(id: String): Vendor? = copilots.takeIf { f -> f.members.any { it.id == id } }
+
+    /** What to choose from: like [all], with a family as one entry. */
+    val choices = all.map { familyOf(it.id) ?: it }.distinct()
+
+    fun byId(id: String?): Vendor? = (all + listOf(computer, copilots) + copilots.members).firstOrNull { it.id == id }
 
     /** The company behind an agent kind a computer reports. */
     fun ofKind(kind: String): Vendor? = all.firstOrNull { it.id == kind || kind in it.alsoKnownAs }

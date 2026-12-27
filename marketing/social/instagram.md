@@ -17,6 +17,8 @@ It's called OpenComs. It's open source, and still an early test version for Andr
 
 Which one would you put on the first page?
 
+Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them.
+
 #WearOS #GalaxyWatch #AIAgents #OpenSource #BuildInPublic
 ```
 
@@ -50,7 +52,7 @@ That's all there is to learn.
 #WearOS #AIAgents #OpenSource
 ```
 
-picture: `3-allow-or-deny`, cut to 4:5. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`, cut to 4:5. Hold until you've pressed Allow on your wrist once.
 
 ```instagram
 Your agent wants to send this email. Yes or no?
@@ -58,6 +60,20 @@ Your agent wants to send this email. Yes or no?
 With OpenComs the question comes to your watch, with who it goes to and every word it says. You answer in line for coffee.
 
 #AIAgents #WearOS #Productivity
+```
+
+picture: `works-with-tall`
+
+```instagram
+One watch, and the AI you already use.
+
+Working today: Claude, ChatGPT, Codex, Grok and OpenClaw. In testing: GitHub Copilot, Gemini, OpenRouter, Hermes Agent, Ollama and LM Studio.
+
+Which one is missing?
+
+Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them.
+
+#AIAgents #WearOS #OpenSource
 ```
 
 ## Stories

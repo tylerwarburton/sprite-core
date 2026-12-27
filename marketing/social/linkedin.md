@@ -4,7 +4,7 @@ LinkedIn allows 3,000 characters and shows the first two or three lines before "
 
 ## 1. Launch
 
-video: `tour`. Hold until you've pressed Allow on your wrist once, and a finished job has landed in your inbox.
+video: `launch`. Hold until you've pressed Allow on your wrist once, and a finished job has landed in your inbox.
 
 ```linkedin
 AI agents can work on their own for an hour. Then they stop to ask one question, and wait until you're back at your desk.
@@ -19,6 +19,11 @@ It's open source, and it's early: an Android phone and a Wear OS watch, some ass
 
 If you have both and like trying unfinished things, I'd be glad to hear what breaks for you. The link is in the first comment.
 
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
+
 #AIAgents #WearOS #OpenSource
 ```
 
@@ -30,7 +35,7 @@ Code and install steps: {link}
 
 ## 2. The approval problem
 
-picture: `3-allow-or-deny`. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`. Hold until you've pressed Allow on your wrist once.
 
 ```linkedin
 Everyone who uses AI agents at work ends up choosing between two bad settings.
@@ -50,7 +55,7 @@ How do you handle this today? I'm curious what other people have settled on.
 
 ## 3. One place for all of them
 
-picture: `1-hero`
+picture: `works-with-wide`
 
 ```linkedin
 I use several AI agents, and each has its own app, its own window and its own way of getting my attention.
@@ -59,7 +64,11 @@ They're good at different things, so I don't want to pick one. I want one place 
 
 OpenComs is my attempt at that, on a watch and a phone. Turn the dial, and you're talking to the next agent. It belongs to none of the AI companies, and the message format is open, so anyone can add an agent.
 
+Claude, ChatGPT, Codex, Grok and OpenClaw answer today. GitHub Copilot, Gemini, OpenRouter, Hermes Agent, Ollama and LM Studio are built and still in testing.
+
 Early test version, Android and Wear OS, open source.
+
+Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them.
 
 #AIAgents #OpenSource
 ```
@@ -87,7 +96,7 @@ Kotlin for the apps, TypeScript for the rest, MIT license. Most of it can be bui
 
 ## 5. Looking for testers
 
-picture: `social-wide`. Hold until the Google Play test is open.
+picture: `post-wide`. Hold until the Google Play test is open.
 
 ```linkedin
 I'm looking for people to test OpenComs.
@@ -107,7 +116,7 @@ Comment or message me and I'll send you the details.
 
 For your own profile, where people know you and may not know what an agent is.
 
-video: `tour`
+video: `launch`
 
 ```facebook
 Some of you have asked what I've been building.
@@ -115,4 +124,9 @@ Some of you have asked what I've been building.
 It's an app called OpenComs. I press on my watch, ask a question, and an AI on my computer at home answers me out loud. It works a bit like a walkie-talkie. I can pick which AI I'm talking to by turning the dial.
 
 The code is open, and it's still an early test version for Android phones and watches. If you have both and like to tinker, tell me and I'll help you set it up.
+
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
 ```

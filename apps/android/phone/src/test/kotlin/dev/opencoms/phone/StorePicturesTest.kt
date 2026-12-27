@@ -40,13 +40,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * The app's screens for the store listing: made-up chats, letters instead of vendor logos, sharp enough to enlarge.
+ * The app's screens for the store listing: made-up chats, once with the real logos and once with letters, sharp enough to enlarge.
  * marketing/store puts them on their backgrounds with a line of text.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
-class StorePicturesTest {
+open class StorePicturesTest {
+    /** Contests, and stores before a logo's owner said yes, get letters instead. */
+    protected open val letters = false
     @get:Rule val rule = createComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<OpenComsApp>()
     private val hub get() = app.hub
@@ -59,7 +61,7 @@ class StorePicturesTest {
 
     @Before fun setUp() {
         rule.mainClock.autoAdvance = false
-        Brands.lettersOnly = true
+        Brands.lettersOnly = letters
         FakeKeyStore.install()
         force(VoiceCenter.get(app), "_settings", VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
         force(hub.relay, "_state", RelayState.ONLINE)
@@ -84,7 +86,7 @@ class StorePicturesTest {
     private fun show() { rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }; settle() }
     private fun tap(text: String) { rule.bring(rule.onAllNodesWithText(text).onFirst()).performClick(); settle() }
     private fun press(label: String) { rule.onNodeWithContentDescription(label, substring = true).performClick(); settle() }
-    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/store-phone-$name.png")
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/${if (letters) "letters" else "store"}-phone-$name.png")
 
     private fun at(hour: Int, minute: Int, daysAgo: Long = 0) =
         LocalDate.now().minusDays(daysAgo).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -213,4 +215,12 @@ class StorePicturesTest {
         rule.onNodeWithText("npx opencoms").assertExists()
         tap("Done"); shot("scan")
     }
+}
+
+/** The same screens with letters. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
+class StorePicturesWithLettersTest : StorePicturesTest() {
+    override val letters = true
 }

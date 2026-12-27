@@ -22,7 +22,7 @@ card: `3-dial` or film: turning the dial through the agents
 ```bluesky
 My desk has a computer. My wrist has everyone working on it.
 ```
-picture: `1-hero`
+picture: `all-devices`
 
 ```bluesky
 Four AI agents, one watch, one button. The button is the whole screen.
@@ -59,7 +59,7 @@ film: exactly that. Hold until you've done it.
 ```bluesky
 The answer comes first. The rest waits behind "More". It's a watch, not a book.
 ```
-picture: `2-talk`
+picture: `1-talk`
 
 ## They reach you
 
@@ -86,7 +86,7 @@ card: `4-allow`. Hold until you've pressed Deny on your wrist once.
 ```bluesky
 "Send an email to Sam?" Allow. Back to dinner.
 ```
-picture: `3-allow-or-deny`. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`. Hold until you've pressed Allow on your wrist once.
 
 ## Setup and price
 
@@ -100,12 +100,12 @@ card: `6-setup`
 ```bluesky
 It uses the AI plans I already pay for. I didn't need another subscription. I needed a better button.
 ```
-picture: `5-setup`
+picture: `7-setup`
 
 ```bluesky
 Bring your own agents. Bring your own plan. Bring a watch.
 ```
-picture: `social-square`
+picture: `post-square`
 
 ```bluesky
 Open source, MIT license. Take it apart.

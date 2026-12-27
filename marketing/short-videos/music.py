@@ -1,17 +1,20 @@
 """Music and sounds for one short video, made from its own list of sounds. Nothing is sampled, so there is no license to clear.
 
-python3 music.py film.json out.wav    (film.json: {"id", "dur", "end", "loop", "sounds": [[time, name, value]]})
+python3 music.py film.json out.wav                 (film.json: {"id", "dur", "end", "loop", "sounds": [[time, name, value]]})
+python3 music.py film.json out.wav track.mp3 12.5  the same sounds over a real track, from its second 12.5
+python3 music.py film.json out.wav none            only the sounds, as loud as they are over a track
 """
-import json, sys, wave
+import json, subprocess, sys, wave
 import numpy as np
 
 film = json.load(open(sys.argv[1])); sr = 48000; D = film['dur']; end = film.get('end') or D; N = int(sr * D)
-rng = np.random.default_rng(sum(map(ord, film['id']))); mixL = np.zeros(N + sr * 4); mixR = np.zeros(N + sr * 4)
+track, start = (sys.argv[3:] + [None, 0])[0], float((sys.argv[4:] + [0])[0])
+rng = np.random.default_rng(sum(map(ord, film['id']))); band, effects = np.zeros((2, 2, N + sr * 4)); mix = band
 
 def add(t, s, v=1, pan=0):
-    i = int(t * sr); n = min(len(s), len(mixL) - i)
+    i = int(t * sr); n = min(len(s), mix.shape[1] - i)
     if i < 0 or n <= 0: return
-    mixL[i:i + n] += s[:n] * v * np.sqrt((1 - pan) / 2) * 1.4; mixR[i:i + n] += s[:n] * v * np.sqrt((1 + pan) / 2) * 1.4
+    mix[0, i:i + n] += s[:n] * v * np.sqrt((1 - pan) / 2) * 1.4; mix[1, i:i + n] += s[:n] * v * np.sqrt((1 + pan) / 2) * 1.4
 
 T = lambda d: np.arange(int(d * sr)) / sr
 hz = lambda m: 440 * 2 ** ((m - 69) / 12)
@@ -78,16 +81,28 @@ for b in range(beats):
         add(t + .25, O, .2, -.25); add(t, bass(root - 12), .3); add(t + .25, bass(root + (0 if b % 4 != 3 else 7)), .24)
     if b % 4 == 0: add(t, pad([m - 12 for m in ch], min(2, beats * .5 - t)), .02)
 if not loop:  # the closing card
-    add(end - .35, whoosh(), .6); add(end, K, .7); add(end, C, .4); add(end, pad((36, 48, 55, 60, 64, 67), D - end), .06)
+    add(end, K, .7); add(end, C, .4); add(end, pad((36, 48, 55, 60, 64, 67), D - end), .06)
+    mix = effects; add(end - .35, whoosh(), .6)
     for i, m in enumerate((72, 76, 79, 84, 88)): add(end + i * .06, bell(m, 1.8), .09, (-.4, .4)[i % 2])
+mix = effects
 for s in film['sounds']: play(*s)
 
-x = np.stack([mixL, mixR])
-if loop: x[:, :sr * 2] += x[:, N:N + sr * 2]  # what rings on after the end is heard at the start
-x = x[:, :N]; echo = np.zeros_like(x)
+if loop: band[:, :sr * 2] += band[:, N:N + sr * 2]; effects[:, :sr * 2] += effects[:, N:N + sr * 2]  # what rings on after the end is heard at the start
+band = band[:, :N]; x = effects[:, :N] + (0 if track else band); echo = np.zeros_like(x)
 for k, (d, a) in enumerate(((.187, .15), (.251, .11), (.375, .08))):
     n = int(d * sr); echo[k % 2] += np.roll(x[1 - k % 2], n) * a * (1 if loop else (np.arange(N) >= n))
-x = x + echo; x /= np.sqrt((x ** 2).mean()) * 6; x = np.tanh(x)
+x = x + echo
+power = (x ** 2).mean() + (.72 ** 2 * (band ** 2).mean() if track else 0)
+if track and track != 'none':  # a little under the band it replaces, as a real track is fuller and would cover the soft sounds
+    seam = int(.25 * sr) if loop and start >= .25 else 0
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(start - seam / sr), '-t', str(D + seam / sr), '-i', track, '-ac', '2', '-ar', str(sr), '-f', 'f32le', '-'], check=True, capture_output=True).stdout
+    song = np.frombuffer(raw, '<f4').reshape(-1, 2).T.astype(float)
+    if song.shape[1] < N + seam - sr // 100: raise SystemExit(f'{track} ends before the video does')
+    song = np.pad(song, ((0, 0), (0, max(0, N + seam - song.shape[1])))); lead, song = song[:, :seam], song[:, seam:seam + N].copy()
+    if seam: k = np.linspace(0, 1, seam); song[:, -seam:] = song[:, -seam:] * np.sqrt(1 - k) + lead * np.sqrt(k)  # the end runs into the start
+    if not loop: song[:, :sr // 50] *= np.linspace(0, 1, sr // 50); song[:, int(end * sr):] *= np.linspace(1, 0, N - int(end * sr)) ** .7
+    x += .72 * song * np.sqrt((band ** 2).mean() / (song ** 2).mean())
+x /= np.sqrt(power if track == 'none' else (x ** 2).mean()) * 6; x = np.tanh(x)
 if not loop: x[:, -int(.4 * sr):] *= np.linspace(1, 0, int(.4 * sr))
-x *= .82 / np.abs(x).max()
+x *= .82 if track == 'none' else .82 / np.abs(x).max()
 with wave.open(sys.argv[2], 'wb') as o: o.setnchannels(2); o.setsampwidth(2); o.setframerate(sr); o.writeframes((x.T * 32767).astype('<i2').tobytes())

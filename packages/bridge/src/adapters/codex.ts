@@ -1,5 +1,5 @@
 import type { Adapter, AgentMode, AgentTurn } from "./types.js";
-import { describeCodex, type FileChange } from "./codex-actions.js";
+import { answerInFull, ASK_APPS, asksForApps, describeCodex, NO_APPS, type FileChange } from "./codex-actions.js";
 import { closestEffort, model, recommend } from "../models.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
@@ -59,10 +59,12 @@ interface Workspace { writable_roots?: string[]; network_access?: boolean; exclu
 /**
  * Codex's own choices for each mode. ask: it can look around, and the person
  * allows everything else. auto: it works in its folder, and OpenAI's automatic
- * review decides on anything beyond that. full: no limits.
+ * review decides on anything beyond that. full: no limits. In every mode the
+ * person decides when an app from their account would send or change something
+ * (`askApps`).
  */
-function access(mode: AgentMode, w: Workspace = {}) {
-  if (mode === "full") return { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } };
+function access(mode: AgentMode, w: Workspace = {}, askApps = false) {
+  if (mode === "full") return { ...(askApps ? { approvalPolicy: "on-request", approvalsReviewer: "user" } : { approvalPolicy: "never" }), sandboxPolicy: { type: "dangerFullAccess" } };
   if (mode === "ask") return { approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly", networkAccess: false } };
   const sandboxPolicy = {
     type: "workspaceWrite", writableRoots: w.writable_roots ?? [], networkAccess: w.network_access ?? false,
@@ -91,6 +93,9 @@ const REST_AGAIN = 12;
 /** A conversation Codex is summarizing. */
 interface Shrinking { turnId?: string; stop?: boolean; done: Promise<void>; over: () => void }
 
+/** This codex wouldn't ask the person about apps. */
+class CantAsk extends Error {}
+
 /** A message being answered. */
 interface Running {
   turn: AgentTurn;
@@ -111,6 +116,8 @@ interface Running {
   changes: Map<string, FileChange[]>;
   /** questions the person hasn't answered yet */
   asking: Map<number | string, AbortController>;
+  /** started in Full auto */
+  full: boolean;
   /** why it was stopped from here */
   stopped?: string;
   resolve: (t: string) => void;
@@ -145,6 +152,8 @@ export class CodexAdapter implements Adapter {
   private workspace?: Workspace;
   private server?: CodexServer;
   private settings?: Promise<void>;
+  /** this codex can ask the person about apps; if not, it runs without them */
+  private askApps = true;
   /** this codex's app-server didn't start: use `codex exec` until then, and always with a test runner */
   private execUntil = 0;
   /** Codex threads the running server has open */
@@ -314,33 +323,47 @@ export class CodexAdapter implements Adapter {
   }
 
   private async connect(): Promise<CodexServer> {
-    if (!this.server || this.server.dead) {
-      this.loaded.clear();
-      this.spare = undefined;
-      const s: CodexServer = new CodexServer(
-        this.o.bin ?? "codex",
-        this.o.cwd,
-        (e) => this.server === s && this.onEvent(e),
-        (e) => {
-          if (this.server !== s && this.server) return;
-          for (const r of [...this.running.values()]) r.reject(e);
-          for (const t of [...this.shrinking.keys()]) this.shrunk(t);
-        },
-        (q) => this.onRequest(q),
-      );
-      this.server = s;
-      this.settings = s.ready.then(() => this.readSettings(s));
-      this.settings.catch(() => {});
+    for (;;) {
+      if (!this.server || this.server.dead) this.launch();
+      const s = this.server!;
+      const asks = this.askApps;
+      try {
+        await this.settings;
+        return s;
+      } catch (e) {
+        // An older codex stops at a setting it doesn't know, or ignores it. Then it goes on without apps.
+        if (!(e instanceof CantAsk) && !(asks && /apps\._default/.test((e as Error).message))) throw e;
+        this.askApps = false;
+        if (this.server === s) s.close();
+      }
     }
-    const s = this.server;
-    await this.settings;
-    return s;
+  }
+
+  private launch() {
+    this.loaded.clear();
+    this.spare = undefined;
+    const s: CodexServer = new CodexServer(
+      this.o.bin ?? "codex",
+      this.o.cwd,
+      (e) => this.server === s && this.onEvent(e),
+      (e) => {
+        if (this.server !== s && this.server) return;
+        for (const r of [...this.running.values()]) r.reject(e);
+        for (const t of [...this.shrinking.keys()]) this.shrunk(t);
+      },
+      (q) => this.onRequest(q),
+      this.askApps ? ASK_APPS : NO_APPS,
+    );
+    this.server = s;
+    this.settings = s.ready.then(() => this.readSettings(s));
+    this.settings.catch(() => {});
   }
 
   private async readSettings(s: CodexServer) {
     const config = (await s.request("config/read", { cwd: this.o.cwd, includeLayers: false }).catch((e) => {
       if (e instanceof ServerLost) throw e;
     }))?.config;
+    if (this.askApps && !asksForApps(config)) throw new CantAsk();
     this.own = config?.sandbox_mode === "danger-full-access" && config.approval_policy === "never" ? "full" : undefined;
     this.workspace = config?.sandbox_workspace_write ?? undefined;
   }
@@ -477,19 +500,21 @@ export class CodexAdapter implements Adapter {
         this.rest(s, thread);
       };
       const r: Running = {
-        turn, onStatus, work, text: "", final: false, spoke: false, changes: new Map(), asking: new Map(),
+        turn, onStatus, work, text: "", final: false, spoke: false, full: false, changes: new Map(), asking: new Map(),
         resolve: (t) => (done(), resolve(t)),
         reject: (e) => (done(), reject(e)),
       };
       this.running.set(thread, r);
       turn.signal?.addEventListener("abort", onAbort);
-      const begin = (mode?: AgentMode): Promise<any> =>
-        s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace) : {}) }).catch((e: Error) => {
+      const begin = (mode?: AgentMode): Promise<any> => {
+        r.full = mode === "full";
+        return s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace, this.askApps) : {}) }).catch((e: Error) => {
           // An older codex, or a company's rules. Ask instead, never do more than was chosen.
           if (!mode || mode === "ask" || e instanceof ServerLost || !/approv|sandbox|permission|unknown variant/i.test(e.message)) throw e;
           this.onModeRefused?.(mode);
           return begin("ask");
         });
+      };
       begin(this.mode?.()).then(
         (x) => {
           const early = !!r.stopped && !r.turnId;
@@ -510,6 +535,8 @@ export class CodexAdapter implements Adapter {
     const r = this.running.get(p?.threadId);
     const it = r && describeCodex(method, p, r.changes.get(p.itemId));
     if (!r || !it || !this.askFirst || r.stopped) return;
+    const known = r.full && this.mode?.() === "full" ? answerInFull(method, p) : undefined;
+    if (known) return known === "yes" ? it.yes : undefined;
     const ctl = new AbortController();
     r.asking.set(id, ctl);
     const a = await this.askFirst(it.ask, ctl.signal).catch(() => "nobody" as const);
@@ -586,7 +613,7 @@ export class CodexAdapter implements Adapter {
     if (effort) args.push("-c", `model_reasoning_effort="${effort}"`);
     // It can't ask this way, so what would need an OK doesn't happen.
     const mode = this.mode?.();
-    if (mode) args.push("-c", `sandbox_mode="${SANDBOX[mode]}"`, "-c", 'approval_policy="never"');
+    if (mode) args.push("-c", `sandbox_mode="${SANDBOX[mode]}"`, "-c", 'approval_policy="never"', ...NO_APPS);
     if (this.o.cwd) args.push("-C", this.o.cwd);
     if (prev) args.push("resume", prev);
     args.push("--", turn.text);

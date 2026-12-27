@@ -41,11 +41,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.ui.AiBadge
 
-/** One place in the row per vendor's main agent, with the agents behind it. A helper without a main one stands alone. */
+/** One place in the row per vendor's main agent, with the agents behind it; a family shares one. A helper without a main one stands alone. */
 internal fun pickerGroups(contacts: List<Hub.Contact>): List<List<Hub.Contact>> {
     val mains = contacts.filterNot { it.helper }
     val behind = contacts.filter { it.helper }.groupBy { h -> mains.firstOrNull { it.kind == h.kind && it.id.startsWith(Hub.PC) }?.id }
-    return mains.map { listOf(it) + behind[it.id].orEmpty() } + behind[null].orEmpty().map { listOf(it) }
+    return mains.groupBy { Vendors.familyOf(it.kind)?.id ?: it.id }.values.map { same -> same.flatMap { listOf(it) + behind[it.id].orEmpty() } } + behind[null].orEmpty().map { listOf(it) }
+}
+
+/** Alone, one of a family goes by the family's name; next to a relative it needs its own. */
+internal fun pickerName(shown: Hub.Contact, group: List<Hub.Contact>): String {
+    val family = Vendors.familyOf(shown.kind) ?: return shown.name
+    return if (group.size > 1) Vendors.byId(shown.kind)?.short ?: shown.name else family.name
 }
 
 /** Who to talk to. A second tap on one that has more agents behind it opens the list of them. */
@@ -62,7 +68,7 @@ internal fun AgentPicker(hub: Hub, contacts: List<Hub.Contact>, selected: String
             val many = group.size > 1
             var open by remember { mutableStateOf(false) }
             Box {
-                PickerItem(shown.name, on, more = many, label = if (many && on) "Choose agent" else null, onClick = {
+                PickerItem(pickerName(shown, group), on, more = many, label = if (many && on) "Choose agent" else null, onClick = {
                     if (many && on) {
                         hub.models.refresh()
                         open = true

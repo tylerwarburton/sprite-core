@@ -1,7 +1,7 @@
-// Turns demos into videos: node render.js [talk switch …] [--logos letters|cleared|all] [--tall] [--out folder] [--stills 1,2.5] [--kit file]
+// Turns demos into videos: node render.js [talk switch …] [--logos letters|cleared|all] [--tall] [--out folder] [--stills 1,2.5] [--sound] [--effects] [--kit file]
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
-  options: { logos: { type: 'string', default: 'cleared' }, tall: { type: 'boolean' }, out: { type: 'string', default: join(here, 'dist') }, stills: { type: 'string' }, kit: { type: 'string' }, fps: { type: 'string', default: '30' } },
+  options: { logos: { type: 'string', default: 'cleared' }, tall: { type: 'boolean' }, out: { type: 'string', default: join(here, 'dist') }, stills: { type: 'string' }, kit: { type: 'string' }, sound: { type: 'boolean' }, effects: { type: 'boolean' }, fps: { type: 'string', default: '30' } },
 });
 const all = readdirSync(join(here, 'demos')).map((f) => f.replace('.js', ''));
 const ids = positionals.length ? positionals : all;
@@ -45,7 +45,7 @@ async function open(browser, id) {
 }
 const launch = () => chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 mkdirSync(o.out, { recursive: true });
-const name = (id) => `${id}${o.tall ? '-tall' : ''}-${o.logos}`;
+const name = (id) => `${id}${o.tall ? '-tall' : ''}-${o.logos}${o.effects ? '-effects' : ''}`;
 
 if (o.stills) {
   const browser = await launch();
@@ -56,14 +56,24 @@ if (o.stills) {
   }
   await browser.close();
 } else {
-  const browsers = await Promise.all(Array.from({ length: Math.min(4, cpus().length) }, launch));
+  const browsers = await Promise.all(Array.from({ length: o.sound ? 1 : Math.min(4, cpus().length) }, launch));
   for (const id of ids) {
     const pages = await Promise.all(browsers.map((b) => open(b, id))), { demo } = pages[0];
     const count = Math.round(demo.duration * fps), tmp = join(o.out, `.${name(id)}`), file = join(o.out, `${name(id)}.mp4`);
     mkdirSync(tmp, { recursive: true });
-    writeFileSync(join(tmp, 'sounds.json'), JSON.stringify(demo));
+    writeFileSync(join(tmp, 'sounds.json'), JSON.stringify({ ...demo, music: o.effects ? 0 : 1 }));
     const sound = spawnSync('python3', [join(here, 'sound.py'), join(tmp, 'sounds.json'), join(tmp, 'sound.wav')], { stdio: 'inherit' });
     if (sound.status) throw new Error('sound.py failed (it needs python3 with numpy)');
+    if (o.sound) { // new sound under pictures that are already there
+      const fresh = join(tmp, 'new.mp4');
+      const { status } = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', file, '-i', join(tmp, 'sound.wav'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', fresh], { stdio: 'inherit' });
+      if (status) throw new Error(`No new sound for ${file}`);
+      renameSync(fresh, file);
+      await Promise.all(pages.map((p) => p.close()));
+      rmSync(tmp, { recursive: true });
+      console.log(file);
+      continue;
+    }
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-', '-i', join(tmp, 'sound.wav'),
       '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', file], { stdio: ['pipe', 'inherit', 'inherit'] });

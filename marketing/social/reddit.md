@@ -67,7 +67,7 @@ Happy to go into any part of it.
 
 ## r/SideProject
 
-video: `tour`
+video: `launch`
 
 Title:
 
@@ -82,9 +82,14 @@ I made it because I kept walking back to my desk to ask one question.
 
 Where it stands: it works on my own phone and watch, it's open source, and there's no store release yet. Setup on the computer is one command and a scan. Setup on the watch is still too hard, and that's what I'm working on.
 
-I'd like feedback on two things. Does the 28-second video make clear what it does? And if you wouldn't use it, what's the reason?
+I'd like feedback on two things. Does the video make clear what it does? And if you wouldn't use it, what's the reason?
 
 {link}
+
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
 ```
 
 ## r/opensource

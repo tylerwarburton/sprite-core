@@ -5,9 +5,11 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
+import { signInWithMicrosoft, unlinkMicrosoft } from "./accounts/microsoft365-auth.js";
 import { forgetAccounts, type VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
 import { LOCAL_AGENTS } from "./accounts/local.js";
+import type { Place } from "./accounts/place.js";
 import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
 import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
 
@@ -18,12 +20,12 @@ import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
  * that can run is in accounts/index.ts; nothing from a message ever reaches a
  * command line.
  */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", ...LOCAL_AGENTS] as const;
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", ...LOCAL_AGENTS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
-export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; usage?: VendorUsage }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; usage?: VendorUsage; runs?: Place }
 export interface SetupUpdater { state(): UpdateState; now(): void }
 /** Starting with the computer. */
 export interface SetupStartup { isOn(): Promise<boolean>; set(on: boolean): Promise<void> }
@@ -88,6 +90,8 @@ export interface SetupHostOptions {
   installed?: (bin: string) => Promise<boolean>;
   chatGptSignIn?: (signal: AbortSignal) => Promise<unknown>;
   chatGptUnlink?: () => void;
+  microsoftSignIn?: (signal: AbortSignal) => Promise<unknown>;
+  microsoftUnlink?: () => void;
 }
 
 const MINUTES = 60_000;
@@ -236,13 +240,15 @@ export class SetupHost {
     const mine = ++this.looks;
     const choices = this.o.choices();
     const found = await Promise.all(
-      SETUP_VENDORS.map(async (id): Promise<SetupVendorInfo> => {
+      // One this copy can't link at all is left out, and the phone says so.
+      SETUP_VENDORS.filter((id) => this.account(id).ready?.() !== false).map(async (id): Promise<SetupVendorInfo> => {
         const a = this.account(id);
         const s = await a.status();
         const v: SetupVendorInfo = {
           id,
           ...(a.local ? localState(s, choices[id]) : vendorState(s, choices[id])),
           ...(s.account ? { account: s.account.slice(0, 200) } : {}),
+          ...(s.runs ? { runs: s.runs } : {}),
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
           ...(s.signedIn && a.deviceLogin ? { canSwitch: true as const } : {}),
         };
@@ -259,6 +265,7 @@ export class SetupHost {
   private async unlink(vendor: SetupVendor) {
     // Only what OpenComs signed in itself is deleted. The vendor CLIs belong to the person, who may use them elsewhere.
     if (vendor === "chatgpt") (this.o.chatGptUnlink ?? unlinkChatGpt)();
+    if (vendor === "microsoft365") (this.o.microsoftUnlink ?? unlinkMicrosoft)();
     this.o.choose(vendor, "off");
     if (this.job?.vendor === vendor) this.job = undefined;
     this.log(`${this.account(vendor).name} unlinked from the phone`);
@@ -328,6 +335,10 @@ export class SetupHost {
     this.step({ vendor, step: "sign_in" });
     if (vendor === "chatgpt") {
       await (this.o.chatGptSignIn ?? ((sig) => signInWithChatGpt({ log: this.log, signal: sig })))(signal);
+      return;
+    }
+    if (vendor === "microsoft365") {
+      await (this.o.microsoftSignIn ?? ((sig) => signInWithMicrosoft({ log: this.log, signal: sig })))(signal);
       return;
     }
     const step = a.deviceLogin ?? a.login!;

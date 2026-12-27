@@ -50,6 +50,10 @@ object Brands {
         AiBrand("copilot", "Copilot", 0xFF3FA9F5),
         AiBrand("opencode", "OpenCode", 0xFFD6CFC4, monogram = "Op"),
         AiBrand("kimi", "Kimi Code", 0xFF5B9DFF, monogram = "Ki"),
+        AiBrand("copilots", "Copilot", 0xFF3FA9F5, monogram = "Co"),
+        AiBrand("microsoft365", "Microsoft 365 Copilot", 0xFF5B8DEF, monogram = "365"),
+        AiBrand("copilot-studio", "Copilot Studio", 0xFF9B7BFF, monogram = "St"),
+        AiBrand("ms-copilot", "Personal Copilot", 0xFF8A97A8, monogram = "Me"),
         AiBrand("ollama", "Ollama", 0xFFB9C2CF, monogram = "Ol"),
         AiBrand("lmstudio", "LM Studio", 0xFF8B7CF6, monogram = "LM"),
         // Not an AI: it lends its voices to them.

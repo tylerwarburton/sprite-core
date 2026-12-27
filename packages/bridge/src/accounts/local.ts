@@ -4,6 +4,7 @@ import { join } from "node:path";
 import JSON5 from "json5";
 import type { AgentConfig } from "../adapters/index.js";
 import type { AccountStatus } from "./index.js";
+import { isMine, placeOf, type Place } from "./place.js";
 
 /**
  * Agents that run on this computer by themselves and answer on an address of
@@ -117,7 +118,7 @@ function howToStart(id: LocalAgent): string {
 }
 
 /** Is it there, and would it answer? `problem` says what's missing, for the person. */
-export async function localStatus(id: LocalAgent, cfg: AgentConfig = {}, f: typeof fetch = fetch): Promise<AccountStatus & { problem?: string }> {
+export async function localStatus(id: LocalAgent, cfg: AgentConfig = {}, f: typeof fetch = fetch, where: typeof placeOf = placeOf): Promise<AccountStatus & { problem?: string }> {
   const { url, key, optIn } = localAddress(id, cfg);
   const get = (path: string) => f(`${url}${path}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(2000) }).catch(() => undefined);
   const r = await get("/v1/models");
@@ -127,13 +128,24 @@ export async function localStatus(id: LocalAgent, cfg: AgentConfig = {}, f: type
   }
   const list = r?.ok ? ((await r.json().catch(() => undefined)) as { data?: { id?: string }[] } | undefined)?.data : undefined;
   if (!Array.isArray(list)) {
-    const here = URL.canParse(url) && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+    const here = URL.canParse(url) && isMine(new URL(url).hostname.replace(/^\[|\]$/g, ""));
     const problem = here ? `${NAMES[id]} isn't running on this computer. ${howToStart(id)}` : `${NAMES[id]} isn't answering at ${url}.`;
-    return { linked: false, installed: false, detail: problem, problem };
+    return { linked: false, installed: false, detail: problem, problem, ...(here ? {} : await runs(url, where)) };
   }
   if ((id === "ollama" || id === "lmstudio") && !list.some((m) => CHAT_MODELS.test(m.id ?? ""))) {
     const problem = `${NAMES[id]} has no model to talk to yet. Download one in ${NAMES[id]} first.`;
-    return { linked: false, installed: true, detail: problem, problem };
+    return { linked: false, installed: true, detail: problem, problem, ...(await runs(url, where)) };
   }
-  return { linked: !optIn, installed: true, detail: "running on this computer" };
+  const place = await runs(url, where);
+  return { linked: !optIn, installed: true, detail: describe(place.runs), ...place };
+}
+
+async function runs(url: string, where: typeof placeOf): Promise<{ runs?: Place }> {
+  const place = await where(url);
+  return place ? { runs: place } : {};
+}
+
+function describe(p?: Place): string {
+  if (!p) return "answers on this computer";
+  return p.on === "here" ? "running on this computer" : `running on ${p.name ?? "another computer"}`;
 }

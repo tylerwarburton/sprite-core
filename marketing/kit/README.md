@@ -55,9 +55,11 @@ w.rotation_euler = (.12, 0, .42)
 kit.save('out.png')
 ```
 
+`python3 all-devices.py` makes one picture of the four shapes with the app's screens from [store/](../store/README.md), `--letters` the same without company logos.
+
 `python3 export.py` turns the devices into `models/` for three.js. Change a shape in `kit.py`, never in the models.
 
 ## Rules
 
 - The devices are our own designs. No maker's name, logo or model name on them or in a caption, and no Apple Watch or iPhone lookalikes.
-- The app's agents: letters for contests and store pictures. Logos elsewhere only where the owner allows it.
+- The app's agents: real logos in our own pictures. Letters in contests that forbid other companies' logos. Before anything is public, each logo needs its owner's permission.

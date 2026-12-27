@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { ACCOUNTS, accountById, runInteractive, type Account } from "./index.js";
 import { signInWithChatGpt } from "./chatgpt-auth.js";
+import { signInWithMicrosoft } from "./microsoft365-auth.js";
 import { allAdapters } from "../adapters/index.js";
 import { loadConfig } from "../config.js";
 import { onPath } from "../adapters/spawn.js";
@@ -24,7 +25,7 @@ export async function showAccounts() {
     const s = await a.status();
     if (a.local) {
       const on = choices[a.id] === "on" || (s.linked && choices[a.id] !== "off");
-      say(`${on ? "✓" : s.installed ? "?" : "·"} ${a.name.padEnd(17)} ${s.installed ? (on || s.problem ? s.detail : "found, not linked") : "not running"}`);
+      say(`${on ? "✓" : s.installed ? "?" : "·"} ${a.name.padEnd(17)} ${s.installed ? (on || s.problem ? s.detail : `${s.detail}, not linked`) : s.runs ? "not answering" : "not found on this computer"}`);
       continue;
     }
     const mark = s.linked ? "✓" : !a.planLink ? "×" : s.installed ? "?" : "·";
@@ -133,6 +134,16 @@ export async function linkAccount(id: string, o: { yes?: boolean; codex?: boolea
     }
     say("Step 2 of 2:");
     ok = await showTest("chatgpt", o.cfg, o.workDir);
+  } else if (a.id === "microsoft365") {
+    say("Step 1 of 2: sign in with your work or school account.");
+    try {
+      await signInWithMicrosoft({ log: say });
+    } catch (e) {
+      say(`✗ ${(e as Error).message}`);
+      return false;
+    }
+    say("Step 2 of 2:");
+    ok = await showTest("microsoft365", o.cfg, o.workDir);
   } else if (a.id === "chatgpt") {
     const codex: Account = {
       ...a,

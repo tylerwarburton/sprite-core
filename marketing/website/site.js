@@ -1,24 +1,24 @@
 {
-// Which agents show their real logo; the others show letters.
+// Which agents show their official logo; the others show letters.
 // 'cleared': only those whose owner allows it, marked ok below (use this in public). 'all', or 'letters' for none.
 const LOGOS = 'cleared';
 
 // logo: size in a badge; face: its size and height on the watch, as in characters/logos/logos.json.
 const A = {
-  claude:  {name:'Claude', how:'Your plan', letter:'C', color:'#d97757', bg:'#f5f4ed', ink:'#a8482a', ring:'#e88468', logo:.58, face:[.76,.44],
+  claude:  {name:'Claude', how:'Pro, Max or Team', letter:'C', color:'#d97757', bg:'#f5f4ed', ink:'#a8482a', ring:'#e88468', logo:.58, face:[.76,.44],
             ask:"What's left on my calendar today?", say:'Two things: the dentist at 3, and dinner with Sam at 7.'},
-  chatgpt: {name:'ChatGPT', how:'Your plan', letter:'GPT', color:'#10a37f', bg:'#0d0d0d', ink:'#fff', ring:'#f2f2f2', logo:1, face:[1.5,.44],
+  chatgpt: {name:'ChatGPT', how:'Plus or Pro', letter:'GPT', color:'#10a37f', bg:'#0d0d0d', ink:'#fff', ring:'#f2f2f2', logo:1, face:[1.5,.44],
             ask:'Which earbuds last longest on a flight?', say:'I compared three. The first pair runs 11 hours.'},
-  grok:    {name:'Grok', how:'Your plan', letter:'Gr', color:'#8e98a8', bg:'#050505', ink:'#fff', ring:'#c5ccd6', logo:1, face:[.86,.43],
+  grok:    {name:'Grok', how:'X, SuperGrok or Cursor', letter:'Gr', color:'#8e98a8', bg:'#050505', ink:'#fff', ring:'#c5ccd6', logo:1, face:[.86,.43],
             ask:'What are people saying about the game?', say:'Mostly the last-minute goal. Want the short version?'},
-  openclaw:{name:'OpenClaw', how:'On your computer', letter:'OC', color:'#ef5058', bg:'#1a1a1f', ink:'#ff7a7a', ring:'#ff6b6b', logo:.74, face:[.84,.45],
+  openclaw:{name:'OpenClaw', how:'Computer or server', letter:'OC', color:'#ef5058', bg:'#1a1a1f', ink:'#ff7a7a', ring:'#ff6b6b', logo:.74, face:[.84,.45],
             ask:'Did the backup finish?', say:'Yes, at 4:10 this morning. No errors.'},
-  copilot: {name:'GitHub Copilot', how:'Your plan', letter:'Co', color:'#2f8fd8', bg:'#24292f', logo:.6},
-  hermes:  {name:'Hermes', how:'On your computer', letter:'H', color:'#b08d22', bg:'#0d1117', logo:1},
-  gemini:  {name:'Gemini', how:'API key', letter:'Ge', color:'#4a86e8', bg:'#1e1f20', logo:.62},
-  openrouter:{name:'OpenRouter', how:'API key', letter:'OR', color:'#7a72e0', bg:'#fff', logo:.6, line:1, ok:1},
-  ollama:  {name:'Ollama', how:'On your computer', letter:'Ol', color:'#6b7480'},
-  lmstudio:{name:'LM Studio', how:'On your computer', letter:'LM', color:'#5b54d6'},
+  copilot: {name:'GitHub Copilot', how:'Free, Pro or Pro+', testing:1, letter:'Co', color:'#2f8fd8', bg:'#24292f', logo:.6},
+  hermes:  {name:'Hermes Agent', how:'Computer or server', testing:1, letter:'H', color:'#b08d22', bg:'#0d1117', logo:1},
+  gemini:  {name:'Gemini', how:'Free Google key', testing:1, letter:'Ge', color:'#4a86e8', bg:'#1e1f20', logo:.62},
+  openrouter:{name:'OpenRouter', how:'Many models', testing:1, letter:'OR', color:'#7a72e0', bg:'#fff', logo:.6, line:1, ok:1},
+  codex:   {name:'Codex', how:'ChatGPT Plus or Pro', letter:'Cx', color:'#0d0d0d', bg:'#FFFFFF', logo:1.0, line:1},
+  elevenlabs:{name:'ElevenLabs', how:'Voices, your own key', letter:'11', color:'#0d1117', bg:'#FFFFFF', logo:1.0, line:1},
 };
 const $ = s => document.querySelector(s);
 const real = a => a.logo && (LOGOS === 'all' || LOGOS === 'cleared' && a.ok);
@@ -28,7 +28,8 @@ const badge = id => { const a = A[id];
 const face = id => { const a = A[id], r = real(a);
   return `<span class="face" style="--bg:${r ? a.bg : a.color};--fg:#fff;--ink2:${r ? a.ink : '#fff'};${r ? `--w:${a.face[0]};--y:${a.face[1] * 100}%` : ''}">${r ? `<img src="logos/${id}.svg" alt="" draggable="false">` : `<b>${a.letter}</b>`}<small>Hold to talk to ${a.name}</small></span>` };
 
-$('#agents').innerHTML = Object.keys(A).map(id => `<li>${badge(id)}<span>${A[id].name}<small>${A[id].how}</small></span></li>`).join('');
+$('#agents').innerHTML = ['claude', 'chatgpt', 'codex', 'grok', 'copilot', 'openclaw', 'hermes', 'gemini', 'openrouter', 'elevenlabs']
+  .map(id => `<li>${badge(id)}<span>${A[id].name}<small>${A[id].how}</small>${A[id].testing ? '<em>In testing</em>' : ''}</span></li>`).join('');
 
 // ---- the watch you can try
 const dial = $('.dial'), scr = $('#screen'), ring = $('.turn'), order = ['claude', 'chatgpt', 'grok', 'openclaw'];
@@ -83,17 +84,30 @@ const asks = () => { allow.innerHTML = `<div class="need"><span>Mail needs your 
   const [yes, no] = allow.querySelectorAll('button'); const end = (t, c) => { allow.innerHTML = `<div class="need ${c} in" role="status">${t}</div>`; setTimeout(asks, 2600); };
   yes.onclick = () => end('Allowed', 'done'); no.onclick = () => end('Denied', 'no'); };
 asks();
-$('#inbox').innerHTML = '<h4>Inbox</h4>' + [
-  ['claude', '9:41', 'The hotel wants an answer today. Should I book it?', 'Needs your answer'],
-  ['chatgpt', '9:12', 'I found three. The 2019 is the best deal.'],
-  ['openclaw', '4:10', 'The backup finished. No errors.', '', 1],
-  ['claude', '8:30', 'The report is ready. I checked all 14 pages.', '', 1],
-].map(([id, t, m, q, old]) => `<div class="msg${old ? ' old' : ''}">${badge(id)}<div style="flex:1"><b>${A[id].name}<time>${t}</time></b><p>${m}</p>${q ? `<em>${q}</em>` : ''}</div></div>`).join('');
-let secs = 754, stars = 2;
+const msg = ([id, t, m, q]) => `<div class="msg">${badge(id)}<div><b>${A[id].name}<time>${t}</time></b><p>${m}</p>${q ? `<em>${q}</em>` : ''}</div></div>`;
+$('#inbox').innerHTML = `<h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Inbox</h4>
+  <h5>Today<span>Mark all read</span></h5><div class="new">${[
+    ['claude', '9:41 AM', 'The hotel wants an answer today. Should I book it?', 'Needs your answer'],
+    ['chatgpt', '9:12 AM', 'I found three. The 2019 is the best deal.']].map(msg).join('')}</div>
+  <h5>Yesterday</h5><div>${[
+    ['claude', '6:30 PM', 'The report is ready. I checked all 14 pages.'],
+    ['openclaw', '4:10 PM', 'The backup finished. No errors.']].map(msg).join('')}</div>`;
+
+const rec = $('#recorder'); let secs = 749, stars = 1, paused = false;
 const clock = () => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-$('#recorder').innerHTML = `<div class="time"><i></i><span id="clock">${clock()}</span><button>★ <span id="stars">${stars}</span> Highlight</button></div>`;
-$('#recorder button').onclick = () => $('#stars').textContent = ++stars;
-setInterval(() => { secs++; $('#clock').textContent = clock(); }, 1000);
+rec.innerHTML = `<div class="time"><span><i></i><b>Recording</b></span><strong>${clock()}</strong><button><u>★</u> Highlight · <b>${stars}</b></button><p><button>Pause</button><button class="end">Stop</button></p></div>`;
+const [mark, rest, end] = rec.querySelectorAll('button');
+const halt = on => { paused = on; rec.querySelector('span b').textContent = on ? 'Paused' : 'Recording'; rest.textContent = on ? 'Resume' : 'Pause'; rec.classList.toggle('off', on); };
+mark.onclick = () => mark.querySelector('b').textContent = ++stars;
+rest.onclick = () => halt(!paused);
+end.onclick = () => { secs = 0; stars = 0; mark.querySelector('b').textContent = 0; rec.querySelector('strong').textContent = clock(); halt(false); };
+setInterval(() => { if (!paused) rec.querySelector('strong').textContent = (secs++, clock()); }, 1000);
+
+// ---- short films, loaded only when asked for
+const box = $('#demo-box'), film = box.querySelector('video');
+document.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => { film.src = `media/${b.dataset.demo}.mp4`; box.showModal(); film.play().catch(() => {}); });
+box.onclick = e => { if (e.target !== film) box.close(); };
+box.onclose = () => { film.pause(); film.removeAttribute('src'); film.load(); };
 
 $('#path').innerHTML = [
   ['Watch', 'Hold and talk', '<circle cx="12" cy="12" r="6"/><path d="M9 6.8 9.6 2h4.8l.6 4.8M9 17.2l.6 4.8h4.8l.6-4.8"/>'],

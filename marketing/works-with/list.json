@@ -1,0 +1,37 @@
+{
+  "checked": "2026-12-27",
+  "groups": [
+    {
+      "title": "Your AI subscriptions",
+      "agents": [
+        { "name": "Claude", "logo": "claude", "how": "Pro, Max or Team", "letters": ["C", "#E07A5F"], "works": true },
+        { "name": "ChatGPT", "logo": "chatgpt", "how": "Plus or Pro", "letters": ["GPT", "#10A37F"], "works": true },
+        { "name": "Codex", "logo": "codex", "how": "ChatGPT Plus or Pro", "letters": ["Cx", "#0D0D0D"], "works": true },
+        { "name": "Grok", "logo": "grok", "how": "X, SuperGrok or Cursor", "letters": ["Gr", "#5B6068"], "works": true },
+        { "name": "GitHub Copilot", "logo": "github", "how": "Free, Pro or Pro+", "letters": ["GH", "#3FA9F5"], "works": false }
+      ]
+    },
+    {
+      "title": "With a key",
+      "agents": [
+        { "name": "OpenRouter", "logo": "openrouter", "how": "Many models, one account", "letters": ["OR", "#7C7FF2"], "works": false },
+        { "name": "Gemini", "logo": "gemini", "how": "Free Google key", "letters": ["Ge", "#4F8EF7"], "works": false }
+      ]
+    },
+    {
+      "title": "On your own computer",
+      "agents": [
+        { "name": "OpenClaw", "logo": "openclaw", "how": "Computer or server", "letters": ["OC", "#F2545B"], "works": true },
+        { "name": "Hermes Agent", "logo": "hermes", "how": "Computer or server", "letters": ["H", "#C9A227"], "works": false }
+      ],
+      "more": [{ "name": "Ollama", "works": false }, { "name": "LM Studio", "works": false }]
+    },
+    {
+      "title": "Voices",
+      "agents": [
+        { "name": "ElevenLabs", "logo": "elevenlabs", "how": "Your own key", "letters": ["11", "#0D1117"], "works": true }
+      ],
+      "more": [{ "name": "Kokoro, free on your phone", "works": true }]
+    }
+  ]
+}

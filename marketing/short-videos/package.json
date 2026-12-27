@@ -2,6 +2,6 @@
   "name": "opencoms-short-videos",
   "private": true,
   "type": "module",
-  "scripts": { "video": "node render.mjs video", "still": "node render.mjs still" },
+  "scripts": { "video": "node render.mjs video", "still": "node render.mjs still", "sound": "node render.mjs sound" },
   "dependencies": { "esbuild": "^0.28.2", "three": "^0.170.0" }
 }

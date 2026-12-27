@@ -31,6 +31,15 @@ class ProblemsTest {
         assertContains(named[1], "npx.cmd opencoms link openclaw --url")
     }
 
+    @Test fun namesTheComputer() {
+        val p = Problems.of("ollama", "Ollama", "Ollama isn't running on this computer. Open Ollama.", linking = true)
+        assertEquals(p, p.on(null))
+        val named = p.on("DESKTOP-1")
+        assertEquals("Ollama isn't running on DESKTOP-1.", named.title)
+        assertContains(named.steps[1], "Is it on another computer? Run this on DESKTOP-1: npx opencoms link ollama --url")
+        assertEquals("DESKTOP-1 can't reach Ollama.", Problems.of("ollama", "Ollama", "fetch failed", Way.ON_COMPUTER).on("DESKTOP-1").title)
+    }
+
     @Test fun causes() {
         assertEquals("Claude says you've hit your usage limit.", title("Claude Code failed: You've hit your limit · resets 3pm (America/New_York)"))
         assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Not logged in · Please run /login"))

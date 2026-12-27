@@ -5,7 +5,7 @@ import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
 import { model } from "../models.js";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode, AgentTurn, Choice, ModelInfo } from "./types.js";
-import { describeAction } from "./claude-actions.js";
+import { ASK_CONNECTORS, describeAction, onlyReads } from "./claude-actions.js";
 import { ClaudeUsage } from "../usage.js";
 import { onPath, start, type run } from "./spawn.js";
 
@@ -73,6 +73,8 @@ class LiveSession {
   private asked = new Map<string, AgentMode>();
   /** the model and thinking it was last told to use; it starts with the person's own settings */
   private tuned: Choice = {};
+  /** waits for claude to list its connectors */
+  private listing = new Map<string, (r: unknown) => void>();
   /** what claude is doing now, by the id it gave it */
   private doing = new Map<string, { tool: string; input: Record<string, unknown> }>();
   /** what its safety check stopped and the person was asked about, unless they allowed it */
@@ -173,10 +175,12 @@ class LiveSession {
   }
 
   /** Claude wants to do something it may not do by itself. */
-  private async permission(id: string, r: { tool_name: string; input?: Record<string, unknown>; description?: string }) {
+  private async permission(id: string, r: { tool_name: string; input?: Record<string, unknown>; description?: string; decision_reason_type?: string; decision_reason_rule_source?: string }) {
     const input = r.input ?? {};
     let answer: object;
     if (r.tool_name === "AskUserQuestion") answer = { behavior: "deny", message: "Ask this in your reply instead. The person will answer with their next message." };
+    // Only our own rule may be answered here. A rule of the person's or of their company still asks them.
+    else if (r.decision_reason_type === "rule" && r.decision_reason_rule_source === "flagSettings" && onlyReads(r.tool_name, await this.connectors())) answer = { behavior: "allow", updatedInput: input };
     else {
       const ctl = new AbortController();
       this.asking.set(id, ctl);
@@ -187,6 +191,22 @@ class LiveSession {
       answer = a === "allowed" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: NO[a] };
     }
     this.respond({ subtype: "success", request_id: id, response: answer });
+  }
+
+  /** The connected servers with their tools, as claude has them now. Nothing if it doesn't say. */
+  private connectors(): Promise<unknown> {
+    if (this.dead || !this.child.stdin.writable) return Promise.resolve(undefined);
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      const done = (r?: unknown) => {
+        clearTimeout(timer);
+        this.listing.delete(id);
+        resolve(r);
+      };
+      const timer = setTimeout(done, 5000);
+      this.listing.set(id, done);
+      this.child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype: "mcp_status" } }) + "\n");
+    });
   }
 
   /**
@@ -262,6 +282,7 @@ class LiveSession {
       return this.respond({ subtype: "error", request_id: ev.request_id, error: "not supported" });
     }
     if (ev.type === "control_response") {
+      this.listing.get(ev.response?.request_id)?.(ev.response.response);
       const m = this.asked.get(ev.response?.request_id);
       this.asked.delete(ev.response?.request_id);
       if (m && ev.response.subtype === "error") this.refuse(m);
@@ -447,7 +468,7 @@ export class ClaudeCodeAdapter implements Adapter {
     // "auto" is set after the start, so a claude that doesn't know it still starts, and asks.
     const mode = this.mode?.() ?? "ask";
     const full = mode === "full";
-    if (this.askFirst) args.push("--permission-mode", CLAUDE_MODE[full ? "full" : "ask"], "--permission-prompt-tool", "stdio");
+    if (this.askFirst) args.push("--permission-mode", CLAUDE_MODE[full ? "full" : "ask"], "--permission-prompt-tool", "stdio", "--settings", ASK_CONNECTORS);
     if (sid) args.push("--resume", sid);
     const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system, full);
     s.use(mode);

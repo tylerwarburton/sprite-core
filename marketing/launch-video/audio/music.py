@@ -1,7 +1,9 @@
-"""Music and sounds for the launch video, all made here, so there is no license to buy.
+"""Music and sounds for the launch video. The sounds are made here; the music is a recorded
+track (tracks.json, credit in ../README.md).
 Reads the times from ../timeline.json. Writes music.wav (48 kHz stereo).
-python3 music.py [output.wav]"""
-import json, sys, pathlib
+python3 music.py [output.wav] [--track=name]
+--track=none plays the first music instead, made here like the sounds."""
+import json, subprocess, sys, pathlib
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve, resample_poly
 from scipy.io import wavfile
@@ -13,11 +15,16 @@ SR, LEN = 48000, TL['length']
 B = 60 / TL['bpm']
 N = (LEN + 4) * SR
 rng = np.random.default_rng(7)
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+name = next((a[8:] for a in sys.argv[1:] if a.startswith('--track=')), 'favorite')
+TRACK = json.loads((HERE / 'tracks.json').read_text())[name] if name != 'none' else None
+KEY = TRACK.get('soundsKey', 0) if TRACK else 0   # semitones that move the ringing sounds into the track's key
 
 def bus(): return np.zeros((N, 2), np.float32)
 drums, low, keys, pads, fx, voice, send = (bus() for _ in range(7))
 
 def put(b, t, s, v=1.0, pan=0.0, wet=0.0):
+    if TRACK and any(b is x for x in (drums, low, keys, pads)): return
     i = int(t * SR)
     s = s[:max(0, N - i)]
     if i < 0 or not len(s): return
@@ -56,9 +63,9 @@ def bass(m, d): t = T(d); return edge(np.tanh(1.6 * (np.sin(2 * np.pi * hz(m) * 
 def pluck(m, d=.6, bright=2600):
     t = T(d); f = hz(m)
     return edge(sum(np.sin(2 * np.pi * f * k * t + k) / k ** 1.1 * np.exp(-t * (4.5 + 2.6 * k)) for k in range(1, 10) if f * k < bright * 4), .002, .03)
-def marimba(m, d=.7): t = T(d); f = hz(m); return edge(np.sin(2 * np.pi * f * t) * np.exp(-7 * t) + .3 * np.sin(2 * np.pi * 3.93 * f * t) * np.exp(-22 * t), .002, .05)
+def marimba(m, d=.7): t = T(d); f = hz(m + KEY); return edge(np.sin(2 * np.pi * f * t) * np.exp(-7 * t) + .3 * np.sin(2 * np.pi * 3.93 * f * t) * np.exp(-22 * t), .002, .05)
 def bell(m, d=2.2):
-    t = T(d); f = hz(m)
+    t = T(d); f = hz(m + KEY)
     return edge((np.sin(2 * np.pi * f * t) + .4 * np.sin(2 * np.pi * 2.76 * f * t) * np.exp(-5 * t) + .18 * np.sin(2 * np.pi * 5.4 * f * t) * np.exp(-10 * t)) * np.exp(-2.6 * t), .002, .1)
 def pad(ms, d, cut=1400, a=.25, r=.5):
     """Two detuned layers, one per side."""
@@ -68,6 +75,7 @@ def pad(ms, d, cut=1400, a=.25, r=.5):
         out.append(edge(x, a, r))
     return np.stack(out, 1) / len(ms)
 def add_pad(t, ms, d, v, **k):
+    if TRACK: return
     x = pad(ms, d, **k); i = int(t * SR); x = x[:N - i]; pads[i:i + len(x)] += x * v; send[i:i + len(x)] += x * v * .35
 def whoosh(d=.6, top=6000):
     t = T(d); e = (t / d) ** 2 * np.minimum(1, (d - t) / (d * .18)); x = noise(d); k = t / d
@@ -187,7 +195,8 @@ groove(s['end'], 2, (D_, G_), riff=1.2, pd=1.3, cut=2200)
 for i, m in enumerate((81, 86, 90, 88, 86, 81, 83, 86)): put(keys, s['end'] + i * B, bell(m, 1.2), .085, 0, .6)
 z = C['lastHit']
 put(drums, z, K, .8); put(fx, z, boom(), .6); put(fx, z, crash(), .4, 0, .3)
-x = pad([50, 57, 62, 66, 69, 74], .5, cut=2000, a=.01, r=1.6); pads[int(z * SR):int(z * SR) + len(x)] += x * .1; send[int(z * SR):int(z * SR) + len(x)] += x * .05
+if not TRACK:
+    x = pad([50, 57, 62, 66, 69, 74], .5, cut=2000, a=.01, r=1.6); pads[int(z * SR):int(z * SR) + len(x)] += x * .1; send[int(z * SR):int(z * SR) + len(x)] += x * .05
 chirp(z + .5, .34)
 
 # ---- voices (Kokoro, Apache-2.0, one of the voices the app offers)
@@ -196,23 +205,46 @@ def speech(name, t, v):
     x = filt(resample_poly(x, SR // r, 1), 90, 'high'); put(voice, t, x, v, 0, .06); return t, t + len(x) / SR
 said = [speech('ask', C['ask'], .95), speech('answer', C['answer'], 1.05)]
 
+def recorded(level):
+    """The recorded track: in time with the film, muffled in the quiet scenes, open in the loud ones,
+    and stopped on the last hit. `level` is the loudness (RMS) of its loud scenes."""
+    speed = TL['bpm'] / TRACK['bpm']
+    f = ['-af', f'rubberband=tempo={speed}'] if abs(speed - 1) > .001 else []
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(HERE / TRACK['file']), *f, '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], check=True, capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    first = TRACK['firstBeat'] / speed + TRACK['startBar'] * 4 * B   # the bar that plays at 0:00
+    x = x[max(0, int(first * SR)):][:N].copy(); x = np.pad(x, ((0, N - len(x)), (0, 0)))
+    talk = TRACK.get('talk', .7)
+    at, vol, open_ = zip(*[(0, 0, .0), (.8, .5, .0), (5.9, .75, .5), (6, 1, 1), (9.8, 1, 1), (10.3, talk, .3),
+                           (18.5, talk, .3), (20, 1, 1), (25.8, 1, 1), (26.1, .6, .1), (30.9, .75, .5), (31, 1, 1), (60, 1, 1)])
+    t = np.arange(N) / SR
+    w = np.interp(t, at, open_)[:, None].astype(np.float32); v = np.interp(t, at, vol)[:, None].astype(np.float32)
+    x = x * w + filt(x, 500) * (1 - w)
+    loud = (t > 20) & (t < 25.8); x *= level / np.sqrt((x[loud] ** 2).mean())
+    stop = int((C['lastHit'] + .3) * SR); fade = np.ones(N, np.float32)
+    fade[stop:stop + SR // 4] = np.linspace(1, 0, SR // 4) ** 2; fade[stop + SR // 4:] = 0
+    x = x * v * fade[:, None]
+    tail = int((C['lastHit'] - .1) * SR); send[tail:] += x[tail:] * .5   # rings out in the room
+    return x
+
 # ---- mix
 tt = np.arange(N) / SR
 pump = np.ones(N, np.float32)   # the kick makes room for itself
 for bar0, bar1 in ((s['reveal'], s['talk']), (s['dial'], s['allow']), (a, s['end'] + 4)):
     m = (tt >= bar0) & (tt < bar1); ph = ((tt[m] - bar0) % B) / B; pump[m] = 1 - .5 * np.exp(-5.5 * ph)
 duck = np.ones(N, np.float32)
-for u, w in said: duck *= 1 - .52 * np.clip(np.minimum((tt - u + .15) / .15, (w + .3 - tt) / .3), 0, 1)
+for u, w in said: duck *= 1 - (.6 if TRACK else .52) * np.clip(np.minimum((tt - u + .15) / .15, (w + .3 - tt) / .3), 0, 1)
 L = int(1.7 * SR); e = np.exp(-np.arange(L) / SR * 3.6)[:, None]
 ir = filt(filt(rng.standard_normal((L, 2)) * e, 5200), 250, 'high'); ir[:int(.012 * SR)] = 0; ir /= np.sqrt((ir ** 2).sum(0))
+played = recorded(TRACK.get('level', .17)) if TRACK else 0
 rev = np.stack([fftconvolve(send[:, c], ir[:, c])[:N] for c in (0, 1)], 1)
-music = drums * .8 + low * pump[:, None] * .5 + (keys * 2.3 + pads * 1.9) * pump[:, None] + rev * .8 + fx * .95
+music = drums * .8 + low * pump[:, None] * .5 + (keys * 2.3 + pads * 1.9) * pump[:, None] + rev * .8 + fx * .95 + played
 mix = music * duck[:, None] + voice
 mix = filt(mix, 28, 'high')
 end = np.clip((LEN - tt) / 1.0, 0, 1)[:, None]
 mix = (mix * end)[:LEN * SR]
 mix /= np.percentile(np.abs(mix), 99.9) / .74
 mix = np.where(np.abs(mix) > .7, np.sign(mix) * (.7 + .27 * np.tanh((np.abs(mix) - .7) / .27)), mix)
-out = sys.argv[1] if len(sys.argv) > 1 else HERE / 'music.wav'
+out = args[0] if args else HERE / 'music.wav'
 wavfile.write(out, SR, (mix * 32767).astype(np.int16))
 print('peak', round(float(np.abs(mix).max()), 3))

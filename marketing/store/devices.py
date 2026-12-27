@@ -1,4 +1,5 @@
-"""Puts the app's screens on the kit's phones and watches: python3 devices.py [picture]. Reads pictures.json, writes layers/."""
+"""Puts the app's screens on the kit's phones and watches: python3 devices.py [picture] [--letters].
+Reads pictures.json, writes layers/logos/, or layers/letters/ with letters instead of company logos."""
 import json
 import os
 import sys
@@ -9,9 +10,15 @@ import kit  # noqa: E402
 from screens import status_bar  # noqa: E402
 from PIL import Image  # noqa: E402
 
-LAYERS = os.path.join(HERE, 'layers')
+LETTERS = '--letters' in sys.argv
+ONLY = [a for a in sys.argv[1:] if a != '--letters']
+LAYERS = os.path.join(HERE, 'layers', 'letters' if LETTERS else 'logos')
 PHONES = {'slab': kit.phone, 'flip': kit.flip}
 WATCHES = {'classic': kit.classic, 'slim': kit.slim, 'pebble': kit.pebble}
+
+
+def screen_file(name):
+    return os.path.join(HERE, 'screens', (name.replace('store-', 'letters-', 1) if LETTERS else name) + '.png')
 
 
 def place(o, d):
@@ -24,7 +31,7 @@ def place(o, d):
 def render(p):
     kit.studio(1080, 1920, samples=40, clear=True)
     screen = os.path.join(LAYERS, 'screen.png')
-    im = status_bar(Image.open(os.path.join(HERE, 'screens', p['screen'] + '.png')))
+    im = status_bar(Image.open(screen_file(p['screen'])))
     im.save(screen)
     d = p['phone']
     looks = {k: d[k] for k in ('frame', 'back') if k in d}
@@ -32,11 +39,11 @@ def render(p):
     if 'watch' in p:
         d = p['watch']
         looks = {k: d[k] for k in ('metal', 'band') if k in d}
-        place(WATCHES[d['model']](os.path.join(HERE, 'screens', d['screen'] + '.png'), **looks), d)
+        place(WATCHES[d['model']](screen_file(d['screen']), **looks), d)
     kit.save(os.path.join(LAYERS, p['name'] + '.png'))
 
 
 os.makedirs(LAYERS, exist_ok=True)
 for picture in json.load(open(os.path.join(HERE, 'pictures.json')))['phone']:
-    if len(sys.argv) < 2 or sys.argv[1] == picture['name']:
+    if not ONLY or picture['name'] in ONLY:
         render(picture)

@@ -22,8 +22,8 @@ export class CodexServer {
   private buf = "";
   private stderr = "";
 
-  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void, private onRequest: OnRequest = async () => undefined) {
-    this.child = start(bin, ["app-server"], { cwd });
+  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void, private onRequest: OnRequest = async () => undefined, args: string[] = []) {
+    this.child = start(bin, ["app-server", ...args], { cwd });
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
       this.buf += d;
       let i;

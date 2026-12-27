@@ -126,7 +126,7 @@ internal fun PickScreen(hub: Hub, onBack: () -> Unit, onNext: () -> Unit) {
         Heading("Which agents do you use?")
         Spacer(Modifier.height(20.dp))
         CardGroup {
-            Vendors.all.forEachIndexed { i, v ->
+            Vendors.choices.forEachIndexed { i, v ->
                 val on = v.id in sel
                 if (i > 0) RowDivider()
                 VendorItem(v, onClick = { sel = if (on) sel - v.id else sel + v.id }, highlight = if (on) Brand else null) { Tick(on) }
@@ -145,6 +145,7 @@ private fun VendorItem(v: Vendor, onClick: () -> Unit, highlight: Color? = null,
 internal fun WayTags(v: Vendor) {
     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         v.ways.forEach { Pill(it.label, if (it == Way.PLAN) Brand else Muted) }
+        if (v.untested) Pill("Not tested yet", Muted)
     }
 }
 
@@ -154,7 +155,7 @@ internal fun FirstScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
-    val list = Vendors.all.filter { it.id in picked && it.style != ApiStyle.SOON }
+    val list = Vendors.choices.filter { it.id in picked }
     val done = remember(conns, agents, relayState, picked) { list.filter { hub.isConnected(it.id) }.map { it.id }.toSet() }
     Page(onBack, bottom = {
         if (done.isNotEmpty()) BigButton("Next: your watch", onClick = onSkip) else QuietButton("Skip to my watch", onClick = onSkip)
@@ -173,6 +174,36 @@ internal fun FirstScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit
     }
 }
 
+/** Several products with one name: which one is meant. Each is set up, and unlinked, on its own. */
+@Composable
+internal fun FamilyScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onPick: (String) -> Unit) {
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val relayState by hub.relay.state.collectAsStateWithLifecycle()
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val on = remember(conns, agents, relayState, setup) { v.members.filter { hub.isConnected(it.id) } }
+    KeepAsking(hub, relayState)
+    Page(onBack) {
+        VendorHeader(v, 88.dp)
+        Heading("Which ${v.name}?", "Each one has its own account")
+        Spacer(Modifier.height(20.dp))
+        CardGroup {
+            v.members.forEachIndexed { i, m ->
+                if (i > 0) RowDivider()
+                ListRow(m.name, m.about, onClick = { onPick(m.id) }, leading = { AiBadge(Brands.of(m.id), "idle", Modifier.size(52.dp)) }, below = {
+                    when {
+                        m in on -> {}
+                        m.style == ApiStyle.SOON -> Box(Modifier.padding(top = 4.dp)) { Pill(if (m.id == Vendors.msCopilot.id) "Can't be connected" else "Not yet", Muted) }
+                        m.untested && setup?.vendors?.any { it.id == m.id } != true -> Box(Modifier.padding(top = 4.dp)) { Pill("Not yet", Muted) }
+                        else -> WayTags(m)
+                    }
+                }) { RowStatus(m in on) }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
 // ---------------------------------------------------------------- setting up one AI
 
 /** While nothing is chosen, the computer's own settings count. */
@@ -183,6 +214,9 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> 
     if (v.id == Vendors.computer.id) return ComputerSetup(hub, v, onBack, onDone)
     if (v.style == ApiStyle.COMPUTER) return LocalAgentScreen(hub, v, onBack, onDone)
     if (v.style == ApiStyle.SOON) return NotAvailable(v, onBack)
+    // Pairing or updating a computer isn't enough for this one, so don't start what can't be finished.
+    val reported by hub.computer.state.collectAsStateWithLifecycle()
+    if (v.untested && reported?.vendors?.any { it.id == v.id } != true) return NotAvailable(v, onBack)
     // Subscription first (recommended), API key as the fallback.
     var mode by rememberSaveable(v.id) { mutableStateOf(if (v.plans != null) "choose" else "key") }
     val conns by hub.connections.collectAsStateWithLifecycle()

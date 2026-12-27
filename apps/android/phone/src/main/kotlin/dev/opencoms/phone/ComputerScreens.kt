@@ -150,7 +150,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
                 }) { Spacer(Modifier.height(1.dp)) }
             } else {
                 val note = mine.note?.takeIf { mine.step == "failed" }
-                val problem = note?.let { Problems.of(v.id, v.name, it, linking = true) }?.takeIf { it.known }
+                val problem = note?.let { Problems.of(v.id, v.name, it, linking = true).on(hub.computer.state.value?.computer) }?.takeIf { it.known }
                 val title = problem?.title?.removeSuffix(".") ?: if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped"
                 Step(v, Scene.TERMINAL, 2, STEPS, title, listOfNotNull(note?.takeIf { problem == null }?.let(Problems::tidy), asWho).joinToString("\n").ifEmpty { null }, onBack, bottom = {
                     BigButton("Try again") { again() }

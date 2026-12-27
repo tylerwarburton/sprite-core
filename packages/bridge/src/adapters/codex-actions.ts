@@ -36,6 +36,29 @@ export function describeCodex(method: string, p: any, changes?: FileChange[]): {
     // Only "may I use this tool?". A form or a sign-in page needs more than a yes.
     if (p._meta?.codex_approval_kind !== "mcp_tool_call" || p.mode === "url" || Object.keys(p.requestedSchema?.properties ?? {}).length) return;
     const text = [p.message, p._meta.tool_params && JSON.stringify(p._meta.tool_params, null, 2)].filter(Boolean).join("\n\n");
-    return { ask: { title: `Use ${p.serverName}`, summary: firstLine(String(p.message ?? "")), text }, yes: { action: "accept", content: null, _meta: null } };
+    return { ask: { title: `Use ${p._meta.connector_name ?? p.serverName}`, summary: firstLine(String(p.message ?? "")), text }, yes: { action: "accept", content: null, _meta: null } };
   }
+}
+
+/**
+ * Apps from the person's ChatGPT account reach their mail, calendar and files. With these settings, given to codex for
+ * OpenComs' own run, what an app says only reads goes ahead, and the person decides on everything else, also in Auto.
+ */
+export const ASK_APPS = ["-c", 'apps._default.default_tools_approval_mode="writes"', "-c", 'apps._default.approvals_reviewer="user"'];
+/** For a codex that can't ask like that: no apps, so none of them can act unasked. */
+export const NO_APPS = ["-c", "features.apps=false"];
+
+/** Did codex take ASK_APPS? `config` is its answer to `config/read`. */
+export const asksForApps = (config: any) => config?.apps?._default?.default_tools_approval_mode === "writes" && config.apps._default.approvals_reviewer === "user";
+
+const isApp = (p: any) => p.serverName === "codex_apps" || !!p._meta?.connector_id;
+
+/**
+ * In Full auto Codex has to be allowed to ask, or it wouldn't ask for apps either. The rest is answered as it would
+ * have been without asking: other connected tools go ahead, and a command that is still held back (a rule of the
+ * person's, or one Codex finds dangerous) is refused. Undefined: ask the person.
+ */
+export function answerInFull(method: string, p: any): "yes" | "no" | undefined {
+  if (method !== "mcpServer/elicitation/request") return "no";
+  return isApp(p) ? undefined : "yes";
 }

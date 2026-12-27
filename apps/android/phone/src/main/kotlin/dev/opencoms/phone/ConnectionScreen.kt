@@ -100,7 +100,9 @@ private fun DetailCard(d: ConnectionDetail) {
             }
             Spacer(Modifier.height(10.dp))
             // An agent of its own may live elsewhere, and this computer only passes messages on.
-            Fact(if (d.signIn == null) "Through" else "Runs on", d.where)
+            val runsOn = if (d.signIn == null) d.runsOn else d.where
+            Fact("Runs on", runsOn ?: "Not known")
+            if (runsOn != d.where) Fact("Through", d.where)
             d.signIn?.let { Fact("Sign-in", it) }
             d.model?.let { Fact("Model", it) }
             if (d.agents.isNotEmpty()) {

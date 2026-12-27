@@ -6,7 +6,7 @@ Bluesky allows 300 characters, Threads and most Mastodon servers 500. Everything
 
 ### Launch
 
-video: `tour`
+video: `launch`
 
 ```bluesky
 I put the AI agents from my computer on my watch.
@@ -16,6 +16,15 @@ Hold, ask, let go. Claude, ChatGPT, Grok or OpenClaw answers out loud. Turn the 
 It's called OpenComs. Open source, Android and Wear OS, early test version.
 
 {link}
+```
+
+First reply, needed with the launch video:
+
+```bluesky
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
 ```
 
 ### For developers
@@ -28,6 +37,16 @@ OpenComs: a Node program next to your agents, a relay that only sees sealed mess
 Both ends dial out, so there's no port to open. MIT license, and you can run your own relay.
 
 {link}
+```
+
+### What it works with
+
+picture: `works-with-wide`
+
+```bluesky
+OpenComs works with Claude, ChatGPT, Codex, Grok and OpenClaw today.
+
+GitHub Copilot, Gemini, OpenRouter, Hermes Agent, Ollama and LM Studio are in testing. If you use one of those, tell me how it goes.
 ```
 
 ### A question
@@ -44,7 +63,7 @@ Mine is nearly always "is it done yet?"
 
 ### Launch
 
-film: 15 seconds on your wrist, or video: `tour`
+film: 15 seconds on your wrist, or video: `launch`
 
 ```threads
 I got tired of walking back to my desk to talk to my AI agents, so I put them on my watch.
@@ -56,9 +75,18 @@ It's called OpenComs. It's open source and still an early test version for Andro
 What would you ask first?
 ```
 
+First reply, only with the launch video:
+
+```threads
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
+```
+
 ### The OK
 
-picture: `3-allow-or-deny`. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`. Hold until you've pressed Allow on your wrist once.
 
 ```threads
 My agent wants to send an email. My watch shows me who it's going to and what it says.

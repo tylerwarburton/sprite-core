@@ -47,22 +47,26 @@
 <section class="plans">
   <h2>Use the plans you already pay for.</h2>
   <ul id="agents"></ul>
+  <p class="note">Also in testing: Ollama and LM Studio on your computer. Kokoro, a free voice, runs on your phone.</p>
 </section>
 
 <section class="night" id="features">
   <h2>They work. You get on with your day.</h2>
   <div class="cards">
     <article class="ask">
-      <div><h3>They ask first.</h3><p>An agent wants to send an email. Read it on your watch and say yes or no.</p></div>
-      <div class="watch"><img src="img/ring.webp" width="1200" height="2200" alt="" loading="lazy"><div class="screen" id="allow"></div></div>
+      <button class="play" data-demo="approve" aria-label="See it: allow an email"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8a1 1 0 0 0-1.5.9z"/></svg></button>
+      <div><h3>They can ask first.</h3><p>An agent wants to send an email. Read it on your watch and say yes or no.</p></div>
+      <div class="watch"><img src="img/slim.webp" width="1200" height="2200" alt="" loading="lazy"><div class="screen" id="allow"></div></div>
     </article>
     <article class="inbox">
+      <button class="play" data-demo="messages" aria-label="See it: messages on the watch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8a1 1 0 0 0-1.5.9z"/></svg></button>
       <div><h3>They message you.</h3><p>A job is done, or a question came up. It waits in your inbox.</p></div>
       <div class="phone"><div class="glass" id="inbox"></div></div>
     </article>
     <article class="rec">
+      <button class="play" data-demo="record" aria-label="See it: record a meeting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8a1 1 0 0 0-1.5.9z"/></svg></button>
       <div><h3>It records meetings.</h3><p>Mark the moments that matter. Your phone turns them into text with your ElevenLabs key. Experimental.</p></div>
-      <div class="watch"><img src="img/slim.webp" width="1200" height="2200" alt="" loading="lazy"><div class="screen" id="recorder"></div></div>
+      <div class="watch"><img src="img/pebble.webp" width="1200" height="2200" alt="" loading="lazy"><div class="screen" id="recorder"></div></div>
     </article>
   </div>
   <ul class="also">
@@ -72,7 +76,7 @@
     <li><b>Home screen</b>Your latest answers in a widget.</li>
   </ul>
   <!-- Launch video. Swap media/launch.mp4 and media/launch.webp. Delete this figure to hide it. -->
-  <figure><video controls playsinline preload="none" poster="media/launch.webp" width="1280" height="720" aria-label="OpenComs in 28 seconds"><source src="media/launch.mp4" type="video/mp4"></video></figure>
+  <figure><video controls playsinline preload="none" poster="media/launch.webp" width="1280" height="720" aria-label="OpenComs in one minute"><source src="media/launch.mp4" type="video/mp4"></video></figure>
 </section>
 
 <section class="how">
@@ -82,7 +86,7 @@
 </section>
 
 <section class="setup" id="setup">
-  <h2>Set up in three steps.</h2>
+  <div class="head"><h2>Set up in three steps.</h2><button class="btn line" data-demo="setup">Watch it, 29 seconds</button></div>
   <ol>
     <li>
       <div class="pic apps"><span class="icon"><svg><use href="#mark"/></svg></span><span class="icon round"><svg><use href="#mark"/></svg></span></div>
@@ -120,9 +124,11 @@
 </section>
 </main>
 
+<dialog id="demo-box" aria-label="Demo"><video controls playsinline width="540" height="960"></video><button aria-label="Close">Close</button></dialog>
+
 <footer>
   <a class="brand" href="#top"><svg><use href="#mark"/></svg>OpenComs</a>
-  <p>OpenComs isn't affiliated with the companies whose agents it connects. Their names and logos belong to them. The conversations on this page are examples.</p>
+  <p>Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them. The conversations on this page are examples.<br>Music in the videos: “Favorite” by Alexander Nakarada (<a href="https://creatorchords.com">creatorchords.com</a>), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened, volume changed.</p>
 </footer>
 <script src="site.js"></script>
 </body>

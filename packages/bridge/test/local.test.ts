@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { allAdapters, linkedAdapters, lookAgain, type AgentConfig } from "../src/adapters/index.js";
 import { ACCOUNTS } from "../src/accounts/index.js";
 import { hermesEnvPath, localAddress, localStatus } from "../src/accounts/local.js";
+import type { Place } from "../src/accounts/place.js";
 import { linkAccount } from "../src/accounts/link-flow.js";
 import { saveConfig } from "../src/config.js";
 import { SetupHost, type SetupState } from "../src/setup.js";
@@ -87,12 +88,23 @@ describe("what is said about it", () => {
     const { url } = await server(["hermes-agent"], { key: "k" });
     expect((await localStatus("hermes", { hermes: { url, apiKey: "wrong" } })).problem).toContain("didn't accept the key");
     const ready = await localStatus("hermes", { hermes: { url, apiKey: "k" } });
-    expect(ready).toEqual({ linked: false, installed: true, detail: "running on this computer" });
+    expect(ready).toMatchObject({ linked: false, installed: true });
     expect((await localStatus("openclaw", { openclaw: { url, token: "k" } })).linked).toBe(true);
   });
   it("names the address when it's on another computer", async () => {
     const nobody = async () => { throw new Error("no route"); };
     expect((await localStatus("openclaw", { openclaw: { url: "http://box:18789" } }, nobody as unknown as typeof fetch)).problem).toBe("OpenClaw isn't answering at http://box:18789.");
+  });
+  it("says where it really runs, or that it only answers here", async () => {
+    const { url } = await server(["m"]);
+    const at = async (place?: Place) => localStatus("openclaw", { openclaw: { url, token: "k" } }, fetch, async () => place);
+    expect(await at({ on: "here" })).toEqual({ linked: true, installed: true, detail: "running on this computer", runs: { on: "here" } });
+    expect(await at({ on: "elsewhere", name: "box" })).toMatchObject({ detail: "running on box", runs: { on: "elsewhere", name: "box" } });
+    expect((await at({ on: "elsewhere" })).detail).toBe("running on another computer");
+    expect(await at()).toEqual({ linked: true, installed: true, detail: "answers on this computer" });
+    const nobody = (async () => { throw new Error("no route"); }) as unknown as typeof fetch;
+    expect((await localStatus("openclaw", { openclaw: { url: "http://box:18789" } }, nobody)).runs).toEqual({ on: "elsewhere", name: "box" });
+    expect((await localStatus("ollama", nothing, nobody)).runs).toBeUndefined();
   });
   it("fits in a note to the phone", async () => {
     for (const id of ["openclaw", "hermes", "ollama", "lmstudio"] as const) expect((await localStatus(id, nothing)).problem!.length).toBeLessThanOrEqual(200);
@@ -170,6 +182,13 @@ describe("linking it", () => {
     const s = await link("hermes");
     expect([s.job!.step, state(s, "hermes"), choices.hermes]).toEqual(["done", "linked", "on"]);
     expect(state(await h.do("u", { session: h.session, action: "unlink", vendor: "hermes" }), "hermes")).toBe("off");
+  });
+
+  it("from the phone: says which machine it is on", async () => {
+    const { h } = phone({ ...nothing, openclaw: { url: "http://box.invalid:18789" } });
+    const { vendors } = await h.state();
+    expect(vendors.find((v) => v.id === "openclaw")).toEqual({ id: "openclaw", state: "not_installed", runs: { on: "elsewhere", name: "box.invalid" } });
+    expect(vendors.find((v) => v.id === "ollama")).toEqual({ id: "ollama", state: "not_installed" });
   });
 
   it("from the phone: says what to do when it isn't there", async () => {

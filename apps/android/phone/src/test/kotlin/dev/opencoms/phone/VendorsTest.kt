@@ -17,6 +17,7 @@ class VendorsTest {
                 "copilot" to listOf(Way.PLAN),
                 "opencode" to listOf(Way.PLAN),
                 "kimi" to listOf(Way.PLAN),
+                "microsoft365" to listOf(Way.PLAN),
                 "openrouter" to listOf(Way.KEY),
                 "openclaw" to listOf(Way.COMPUTER),
                 "hermes" to listOf(Way.COMPUTER),
@@ -25,6 +26,15 @@ class VendorsTest {
             ),
             Vendors.all.associate { it.id to it.ways },
         )
+    }
+
+    /** One Copilot to tap, and the separate products behind it. */
+    @Test fun copilotIsOneChoice() {
+        assertEquals(listOf("claude", "chatgpt", "gemini", "grok", "copilots", "opencode", "kimi", "openrouter", "openclaw", "hermes", "ollama", "lmstudio"), Vendors.choices.map { it.id })
+        assertEquals(listOf(Way.PLAN), Vendors.copilots.ways)
+        assertEquals("copilots", Vendors.familyOf("copilot")?.id)
+        assertEquals(null, Vendors.familyOf("claude"))
+        for (m in Vendors.copilots.members) assertEquals(m, Vendors.byId(m.id))
     }
 
     @Test fun knowsTheCompanyBehindAnAgent() {

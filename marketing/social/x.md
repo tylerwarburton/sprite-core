@@ -6,7 +6,7 @@
 
 ### The launch post
 
-video: `tour`, or better film: 15 seconds of you asking your watch something, uncut
+video: `launch`, or better film: 15 seconds of you asking your watch something, uncut
 
 Hold until you've pressed Allow on your wrist once.
 
@@ -30,9 +30,18 @@ Code and install steps: {link}
 Tell me what breaks for you.
 ```
 
+Second reply, needed with the launch video:
+
+```x
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
+```
+
 ### The same, calmer
 
-picture: `social-wide`
+picture: `post-wide`
 
 ```x
 OpenComs puts the AI agents on your computer on your watch and phone.
@@ -70,7 +79,7 @@ Hold to talk, let go, hear the answer. Open source.
 
 ### For people with coding agents
 
-picture: `3-allow-or-deny`. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`. Hold until you've pressed Allow on your wrist once.
 
 ```x
 Your coding agent needs an OK. You're not at your desk.
@@ -80,9 +89,9 @@ Read what it wants to run and say yes from your wrist.
 
 ## Launch thread
 
-Eight posts. Hold until you've pressed Allow on your wrist once, and a finished job has landed in your inbox.
+Nine posts. Hold until you've pressed Allow on your wrist once, and a finished job has landed in your inbox.
 
-1 · video: `tour`
+1 · video: `launch`
 
 ```x
 My AI agents do an hour of work, then stop to ask me one question.
@@ -108,7 +117,7 @@ Turn the dial and you're talking to a different one.
 Claude, ChatGPT, Grok and OpenClaw work today, through the plans I already have.
 ```
 
-4 · picture: `3-allow-or-deny`
+4 · picture: `3-approve`
 
 ```x
 When an agent wants to send an email or run a command, you see what it wants to do. Who it goes to, and the whole text.
@@ -118,7 +127,7 @@ Then you press Allow or Deny.
 You choose per agent how often it asks.
 ```
 
-5 · picture: `4-inbox`
+5 · picture: `2-inbox`
 
 ```x
 Long jobs don't need you to wait. The agent leaves a message in one inbox when it's done, or when it has a question.
@@ -145,7 +154,7 @@ What it can't do yet:
 - I've only tested on Galaxy watches
 ```
 
-8 · picture: `5-setup`
+8 · picture: `7-setup`
 
 ```x
 Setup on the computer is one command: npx opencoms
@@ -153,6 +162,15 @@ Setup on the computer is one command: npx opencoms
 Then scan the code with your phone.
 
 It's an early test version. If you try it, I'd love to hear what breaks: {link}
+```
+
+9 · needed with the launch video
+
+```x
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
 ```
 
 ## Features, one per post
@@ -177,7 +195,7 @@ I like asking twice.
 
 ### The OK
 
-picture: `3-allow-or-deny`. Hold until you've pressed Allow on your wrist once.
+picture: `3-approve`. Hold until you've pressed Allow on your wrist once.
 
 ```x
 The part I didn't expect to care about: reading the whole email before my agent sends it, on my watch, in line for coffee.
@@ -198,7 +216,7 @@ So each agent that can ask has three settings on your phone: Ask, Auto, Full aut
 
 ### Models
 
-film: choosing a model on the phone
+picture: `5-model`, or film: choosing a model on the phone
 
 ```x
 Quick question? Small model, short think.
@@ -207,9 +225,29 @@ Real work? The big one.
 You choose each agent's model, and how long it thinks, from your phone.
 ```
 
+### What it works with
+
+picture: `works-with-wide`
+
+```x
+Works with OpenComs today: Claude, ChatGPT, Codex, Grok, OpenClaw.
+
+In testing: GitHub Copilot, Gemini, OpenRouter, Hermes Agent, Ollama, LM Studio.
+
+If you run one of the second row, I'd love your help.
+```
+
+### Pictures and files
+
+picture: `4-files`. Hold until you've sent an agent a picture from your real phone.
+
+```x
+Send your agent a picture and ask about it. The answer comes back with tables and lists you can read, not a wall of stars and hashes.
+```
+
 ### Your plan
 
-picture: `5-setup`
+picture: `7-setup`
 
 ```x
 I pay for enough AI already, so OpenComs doesn't sell me more of it.
@@ -243,7 +281,7 @@ Adding one is a single adapter file plus tests with a pretend version of it. The
 
 ### Looking for testers
 
-Hold until the Google Play test is open. picture: `social-wide`
+Hold until the Google Play test is open. picture: `post-wide`
 
 ```x
 Do you have an Android phone and a Wear OS watch, and an AI agent you talk to every day?
@@ -255,7 +293,7 @@ I need testers for OpenComs. Install it, use it for two weeks, tell me what anno
 
 ### Version 1
 
-Hold until v1 is out. video: launch video
+Hold until v1 is out. video: `launch`
 
 ```x
 OpenComs 1.0 is out.
@@ -263,4 +301,13 @@ OpenComs 1.0 is out.
 All your AI agents on your watch and phone. Talk to them, and let them reach you.
 
 {link}
+```
+
+First reply:
+
+```x
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
 ```

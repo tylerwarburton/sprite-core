@@ -6,13 +6,22 @@
 .d{position:absolute;inset:0;width:1080px;height:1920px;filter:drop-shadow(0 46px 40px #0005)}
 </style><div id=p></div>
 <script>
-async function phone(o){const el=document.getElementById('p');el.style.cssText=`width:1080px;height:1920px;background:${o.bg};color:#0D1117`;
+async function phone(o,set){const el=document.getElementById('p');el.style.cssText=`width:1080px;height:1920px;background:${o.bg};color:#0D1117`;
  el.innerHTML='<img class=d><div class=t></div>';el.querySelector('.t').textContent=o.title;
- const i=el.querySelector('img');i.src='layers/'+o.name+'.png?'+Date.now();await i.decode();await document.fonts.ready}
-const AG=[['C','#E07A5F','#fff'],['GPT','#10A37F','#fff'],['Gr','#E9EBEF','#15161A'],['OC','#F2545B','#fff']];
-async function feature(){const el=document.getElementById('p');el.style.cssText='width:1024px;height:500px;background:#FFCA25;color:#0D1117';
+ const i=el.querySelector('img');i.src='layers/'+set+'/'+o.name+'.png?'+Date.now();await i.decode();await document.fonts.ready}
+// Title left and devices right, for contest galleries and social posts; the square one has the title on top.
+async function wide(o,set,w,h){const el=document.getElementById('p');el.style.cssText=`width:${w}px;height:${h}px;background:${o.bg};color:#0D1117`;
+ const sq=w===h,dh=sq?h*1.02:h*1.26,dw=dh*1080/1920;
+ el.innerHTML=`<img style="position:absolute;height:${dh}px;width:${dw}px;${sq?`left:${(w-dw)/2}px;top:${h*.075}px`:`left:${w-dw-w*.025}px;top:${-h*.25}px`};filter:drop-shadow(0 36px 34px #0005)"><div style="position:absolute;font-weight:800;letter-spacing:-.034em;line-height:1.04;white-space:pre-line;font-size:${w*(sq?.082:.051)}px;${sq?`left:0;right:0;top:${h*.06}px;text-align:center`:`left:${w*.06}px;top:0;bottom:0;display:flex;align-items:center`}"><span></span></div>`+(sq?'':`<div style="position:absolute;left:${w*.06}px;top:${h*.08}px;font-weight:700;font-size:${w*.024}px;display:flex;align-items:center;gap:.5em"><img src="../press-kit/logo/icon-rounded-512.png" style="height:2.2em;border-radius:.5em">OpenComs</div>`);
+ el.querySelector('span').textContent=o.title;const i=el.querySelector('img');i.src='layers/'+set+'/'+o.name+'.png?'+Date.now();await Promise.all([...el.querySelectorAll('img')].map(x=>x.decode()));await document.fonts.ready}
+async function overview(cfg,set){const el=document.getElementById('p');el.style.cssText='width:2000px;height:1754px;background:#fff';
+ const at=(f,x,y,w,h)=>`<img src="out/${set}/${f}?${Date.now()}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px">`;
+ el.innerHTML=cfg.phone.map((o,i)=>at(`phone/${o.name}.png`,16+i%4*496,16+(i>>2)*869,480,853)).join('')+cfg.watch.map((n,i)=>at(`watch/${i+1}-${n.replace('store-watch-','')}.png`,1524+i%2*224,887+(i>>1)*212,204,204)).join('');
+ await Promise.all([...el.querySelectorAll('img')].map(x=>x.decode()))}
+const AG=[['C','#E07A5F','#fff','claude','#F5F4ED'],['GPT','#10A37F','#fff','chatgpt','#0D0D0D'],['Gr','#E9EBEF','#15161A','grok','#050505'],['OC','#F2545B','#fff','openclaw','#1A1A1F']];
+async function feature(letters){const el=document.getElementById('p');el.style.cssText='width:1024px;height:500px;background:#FFCA25;color:#0D1117';
  let h='<svg width=1024 height=500 style="position:absolute;inset:0">';
  for(let i=0;i<7;i++)h+=`<circle cx=512 cy=250 r=${250+i*62} fill=none stroke="#fff" stroke-width=9 opacity=${.55-i*.07} />`;
- [[118,130,62],[912,120,58],[904,384,66],[126,378,58]].forEach(([x,y,r],i)=>{const a=AG[i];h+=`<circle cx=${x} cy=${y+8} r=${r} fill="#0002"/><circle cx=${x} cy=${y} r=${r} fill="${a[1]}"/><text x=${x} y=${y} fill="${a[2]}" text-anchor=middle dominant-baseline=central font-weight=700 font-size=${a[0].length>2?r*.62:r*.86}>${a[0]}</text>`});
- el.innerHTML=h+'</svg><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:92px;line-height:1.02;letter-spacing:-3px">Your AI agents,<br>on your wrist</div>';await document.fonts.ready}
+ [[118,130,62],[912,120,58],[904,384,66],[126,378,58]].forEach(([x,y,r],i)=>{const a=AG[i];h+=`<circle cx=${x} cy=${y+8} r=${r} fill="#0002"/><circle cx=${x} cy=${y} r=${r} fill="${letters?a[1]:a[4]}"/>`+(letters?`<text x=${x} y=${y} fill="${a[2]}" text-anchor=middle dominant-baseline=central font-weight=700 font-size=${a[0].length>2?r*.62:r*.86}>${a[0]}</text>`:`<clipPath id=c${i}><circle cx=${x} cy=${y} r=${r} /></clipPath><image href="/apps/android/ui/src/main/res/drawable-nodpi/logo_${a[3]}.png" x=${x-r} y=${y-r} width=${2*r} height=${2*r} clip-path="url(#c${i})"/>`)});
+ el.innerHTML=h+'</svg><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:92px;line-height:1.02;letter-spacing:-3px">Your AI agents,<br>on your wrist</div>';await Promise.all([...el.querySelectorAll('image')].map(i=>i.decode()));await document.fonts.ready}
 </script>

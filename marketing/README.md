@@ -7,6 +7,7 @@ Words, pictures and video for OpenComs, to reuse in posts, store listings and co
 | This page | The pitch, descriptions, and what we may claim |
 | [kit/](kit/README.md) | 3D watches, phones and a hand for pictures and videos |
 | [video.md](video.md) | Script for the filmed demo |
+| [works-with/](works-with/README.md) | Everything OpenComs connects to, as a list and a picture |
 | [store/](store/README.md) | Makes the store pictures from the app's real screens |
 
 Each other folder here belongs to one kind of content and has its own README. Finished videos are too big for the repo. Link them from here.
@@ -56,13 +57,13 @@ As of December 25, 2026. Say that something works only when it has worked on a r
 | Recorder on the phone: words, speakers, highlights | Worked in one real recording. Experimental |
 | Allow or Deny from the watch, recorder on the watch | Built. Try it on a wrist before filming |
 | An agent ringing your phone when it's urgent | Built, not tried on a real phone |
-| Copilot, Hermes, Ollama, LM Studio | Built, no real answer seen yet |
+| GitHub Copilot, Hermes, Ollama, LM Studio | Built, no real answer seen yet |
 
 ## Rules
 
 - Never "first" or "only": others connect an AI to a watch too. No user numbers.
 - Nothing that sounds as if Anthropic, OpenAI, xAI or others endorse OpenComs.
-- Names and letters, not company logos, unless that company said yes. Contests often forbid them.
+- Our own pictures show the agents' real logos, never a letter in their place. Before a logo goes public, its owner has to agree. Contests that forbid other companies' logos get the letters versions.
 - Drawn watches and phones are our own designs, without a maker's name. To show a named model, film a real one we tested.
 - Not every agent can ask before it acts. Write "they can ask first", not "they always ask".
 - No iPhone or Apple Watch as if they exist.

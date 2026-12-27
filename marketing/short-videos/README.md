@@ -23,6 +23,19 @@ npm run video -- all wide,square,tall         # every video, in out/
 npm run video -- all wide,square,tall --letters
 ```
 
+To change only the music, `npm run sound -- all wide,square,tall --track song.mp3 --from 12.5` puts a track, from its second 12.5, under the finished videos in `out/`. The sound effects stay, and the pictures aren't drawn again. Run it once more with `--letters`. The finished videos use "Favorite" with `--from 26.125`. `spin` is a loop: start it on a beat of a track at 120 beats a minute, so the end meets the start. Keep the track's license next to where you got it, not in this folder.
+
+Put this credit in the description from the start wherever one of the finished videos is posted. YouTube, Facebook and Instagram claim the video without it.
+
+```text
+Music: Favorite by Alexander Nakarada (shortened, volume changed)
+https://creatorchords.com
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0
+```
+
+For YouTube Shorts and TikTok, the composer asks you to add the track from the platform's own music library. `npm run sound -- all tall --track none` makes versions with only the sound effects for that (`-effects-only.mp4`).
+
 They run at 60 frames a second and take about a minute each to make. `--fps 30` is quicker.
 
 `--letters` shows letters instead of the agents' logos. Use it wherever other companies' logos aren't allowed, such as the Twilio and Nebius contests. Ask before posting the version with logos: most of their owners want to be asked first (`characters/logos/logos.json`).

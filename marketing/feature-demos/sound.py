@@ -1,5 +1,10 @@
-"""The sound of one demo, made from nothing: a quiet bed of chords and a sound for each thing that happens. No samples, no licences."""
+"""The sound of one demo: music.m4a, and over it a sound for each thing that happens, made here from nothing.
+
+The music is 34 seconds of "Favorite" by Alexander Nakarada (creatorchords.com), CC BY 4.0: posting a video needs the credit in README.md. Its beat comes in with the first thing that happens.
+"""
 import json
+import os
+import subprocess
 import sys
 import wave
 
@@ -84,16 +89,7 @@ SOUNDS = {
     "key": lambda at: add(at, noise(0.04, 1200, 5000) * np.exp(-170 * time(0.04)), 0.32, 0.1),
 }
 
-chords = [[48, 60, 64, 67, 74], [45, 57, 64, 67, 72], [41, 57, 60, 65, 72], [43, 59, 62, 67, 74]]
 end = demo["end"]
-at, i = 0.0, 0
-while at < end:
-    d = min(3.0, end - at + 0.35)
-    add(at, pad(chords[i % 4], d + 0.6), 0.011)
-    for k, n in enumerate((2, 3, 4, 3, 2, 3)):
-        if at + k * 0.5 < end - 0.3:
-            add(at + k * 0.5, bell(chords[i % 4][n], 0.9, 6), 0.022, (-0.4, 0.4)[k % 2])
-    at, i = at + 3.0, i + 1
 for when, what in demo["sounds"]:
     SOUNDS[what](when)
 whoosh(end - 0.25)
@@ -105,10 +101,34 @@ echo = np.zeros_like(x)
 for k, (delay, gain) in enumerate(((0.19, 0.14), (0.31, 0.09))):
     n = int(delay * SR)
     echo[k, n:] += x[1 - k, :-n] * gain
-x = np.tanh((x + echo) * 1.3)
-fade = int(0.6 * SR)
-x[:, -fade:] *= np.linspace(1, 0, fade)
-x *= 0.72 / np.abs(x).max()
+effects = np.tanh((x + echo) * 1.3)
+effects *= 0.72 / np.abs(effects).max()
+
+BEAT = 4.0  # seconds into music.m4a where the drums start
+MUSIC = 0.085  # how loud, as RMS; the effects peak at 0.72
+start = BEAT - demo["sounds"][0][0]
+raw = subprocess.run(
+    ["ffmpeg", "-v", "error", "-i", os.path.join(os.path.dirname(os.path.abspath(__file__)), "music.m4a"), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+    check=True, capture_output=True).stdout
+song = np.frombuffer(raw, "<f4").reshape(-1, 2).T
+strong = song[:, int(BEAT * SR):]
+i = int(start * SR)
+music = song[:, i:i + length] * (MUSIC / np.sqrt((strong**2).mean()))
+assert start >= 0 and music.shape[1] == length, "music.m4a is too short for this demo"
+# the music makes a little room for each effect
+loud = np.abs(effects).max(0)
+step = SR // 100
+peaks = np.array([loud[k:k + step].max() for k in range(0, length, step)])
+for k in range(1, len(peaks)):
+    peaks[k] = max(peaks[k], peaks[k - 1] * 0.94)
+room = np.interp(np.arange(length), np.arange(len(peaks)) * step, 1 - 0.45 * np.minimum(1, peaks / 0.25))
+music = music * room * demo.get("music", 1)  # 0 = only the effects
+music[:, : int(0.25 * SR)] *= np.linspace(0, 1, int(0.25 * SR))
+
+x = effects + music
+fade = int(1.3 * SR)
+x[:, -fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
+x = np.where(np.abs(x) > 0.7, np.sign(x) * (0.7 + 0.2 * np.tanh((np.abs(x) - 0.7) / 0.2)), x)
 with wave.open(sys.argv[2], "wb") as f:
     f.setnchannels(2)
     f.setsampwidth(2)

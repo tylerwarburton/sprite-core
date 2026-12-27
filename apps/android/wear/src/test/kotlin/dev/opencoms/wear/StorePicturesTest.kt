@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -17,8 +18,11 @@ import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
+import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.Types
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
@@ -29,11 +33,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The watch's screens for the store listing: made-up chats, letters instead of vendor logos, 900 px. Google Play wants them as they are, without a frame or words. */
+/** The watch's screens for the store listing: made-up chats, once with the real logos and once with letters, 900 px. Google Play wants them as they are, without a frame or words. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w225dp-h225dp-small-notlong-round-watch-xxxhdpi")
-class StorePicturesTest {
+open class StorePicturesTest {
+    /** Contests, and stores before a logo's owner said yes, get letters instead. */
+    protected open val letters = false
     @get:Rule val rule = createComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<WatchApp>()
     private val hub get() = app.hub
@@ -49,7 +55,7 @@ class StorePicturesTest {
 
     @Before fun setUp() {
         rule.mainClock.autoAdvance = false
-        Brands.lettersOnly = true
+        Brands.lettersOnly = letters
         force("_contacts", listOf(
             Contact("pc:claude", "Claude", "claude"), Contact("pc:chatgpt", "ChatGPT", "chatgpt"),
             Contact("pc:grok-build", "Grok", "grok"), Contact("pc:openclaw", "OpenClaw", "openclaw"),
@@ -67,7 +73,7 @@ class StorePicturesTest {
     }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(300); rule.waitForIdle() } }
-    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/store-watch-$name.png")
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/${if (letters) "letters" else "store"}-watch-$name.png")
     private fun claude(st: AgentState) { force("_states", mapOf("pc:claude" to st)); settle() }
     private fun show() {
         rule.setContent { MaterialTheme { WatchScreen(hub, null, listening, heard, 0.5f, onPageAgent = {}, onPressStart = {}, onPressEnd = {}) } }
@@ -90,6 +96,16 @@ class StorePicturesTest {
         rule.onNodeWithText("Hold to talk to OpenClaw").assertExists()
     }
 
+    /** The first page while something waits: who left a message. */
+    @Test fun messages() {
+        hub.shown = null
+        for (name in listOf("openclaw", "chatgpt", "claude")) {
+            hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("It's done."), from = Senders.PHONE, agent = "pc:$name"))
+        }
+        show(); shot("messages")
+        rule.onNodeWithContentDescription("Message from Claude").assertExists()
+    }
+
     @Test fun approval() {
         show()
         force("_approvals", ApprovalsStateBody("a_1", "on", items = listOf(Approval(
@@ -107,4 +123,12 @@ class StorePicturesTest {
         settle(); shot("recording")
         rule.onNodeWithText("12:34").assertExists()
     }
+}
+
+/** The same screens with letters. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w225dp-h225dp-small-notlong-round-watch-xxxhdpi")
+class StorePicturesWithLettersTest : StorePicturesTest() {
+    override val letters = true
 }

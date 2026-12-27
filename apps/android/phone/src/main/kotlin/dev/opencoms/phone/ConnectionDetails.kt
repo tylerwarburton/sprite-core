@@ -43,6 +43,8 @@ data class ConnectionDetail(
     val usageUrl: String? = null,
     /** several agents behind one connection, each with its model if it says */
     val agents: List<Pair<String, String?>> = emptyList(),
+    /** for an agent that runs by itself: the machine it's on, which may not be the one it's reached through */
+    val runsOn: String? = null,
 )
 
 /** What a provider said about the key saved on this phone. */
@@ -99,7 +101,7 @@ object ConnectionDetails {
         return agents.filter { it.kind != "mock" }.mapNotNull { a ->
             val v = Vendors.byId(a.vendor)
             val info = setup?.vendors?.firstOrNull { it.id == a.vendor }
-            if (v?.style == ApiStyle.COMPUTER) return@mapNotNull if (seen.add(v.id)) local(v, agents.filter { it.vendor == v.id }, computer, health, status, info, models) else null
+            if (v?.style == ApiStyle.COMPUTER) return@mapNotNull if (seen.add(v.id)) local(v, agents.filter { it.vendor == v.id }, computer, health, status, info, models, setup?.computer) else null
             val plan = a.auth == "subscription"
             if (plan && info != null && info.state != "linked") return@mapNotNull null
             val name = if (v != null && seen.add(v.id)) v.name else a.name
@@ -126,14 +128,15 @@ object ConnectionDetails {
     }
 
     /** An agent that runs there by itself. OpenClaw can be several, which share everything but their model. */
-    private fun local(v: Vendor, agents: List<AgentInfo>, computer: String, health: Health, status: String, info: SetupVendorInfo?, models: List<AgentModels>): ConnectionDetail {
+    private fun local(v: Vendor, agents: List<AgentInfo>, computer: String, health: Health, status: String, info: SetupVendorInfo?, models: List<AgentModels>, named: String?): ConnectionDetail {
         fun modelOf(a: AgentInfo) = models.firstOrNull { it.agent == a.id }?.used()?.name
-        val problem = info?.detail?.let { Problems.of(v.id, v.name, it, Problems.Way.ON_COMPUTER) }?.takeIf { it.known && health == Health.GOOD }
+        val problem = info?.detail?.let { Problems.of(v.id, v.name, it, Problems.Way.ON_COMPUTER).on(named) }?.takeIf { it.known && health == Health.GOOD }
         val one = agents.singleOrNull()
         return ConnectionDetail(
             "pc:${v.id}", v.id, v.name, v.id, computer, null, one?.let(::modelOf),
             if (problem != null) Health.BAD else health, problem?.title ?: status,
             agents = if (one == null) agents.sortedByDescending { it.primary == true }.map { it.name to modelOf(it) } else emptyList(),
+            runsOn = Places.machine(info?.runs, computer),
         )
     }
 

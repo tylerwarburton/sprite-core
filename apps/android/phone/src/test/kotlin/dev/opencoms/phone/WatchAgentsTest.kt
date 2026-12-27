@@ -51,4 +51,15 @@ class WatchAgentsTest {
         val groups = pickerGroups(listOf(c("pc:claude", "claude"), c("pc:mail", "openclaw", true), c("pc:scout", "openclaw"), c("grok", "grok"), c("pc:lost", "other", true)))
         assertEquals(listOf(listOf("pc:claude"), listOf("pc:scout", "pc:mail"), listOf("grok"), listOf("pc:lost")), groups.map { g -> g.map { it.id } })
     }
+
+    @Test
+    fun `two Copilots share one place, each by its own name`() {
+        fun c(id: String, kind: String, name: String) = Hub.Contact(id, name, kind, "")
+        val github = c("pc:copilot", "copilot", "GitHub Copilot")
+        val work = c("pc:microsoft365", "microsoft365", "Microsoft 365 Copilot")
+        val both = pickerGroups(listOf(github, c("pc:claude", "claude", "Claude"), work))
+        assertEquals(listOf(listOf("pc:copilot", "pc:microsoft365"), listOf("pc:claude")), both.map { g -> g.map { it.id } })
+        assertEquals(listOf("GitHub", "365"), both.first().map { pickerName(it, both.first()) })
+        assertEquals("Copilot", pickerName(github, listOf(github)))
+    }
 }

@@ -18,6 +18,8 @@ if (process.argv[2] === "exec") {
   out({ type: "item.completed", item: { type: "agent_message", text: "From exec." } });
   process.exit(0);
 }
+const asksForApps = process.argv.some((a) => a.includes("apps._default"));
+if (asksForApps && fs.existsSync(__dirname + "/no-writes")) { process.stderr.write("Error: unknown variant \`writes\`\\nin \`apps._default.default_tools_approval_mode\`"); process.exit(1); }
 if (fs.existsSync(__dirname + "/no-server")) { process.stderr.write("unrecognized subcommand"); process.exit(2); }
 let threads = 0, turns = 0, asked;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
@@ -30,7 +32,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "thread/start") return ok({ thread: { id: "t" + process.pid + "-" + ++threads } });
   if (m.method === "thread/resume") return p.threadId === "gone" ? out({ id: m.id, error: { code: -32600, message: "no rollout found" } }) : ok({ thread: { id: p.threadId } });
   if (m.method === "thread/inject_items") return ok({});
-  if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null, ...(fs.existsSync(__dirname + "/config.json") ? JSON.parse(fs.readFileSync(__dirname + "/config.json", "utf8")) : {}) } });
+  if (m.method === "config/read") return ok({ config: { model: null, model_reasoning_effort: fs.existsSync(__dirname + "/xhigh") ? "xhigh" : null, ...(asksForApps && !fs.existsSync(__dirname + "/ignores") ? { apps: { _default: { default_tools_approval_mode: "writes", approvals_reviewer: "user" } } } : {}), ...(fs.existsSync(__dirname + "/config.json") ? JSON.parse(fs.readFileSync(__dirname + "/config.json", "utf8")) : {}) } });
   if (m.method === "model/list") return ok({ data: [{ model: "other", defaultReasoningEffort: "low" }, { model: "main", displayName: "Main", isDefault: true, defaultReasoningEffort: "medium" }, { model: "secret", hidden: true }, ...["gpt-6.1-sol", "gpt-6.2-sol"].map((model) => ({ model, defaultReasoningEffort: "medium", supportedReasoningEfforts: ["low", "medium", "high", "persistent"].map((reasoningEffort) => ({ reasoningEffort })) }))] });
   if (m.method === "thread/unsubscribe") return ok({ status: "unsubscribed" });
   const threadId = p?.threadId ?? asked?.threadId, turnId = p?.turnId ?? (m.method ? "u" + ++turns : asked?.turnId);
@@ -64,6 +66,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     return out({ id: 901, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId: "f1", reason: null } });
   }
   if (said === "run it") { asked = { threadId, turnId }; return out({ id: 902, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId, turnId, itemId: "c1", command: "rm -r old", cwd: "/w", reason: "Clean up?" } }); }
+  if (said.startsWith("use ")) { asked = { threadId, turnId }; const app = said === "use app"; return out({ id: 905, method: "mcpServer/elicitation/request", params: { threadId, turnId, serverName: app ? "codex_apps" : "local", mode: "form", message: "Allow it?", requestedSchema: { type: "object", properties: {} }, _meta: { codex_approval_kind: "mcp_tool_call", tool_params: { to: "sam" }, ...(app ? { connector_id: "c1", connector_name: "Gmail" } : {}) } } }); }
   if (said === "which one") { asked = { threadId, turnId }; return out({ id: 904, method: "item/tool/requestUserInput", params: { threadId, turnId, itemId: "i1", questions: [{ id: "q1", header: "Color", question: "Which?" }] } }); }
   if (said === "never mind") { out({ id: 903, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "c2", command: "ls" } }); return setTimeout(() => { ev("serverRequest/resolved", { requestId: 903 }); say("Went on.", "final_answer"); end(); }, 50); }
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
@@ -320,7 +323,7 @@ describe("Codex, kept open", () => {
     expect(calls("turn/start").map((p) => [p.approvalPolicy, p.approvalsReviewer, p.sandboxPolicy])).toEqual([
       ["on-request", "user", { type: "readOnly", networkAccess: false }],
       ["on-request", "auto_review", { type: "workspaceWrite", writableRoots: ["/more"], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false }],
-      ["never", undefined, { type: "dangerFullAccess" }],
+      ["on-request", "user", { type: "dangerFullAccess" }],
     ]);
   });
 
@@ -355,6 +358,32 @@ describe("Codex, kept open", () => {
     expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: meta })?.ask).toEqual({ title: "Use gmail", summary: "Send it?", text: 'Send it?\n\n{\n  "to": "sam"\n}' });
     expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: null })).toBeUndefined();
     expect(describeCodex("mcpServer/elicitation/request", { ...tool, _meta: meta, requestedSchema: { properties: { password: {} } } })).toBeUndefined();
+  });
+
+  it("lets the person decide about apps from their account, also in Full auto, and nothing else there", async () => {
+    const yes = JSON.stringify({ action: "accept", content: null, _meta: null });
+    const no = JSON.stringify({ action: "decline", content: null, _meta: null });
+    for (const chosen of ["ask", "auto", "full"] as const) {
+      const { a, asked } = linked({ chosen, answer: "denied" });
+      expect(await a.send(turn({ text: "use app" }), quiet)).toBe(`Told: ${no}`);
+      expect(asked).toEqual([{ title: "Use Gmail", summary: "Allow it?", text: 'Allow it?\n\n{\n  "to": "sam"\n}' }]);
+    }
+    const { a, asked } = linked({ chosen: "full" });
+    expect(await a.send(turn({ text: "use other" }), quiet)).toBe(`Told: ${yes}`);
+    // What a rule of the person's holds back isn't let through by Full auto, as before.
+    expect(await a.send(turn({ text: "run it" }), quiet)).toBe('Told: {"decision":"decline"}');
+    expect(asked).toEqual([]);
+  });
+
+  it("runs without apps when this codex can't ask about them", async () => {
+    for (const old of ["no-writes", "ignores"]) {
+      const { a, dir, calls } = linked({ chosen: "full" });
+      writeFileSync(join(dir, old), "");
+      expect(await a.send(turn(), quiet)).toBe("Answer u1.");
+      const starts = readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.start);
+      expect(starts.map((s) => s.args.includes("features.apps=false"))).toEqual([false, true]);
+      expect(calls("turn/start")[0].approvalPolicy).toBe("never");
+    }
   });
 
   it("takes the question back when Codex no longer waits", async () => {

@@ -259,7 +259,7 @@ describe("accounts", () => {
     expect(accountById("gemini")?.planLink).toBe(false);
     expect(accountById("gemini")?.why).toMatch(/Google/);
     expect(accountById("openai")?.id).toBe("chatgpt");
-    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi"]);
+    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365"]);
   });
 });
 

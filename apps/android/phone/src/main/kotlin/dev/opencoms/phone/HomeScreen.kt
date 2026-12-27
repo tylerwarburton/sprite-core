@@ -98,8 +98,10 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
     val playing by hub.tts.playing.collectAsStateWithLifecycle()
     val recorderOn by hub.recorder.on.collectAsStateWithLifecycle()
+    // Its name, and where each agent runs, can arrive after the agents.
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
     val writers = remember(messages) { messages.map { it.contactId }.toSet() }
-    val contacts = remember(conns, agents, relayState, writers) { hub.contacts() }
+    val contacts = remember(conns, agents, relayState, writers, setup) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
     var reporting by remember { mutableStateOf<ChatItem?>(null) }
@@ -469,7 +471,7 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> U
             val paired = relayState != RelayState.UNPAIRED
             ListRow(
                 setup?.computer?.takeIf { paired } ?: Vendors.computer.name,
-                if (!paired) "Not connected" else if (health == Health.GOOD) "Connected" else problem,
+                if (!paired) "Not connected" else if (health == Health.GOOD) "Connected to this phone" else problem,
                 { onSetup(Vendors.computer.id) }, leading = { Tile(Glyph.COMPUTER) },
             ) { RowStatus(paired && health == Health.GOOD) }
         }

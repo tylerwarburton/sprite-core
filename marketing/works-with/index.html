@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0 }
+body { font-family: "Inter Display", Inter, sans-serif; color: #0D1117 }
+#p { position: relative; background: #FFCA25; padding: 56px 64px 0 }
+header { display: flex; align-items: center; gap: 28px; margin-bottom: 36px }
+header img { width: 124px; height: 124px }
+h1 { text-wrap: balance; font-weight: 800; font-size: 76px; line-height: 1.02; letter-spacing: -2.6px }
+header b { display: block; font-size: 34px; font-weight: 700; margin-bottom: 4px }
+main { display: grid; grid-template-columns: 2fr 2fr 1.3fr; gap: 24px }
+section { background: #fff; border-radius: 36px; padding: 26px 32px 28px }
+section:first-child { grid-column: 1 / -1 }
+h2 { font-size: 30px; font-weight: 700; margin-bottom: 20px }
+.row { display: flex; justify-content: space-around; gap: 10px }
+.a { flex: 1; text-align: center }
+.logo { display: block; width: 116px; height: 116px; margin: 0 auto 14px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1.5px #0002 }
+.logo img { display: block; width: 100%; height: 100% }
+.letters { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 46px }
+.n { font-size: 28px; font-weight: 700; white-space: nowrap }
+.h { font-size: 21px; color: #4A515C; margin-top: 3px }
+.t { display: inline-block; font-size: 18px; font-weight: 600; background: #FFE9A8; border-radius: 12px; padding: 3px 12px; margin-top: 8px; white-space: nowrap }
+.more { font-size: 23px; margin-top: 18px; text-align: center; font-weight: 600 }
+.more .t { margin: 0 0 0 8px }
+footer { font-size: 20px; margin-top: 22px; display: flex; justify-content: space-between; gap: 30px }
+.wide { width: 1920px; height: 1080px }
+.tall { width: 1080px; height: 1350px; padding: 48px 44px 0 !important }
+.tall h1 { font-size: 60px } .tall header { margin-bottom: 26px }
+.tall main { grid-template-columns: 1fr 1fr; gap: 20px }
+.tall section { padding: 24px 20px 26px } .tall section:last-child { grid-column: 1 / -1 }
+.tall .logo { width: 116px; height: 116px } .tall h2 { margin-bottom: 14px; font-size: 27px }
+.tall .n { font-size: 23px } .tall .h { font-size: 17px } .tall .t { font-size: 16px } .tall .letters { font-size: 38px } .tall .more { font-size: 20px; margin-top: 14px }
+.tall section:last-child .row { align-items: center } .tall footer { font-size: 16px }
+</style>
+<div id="p"></div>
+<script>
+const LOGOS = '/apps/android/ui/src/main/res/drawable-nodpi/logo_';
+async function draw(list, shape, letters) {
+  const p = document.getElementById('p'), tag = a => a.works ? '' : '<span class="t">In testing</span>';
+  p.className = shape;
+  const mark = a => letters ? `<span class="logo letters" style="background:${a.letters[1]}">${a.letters[0]}</span>` : `<span class="logo"><img src="${LOGOS}${a.logo}.png"></span>`;
+  p.innerHTML = `<header><img src="/marketing/press-kit/logo/icon-rounded.svg"><div><b>OpenComs</b><h1>Works with the AI you already use</h1></div></header><main>${list.groups.map(g => `<section><h2>${g.title}</h2><div class="row">${g.agents.map(a => `<div class="a">${mark(a)}<div class="n">${a.name}</div><div class="h">${a.how}</div>${tag(a)}</div>`).join('')}</div>${(g.more ?? []).length ? `<div class="more">${g.more.map(a => `<div style="margin-top:8px">${a.name}${tag(a)}</div>`).join('')}</div>` : ''}</section>`).join('')}</main>
+<footer><span>Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them.</span></footer>`;
+  await Promise.all([...p.querySelectorAll('img')].map(i => i.decode()));
+  await document.fonts.ready;
+  const end = Math.max(...[...p.querySelectorAll('footer, section')].map(e => e.getBoundingClientRect().bottom));
+  if (end > p.offsetHeight || [...p.querySelectorAll('.a')].some(e => e.scrollWidth > e.offsetWidth + 1)) throw new Error(`Something doesn't fit: ${end}`);
+}
+</script>
