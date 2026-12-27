@@ -106,12 +106,13 @@ fun OpenComsTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** Onboarding: Welcome → Pick → First → Setup (per AI) → Watch → Home. */
+/** Onboarding: Welcome → Pick → Link (all of them, each with a Setup page of its own if needed) → Watch → Home. */
 private sealed interface Screen {
     data object Welcome : Screen
     data object Pick : Screen
-    data object First : Screen
-    data class Setup(val vendor: String, val from: Screen = Settings) : Screen
+    data object Link : Screen
+    /** [now]: with the plan, without asking how first */
+    data class Setup(val vendor: String, val from: Screen = Settings, val now: Boolean = false) : Screen
     data class Add(val from: Screen) : Screen
     data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
@@ -156,8 +157,8 @@ fun PhoneRoot(
     fun backFrom(s: Screen): Screen? = when (s) {
         Screen.Welcome, Screen.Home -> null
         Screen.Pick -> Screen.Welcome
-        Screen.First -> Screen.Pick
-        is Screen.Setup -> if (onboarded || s.from is Screen.Setup) s.from else Screen.First
+        Screen.Link -> Screen.Pick
+        is Screen.Setup -> if (onboarded || s.from is Screen.Setup) s.from else Screen.Link
         is Screen.Add -> s.from
         is Screen.Reach -> s.from
         is Screen.Watch -> s.from
@@ -169,14 +170,15 @@ fun PhoneRoot(
     }
     BackHandler(enabled = backFrom(screen) != null) { backFrom(screen)?.let { screen = it } }
 
+    val linking = remember { LinkRun() }
     val nextAfterSetup: (Screen.Setup) -> Screen = { s ->
         if (onboarded) {
             // Past the page where one of a family was chosen.
             val from = (s.from as? Screen.Setup)?.from ?: s.from
             (from as? Screen.Add)?.from ?: from
         } else {
-            val next = Vendors.choices.firstOrNull { it.id in hub.picked.value && it.style != ApiStyle.SOON && !hub.isConnected(it.id) }
-            if (next != null) Screen.First else Screen.Watch(Screen.First)
+            // Back to the list, which goes on with the others.
+            if (hub.picked.value.isEmpty()) Screen.Pick else Screen.Link
         }
     }
 
@@ -195,18 +197,26 @@ fun PhoneRoot(
         Box(Modifier.fillMaxSize().padding(horizontal = PageEdge)) {
             when (s) {
                 Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
-                Screen.Pick -> PickScreen(hub, back) { screen = Screen.First }
-                Screen.First -> FirstScreen(hub, back, onSetup = { screen = Screen.Setup(it) }, onSkip = { screen = Screen.Watch(Screen.First) })
+                Screen.Pick -> PickScreen(hub, back) { screen = Screen.Link }
+                Screen.Link -> LinkAllScreen(hub, linking, back, onAgent = { id, now -> screen = Screen.Setup(id, Screen.Link, now) }) { screen = Screen.Watch(Screen.Link) }
                 is Screen.Setup -> {
                     val v = Vendors.byId(s.vendor) ?: Vendors.claude
                     if (v.style == ApiStyle.FAMILY) FamilyScreen(hub, v, back) { screen = Screen.Setup(it, s) }
-                    else SetupScreen(hub, v, onBack = back, onDone = { screen = nextAfterSetup(s) })
+                    else {
+                        if (!onboarded) BackWhenLinked(hub, v) { screen = Screen.Link }
+                        SetupScreen(hub, v, onBack = back, withPlan = s.now, onSkip = if (onboarded) null else ({
+                            // Not this one after all, so the others needn't wait for it.
+                            if (hub.computer.state.value?.job?.let { it.vendor == v.id && it.step in RUNNING } == true) hub.computer.cancel()
+                            hub.setPicked(hub.picked.value - v.id - Vendors.familyOf(v.id)?.id.orEmpty())
+                            screen = if (hub.picked.value.isEmpty()) Screen.Pick else Screen.Link
+                        }), onDone = { screen = nextAfterSetup(s) })
+                    }
                 }
                 is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
                 is Screen.Reach -> ReachScreen(Reach.byId(s.agent), hub.relay::agentAddress, back)
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
                     hub.setOnboarded(true)
-                    screen = if (s.from == Screen.First) Screen.Home else s.from
+                    screen = if (s.from == Screen.Link) Screen.Home else s.from
                 }
                 Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) {
@@ -243,4 +253,16 @@ fun PhoneRoot(
         }
     }
     viewing?.let { a -> Viewer(hub.files, a) { viewing = null } }
+}
+
+/** In the first run, an agent's own page closes once it's linked: the list goes on from there. */
+@Composable
+private fun BackWhenLinked(hub: Hub, v: Vendor, onLinked: () -> Unit) {
+    if (v.id == Vendors.computer.id) return
+    val conns by hub.connections.collectAsStateWithLifecycle()
+    val agents by hub.agents.collectAsStateWithLifecycle()
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    // Opened to look at one that is linked already: stay.
+    val before = remember(v.id) { hub.isConnected(v.id) }
+    LaunchedEffect(conns, agents, setup) { if (!before && hub.isConnected(v.id)) onLinked() }
 }

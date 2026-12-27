@@ -4,6 +4,7 @@ import android.Manifest
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -226,19 +227,84 @@ class ScreenshotTest {
         show(); shot("1-welcome")
         tap("Get started")
         rule.onNodeWithText("Which agents do you use?").assertExists()
-        rule.onAllNodesWithText("Your plan").assertCountEquals(6)
-        rule.onAllNodesWithText("Free API key").assertCountEquals(1)
-        tap("Claude"); tap("ChatGPT"); shot("2-pick")
-        tap("Continue"); shot("3-first")
-        tap("Claude"); shot("4-setup")
-        tap("Use my Claude plan"); shot("5-command")
-        rule.onNodeWithText("npx opencoms").assertExists()
+        // All of them fit without scrolling, and none is only "linked later".
+        for (v in Vendors.choices) rule.onNodeWithText(v.name).assertIsDisplayed()
+        rule.onNodeWithText("Continue").assertIsNotEnabled()
+        tap("Claude"); tap("ChatGPT"); tap("Gemini"); shot("2-pick")
+        tap("Continue"); shot("3-computer")
         // plain npx is a script, which PowerShell blocks by default
         rule.onNodeWithText("npx.cmd opencoms").assertExists()
-        tap("Done"); shot("6-scan")
-        // Back walks the setup steps one at a time instead of leaving the setup.
-        press("Back"); rule.onNodeWithText("Run this on your computer").assertExists()
-        press("Back"); rule.onNodeWithText("Use my Claude plan").assertExists()
+        tap("Mac"); rule.onNodeWithText("npx opencoms").assertExists(); shot("3-computer-mac")
+        tap("It didn't work"); shot("4-computer-help")
+        rule.onNodeWithText("Connect").assertIsNotEnabled()
+        press("Back"); rule.onNodeWithText("Now your computer, once").assertExists()
+        // Without a computer there are still the keys.
+        tap("No computer?"); shot("5-no-computer")
+        rule.onAllNodesWithText("Add key").assertCountEquals(3)
+        tap("Claude"); shot("6-setup")
+        // Skipping one takes it off the list; the others stay.
+        tap("Skip for now")
+        assertEquals(setOf("chatgpt", "gemini"), hub.picked.value)
+        rule.onNodeWithText("Claude").assertDoesNotExist()
+        press("Back"); rule.onNodeWithText("Which agents do you use?").assertExists()
+    }
+
+    /** One scan, then the agents link one after another; a row asks only when it needs the person. */
+    @Test fun linkAll() {
+        hub.setPicked(setOf("claude", "chatgpt", "grok", "copilots"))
+        force(hub.relay, "_state", RelayState.ONLINE)
+        show(); tap("Get started"); tap("Continue")
+        var linked = setOf<String>()
+        fun now(job: SetupJob? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("claude", "chatgpt", "grok", "copilot").map { SetupVendorInfo(it, if (it in linked) "linked" else if (it == "grok") "not_installed" else "off") }, job))
+            force(hub, "_agents", linked.map { AgentInfo(it, it, it, it, true, it, "subscription") }); settle()
+        }
+        fun asked() = hub.computer.state.value?.job?.vendor
+        now(); assertEquals("claude", asked()); shot("7-linking")
+        now(SetupJob("claude", "sign_in")); rule.onNodeWithText("Sign in on DESKTOP-1. Its browser shows the page.").assertExists()
+        linked = setOf("claude"); now(SetupJob("claude", "done")); assertEquals("chatgpt", asked())
+        rule.onNodeWithText("Ready").assertExists(); shot("8-linking-next")
+        linked = setOf("claude", "chatgpt"); now(SetupJob("chatgpt", "done")); assertEquals("grok", asked())
+        // Nothing is installed without the person seeing what.
+        now(SetupJob("grok", "confirm_install", installs = "irm https://x.ai/cli/install.ps1 | iex")); shot("9-linking-needs-you")
+        rule.onNodeWithText("Almost there").assertExists()
+        rule.onNodeWithText("Choose").assertExists()
+        rule.onNodeWithText("Next: your watch").assertExists()
+        tap("Install"); assertEquals("grok", asked())
+        now(SetupJob("grok", "confirm_install", installs = "irm https://x.ai/cli/install.ps1 | iex"))
+        rule.onNodeWithText("Install Grok on DESKTOP-1?").assertExists()
+        now(SetupJob("grok", "sign_in", url = "https://cursor.com/login")); rule.onNodeWithText("Open sign-in page").assertExists()
+        // Linked: its page closes by itself.
+        linked = linked + "grok"; now(SetupJob("grok", "done")); rule.onNodeWithText("Almost there").assertExists()
+        tap("Choose"); tap("GitHub Copilot"); tap("Use my GitHub Copilot plan")
+        now(SetupJob("copilot", "sign_in", url = "https://github.com/login/device", code = "ABCD-1234")); press("Back"); press("Back"); press("Back")
+        rule.onNodeWithText("Sign in").assertExists(); shot("9-linking-sign-in")
+        linked = linked + "copilot"; now(SetupJob("copilot", "done")); rule.onNodeWithText("All linked").assertExists()
+        // How much they may do is asked once, and nothing changes before the person continues.
+        val all = listOf("ask", "auto", "full")
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude", "ask", all), AgentModeInfo("chatgpt", "full", all), AgentModeInfo("copilot", "ask", all)))); settle(); shot("9-all-linked")
+        rule.onNodeWithText("Before they act").assertExists()
+        assertTrue(hub.approvals.choosing.value.isEmpty())
+        tap("Next: your watch")
+        assertEquals(mapOf("claude" to "auto", "copilot" to "auto"), hub.approvals.choosing.value)
+        hub.approvals.clear()
+    }
+
+    /** The first run ends with a real message from the watch. */
+    @Test fun firstHelloFromTheWatch() {
+        paired(); force(hub, "_onboarded", false); hub.setPicked(setOf("claude", "chatgpt"))
+        force(hub.inbox, "_chats", listOf(ChatItem("old", "pc:claude", true, "Something earlier", "watch")))
+        show(); tap("Get started"); tap("Continue"); tap("Next: your watch"); shot("10-first-hello")
+        rule.onNodeWithText("Say hello to Claude on your watch").assertExists()
+        rule.onNodeWithText("Start").assertDoesNotExist()
+        val said = listOf(ChatItem("old", "pc:claude", true, "Something earlier", "watch"), ChatItem("a", "pc:chatgpt", true, "Hello!", "watch"))
+        force(hub.inbox, "_chats", said); settle(); shot("10-first-hello-said")
+        rule.onNodeWithText("Hello!").assertExists()
+        val r = Emotions.reply("<<<happy>>> Hi! Good to hear you.")
+        force(hub.inbox, "_chats", said + ChatItem("b", "pc:chatgpt", false, r.text, "computer", reply = r)); settle(); shot("10-first-hello-worked")
+        rule.onNodeWithText("It works").assertExists()
+        tap("Start"); assertTrue(hub.onboarded.value)
+        rule.onNodeWithContentDescription("Inbox", substring = true).assertExists()
     }
 
     private fun computer(job: SetupJob? = null, control: String = "ok", copilot: SetupVendorInfo = SetupVendorInfo("copilot", "unknown")) {
@@ -261,6 +327,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Install GitHub Copilot on DESKTOP-1?").assertExists()
         computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/device", code = "ABCD-1234")); shot("13-sign-in-code")
         rule.onNodeWithText("ABCD-1234").assertExists()
+        rule.onNodeWithText("Copy code and open page").assertExists()
         // Grok's page needs no code
         computer(SetupJob("copilot", "sign_in", url = "https://github.com/login/link")); shot("13-sign-in-link")
         rule.onNodeWithText("Open sign-in page").assertExists()

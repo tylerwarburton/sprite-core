@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.min
 
 /** Small looping drawings that show each setup step instead of explaining it. */
-enum class Scene { TERMINAL, SIGN_IN, SCAN, KEY, PASTE, DONE }
+enum class Scene { TERMINAL, SCAN, KEY, PASTE, DONE }
 
 private val Line = Color(0xFF3A4250)
 private val Screen = Color(0xFF0B0E13)
@@ -34,7 +34,6 @@ fun Illustration(scene: Scene, accent: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         when (scene) {
             Scene.TERMINAL -> terminal(p, blink, accent)
-            Scene.SIGN_IN -> signIn(p, accent)
             Scene.SCAN -> scan(p, accent)
             Scene.KEY -> key(p, accent)
             Scene.PASTE -> paste(p, blink, accent)
@@ -71,37 +70,6 @@ private fun DrawScope.terminal(p: Float, blink: Float, accent: Color) {
     }
     if (p > 0.7f) drawRoundRect(accent.copy(alpha = 0.7f), Offset(o.x + u * 0.06f, o.y + u * 0.08f + lh * 1.6f), Size(s.width * 0.5f, lh * 0.5f), CornerRadius(3f))
     if (p > 0.85f) drawRoundRect(accent.copy(alpha = 0.5f), Offset(o.x + u * 0.06f, o.y + u * 0.08f + lh * 2.9f), Size(s.width * 0.35f, lh * 0.5f), CornerRadius(3f))
-}
-
-private fun DrawScope.signIn(p: Float, accent: Color) {
-    val (o, s) = laptop()
-    val u = unit()
-    // browser bar
-    drawRect(Line, o, Size(s.width, u * 0.08f))
-    for (i in 0..2) drawCircle(Color(0xFF6B7280), u * 0.015f, Offset(o.x + u * (0.05f + i * 0.05f), o.y + u * 0.04f))
-    val cx = o.x + s.width / 2
-    val by = o.y + s.height * 0.62f
-    // fields + button
-    drawRoundRect(Color.White.copy(alpha = 0.2f), Offset(cx - s.width * 0.3f, o.y + s.height * 0.25f), Size(s.width * 0.6f, u * 0.07f), CornerRadius(4f))
-    val pressed = p in 0.45f..0.55f
-    drawRoundRect(accent.copy(alpha = if (pressed) 0.6f else 1f), Offset(cx - s.width * 0.22f, by - u * 0.05f), Size(s.width * 0.44f, u * 0.1f), CornerRadius(u * 0.05f))
-    // check pops after the "click"
-    if (p > 0.55f) {
-        val k = ((p - 0.55f) / 0.15f).coerceAtMost(1f)
-        val r = u * 0.13f * k
-        val c = Offset(o.x + s.width * 0.82f, o.y + s.height * 0.3f)
-        drawCircle(Color(0xFF68D391), r, c)
-        checkMark(c, r * 0.6f, Color.White)
-    }
-    // cursor moving to the button
-    val start = Offset(o.x + s.width * 0.9f, o.y + s.height * 0.95f)
-    val end = Offset(cx + s.width * 0.05f, by)
-    val m = (p / 0.45f).coerceAtMost(1f)
-    val cur = Offset(start.x + (end.x - start.x) * m, start.y + (end.y - start.y) * m)
-    val path = Path().apply {
-        moveTo(cur.x, cur.y); lineTo(cur.x, cur.y + u * 0.12f); lineTo(cur.x + u * 0.035f, cur.y + u * 0.09f); lineTo(cur.x + u * 0.08f, cur.y + u * 0.09f); close()
-    }
-    drawPath(path, Color.White)
 }
 
 private fun DrawScope.phone(): Pair<Offset, Size> {

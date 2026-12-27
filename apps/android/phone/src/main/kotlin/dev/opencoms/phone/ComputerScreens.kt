@@ -1,28 +1,44 @@
 package dev.opencoms.phone
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.SetupJob
+import dev.opencoms.protocol.SetupStateBody
 import kotlinx.coroutines.delay
 
 private const val STEPS = 3
@@ -30,20 +46,21 @@ private const val STEPS = 3
 /** Links one AI's plan: get the computer connected (once), then let it do the rest while we show how it's going. */
 @Composable
 internal fun ComputerFlow(hub: Hub, v: Vendor, switched: Boolean = false, onBack: () -> Unit) {
+    ComputerFirst(hub, v, onBack) { s ->
+        if (v.addedLater && s.vendors.none { it.id == v.id }) {
+            KeepAsking(hub, hub.relay.state.collectAsStateWithLifecycle().value)
+            UpdateFirst(hub, v, s, onBack)
+        } else LinkProgress(hub, v, s.session, s.job, s.computer ?: "your computer", switched, onBack)
+    }
+}
+
+/** [ready] once a computer is paired, answers, and lets this phone set it up. Until then, the one thing to do about it. */
+@Composable
+internal fun ComputerFirst(hub: Hub, v: Vendor, onBack: () -> Unit, onWithout: (() -> Unit)? = null, ready: @Composable (SetupStateBody) -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
-    var step by rememberSaveable(v.id) { mutableIntStateOf(0) }
-    if (relay == RelayState.UNPAIRED) {
-        if (step == 0) {
-            Step(v, Scene.TERMINAL, 0, STEPS, "Run this on your computer", "Just once. The rest happens here.", onBack, bottom = { BigButton("Done") { step = 1 } }) {
-                BridgeCommand()
-            }
-        } else {
-            ScanStep(hub, v, 1, STEPS) { step = 0 }
-        }
-        return
-    }
+    if (relay == RelayState.UNPAIRED) return ComputerPage(hub, onBack, onWithout)
     // While something is missing on the computer, keep looking so this moves on by itself.
     LaunchedEffect(reach) {
         while (reach == ComputerReach.SILENT || reach == ComputerReach.OLD) {
@@ -61,12 +78,13 @@ internal fun ComputerFlow(hub: Hub, v: Vendor, switched: Boolean = false, onBack
             BridgeCommand("@latest")
         }
         s == null -> Step(v, Scene.TERMINAL, 1, STEPS, "Finding your computer…", onBack = onBack, bottom = {}) { Spinner(v) }
-        s.control != "ok" -> ScanStep(hub, v, 1, STEPS, "Scan a new code", "Once, so this phone can set up your computer.", onBack)
-        v.addedLater && s.vendors.none { it.id == v.id } -> {
-            KeepAsking(hub, relay)
-            UpdateFirst(hub, v, s, onBack)
+        s.control != "ok" -> {
+            val scan = rememberScan(hub)
+            Step(v, Scene.SCAN, 1, STEPS, "Scan a new code", "Once, so this phone can set up your computer.", onBack, bottom = {
+                BigButton(if (scan.working) "Connecting…" else "Scan the code", enabled = !scan.working, onClick = scan.start)
+            }) { Text(scan.problem ?: "No code? Type qr where the command runs.", color = if (scan.problem != null) Bad else Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
         }
-        else -> LinkProgress(hub, v, s.session, s.job, s.computer ?: "your computer", switched, onBack)
+        else -> ready(s)
     }
 }
 
@@ -126,14 +144,16 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
             val url = signInUrl(v.id, mine.url)
             val code = mine.code
             if (url != null) {
-                val how = if (code != null) "Copy this code, then enter it on the page." else "Then come back here."
                 val other = "\nWrong account there? Sign out on that page first.".takeIf { switching }.orEmpty()
-                Step(v, Scene.SIGN_IN, 2, STEPS, "Sign in to ${v.name}", how + other, onBack, bottom = {
-                    BigButton("Open sign-in page") { openUrl(context, url) }
+                SignInPage(v, "Sign in to ${v.name}", (if (code != null) "Paste this code on the page" else "Then come back here") + other, code, onBack, bottom = {
+                    BigButton(if (code != null) "Copy code and open page" else "Open sign-in page") {
+                        if (code != null) copy(context, code)
+                        openUrl(context, url)
+                    }
                     QuietButton("Cancel", onClick = cancel)
-                }) { if (code != null) CommandBox(code) else Spinner(v) }
+                })
             } else {
-                Step(v, Scene.SIGN_IN, 2, STEPS, "Sign in on $computer", "${v.name}'s page is open in its browser.", onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
+                SignInPage(v, "Sign in on $computer", "${v.name}'s page is open in its browser", null, onBack, bottom = { QuietButton("Cancel", onClick = cancel) })
             }
         }
         "testing", "done" -> Step(v, Scene.DONE, 2, STEPS, "Saying hello to ${v.name}…", who, onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
@@ -177,12 +197,49 @@ private fun FixSteps(steps: List<String>) {
     }
 }
 
+/** The same page for every agent that needs signing in: whose it is, what to do, and the code if there is one. */
+@Composable
+private fun SignInPage(v: Vendor, title: String, hint: String, code: String?, onBack: () -> Unit, wait: Boolean = true, bottom: @Composable ColumnScope.() -> Unit) {
+    BackHandler(onBack = onBack)
+    Page(onBack, bottom, centered = true) {
+        VendorHeader(v, 128.dp)
+        Spacer(Modifier.height(12.dp))
+        Heading(title, hint)
+        Spacer(Modifier.height(28.dp))
+        if (code != null) CodeTiles(code) else if (wait) Spinner(v)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** A code large enough to read across to another screen. A tap copies it. */
+@Composable
+private fun CodeTiles(code: String) {
+    val context = LocalContext.current
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Copy") { copy(context, code) }.clearAndSetSemantics {
+            text = AnnotatedString(code)
+            onClick("Copy") { copy(context, code); true }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (code.length > 10) Text(code, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            for (c in code) {
+                if (c == '-') Box(Modifier.size(10.dp, 2.dp).background(Muted))
+                else Box(Modifier.weight(1f, fill = false).width(38.dp).heightIn(min = 54.dp).clip(RoundedCornerShape(12.dp)).background(Card), contentAlignment = Alignment.Center) {
+                    Text("$c", color = Ink, fontFamily = FontFamily.Monospace, fontSize = 24.sp, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
 /** Before signing in with another account: it changes the computer too. */
 @Composable
 internal fun SwitchStep(v: Vendor, computer: String, onBack: () -> Unit, onContinue: () -> Unit) =
-    Step(v, Scene.SIGN_IN, 2, STEPS, "Use another ${v.name} account?", "This changes it on $computer too.", onBack, bottom = {
+    SignInPage(v, "Use another ${v.name} account?", "This changes it on $computer too.", null, onBack, wait = false, bottom = {
         BigButton("Continue", onClick = onContinue)
         QuietButton("Not now", onClick = onBack)
     })
 
-private val RUNNING = setOf("checking", "installing", "sign_in", "testing")
+internal val RUNNING = setOf("checking", "installing", "sign_in", "testing")

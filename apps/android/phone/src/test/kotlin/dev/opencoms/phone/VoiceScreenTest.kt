@@ -79,11 +79,11 @@ class VoiceScreenTest {
         settle()
     }
 
-    @Test fun homeSaysWhenTheBuiltInVoiceIsUsed() {
+    /** Nothing is broken when no voice was ever linked, so nothing says so. */
+    @Test fun homeIsQuietBeforeAVoiceIsLinked() {
         home(); shot("25-home-built-in-voice")
-        rule.onNodeWithText("No voice is linked yet.").assertExists()
-        rule.onNodeWithText("Fix").performClick(); settle()
-        rule.onNodeWithText("Who sounds like what").assertExists()
+        rule.onNodeWithText("Using the built-in voice").assertDoesNotExist()
+        rule.onNodeWithText("Fix").assertDoesNotExist()
     }
 
     @Test fun homeIsQuietWhenAVoiceIsLinked() {
@@ -97,6 +97,8 @@ class VoiceScreenTest {
         force(VoiceCenter.get(app), "_problem", "ChatGPT: The key was refused. Paste it again in Settings, Voice.")
         home(); shot("26-home-voice-problem")
         rule.onNodeWithText("ChatGPT: The key was refused. Paste it again in Settings, Voice.").assertExists()
+        rule.onNodeWithText("Fix").performClick(); settle()
+        rule.onNodeWithText("Who sounds like what").assertExists()
     }
 
     @Test fun aSwitchLeftOnFromTheServerDaysAsksForAKey() {

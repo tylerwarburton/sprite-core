@@ -71,11 +71,12 @@ message. Where the sign-in finishes:
 Unlinking makes OpenComs stop using the account. It deletes the ChatGPT and
 Microsoft 365 sign-ins, which OpenComs made, and leaves the person's own CLI sign-ins alone.
 
-The phone onboarding (Welcome → pick your AIs → pick one to set up first → set
-it up → connect your watch) offers, per vendor:
+The phone onboarding is: Welcome → pick your AIs → pair the computer → all of them
+link one after another → say hello from the watch. Each AI also has its own page,
+which offers:
 
 1. **Use my plan** for Claude, ChatGPT, Grok, Copilot: pairs the computer if
-   needed, then links as above.
+   needed, then links as above. The first run starts with this by itself.
 2. **Use an API key instead**: the existing paste-and-verify screen, with the
    note that keys bill separately from the plan.
 3. For Gemini and a personal Copilot, a plain sentence saying why a plan can't

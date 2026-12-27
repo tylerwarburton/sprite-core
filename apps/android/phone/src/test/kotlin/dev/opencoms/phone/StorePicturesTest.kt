@@ -211,9 +211,8 @@ open class StorePicturesTest {
         force(hub, "_agents", emptyList<AgentInfo>())
         force(hub.relay, "_state", RelayState.UNPAIRED)
         show(); tap("Get started"); tap("Claude"); tap("ChatGPT"); shot("pick")
-        tap("Continue"); tap("Claude"); tap("Use my Claude plan"); shot("command")
-        rule.onNodeWithText("npx opencoms").assertExists()
-        tap("Done"); shot("scan")
+        tap("Continue"); shot("command")
+        rule.onNodeWithText("npx.cmd opencoms").assertExists()
     }
 }
 
