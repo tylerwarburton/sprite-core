@@ -471,6 +471,9 @@ class ScreenshotTest {
         // a computer from before the plan could be linked
         tap("Use my Gemini plan")
         rule.onNodeWithText("Update your computer").assertExists()
+        // once it's updated the phone asks by itself, and then the computer answers
+        now(SetupVendorInfo("gemini", "unknown"))
+        rule.onNodeWithText("Checking DESKTOP-1…").assertExists()
         now(SetupVendorInfo("gemini", "unknown"), job = SetupJob("gemini", "confirm_install", installs = "irm https://antigravity.google/cli/install.ps1 | iex")); shot("65-gemini-install")
         rule.onNodeWithText("Install Gemini on DESKTOP-1?").assertExists()
     }
