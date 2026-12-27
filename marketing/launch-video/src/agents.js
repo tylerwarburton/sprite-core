@@ -18,15 +18,13 @@ export const AGENTS = NEUTRAL ? [
   job('chatgpt', 'Work', 'W', '#0F9B78', '#10A37F'),
   job('grok', 'News', 'N', '#4A5568', '#8FA0B8'),
   job('openclaw', 'Mail', 'M', '#DB3F4C', '#F2545B'),
-  job('copilot', 'Code', '</>', '#3E63DD', '#3FA9F5'),
 ] : [
   real('claude', 'Claude', '#D8714F', '#E07A5F'),
   real('chatgpt', 'ChatGPT', '#0F9B78', '#10A37F'),
   real('grok', 'Grok', '#4A5568', '#D0D3D8'),
   real('openclaw', 'OpenClaw', '#DB3F4C', '#F2545B'),
-  real('copilot', 'Copilot', '#3E63DD', '#3FA9F5'),
 ];
-/** What to call one of the five in a screen, by its real id. */
+/** What to call one of the four in a screen, by its real id. */
 export const pageOf = id => AGENTS.find(a => a.id === id).page;
 
 export function makeBadge(agent) {

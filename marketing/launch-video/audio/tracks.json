@@ -6,9 +6,7 @@
     "license": "CC BY 4.0, credit needed (see README)",
     "source": "https://creatorchords.com/music/favorite/",
     "bpm": 120,
-    "firstBeat": 0.125,
-    "startBar": 10,
-    "soundsKey": -2,
-    "talk": 1.2
+    "talk": 1.2,
+    "drop": 26.125
   }
 }

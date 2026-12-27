@@ -1,16 +1,16 @@
 {
   "bpm": 120,
-  "length": 56,
-  "scenes": { "desk": 0, "reveal": 6, "talk": 10, "dial": 20, "allow": 26, "inbox": 34, "record": 40, "setup": 44, "end": 50 },
+  "length": 36,
+  "scenes": { "desk": 0, "reveal": 3, "talk": 6, "dial": 12, "allow": 16, "inbox": 21, "record": 25, "setup": 28, "end": 32 },
   "cues": {
-    "leap": 4.75,
-    "logo": 7.0,
-    "hold": 11.0, "ask": 11.3, "letGo": 13.75, "answer": 14.6,
-    "turns": [21.5, 22.5, 23.5, 24.5],
-    "buzz": 26.75, "read": 28.5, "allowTap": 31.0,
-    "dings": [35.0, 36.0, 37.0],
-    "recordTap": 41.0, "star": 42.5,
-    "type": 44.5, "code": 46.0, "scan": 47.0, "connected": 48.0,
-    "lastHit": 54.0
+    "leap": 2.0,
+    "logo": 4.0,
+    "hold": 6.5, "ask": 6.75, "letGo": 8.4, "answer": 8.9,
+    "turns": [13, 14, 15],
+    "buzz": 16.5, "read": 17.5, "allowTap": 19.5,
+    "dings": [22, 22.5, 23],
+    "recordTap": 26, "star": 27,
+    "type": 28.4, "code": 29.5, "scan": 30, "connected": 30.5,
+    "lastHit": 35
   }
 }

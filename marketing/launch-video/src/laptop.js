@@ -44,16 +44,16 @@ export function makeLaptop() {
   return group;
 }
 
-/** Five windows, one per agent, all writing away. The badges float in front of them. */
+/** A window for each agent, all writing away. The badges float in front of them. */
 export function laptopDesk(x, t, agents) {
   const q = x.createLinearGradient(0, 0, SW, SH);
   q.addColorStop(0, '#22344F'); q.addColorStop(1, '#121B29');
   x.fillStyle = q; x.fillRect(0, 0, SW, SH);
   agents.forEach((a, i) => {
-    const w = 272, l = 62 + i * 302, h = 720, top = 140 + (i % 2) * 34;
+    const step = (SW - 94) / agents.length, w = step - 30, l = 62 + i * step, h = 720, top = 140 + (i % 2) * 34;
     x.fillStyle = '#0D131CE6'; rounded(x, l, top, w, h, 26); x.fill();
     x.fillStyle = a.color; rounded(x, l + 28, top + 30, 90, 12, 6); x.fill();
-    const busy = clamp((t - 0.5) / 4.2) * 21 + i * 0.7;
+    const busy = clamp((t - 0.1) / 2.6) * 21 + i * 0.7;
     for (let j = 0; j < 9; j++) {
       const row = busy - Math.max(0, Math.floor(busy) - 8) - j, n = Math.max(0, Math.floor(busy) - 8) + j;
       if (row <= 0) continue;
