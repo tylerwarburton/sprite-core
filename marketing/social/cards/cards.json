@@ -1,0 +1,13 @@
+[
+  {"name": "1-cover", "title": "All your AI agents on your watch.", "art": "faces", "brand": true, "alt": "Three watches side by side, each filled with an agent's letters: GPT for ChatGPT, C for Claude, OC for OpenClaw."},
+  {"name": "2-hold", "title": "Hold. Ask.\nLet go.", "sub": "The answer comes back as voice and text.", "art": "answer", "alt": "A watch showing the answer to a question about today's calendar: Two things left today, a dentist visit at 3, and dinner with Sam at 7."},
+  {"name": "3-dial", "title": "Turn the dial\nfor the next one.", "sub": "Claude, ChatGPT, Grok, OpenClaw.", "art": "dial", "alt": "A watch showing Grok's page, with the pages of Claude and ChatGPT to its left and right."},
+  {"name": "4-allow", "title": "They can\nask first.", "sub": "You read it. You say yes or no.", "art": "allow", "alt": "Two watches. One shows an email an agent wants to send, the other the buttons Deny, Allow and Later."},
+  {"name": "5-inbox", "title": "They message you\nwhen it's done.", "art": "inbox", "alt": "A phone showing the OpenComs inbox, with messages from Claude, ChatGPT and OpenClaw."},
+  {"name": "6-setup", "title": "One command.\nOne scan.", "sub": "Open source. Android and Wear OS, early test version.", "art": "setup", "brand": true, "alt": "The command npx opencoms, and a phone ready to scan the code it prints."},
+  {"name": "speed", "kicker": "\"Who are you?\"", "big": ["34 s", "4.4 s"], "sub": "How long Codex took to answer through OpenComs, before and after. One test each, on one computer.", "alt": "The time to answer the question Who are you went from 34 seconds to 4.4 seconds."},
+  {"name": "charger", "kicker": "Bug report", "title": "\"My watch ignores every request.\"", "answer": "It was on its charger.", "alt": "Bug report: My watch ignores every request. Cause: it was on its charger."},
+  {"name": "first-word", "kicker": "What I said", "title": "What's on my\ncalendar today?", "kicker2": "What arrived", "answer": "What's", "alt": "What I said: What's on my calendar today? What arrived: What's."},
+  {"name": "setup-failed", "kicker": "First real setup", "title": "Wrong address.\nBlocked port.", "kicker2": "Now", "answer": "No ports to open.", "alt": "First real setup: wrong address, blocked port. Now: no ports to open."},
+  {"name": "mascots", "kicker": "First screen, version one", "title": "A cast of made-up\ncharacters.", "kicker2": "First screen now", "answer": "Which agents do you use?", "alt": "First screen, version one: a cast of made-up characters. First screen now: Which agents do you use?"}
+]

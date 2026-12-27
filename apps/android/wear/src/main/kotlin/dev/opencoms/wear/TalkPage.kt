@@ -150,8 +150,9 @@ internal fun TalkPage(
         }
     }
     // A picture comes a moment after its message.
-    val now = Triple(answer, pictures.size, taps)
-    var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now) }
+    val now = Triple(answer to st.opened, pictures.size, taps)
+    // A message that was just opened shows right away, also when it has nothing to say out loud.
+    var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now.takeIf { st.opened == null || SystemClock.elapsedRealtime() - st.opened > JUST_OPENED_MS }) }
     var showing by remember { mutableStateOf(false) }
     val moved by remember(viewer) { derivedStateOf { Triple(viewer.scroll.value / 40, viewer.zoomed, viewer.zoom) } }
     // Still scrolling or looking closer means still reading.
@@ -326,6 +327,8 @@ internal fun Mic(color: Color, size: Dp) {
 }
 
 private const val HOLD_MS = 180L
+
+private const val JUST_OPENED_MS = 3_000L
 
 /** How much longer a finger that is already moving gets to become a drag. */
 private const val SLOW_DRAG_MS = 250L

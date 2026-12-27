@@ -9,6 +9,7 @@ import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +31,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -41,6 +44,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.wear.compose.material.Text
 import androidx.wear.ongoing.OngoingActivity
 import dev.opencoms.protocol.AiBrand
+import dev.opencoms.protocol.Brands
 import java.util.Date
 
 /**
@@ -92,23 +96,32 @@ internal fun RestingScreen(brand: AiBrand?, note: String?, minute: Int) {
     }
 }
 
-/** An answer that came while you were elsewhere. It says nothing until it's tapped. */
+/** An answer that just came while you were elsewhere. It says nothing until it's tapped. */
 @Composable
-internal fun ReplyWaiting(name: String, brand: AiBrand, small: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit) {
-    if (small) {
-        Box(
-            modifier.size(44.dp, 30.dp).clickable(onClickLabel = "Open", onClick = onOpen).semantics { contentDescription = "$name replied" },
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White).padding(1.5.dp)) { LogoFace(brand, 21.dp) }
-        }
-        return
-    }
+internal fun ReplyWaiting(from: Contact, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     Row(
         modifier.clip(CircleShape).background(Color(0xF0222A35)).clickable(onClickLabel = "Open", onClick = onOpen).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(18.dp).clip(CircleShape)) { LogoFace(brand, 18.dp) }
-        Text("$name replied", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 104.dp))
+        Box(Modifier.size(18.dp).clip(CircleShape)) { LogoFace(Brands.of(from.kind, from.name), 18.dp) }
+        Text("${from.name} replied", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 104.dp))
+    }
+}
+
+/** How many messages wait, at the top of every other page. */
+@Composable
+internal fun MessageCount(count: Int, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    Box(
+        modifier.size(52.dp, 30.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Open", onClick = onOpen)
+            .semantics { contentDescription = if (count == 1) "1 message" else "$count messages" },
+        contentAlignment = Alignment.Center,
+    ) { CountBadge(count, 22.dp) }
+}
+
+/** The red number everyone knows from app icons. */
+@Composable
+internal fun CountBadge(count: Int, size: Dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(Color.Black).padding(size * 0.07f).clip(CircleShape).background(Color(0xFFFF3B30)), contentAlignment = Alignment.Center) {
+        Text(if (count > 9) "9+" else "$count", color = Color.White, fontSize = with(LocalDensity.current) { (size * 0.56f).toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

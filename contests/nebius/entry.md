@@ -48,7 +48,7 @@ OpenComs was written from scratch starting December 19, 2026, after an earlier w
 | 2:20 | The test result | What it caught and what it missed |
 | 2:40 | The watch | "You still decide." |
 
-Film the real app with letters instead of logos, also in the terminal and on the phone's home screen. No music, or music we may use. Use made-up files.
+Film the real app with neutral agent names and no logos, also in the terminal and on the phone's home screen. Company names are trademarks too, so letters alone aren't enough. No music, or music we may use. Use made-up files.
 
 ## To submit
 

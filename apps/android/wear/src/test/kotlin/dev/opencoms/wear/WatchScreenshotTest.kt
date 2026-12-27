@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
@@ -140,10 +141,61 @@ class WatchScreenshotTest {
     @Test fun replyFromAnotherAgentOnSmallWatch() {
         show(); claude(AgentState(last = r)); sees(r.text)
         hub.onEnvelope(Envelope.make(Types.MSG_AGENT, r, from = Senders.PHONE, agent = "pc:chatgpt")); settle()
-        rule.onNodeWithContentDescription("ChatGPT replied").assertIsDisplayed(); shot("small-23-reply-waiting")
-        rule.onNodeWithContentDescription("ChatGPT replied").performClick(); settle()
+        rule.onNodeWithContentDescription("1 message").assertIsDisplayed(); shot("small-23-reply-waiting")
+        rule.onNodeWithContentDescription("1 message").performClick(); settle()
         assertEquals("pc:chatgpt", hub.shown)
     }
+
+    private fun says(agent: String, text: String = r.text) {
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply(text), from = Senders.PHONE, agent = agent)); settle()
+    }
+    private fun logo(name: String) = rule.onNodeWithContentDescription("Message from $name")
+    private fun manyAgents() = force("_contacts", listOf("Claude", "ChatGPT", "Grok", "Gemini", "OpenClaw", "Copilot", "Hermes").map { Contact("pc:${it.lowercase()}", it, it.lowercase()) })
+
+    /** The first page is there only while something waits. Opening one leaves the others. */
+    @Test fun messagesComeFirst() {
+        hub.shown = null
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, r, from = Senders.PHONE, agent = "pc:claude"))
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("Your table is booked."), from = Senders.PHONE, agent = "pc:chatgpt"))
+        show()
+        logo("Claude").assertIsDisplayed(); logo("ChatGPT").assertIsDisplayed(); shot("25-messages-2")
+        rule.onNodeWithContentDescription("2 messages").assertDoesNotExist()
+        logo("ChatGPT").performClick(); settle()
+        assertEquals("pc:chatgpt", hub.shown); sees("Your table is booked."); shot("25-messages-opened")
+        assertEquals(listOf("pc:claude"), hub.messages.value.map { it.agent })
+        rule.onNodeWithContentDescription("1 message").performClick(); settle()
+        assertEquals("pc:claude", hub.shown); sees(r.text)
+        // nothing left: Claude is the first page again
+        settle()
+        rule.onRoot().performTouchInput { swipeRight(durationMillis = 100) }; settle()
+        assertEquals("pc:claude", hub.shown)
+        assertTrue(hub.messages.value.isEmpty())
+    }
+
+    /** The page you're on stays put when the messages page appears in front of it. */
+    @Test fun messagePageNeverMovesYou() {
+        manyAgents()
+        show(); next(); assertEquals("pc:chatgpt", hub.shown)
+        says("pc:grok"); assertEquals("pc:chatgpt", hub.shown); sees("Grok replied")
+        says("pc:claude"); sees("Claude replied")
+        rule.mainClock.advanceTimeBy(8_000); settle()
+        rule.onNodeWithText("Claude replied").assertDoesNotExist(); shot("26-count")
+        rule.onNodeWithContentDescription("2 messages").performClick(); rule.mainClock.advanceTimeBy(1_000); settle()
+        logo("Grok").assertIsDisplayed(); logo("Claude").assertIsDisplayed()
+        assertEquals(null, hub.shown)
+    }
+
+    private fun everyone(n: Int, name: String) {
+        manyAgents(); hub.shown = null
+        hub.contacts.value.take(n).forEach { hub.onEnvelope(Envelope.make(Types.MSG_AGENT, r, from = Senders.PHONE, agent = it.id)) }
+        show(); logo("Claude").assertIsDisplayed(); shot(name)
+    }
+    @Test fun messagesFromOne() = everyone(1, "25-messages-1")
+    @Test fun messagesFromThree() = everyone(3, "25-messages-3")
+    @Test fun messagesFromSeven() = everyone(7, "25-messages-7")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun messagesFromFourOnSmallWatch() = everyone(4, "small-25-messages-4")
 
     /** The wrist is turned away: the app is still there, and nearly black. */
     @Test fun resting() {
@@ -162,6 +214,9 @@ class WatchScreenshotTest {
         show(); next(); next()
         sees("Settings")
         force("_on", true, hub.recorder); settle()
+        // It comes in before this page, and the page on screen stays.
+        sees("Settings")
+        rule.onRoot().performTouchInput { swipeRight(durationMillis = 100) }; settle()
         sees("Record"); shot("recorder")
         next(); sees("Settings")
     }

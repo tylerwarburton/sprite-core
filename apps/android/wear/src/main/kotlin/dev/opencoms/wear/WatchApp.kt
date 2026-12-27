@@ -69,6 +69,8 @@ data class AgentState(
     val mood: String? = null,
     /** when the open question was asked, by SystemClock.elapsedRealtime */
     val asked: Long? = null,
+    /** when a message that waited was opened, by the same clock */
+    val opened: Long? = null,
 )
 
 /** Someone you can talk to, as the phone reported it (e.g. "Claude" wearing the sage face). */
@@ -139,23 +141,27 @@ class WatchHub(private val context: Context) {
             if (before != null && before != now && speaker.playing.value?.agent == before) speaker.stop()
         }
 
-    /** Agents with an answer that came while the person was elsewhere, newest last. */
-    private val _unheard = MutableStateFlow<List<String>>(emptyList())
-    val unheard: StateFlow<List<String>> = _unheard.asStateFlow()
-
     /** Answers (by question) of which a part came while the person was elsewhere, so the rest isn't spoken either. */
     private val missed = ConcurrentHashMap.newKeySet<String>()
 
     /** Only then is an answer spoken by itself: the person is still with this agent, and looking or waiting for it. */
     private fun isHere(agent: String, replyTo: String?) = open && shown == agent && (foreground || waiting.isFor(replyTo))
 
-    /** The person is with this agent's answer now, or has asked something new. */
-    private fun heard(agent: String) {
-        _unheard.update { it - agent }
-        NotificationManagerCompat.from(context).cancel(agent.hashCode())
-    }
-
     private val prefs = context.getSharedPreferences("opencoms_watch", Context.MODE_PRIVATE)
+
+    /** What came while the person was elsewhere, newest last. Android may end the app before they look, so it's saved. */
+    private val _messages = MutableStateFlow(
+        prefs.getString("messages", null)?.let { runCatching { Protocol.json.decodeFromString(MESSAGES, it) }.getOrNull() }.orEmpty(),
+    )
+    val messages: StateFlow<List<WaitingMessage>> = _messages.asStateFlow()
+
+    @Synchronized
+    private fun changeMessages(f: (List<WaitingMessage>) -> List<WaitingMessage>) {
+        val now = f(_messages.value).takeLast(MOST_MESSAGES)
+        if (now == _messages.value) return
+        _messages.value = now
+        prefs.edit().putString("messages", Protocol.json.encodeToString(MESSAGES, now)).apply()
+    }
 
     /** Connected AIs, from the phone's agents.list.result; cached so the watch opens instantly. */
     private val _contacts = MutableStateFlow(loadContacts())
@@ -290,7 +296,6 @@ class WatchHub(private val context: Context) {
             setState(agentId) { it.copy(status = "Didn't catch that. Hold and talk.", thinking = false) }
             return
         }
-        heard(agentId)
         val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = clean, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
         setState(agentId) { it.copy(status = "“${clean.take(60)}”", thinking = true, asked = SystemClock.elapsedRealtime()) }
         waiting.asked(env.id)
@@ -378,7 +383,10 @@ class WatchHub(private val context: Context) {
             }
             Types.MSG_AGENT -> {
                 // Whatever the agent wrote, only a few sentences are spoken here. The text stays whole for "More".
-                val body = env.bodyAs<MsgAgentBody>().short()
+                val body = env.bodyAs<MsgAgentBody>().short().let { b ->
+                    // Never shown here (pictures come by themselves), and too big to keep.
+                    b.copy(attachments = b.attachments?.map { it.copy(thumb = null) })
+                }
                 body.replyTo?.let { timeouts.remove(it)?.cancel() }
                 deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken))
                 waiting.over(body.replyTo)
@@ -422,7 +430,6 @@ class WatchHub(private val context: Context) {
         val cut = body.replyTo?.let { missed.remove(it) } == true
         Log.i(TAG, "answer from $agent, screen ${if (foreground) "on" else "off"}, ${if (here) "spoken" else "kept as a message"}")
         if (here) {
-            _unheard.update { it - agent }
             when {
                 body.spoken.isBlank() -> {}
                 // Back in time for the end: from the start, or it makes no sense.
@@ -433,16 +440,31 @@ class WatchHub(private val context: Context) {
                 }
             }
         } else {
-            _unheard.update { it - agent + agent }
+            changeMessages { it + WaitingMessage(agent, body) }
         }
         if (!foreground) notify(agent, body, silent = here)
     }
 
     private val parts = dev.opencoms.protocol.PartTracker(short = true)
 
+    /** Shows and says the newest message that waits from [agent]. Older ones, and those of others, go on waiting. */
+    fun openMessage(agent: String) = showMessage(agent, _messages.value.lastOrNull { it.agent == agent }?.body)
+
+    /** From a notification, which brings its message along: Android may have ended the app since it came. */
+    fun openMessage(agent: String, encoded: String?) =
+        encoded?.let { runCatching { Protocol.json.decodeFromString(MsgAgentBody.serializer(), it) }.getOrNull() }?.let { showMessage(agent, it) } ?: openMessage(agent)
+
+    private fun showMessage(agent: String, body: MsgAgentBody?) {
+        if (body != null) setState(agent) { it.copy(last = body, status = null, mood = null, opened = SystemClock.elapsedRealtime()) }
+        play(agent)
+    }
+
+    /** The answer on this agent's page, once more. */
     fun play(agent: String) {
-        heard(agent)
-        val body = _states.value[agent]?.last?.takeIf { it.spoken.isNotBlank() } ?: return
+        val last = _states.value[agent]?.last ?: return
+        changeMessages { all -> all.filterNot { it.agent == agent && it.body == last } }
+        NotificationManagerCompat.from(context).cancel(agent.hashCode())
+        val body = last.takeIf { it.spoken.isNotBlank() } ?: return
         speaker.speak(body, Cast.byId(agent), agent = agent)
     }
 
@@ -458,6 +480,7 @@ class WatchHub(private val context: Context) {
     private fun notify(agent: String, body: MsgAgentBody, silent: Boolean) {
         val contact = _contacts.value.firstOrNull { it.id == agent }
         val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
+            .putExtra(WatchActivity.EXTRA_MESSAGE, Protocol.json.encodeToString(MsgAgentBody.serializer(), body))
         post(agent.hashCode(), contact?.name ?: "OpenComs", body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent), silent = silent)
     }
 
@@ -565,6 +588,8 @@ class WatchHub(private val context: Context) {
         const val ACK_TIMEOUT_MS = 10_000L
         /** each takes under 1 MB once unpacked */
         private const val PICTURES = 12
+        private const val MOST_MESSAGES = 50
+        private val MESSAGES = kotlinx.serialization.builtins.ListSerializer(WaitingMessage.serializer())
     }
 }
 
