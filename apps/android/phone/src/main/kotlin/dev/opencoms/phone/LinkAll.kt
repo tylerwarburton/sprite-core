@@ -155,6 +155,7 @@ private fun LinkList(
         when {
             ready == list.size -> Heading(if (ready == 1) "${list[0].name} is linked" else "All linked", if (ready == 1) "You can talk to it now" else "You can talk to them now")
             moving -> Heading("Linking your agents", "Through $computer")
+            setup == null && ready == 0 -> Heading("Connect your agents", "A key works without a computer")
             else -> Heading("Almost there", "The rest needs you")
         }
         Spacer(Modifier.height(24.dp))

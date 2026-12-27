@@ -215,7 +215,7 @@ private fun Laptop(desk: Desk) {
                 Text(desk.window, color = Muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.fillMaxWidth().background(Hairline).padding(horizontal = 10.dp, vertical = 4.dp))
                 Text("> $typed", color = Ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.padding(10.dp))
             }
-            Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).alpha(code).size(92.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(8.dp)) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).alpha(code).size(80.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(8.dp)) {
                 Canvas(Modifier.fillMaxSize()) {
                     val c = size.width / CODE
                     for (y in 0 until CODE) for (x in 0 until CODE) if (dark(x, y)) drawRect(Color.Black, Offset(x * c, y * c), Size(c + 0.5f, c + 0.5f))

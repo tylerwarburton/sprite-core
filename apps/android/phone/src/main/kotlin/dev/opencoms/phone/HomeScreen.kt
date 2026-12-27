@@ -246,7 +246,8 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
     val problem by center.problem.collectAsStateWithLifecycle()
     // conns: a key an AI is connected with also gives it a voice
     val linked = remember(contactId, settings, conns) { center.serviceFor(center.aiFor(contactId)) != null }
-    if (!linked || problem == null) return
+    // Never linked is fine. Turned on without a key is left over from a link that no longer works.
+    if (if (linked) problem == null else !settings.elevenOn) return
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Card)
             .clickable(onClickLabel = "Fix the voice", onClick = onFix).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -255,7 +256,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
         Column(Modifier.weight(1f)) {
             Text(if (settings.kokoro) "Using Kokoro" else "Using the built-in voice", color = Warn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
-                problem.orEmpty(), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                if (linked) problem.orEmpty() else "No voice is linked yet.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(12.dp))
