@@ -584,9 +584,15 @@ data class UnsupportedBody(val type: String, val ref: String? = null)
 @Serializable
 data class SetupStartup(val on: Boolean, val note: String? = null)
 
-/** May the person's other chats on that computer message the phone? [agents]: the connected tools, by name. [note]: what didn't work last time. */
+/**
+ * May the person's other chats on that computer message the phone? [agents]: the connected tools, by name. [note]: what didn't work last time.
+ * [tools]: every one found there; null from a computer that only does all of them at once.
+ */
 @Serializable
-data class SetupReach(val on: Boolean, val agents: List<String> = emptyList(), val note: String? = null)
+data class SetupReach(val on: Boolean, val agents: List<String> = emptyList(), val note: String? = null, val tools: List<ReachTool>? = null)
+
+@Serializable
+data class ReachTool(val vendor: String, val on: Boolean)
 
 @Serializable
 data class SetupStateBody(
