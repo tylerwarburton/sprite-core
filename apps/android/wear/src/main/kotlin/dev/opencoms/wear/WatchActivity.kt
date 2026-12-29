@@ -427,7 +427,7 @@ class WatchActivity : ComponentActivity() {
         talkingTo = agent
         pressStartedAt = System.currentTimeMillis()
         hub.speaker.stop()
-        hub.startReply(agent)
+        hub.startTalking(agent)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -800,7 +800,8 @@ fun WatchScreen(
                     unsent = unsent.count { it.agent == contact.id },
                     onFace = { faces[contact.id] = it },
                     onAnswer = { if (it) hub.reading = contact.id else if (hub.reading == contact.id) hub.reading = null },
-                    to = replying?.takeIf { it.agent == contact.id }?.via,
+                    replying = replying?.let { it.agent == contact.id && it.id == st.lastId } == true,
+                    onReply = { hub.replyToThis(contact.id, toggle = true) }.takeIf { st.last?.via != null && st.lastId != null },
                     onPhone = openChat,
                     still = resting,
                 )

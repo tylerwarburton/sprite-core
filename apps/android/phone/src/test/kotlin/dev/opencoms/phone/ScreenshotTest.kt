@@ -1293,7 +1293,7 @@ class ScreenshotTest {
         tap("Show address"); rule.onNodeWithText("https://relay.example/mcp/p_1/secret").assertExists()
     }
 
-    /** One Claude: what it wrote somewhere else says so, and is answered there unless the person says otherwise. */
+    /** One Claude: what it wrote somewhere else says so, and is answered there only after a tap on Reply. */
     @Test fun oneChatPerAgent() {
         paired()
         force(hub.urgent, "_asked", false)
@@ -1302,11 +1302,16 @@ class ScreenshotTest {
         wrote("a", "The report is ready.", null)
         wrote("b", "Two of your meetings on Friday clash. Shall I move one?", "Duet")
         show(); rule.onNodeWithText("May your agents ring you?").assertExists()
-        rule.onNodeWithText("To Duet").assertExists(); shot("36-from-duet")
-        press("Don't answer Duet"); rule.onNodeWithText("To Duet").assertDoesNotExist()
+        rule.onNodeWithText("From Duet").assertExists(); rule.onNodeWithText("Reply to Duet").assertDoesNotExist()
+        rule.onNodeWithText("Message Claude").assertExists(); shot("36-from-duet")
+        tap("Reply"); rule.onNodeWithText("Reply to Duet").assertExists(); shot("36-reply-to-duet")
+        press("Don't reply to it"); rule.onNodeWithText("Reply to Duet").assertDoesNotExist()
         press("Inbox"); rule.onNodeWithText("Claude · Duet").assertExists(); shot("37-inbox-duet")
         tap("Two of your meetings on Friday clash. Shall I move one?"); tap("Reply")
-        rule.onNodeWithText("To Duet").assertExists()
+        rule.onNodeWithText("Reply to Duet").assertExists()
+        press("Don't reply to it")
+        wrote("c", "The backup is done.", Hub.ELSEWHERE); settle()
+        rule.onNodeWithText("From Claude outside this chat").assertExists(); shot("36-from-outside")
         press("Dismiss"); rule.onNodeWithText("May your agents ring you?").assertDoesNotExist()
         assertTrue(hub.urgent.asked.value)
     }
@@ -1314,8 +1319,8 @@ class ScreenshotTest {
     /** Before anything is said, it's clear who will hear it. */
     @Test fun talkingToDuet() {
         val claude = Hub.Contact("pc:claude", "Claude", "claude", "")
-        rule.setContent { OpenComsTheme { TalkScreen(claude, "idle", "Two of your meetings on Friday clash. Shall I move one?", null, {}, {}, {}, to = "Duet") } }
-        rule.onNodeWithText("Hold to talk to Duet").assertExists(); shot("38-talk-to-duet")
+        rule.setContent { OpenComsTheme { TalkScreen(claude, "idle", "Two of your meetings on Friday clash. Shall I move one?", null, hub.dictation, {}, {}, {}, {}, to = "Duet") } }
+        rule.onNodeWithText("Tap to talk to Duet").assertExists(); shot("38-talk-to-duet")
     }
 
     /** Claude's own link opens its form filled in, without showing the address here. */

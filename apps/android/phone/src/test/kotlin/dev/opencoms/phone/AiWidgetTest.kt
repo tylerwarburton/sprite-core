@@ -148,8 +148,10 @@ class AiWidgetTest {
 
     private data class Place(val name: String, val cover: Boolean, val w: Int, val h: Int)
 
+    @Suppress("UNCHECKED_CAST")
     private fun voice() = Dictation(kotlinx.coroutines.MainScope(), { _, _ -> null }).also { d ->
-        d.javaClass.getDeclaredField("_loud").apply { isAccessible = true }.set(d, kotlinx.coroutines.flow.MutableStateFlow(someVoice))
+        val loud = d.javaClass.getDeclaredField("_loud").apply { isAccessible = true }.get(d) as kotlinx.coroutines.flow.MutableStateFlow<List<Float>>
+        loud.value = SPOKEN
     }
 
     private fun talk(mood: String, words: String = "", problem: String? = null, name: String) {

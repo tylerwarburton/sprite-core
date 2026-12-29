@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -65,6 +66,7 @@ class VoiceScreenTest {
     private fun tap(text: String) { rule.bring(rule.onAllNodesWithText(text).onFirst()).performClick(); settle() }
     // The button sits below the scrolling part.
     private fun unlink() { rule.onNodeWithText("Unlink").performClick(); settle() }
+    private fun press(label: String) { rule.onNodeWithContentDescription(label).performClick(); settle() }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
 
     private fun open() {
@@ -316,12 +318,79 @@ class VoiceScreenTest {
         assertEquals(listOf(GrokSpeech.voices.first().id), tried.toList())
     }
 
-    @Test fun theChatOffersToTalk() {
+    /** Says [words] into the chat's microphone, which stays open until Stop or Send. */
+    private fun speaks(words: String, answer: () -> String? = { words }) {
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        hub.dictation.mic = { over, sound ->
+            sound(ByteArray(3_200))
+            while (!over()) kotlinx.coroutines.delay(5)
+            true
+        }
+        hub.dictation.open = { _, onWords ->
+            SpeechPress(open = { part, end, fail ->
+                object : Listening {
+                    override fun audio(pcm: ByteArray) = part(words)
+                    override fun finish() = answer().let { if (it == null) fail("no connection") else end(it) }
+                    override fun cancel() {}
+                }
+            }, onPartial = onWords, timeoutMs = 2_000)
+        }
+    }
+
+    private fun until(what: () -> Boolean) {
+        repeat(250) {
+            rule.mainClock.advanceTimeBy(50); rule.waitForIdle()
+            if (what()) return settle()
+            Thread.sleep(20)
+        }
+        throw AssertionError("it never happened")
+    }
+
+    private fun says(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun sent() = hub.items.value.filter { it.fromUser }.map { it.text }
+    private val question = "Move my dentist appointment to Friday afternoon, and tell Sam I'll be a bit late"
+
+    @Test fun talkingStaysInTheChat() {
         voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        speaks(question)
         home(); shot("40-home-microphone")
-        rule.onNodeWithContentDescription("Talk to Claude").performClick(); settle()
-        val opened = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
-        assertEquals(TalkActivity::class.java.name, opened.component?.className)
+        press("Talk to Claude"); until { says(question) }
+        assertEquals(null, org.robolectric.Shadows.shadowOf(app).nextStartedActivity)
+        force(hub.dictation, "_loud", SPOKEN); settle(); shot("41-talking")
+        // Stop: the words can be read and changed first.
+        press("Stop"); until { hub.dictation.now.value == null }
+        rule.onNodeWithContentDescription("Message Claude").assertTextEquals(question); shot("42-talked")
+        assertEquals(emptyList<String>(), sent())
+        // More words come after the ones that are there, and Send sends all of it.
+        speaks("Thanks"); press("Talk to Claude"); until { says("$question Thanks") }
+        press("Send"); until { sent().isNotEmpty() }
+        assertEquals(listOf("$question Thanks"), sent())
+        rule.onNodeWithContentDescription("Message Claude").assertTextEquals(""); shot("43-talk-sent")
+    }
+
+    @Test fun aSpokenMessageSurvivesNoSignal() {
+        var signal = false
+        speaks("Call me later") { if (signal) "Call me later" else null }
+        home(); press("Talk to Claude"); until { says("Call me later") }
+        press("Send"); until { says("No signal. Your words are kept: tap to try again.") }; shot("44-talk-no-signal")
+        assertEquals(emptyList<String>(), sent())
+        signal = true
+        tap("No signal. Your words are kept: tap to try again."); until { sent().isNotEmpty() }
+        assertEquals(listOf("Call me later"), sent())
+    }
+
+    /** The settings open over the chat: the microphone closes, and nothing is lost. */
+    @Test fun leavingTheChatStopsTheMicrophone() {
+        speaks("Half a thought")
+        home(); press("Talk to Claude"); until { says("Half a thought") }
+        press("Settings"); until { hub.dictation.now.value == null }
+        assertEquals("Half a thought", hub.dictation.written.value)
+        press("Back"); until { says("Half a thought") }
+    }
+
+    @Test fun talkingWithoutAVoiceServiceShowsWhereToSetItUp() {
+        speaks("x"); hub.dictation.open = { _, _ -> null }
+        home(); press("Talk to Claude"); until { says("Speech to text isn't set up yet. Tap to set it up.") }
     }
 
     @Test fun kokoroSpeaksWhileElevenLabsListens() {

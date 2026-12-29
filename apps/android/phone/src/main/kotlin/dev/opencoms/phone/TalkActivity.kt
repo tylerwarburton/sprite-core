@@ -54,7 +54,7 @@ class TalkActivity : ComponentActivity() {
     private val contactId = mutableStateOf("")
     /** The reply that was put away or was already there when the screen opened. */
     private val hidden = mutableStateOf<String?>(null)
-    /** The message from elsewhere that is answered here (ChatItem.via). */
+    /** The message from outside this chat that the person chose to answer (ChatItem.via). */
     private val replyTo = mutableStateOf<String?>(null)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -90,7 +90,6 @@ class TalkActivity : ComponentActivity() {
         // The widget's card showed this reply, so the screen goes on with it.
         hidden.value = if (intent.getBooleanExtra(EXTRA_SHOW_REPLY, false)) null else hub.items.value.lastOrNull { it.agent == contactId.value }?.id
         replyTo.value = intent.getStringExtra(EXTRA_REPLY_TO)
-            ?: Hub.fromElsewhere(hub.items.value.filter { it.agent == contactId.value })?.id?.takeIf { intent.getBooleanExtra(EXTRA_SHOW_REPLY, false) }
         hub.relay.nudge()
     }
 
@@ -133,7 +132,7 @@ class TalkActivity : ComponentActivity() {
                 now != null -> now?.words.orEmpty()
                 // Next to a picture there may be no text: then what was said about it.
                 reply != null -> reply.text.ifBlank { reply.reply?.spoken.orEmpty() }
-                else -> last?.takeIf { it.fromUser }?.via?.let { "Sent to $it" }.orEmpty()
+                else -> last?.takeIf { it.fromUser }?.via?.let { Hub.SENT_OUTSIDE }.orEmpty()
             },
             problem = note?.let { if (it.fix == Dictation.Fix.LINK) "${it.text} Open OpenComs, Settings, Voice." else it.text },
             waiting = note?.fix == Dictation.Fix.WAIT,
@@ -162,7 +161,7 @@ class TalkActivity : ComponentActivity() {
                 }
             },
             onReply = { hub.tts.stop(); hub.sendFromPhone(contact.id, it, replyTo = reply?.takeIf { r -> r.via != null }?.id) },
-            to = items.firstOrNull { it.id == replyTo.value }?.via,
+            to = items.firstOrNull { it.id == replyTo.value }?.via?.let { Hub.writer(contact.name, it) },
         )
     }
 

@@ -47,16 +47,32 @@ internal fun Choices(choices: List<AnswerButton.Reply>, accent: Color, d: Dp, mo
 /**
  * Under an answer: read all of it here, or open it on the phone. Null leaves a button out.
  * The microphone is a reminder that holding anywhere else still talks; two buttons leave no room for it.
+ * [onReply]: the next words answer this message instead of going to the agent on the computer. While [replying], only a way back is left.
  */
 @Composable
-internal fun ReplyActions(accent: Color, d: Dp, modifier: Modifier, onMore: (() -> Unit)?, onPhone: (() -> Unit)?) {
+internal fun ReplyActions(accent: Color, d: Dp, modifier: Modifier, onMore: (() -> Unit)?, onPhone: (() -> Unit)?, onReply: (() -> Unit)? = null, replying: Boolean = false) {
     val h = d * 0.16f
     Row(
         // the touch areas are taller than the buttons look
         modifier.padding(bottom = (d * 0.075f - (TOUCH - h) / 2).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onMore == null || onPhone == null) Mic(accent, d * 0.08f)
+        if (!replying && listOfNotNull(onMore, onPhone, onReply).size < 2) Mic(accent, d * 0.08f)
+        if (onReply != null && replying) {
+            // Not a button: holding here has to talk, too.
+            Text("Hold to reply", color = accent, fontSize = with(LocalDensity.current) { (d * 0.07f).toSp() }, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            Box(Modifier.size(TOUCH).clip(CircleShape).clickable(onClick = onReply).semantics { contentDescription = "Don't reply to it" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(h).clip(CircleShape).background(Pill), contentAlignment = Alignment.Center) { CrossIcon(h * 0.4f) }
+            }
+            return@Row
+        }
+        if (onReply != null) {
+            Box(Modifier.height(TOUCH).clip(CircleShape).clickable(onClickLabel = "Reply to this message", onClick = onReply).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(h).clip(CircleShape).background(Pill).padding(horizontal = d * 0.06f), contentAlignment = Alignment.Center) {
+                    Text("Reply", color = Color.White, fontSize = with(LocalDensity.current) { (d * 0.07f).toSp() }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
         if (onMore != null) {
             Box(Modifier.height(TOUCH).clip(CircleShape).clickable(onClickLabel = "Show all of it", onClick = onMore).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.height(h).clip(CircleShape).background(Pill).padding(horizontal = d * 0.08f), contentAlignment = Alignment.Center) {
@@ -73,6 +89,15 @@ internal fun ReplyActions(accent: Color, d: Dp, modifier: Modifier, onMore: (() 
 }
 
 private val TOUCH = 48.dp
+
+@Composable
+private fun CrossIcon(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        drawLine(Color.White, Offset(0f, 0f), Offset(w, w), w * 0.16f, StrokeCap.Round)
+        drawLine(Color.White, Offset(w, 0f), Offset(0f, w), w * 0.16f, StrokeCap.Round)
+    }
+}
 
 @Composable
 private fun PhoneIcon(size: Dp) {

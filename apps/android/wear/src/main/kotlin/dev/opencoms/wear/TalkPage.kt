@@ -106,8 +106,10 @@ internal fun TalkPage(
     onFace: (Boolean) -> Unit = {},
     /** Whether an answer is on screen. */
     onAnswer: (Boolean) -> Unit = {},
-    /** Who hears the words, when that isn't the agent on the computer. */
-    to: String? = null,
+    /** The next words answer the message on screen, which came from outside this chat. */
+    replying: Boolean = false,
+    /** Turns [replying] on and off. Null when the message came from the agent on the computer: it hears everything anyway. */
+    onReply: (() -> Unit)? = null,
     /** Covered by the resting screen, so nothing may move. */
     still: Boolean = false,
 ) {
@@ -204,7 +206,7 @@ internal fun TalkPage(
     LaunchedEffect(stage == Stage.REPLY) { onAnswer(stage == Stage.REPLY) }
     val letGo = when {
         released -> if (live) "Sending…" else "Weak signal, sending…"
-        to != null -> "To $to"
+        replying -> "Replying. Let go to send"
         !live -> if (byButton) "Recording. Press to send" else "Recording. Let go to send"
         byButton -> "Press again to send"
         else -> "Let go to send"
@@ -246,7 +248,7 @@ internal fun TalkPage(
                     Stage.REPLY -> {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
-                        Box(Modifier.fillMaxSize().padding(bottom = if (choices.isNotEmpty()) d * 0.25f else if (more || onPhone != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(bottom = if (choices.isNotEmpty()) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
                             st.last?.via?.let { Box(Modifier.align(Alignment.TopCenter).padding(top = d * 0.1f).widthIn(max = d * 0.5f)) { Footer(it.replaceFirstChar(Char::uppercase), accent, d) } }
                             Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f), small = choices.isNotEmpty())
                         }
@@ -258,9 +260,9 @@ internal fun TalkPage(
             Choices(choices, accent, d, Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.225f)) { onButton(it) }
         }
         val showMore = more && !open
-        val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null) && !(playing != null && ownVoice)
+        val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null || onReply != null) && !(playing != null && ownVoice)
         if (actions) {
-            ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone)
+            ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone, onReply = onReply, replying = replying)
         } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
             when {
                 stage == Stage.LOGO -> FaceLine(if (!listening) calm else letGo, ink, d)

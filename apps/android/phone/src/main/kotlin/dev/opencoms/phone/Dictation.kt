@@ -51,10 +51,12 @@ import kotlin.math.sqrt
 class Dictation(
     private val scope: CoroutineScope,
     /** The service that writes the words down for this contact, or null when none is linked. */
-    private val open: (contact: String, onWords: (String) -> Unit) -> SpeechPress?,
+    internal var open: (contact: String, onWords: (String) -> Unit) -> SpeechPress?,
     /** Records until `over`. False when the microphone didn't open or stopped working. */
-    private val mic: suspend (over: () -> Boolean, onSound: (ByteArray) -> Unit) -> Boolean = ::fromMicrophone,
+    internal var mic: suspend (over: () -> Boolean, onSound: (ByteArray) -> Unit) -> Boolean = ::fromMicrophone,
     private val why: (Throwable) -> String = { Problems.voice(it.message) },
+    /** How long the words so far stay on screen after Stop, before the message field is free again. */
+    private val patienceMs: Long = 4_000,
 ) {
     /** What is being said. [writing]: stopped, and the last words are on their way. */
     data class Now(val words: String = "", val writing: Boolean = false, internal val id: Any? = null)
@@ -135,7 +137,7 @@ class Dictation(
         t.over = true
         _now.update { it?.copy(writing = true) }
         scope.launch {
-            delay(PATIENCE_MS)
+            delay(patienceMs)
             // A weak signal. The words come later, and until then the field is free again.
             if (take === t) {
                 letGo()
@@ -227,7 +229,6 @@ class Dictation(
     companion object {
         private const val TAG = "OpenComsVoice"
         const val BARS = 80
-        private const val PATIENCE_MS = 4_000L
         /** Someone who forgot about it doesn't record all day. */
         private const val MAX_MS = 10 * 60_000
         private val NO_SIGNAL = Note("No signal. Your words are kept: tap to try again.", Fix.SEND_AGAIN)
