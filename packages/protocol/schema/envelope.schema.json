@@ -1140,13 +1140,26 @@
               "on"
             ],
             "properties": {
-              "vendor": false,
               "install": false
             }
           },
           "else": {
             "properties": {
               "on": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "startup"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "vendor": false
             }
           }
         },
@@ -1502,6 +1515,39 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 60
+              }
+            },
+            "tools": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "vendor",
+                  "on"
+                ],
+                "properties": {
+                  "vendor": {
+                    "enum": [
+                      "claude",
+                      "chatgpt",
+                      "grok",
+                      "copilot",
+                      "opencode",
+                      "kimi",
+                      "microsoft365",
+                      "copilot-studio",
+                      "gemini",
+                      "openclaw",
+                      "hermes",
+                      "ollama",
+                      "lmstudio"
+                    ]
+                  },
+                  "on": {
+                    "type": "boolean"
+                  }
+                }
               }
             },
             "note": {

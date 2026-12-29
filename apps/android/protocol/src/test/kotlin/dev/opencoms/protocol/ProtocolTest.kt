@@ -68,6 +68,10 @@ class ProtocolTest {
                         assertEquals("https://home-server.example.ts.net:8443/", s.screen)
                         continue
                     }
+                    if (f.name == "setup-state-reach-tools.json") {
+                        assertEquals(listOf(ReachTool("claude", false), ReachTool("hermes", true)), s.reach?.tools)
+                        continue
+                    }
                     assertEquals(null, s.looking)
                     assertEquals(null, s.jobs)
                     assertEquals(null, s.vendors[0].signIn)

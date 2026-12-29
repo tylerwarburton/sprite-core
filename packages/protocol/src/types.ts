@@ -262,7 +262,10 @@ export interface SetupDoBody {
   /** `session` from the latest setup.state; the bridge refuses any other, so old requests can't be replayed */
   session: string;
   action: SetupAction;
-  /** required for link and unlink, and for page: one of PAGE_VENDORS. cancel: which link to stop; left out, the one in `job` */
+  /**
+   * required for link and unlink, and for page: one of PAGE_VENDORS. cancel: which link to stop; left out, the one in `job`.
+   * reach: only this agent, one of `reach.tools`; left out, all of them
+   */
   vendor?: SetupVendor;
   /** link: the person agreed to install the vendor's official CLI */
   install?: boolean;
@@ -388,9 +391,10 @@ export interface SetupStateBody {
   startup?: { on: boolean; note?: string };
   /**
    * may the person's other chats on that computer message the phone? `agents`: the tools that are connected, by name.
+   * `tools`: every one found there and whether it's connected. Absent from a bridge that only does all of them at once and refuses a `vendor`.
    * `note`: what didn't work last time, in plain words. Absent when this bridge can't, so the phone offers neither `reach` nor `page`
    */
-  reach?: { on: boolean; agents?: string[]; note?: string };
+  reach?: { on: boolean; agents?: string[]; tools?: { vendor: SetupVendor; on: boolean }[]; note?: string };
   /** still looking for what changed since, after a `look`. Absent when it's done, and from a bridge too old for `look` */
   looking?: true;
 }
