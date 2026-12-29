@@ -30,6 +30,21 @@ export interface ClaudeOptions {
 /** The longest a task may run. */
 const TASK_MS = 6 * 3_600_000;
 
+/** What the phone and watch show while Claude uses a tool. Said by the tool's name, never by what is in it. */
+const DOING: Record<string, string> = {
+  Bash: "running a command", PowerShell: "running a command",
+  Edit: "changing files", Write: "changing files", NotebookEdit: "changing files",
+  Read: "reading", Glob: "searching files", Grep: "searching files",
+  WebSearch: "searching the web", WebFetch: "reading a web page",
+  Task: "working with a helper", Agent: "working with a helper",
+};
+export function doing(tool?: string): string {
+  // "mcp__claude_ai_Gmail__search_threads" is a tool of a server the person connected.
+  const server = /^mcp__(.+?)__/.exec(tool ?? "")?.[1]?.replace(/^claude_ai_/, "").replaceAll("_", " ").trim();
+  if (server) return `using ${server.slice(0, 30)}`;
+  return DOING[tool ?? ""] ?? "using a tool";
+}
+
 type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
 /** What Claude hears when it may not go on. */
@@ -297,10 +312,11 @@ class LiveSession {
     // claude echoes our message when it starts on it. Anything before that
     // belongs to a turn it began itself, e.g. when a background job finished.
     if (t && ev.type === "user" && ev.uuid === t.uuid) this.began = true;
+    if (ev.type === "user" && t && this.began && Array.isArray(ev.message?.content) && ev.message.content.some((c: any) => c.type === "tool_result")) t.onStatus({ state: "thinking" });
     if (ev.type === "stream_event" && t && this.began) {
       const e = ev.event;
       if (e?.type === "content_block_delta" && e.delta?.type === "text_delta") t.turn.onText?.(e.delta.text);
-      if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") t.onStatus({ state: "working" });
+      if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") t.onStatus({ state: "working", note: doing(e.content_block.name) });
     }
     if (ev.type === "result") {
       const failed = ev.is_error || !ev.result;

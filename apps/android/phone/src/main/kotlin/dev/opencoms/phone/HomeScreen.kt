@@ -179,10 +179,28 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             },
         )
         RecordingPill(hub.recorder, onRecorder)
-        AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onAdd)
+        var menu by remember { mutableStateOf(false) }
+        val tune = chatModels(hub, contact, look = menu)
+        val linked = contact.id != Hub.DEMO && !Hub.isConnector(contact.id.removePrefix(Hub.PC))
+        AgentPicker(contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd)
+        LaunchedEffect(contact.id, relayState) { if (linked && tune == null && relayState == RelayState.ONLINE) hub.models.refresh() }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (linked && tune != null) ModelLine(tune.info) { menu = true }
+            // The menu hangs below this, in the middle, wherever the agent is in the row.
+            Box(Modifier.width(MENU_WIDTH)) {
+                AgentMenu(
+                    hub, pickerGroups(contacts).first { g -> g.any { it.id == contact.id } }, contact, tune, unread, menu, onClose = { menu = false },
+                    onPick = {
+                        menu = false
+                        selected = it
+                    },
+                    onMore = { menu = false; onAgent(contact.kind) }.takeIf { Vendors.byId(contact.kind) != null },
+                )
+            }
+        }
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
-        AgentNewsBanner(hub, onAgent, onSignIn, onAdd)
+        AgentNewsBanner(hub, onAgent, onSignIn)
         CallsQuestion(hub, onCalls)
 
         val thread = items.filter { it.agent == contact.id }
@@ -257,7 +275,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
-                if (waiting) item(key = "typing") { TypingDots(accent, contact.name, doing[contact.id]) }
+                if (waiting) item(key = "typing") { TypingDots(accent, contact.name, if (here.any { it.isOpen }) "Waiting for you" else doingWords(doing[contact.id])) }
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
@@ -275,7 +293,12 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             dictation = hub.dictation, onTalk = talk.takeIf { contact.id != Hub.DEMO }, onVoice = onVoice, onSendSpoken = sayWhenWritten, onSend = say,
         )
     }
-    reporting?.let { ReportPage(it, contact.kind, contact.name, onBack = { reporting = null }) }
+    reporting?.let {
+        Box(Modifier.fillMaxSize()) {
+            ReportPage(it, contact.kind, contact.name, onBack = { reporting = null })
+            ApprovalBanner(asks.filter { a -> a.isOpen }) { a -> reading = a.id }
+        }
+    }
 }
 
 /** For a chat nobody has written in yet: something any agent can answer. */
@@ -529,16 +552,19 @@ private fun ReportLink(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun TypingDots(accent: Color, name: String, doing: Hub.Doing? = null) {
-    val words = doing?.let {
-        val waited by produceState(System.currentTimeMillis() - it.asked, it) {
-            while (true) {
-                delay(1_000)
-                value = System.currentTimeMillis() - it.asked
-            }
+internal fun doingWords(doing: Hub.Doing?): String? {
+    if (doing == null) return null
+    val waited by produceState(System.currentTimeMillis() - doing.asked, doing) {
+        while (true) {
+            delay(1_000)
+            value = System.currentTimeMillis() - doing.asked
         }
-        withWait(it.what, waited)
     }
+    return withWait(doing.what, waited)
+}
+
+@Composable
+internal fun TypingDots(accent: Color, name: String, words: String? = null) {
     val t = rememberInfiniteTransition(label = "dots")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "p")
     Row(
