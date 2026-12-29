@@ -59,6 +59,10 @@ internal data class Reach(
     val page: String? = null,
     /** opens a new chat with the vendor; the message goes behind it, encoded */
     val chat: String? = null,
+    /** where its sign-in goes back to; empty when it isn't known to be able to sign in */
+    val hosts: List<String> = emptyList(),
+    /** [steps] when it signs in */
+    val signInSteps: List<String> = steps,
     /** someone got a message from it on a real phone */
     val tested: Boolean = false,
 ) {
@@ -83,6 +87,8 @@ internal data class Reach(
                 link = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=OpenComs&connectorUrl=$ADDRESS",
                 page = "claude",
                 chat = "https://claude.ai/new?q=",
+                hosts = listOf("claude.ai", "claude.com"),
+                signInSteps = listOf("Tap Connect. Claude opens in your browser, filled in.", "Choose OAuth, then Add, then Connect.", "Come back here and tap Allow."),
                 tested = true,
             ),
             Reach(
@@ -98,6 +104,8 @@ internal data class Reach(
                 plan = "Business, Enterprise or Edu",
                 page = "chatgpt",
                 chat = "https://chatgpt.com/?q=",
+                hosts = listOf("chatgpt.com"),
+                signInSteps = listOf("On chatgpt.com, open Plugins.", "Choose +, then Add custom MCP server.", "Paste the address. Choose OAuth, then Create as a plugin.", "Come back here and tap Allow."),
             ),
             Reach(
                 "gemini", "Gemini", "gemini",
@@ -120,6 +128,9 @@ internal data class Reach(
             ),
         )
 
+        /** One without a key in it is no secret, and there is nothing to replace. */
+        fun hasKey(url: String) = url.substringAfter("/mcp/").contains('/')
+
         fun byId(id: String) = all.first { it.id == id }
     }
 }
@@ -129,12 +140,14 @@ internal class OnComputer(val name: String, val note: String?, val screen: Strin
 
 /**
  * [address] asks the relay: false shows the address, true replaces it.
+ * [signsIn]: it asks to be let in, and has no key. [signedIn]: it was let in, until [onRemove].
  * [heard]: when this agent wrote last. [tried]: the person was here before to connect it.
  */
 @Composable
 internal fun ReachScreen(
     r: Reach, address: suspend (Boolean) -> Result<String>, onBack: () -> Unit, onComputer: OnComputer? = null,
-    heard: Long? = null, tried: Boolean = false, onTried: () -> Unit = {}, plan: String? = null, open: (Context, String) -> Unit = ::openInBrowser,
+    heard: Long? = null, tried: Boolean = false, onTried: () -> Unit = {}, plan: String? = null,
+    signsIn: Boolean = false, signedIn: Boolean = false, onRemove: () -> Unit = {}, open: (Context, String) -> Unit = ::openInBrowser,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -147,13 +160,15 @@ internal fun ReachScreen(
     var copied by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     // Connecting can't be seen from here, only that a message came. So it is steps, then a test, then connected.
-    var stage by remember { mutableStateOf(if (heard != null) Stage.CONNECTED else if (tried) Stage.TEST else Stage.STEPS) }
+    var stage by remember { mutableStateOf(if (heard != null || signedIn) Stage.CONNECTED else if (tried) Stage.TEST else Stage.STEPS) }
     var waiting by remember { mutableStateOf(false) }
     val before = remember { heard }
     LaunchedEffect(heard) {
         if (heard != null && heard != before) stage = Stage.CONNECTED
         waiting = false
     }
+    val was = remember { signedIn }
+    LaunchedEffect(signedIn) { if (signedIn != was) stage = if (signedIn) Stage.CONNECTED else Stage.STEPS }
 
     fun ask(renew: Boolean, inBrowser: Boolean = false) {
         if (busy) return
@@ -190,13 +205,13 @@ internal fun ReachScreen(
         }
         Spacer(Modifier.height(20.dp))
         if (stage != Stage.STEPS) {
-            Tested(r, stage, heard, waiting, onAgain = { stage = Stage.STEPS }) {
+            Tested(r, stage, heard, waiting, onRemove.takeIf { signedIn }, onAgain = { stage = Stage.STEPS }) {
                 waiting = true
                 copyPrivately(context, r.test)
                 r.chat?.let { onOpen(it + Uri.encode(r.test)) }
             }
         } else {
-            (r.steps + "Ask it: send me a test message with OpenComs.").forEachIndexed { i, step -> NumberedStep(i + 1, step) }
+            (if (signsIn) r.signInSteps else r.steps + "Ask it: send me a test message with OpenComs.").forEachIndexed { i, step -> NumberedStep(i + 1, step) }
             Spacer(Modifier.height(16.dp))
             CardGroup {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -249,7 +264,8 @@ internal fun ReachScreen(
                             onTried()
                         }
                         Spacer(Modifier.height(4.dp))
-                        if (!replacing) QuietButton("Replace address") { replacing = true }
+                        if (!Reach.hasKey(url)) Unit
+                        else if (!replacing) QuietButton("Replace address") { replacing = true }
                         else {
                             Spacer(Modifier.height(12.dp))
                             Text("Agents with the old address can't message you any more.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
@@ -266,7 +282,7 @@ internal fun ReachScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Keep it private. Anyone who has it can message you.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(if (signsIn) "Nobody can use the address until you allow it here." else "Keep it private. Anyone who has it can message you.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             QuietButton("Help from ${Uri.parse(r.source).host}", Brand) { openUrl(context, r.source) }
@@ -279,7 +295,7 @@ private enum class Stage { STEPS, TEST, CONNECTED }
 
 /** It was connected, or should be: one message from it shows that. */
 @Composable
-private fun Tested(r: Reach, stage: Stage, heard: Long?, waiting: Boolean, onAgain: () -> Unit, onTest: () -> Unit) {
+private fun Tested(r: Reach, stage: Stage, heard: Long?, waiting: Boolean, onRemove: (() -> Unit)?, onAgain: () -> Unit, onTest: () -> Unit) {
     val context = LocalContext.current
     val name = Vendors.byId(r.brand)?.name ?: r.name
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -287,6 +303,7 @@ private fun Tested(r: Reach, stage: Stage, heard: Long?, waiting: Boolean, onAga
             when {
                 waiting -> "Waiting for its message…"
                 stage == Stage.CONNECTED && heard != null -> "Last wrote " + DateUtils.formatDateTime(context, heard, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL)
+                stage == Stage.CONNECTED -> "It can message you now."
                 else -> "Added it? Let it send you a message."
             },
             color = Ink, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
@@ -302,7 +319,7 @@ private fun Tested(r: Reach, stage: Stage, heard: Long?, waiting: Boolean, onAga
             Text("Paste it in ${r.name}.", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(4.dp))
-        QuietButton("Connect again", onClick = onAgain)
+        if (onRemove != null) QuietButton("Remove", Bad, onRemove) else QuietButton("Connect again", onClick = onAgain)
     }
 }
 

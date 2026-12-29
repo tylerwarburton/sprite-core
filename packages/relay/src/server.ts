@@ -84,7 +84,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     if (signIn) {
       const pair = store.pairs.get(signIn.pair);
       if (!pair) return send(res, 404, { error: "unknown pairing" });
-      const a = await routeOAuth(publicUrl, pair, { method: req.method ?? "GET", what: signIn.what, query: url.searchParams, text: () => readText(req) }, () => store.touch());
+      const a = await routeOAuth(publicUrl, pair, { method: req.method ?? "GET", what: signIn.what, query: url.searchParams, text: () => readText(req) }, () => store.touch(), (first) => hub.askPhone(pair, first));
       if (a.html === undefined) return send(res, a.status, a.body, a.headers);
       res.writeHead(a.status, { ...a.headers, "content-type": "text/html; charset=utf-8" });
       return void res.end(a.html);

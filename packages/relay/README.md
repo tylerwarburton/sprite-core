@@ -81,7 +81,7 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `POST /v0/pairs/:pair/envelopes` | both | one envelope or an array → `{accepted, rejected, bridgeOnline \| deviceOnline}` |
 | `GET /v0/pairs/:pair/envelopes?wait=25` | both | long poll (max 55 s) → `{envelopes}` |
 | `POST /v0/pairs/:pair/ack` `{ids}` | both | remove handled envelopes from your mailbox |
-| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}` |
+| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/connections` |
 | `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
 | `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |

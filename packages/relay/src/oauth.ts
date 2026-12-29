@@ -133,7 +133,8 @@ export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: un
   return true;
 }
 
-export async function routeOAuth(origin: string, pair: PairRecord, req: OAuthRequest, save: () => void): Promise<OAuthAnswer> {
+/** [ask]: tell the phone. `first`: nobody else is waiting for it. */
+export async function routeOAuth(origin: string, pair: PairRecord, req: OAuthRequest, save: () => void, ask: (first: boolean) => void): Promise<OAuthAnswer> {
   const issuer = `${origin}/oauth/${pair.id}`;
   const url = plainMcpUrl(origin, pair);
   const wants = req.what === "register" || req.what === "token" ? "POST" : "GET";
@@ -160,7 +161,7 @@ export async function routeOAuth(origin: string, pair: PairRecord, req: OAuthReq
     case "register":
       return register(pair, await req.text());
     case "authorize":
-      return authorize(pair, req.query, url, issuer, save);
+      return authorize(pair, req.query, url, issuer, save, ask);
     case "wait": {
       const r = open(pair).find((x) => sameSecret(x.poll, req.query.get("r")));
       if (!r) return { status: 200, headers: NO_STORE, body: { state: "gone" } };
@@ -235,7 +236,7 @@ function back(redirect: string, issuer: string, state: string | undefined, add: 
   return u.href;
 }
 
-function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: string, save: () => void): OAuthAnswer {
+function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: string, save: () => void, ask: (first: boolean) => void): OAuthAnswer {
   const client = clientOf(pair, q.get("client_id"));
   const redirect = q.get("redirect_uri") ?? (client?.r.length === 1 ? client.r[0]! : "");
   // Never send the person on to an address the agent didn't register.
@@ -256,8 +257,10 @@ function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: st
     client: hash(q.get("client_id")!), redirect, challenge, state, expiresAt: now + REQUEST_TTL_MS,
   };
   const c = connect(pair);
-  c.requests = [...open(pair, now), r].slice(-MAX_REQUESTS);
+  const others = open(pair, now);
+  c.requests = [...others, r].slice(-MAX_REQUESTS);
   save();
+  ask(!others.some((x) => !x.answer));
   return page(200, r.number, `Open OpenComs on your phone. If it shows this number, tap Allow.`, r.poll);
 }
 

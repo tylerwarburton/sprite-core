@@ -1245,6 +1245,24 @@ class ScreenshotTest {
         hub.connectors.clear()
     }
 
+    /** An agent without a key gets in only with the person's yes, and can be removed alone. */
+    @Test fun signIn() {
+        paired()
+        val ask = SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000)
+        val url = "https://relay.example/mcp/p_1"
+        fun now(l: SignInList?) { force(hub.signIns, "_list", l); settle() }
+        show(); now(SignInList(url, listOf(ask))); shot("97-sign-in")
+        rule.onNodeWithText("Claude wants to connect").assertExists(); rule.onNodeWithText("4827").assertExists()
+        now(SignInList(url)); rule.onNodeWithText("4827").assertDoesNotExist()
+        press("Settings"); tap("Developer"); tap("Other chats"); tap("Claude Duet and scheduled tasks"); shot("98-reach-sign-in")
+        rule.onNodeWithText("Choose OAuth, then Add, then Connect.").assertExists()
+        tap("Show address"); rule.onNodeWithText(url).assertExists(); rule.onNodeWithText("Replace address").assertDoesNotExist()
+        now(SignInList(url, connections = listOf(SignedIn("c1", "Claude", "claude.ai", 1, 1), SignedIn("c2", "Cursor", "a program on your computer", 1, 1))))
+        rule.onNodeWithText("Connected").assertExists(); shot("99-reach-signed-in")
+        press("Back"); rule.bring(rule.onNodeWithText("Cursor")); shot("99-other-chats-allowed")
+        now(null)
+    }
+
     /** A connector can't be looked up, so the first message from it is the proof. */
     @Test fun testConnector() {
         val opened = mutableListOf<String>()

@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_CONNECTIONS, REQUEST_TTL_MS, UNUSED_CONNECTION_MS } from "../src/oauth.js";
-import { generateKeyPair, startRelay, type Relay } from "../src/index.js";
+import WebSocket from "ws";
+import { generateKeyPair, MemoryPusher, startRelay, type Relay } from "../src/index.js";
 import { Agent, callTools, openPage, signIn } from "./sign-in.js";
 
 let relay: Relay;
+let pusher: MemoryPusher;
 beforeEach(async () => {
-  relay = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });
+  pusher = new MemoryPusher();
+  relay = await startRelay({ pusher, port: 0, host: "127.0.0.1", log: () => {} });
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -107,6 +110,22 @@ describe("agents sign in instead of having a key in the address", () => {
     expect(await slow.wait()).toEqual({ state: "gone" });
     expect((await api(path, { token: p.deviceToken })).json.requests).toEqual([]);
     expect((await api(path, { token: p.deviceToken, body: { id: late.id, allow: true } })).status).toBe(404);
+  });
+
+  it("tells the phone at once, and wakes a sleeping one only for the first", async () => {
+    const p = await pairUp();
+    await api(`/v0/pairs/${p.pair}/push-token`, { token: p.deviceToken, body: { token: "t" } });
+    const ws = new WebSocket(`${relay.wsUrl}?token=${p.deviceToken}`);
+    const got: string[] = [];
+    ws.on("message", (d) => got.push(String(d)));
+    await new Promise((r) => ws.once("open", r));
+    const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: new Agent().clientMetadata })).json;
+    const ask = () => openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
+    await ask();
+    await ask();
+    await vi.waitFor(() => expect(got).toEqual(['{"ctl":"connect"}', '{"ctl":"connect"}']));
+    expect(pusher.sent).toHaveLength(1);
+    ws.close();
   });
 
   it("never sends the person to an address the agent didn't register", async () => {

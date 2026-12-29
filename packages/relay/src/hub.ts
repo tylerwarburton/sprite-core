@@ -247,7 +247,22 @@ export class Hub {
     else setTimeout(() => this.store.pending(pair.id, side).some((e) => e.id === env.id) && this.push(pair, env), this.ackWaitMs);
   }
 
-  private push(pair: PairRecord, env: Envelope) {
+  /**
+   * An agent wants to be let in (oauth.ts): the phone looks at once. Anyone who knows the pair's id can ask,
+   * so [wake] a sleeping phone only for the first.
+   */
+  askPhone(pair: PairRecord, wake: boolean) {
+    for (const ws of this.sockets.list(pair.id, "device")) {
+      try {
+        ws.send('{"ctl":"connect"}');
+      } catch {
+        // It looks again when it connects.
+      }
+    }
+    if (wake && pair.pushTokens.length) this.push(pair, { id: "connect" });
+  }
+
+  private push(pair: PairRecord, env: Pick<Envelope, "id">) {
     this.pusher
       .send(pair.pushTokens, { pair: pair.id, id: env.id })
       .catch((e) => this.log(`push failed: ${(e as Error).message}`));

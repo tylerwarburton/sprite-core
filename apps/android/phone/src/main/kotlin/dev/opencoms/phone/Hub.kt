@@ -335,6 +335,9 @@ class Hub(private val context: Context) {
     /** Looks after the computer while the app is closed. */
     val away = ComputerWatch(context, notifier)
 
+    /** Agents elsewhere that ask to be let in, and those that were. */
+    val signIns = SignIns(context, scope, relay, notifier)
+
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
 
@@ -357,6 +360,7 @@ class Hub(private val context: Context) {
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
         inbox.onRead = { ids -> scope.launch { watchSender.send(readForWatch(ids), null) } }
+        relay.onSignIn = signIns::look
         relay.start()
         scope.launch { computer.state.collect { s -> s?.computer?.let(away::named) } }
         // Ask the computer for its agents every time the link (re)connects, so a restarted
@@ -364,6 +368,7 @@ class Hub(private val context: Context) {
         scope.launch {
             relay.state.collect {
                 if (it == RelayState.ONLINE) {
+                    signIns.look()
                     computer.refresh()
                     requestAgents()
                     approvals.refresh()
@@ -403,6 +408,7 @@ class Hub(private val context: Context) {
     private fun forgetComputer() {
         relay.unpair()
         connectors.clear()
+        signIns.clear()
         away.set(false)
         computer.clear()
         approvals.clear()
