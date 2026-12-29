@@ -1,12 +1,21 @@
 <resources>
-    <string name="widget_description">Swipe through your agents. The latest reply comes first, and a tap lets you answer.</string>
+    <string name="widget_latest">Latest message</string>
+    <string name="widget_latest_about">The newest message, or what needs your OK</string>
+    <string name="widget_agents">Your agents</string>
+    <string name="widget_agents_about">One tap to talk</string>
+    <string name="widget_one">One agent</string>
+    <string name="widget_one_about">Pick who. One tap to talk</string>
     <string name="widget_idle">Tap to talk</string>
     <string name="widget_thinking">Thinking…</string>
     <string name="widget_talking">Talking</string>
-    <string name="widget_new">New</string>
+    <string name="widget_new">New message</string>
     <string name="widget_setup">Tap to set up</string>
-    <plurals name="widget_inbox">
-        <item quantity="one">%d new message</item>
-        <item quantity="other">%d new messages</item>
-    </plurals>
+    <string name="widget_off">Computer not answering</string>
+    <string name="widget_needs_ok">%s needs your OK</string>
+    <string name="widget_deny">Deny</string>
+    <string name="widget_allow">Allow</string>
+    <string name="widget_read">Read it</string>
+    <string name="widget_sending">Sending…</string>
+    <string name="widget_unlock">Unlock your phone to answer</string>
+    <string name="widget_gone">That request is over</string>
 </resources>

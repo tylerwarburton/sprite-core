@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_one_about"
+    android:initialLayout="@layout/widget_one"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="50dp"
+    android:minResizeHeight="50dp"
+    android:previewImage="@drawable/widget_preview_one"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:configure="dev.opencoms.phone.OneWidgetActivity"
+    android:widgetFeatures="reconfigurable"
+    android:widgetCategory="home_screen" />

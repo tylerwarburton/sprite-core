@@ -12,6 +12,9 @@ data class BrandMark(val id: String, val surface: Long, val cleared: Boolean, va
 /** The mark filling a whole watch screen (drawable `face_<id>`): its background and a text colour that stands out on it. */
 data class BrandFace(val surface: Long, val ink: Long)
 
+/** An AI's own colours for a whole card, on widgets and tiles (ARGB). [accent] stands out on [back], and [onAccent] on [accent]. */
+data class AiLook(val back: Long, val ink: Long, val muted: Long, val accent: Long, val onAccent: Long)
+
 /**
  * How an AI is shown in the apps: its own product name, a colour and, only
  * where the vendor allows it, its official mark. Without a mark the badge is
@@ -29,6 +32,14 @@ data class AiBrand(
 ) {
     /** Letters already tell them apart, so only a logo needs it. */
     val shownTag: String? get() = tag.takeIf { mark != null }
+
+    /** The disc of its logo, edge to edge. Without a logo: the apps' own dark card. */
+    val look: AiLook get() {
+        val face = mark?.face ?: return AiLook(0xFF181D25, 0xFFF3F5F8, 0xFF9DA7B6, accent, 0xFF15161A)
+        // A logo's disc is either nearly white or nearly black.
+        val light = (face.surface shr 8 and 0xFF) > 0x80
+        return if (light) AiLook(face.surface, 0xFF1B1A17, 0xFF625F58, face.ink, face.surface) else AiLook(face.surface, 0xFFFFFFFF, 0xFFA9ADB6, face.ink, face.surface)
+    }
 
     val badgeText: String get() = monogram ?: initials.take(1)
 

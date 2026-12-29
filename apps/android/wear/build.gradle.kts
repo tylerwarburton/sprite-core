@@ -109,6 +109,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation("androidx.wear:wear-remote-interactions:1.2.0")
+    // Tiles, and small parts of the watch face. Newer tiles are built for a newer Kotlin than ours.
+    implementation("androidx.wear.tiles:tiles:1.5.0")
+    implementation("androidx.wear.protolayout:protolayout:1.3.0")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
     // Play services brings a Fragment version too old for the permission dialogs.
     constraints { implementation("androidx.fragment:fragment:1.8.5") }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
@@ -117,6 +122,7 @@ dependencies {
     // Screen tests: the real screens, drawn on the JVM (pictures land in build/shots).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")

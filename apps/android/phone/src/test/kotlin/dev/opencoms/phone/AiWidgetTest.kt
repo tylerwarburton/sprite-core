@@ -4,22 +4,25 @@ import android.appwidget.AppWidgetHostView
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ListView
 import android.widget.RemoteViews
-import android.widget.StackView
 import android.widget.TextView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +42,10 @@ class AiWidgetTest {
     private val all = listOf(claw, claude)
 
     private fun said(who: Hub.Contact, byUser: Boolean, ts: Long, origin: String = "phone", id: String = "$ts") = ChatItem(id, who.id, byUser, "text $ts", origin, ts)
-    private fun deck(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, unread: Set<String> = emptySet()) =
-        WidgetDeck.of(all, items, busy, playing, unread)
+    private fun deck(items: List<ChatItem> = emptyList(), busy: Set<String> = emptySet(), playing: String? = null, unread: Set<String> = emptySet(), off: Boolean = false) =
+        WidgetDeck.of(all, items, busy, playing, unread, off = off)
     private fun WidgetDeck.claw() = cards.first { it.contact == claw }
+    private fun WidgetDeck.news() = cards.filter { it.state == WidgetCard.State.NEW }.map { it.contact to it.text }
 
     @Test fun `shows what each AI is doing`() {
         assertEquals(WidgetCard.State.IDLE, deck().claw().state)
@@ -50,28 +54,42 @@ class AiWidgetTest {
         assertEquals("talking wins: a reply starts before it's complete", WidgetCard.State.TALKING, deck(busy = setOf(claw.id), playing = claw.id).claw().state)
     }
 
-    @Test fun `the latest AI comes first, with its reply`() {
-        assertEquals(all, deck().cards.map { it.contact })
+    @Test fun `only the AIs on a silent computer are out of reach`() {
+        assertEquals(WidgetCard.State.OFF, deck(off = true).claw().state)
+        assertEquals("news still counts", WidgetCard.State.NEW, deck(listOf(said(claw, false, 3)), unread = setOf("3"), off = true).claw().state)
+        val others = listOf(Hub.Contact("claude", "Claude", "claude", ""), Hub.Contact("pc:mcp:duet", "Duet", "duet", ""))
+        assertEquals(listOf(WidgetCard.State.IDLE, WidgetCard.State.IDLE), WidgetDeck.of(others, emptyList(), emptySet(), null, emptySet(), off = true).cards.map { it.state })
+    }
+
+    @Test fun `the latest AI comes first, with its reply, and the logos stay where they are`() {
+        assertEquals(all, deck().latest.map { it.contact })
         val d = deck(listOf(said(claw, false, 3), said(claude, true, 4), said(claude, false, 5)))
-        assertEquals(listOf(claude, claw), d.cards.map { it.contact })
-        assertEquals("text 5", d.cards.first().reply)
+        assertEquals(listOf(claude, claw), d.latest.map { it.contact })
+        assertEquals("text 5", d.latest.first().text)
+        assertEquals(all, d.row.map { it.contact })
+    }
+
+    @Test fun `news comes before a newer answer that was read`() {
+        val d = deck(listOf(said(claw, false, 3), said(claude, false, 5)), unread = setOf("3"))
+        assertEquals(listOf(claw, claude), d.latest.map { it.contact })
     }
 
     @Test fun `no old reply under a new question, and none that is half written`() {
-        assertEquals(null, deck(listOf(said(claw, false, 3), said(claw, true, 4))).claw().reply)
+        val asked = deck(listOf(said(claw, false, 3), said(claw, true, 4))).claw()
+        assertEquals(null to false, asked.text to asked.isReply)
         val half = deck(listOf(said(claw, true, 4), said(claw, false, 20, id = "part:x"))).claw()
-        assertEquals(null, half.reply)
-        assertEquals(0, half.unread)
+        assertEquals(null, half.text)
+        assertEquals(WidgetCard.State.IDLE, half.state)
     }
 
-    @Test fun `the inbox holds what you haven't seen`() {
+    @Test fun `shows what you haven't seen`() {
         val items = listOf(said(claw, false, 20), said(claw, false, 21), said(claude, false, 22))
-        assertEquals(listOf(claude to 1, claw to 2), deck(items, unread = setOf("20", "21", "22")).inbox.map { it.contact to it.unread })
-        assertEquals("a read message stays on its card", listOf(claw to 1), deck(items, unread = setOf("21")).inbox.map { it.contact to it.unread })
-        assertEquals("text 22", deck(items).cards.first().reply)
-        assertEquals(emptyList<WidgetCard>(), deck(items).inbox)
+        assertEquals(listOf(claw to "text 21", claude to "text 22"), deck(items, unread = setOf("20", "21", "22")).news())
+        assertEquals("a read message stays on its card", listOf(claw to "text 21"), deck(items, unread = setOf("21")).news())
+        assertEquals("text 22", deck(items).latest.first().text)
+        assertEquals(emptyList<Any>(), deck(items).news())
         val askedMore = deck(listOf(said(claw, false, 20), said(claw, true, 21, "watch")), unread = setOf("20")).claw()
-        assertEquals("still shown in the inbox, not as the answer to the new question", "text 20" to null, askedMore.news to askedMore.reply)
+        assertEquals("still news, but not the answer to the new question", "text 20" to false, askedMore.text to askedMore.isReply)
     }
 
     @Test fun `the widget shows the saved inbox, also after a restart`() {
@@ -81,19 +99,46 @@ class AiWidgetTest {
         fun Inbox.shown() = deck(chats.value, unread = this.unread.value)
         open().add(said(claw, false, 20), unread = true)
         val restarted = open()
-        assertEquals(listOf(claw to 1), restarted.shown().inbox.map { it.contact to it.unread })
-        assertEquals("text 20", restarted.shown().claw().reply)
+        assertEquals(listOf(claw to "text 20"), restarted.shown().news())
         restarted.markRead(claw.id)
-        assertEquals(emptyList<WidgetCard>(), restarted.shown().inbox)
-        assertEquals("text 20", restarted.shown().claw().reply)
+        assertEquals(emptyList<Any>(), restarted.shown().news())
+        assertEquals("text 20", restarted.shown().claw().text)
         job.cancel()
     }
 
     @Test fun `a card says the words, not the markdown, also for a picture alone`() {
         val table = said(claw, false, 20).copy(text = "Two flights:\n\n| **Time** |\n|---|\n| 9:40 |", reply = MsgAgentBody("", listOf(Segment("Two flights:")), summary = "Two flights:"))
-        assertEquals("Two flights:", deck(listOf(table)).claw().reply)
+        assertEquals("Two flights:", deck(listOf(table)).claw().text)
         val picture = said(claw, false, 20).copy(text = "", reply = MsgAgentBody("", listOf(Segment("Sent a picture")), summary = "Sent a picture"))
-        assertEquals("Sent a picture", deck(listOf(picture), unread = setOf("20")).claw().news)
+        assertEquals("Sent a picture", deck(listOf(picture), unread = setOf("20")).claw().text)
+    }
+
+    private fun request(text: String? = null, id: String = "r1", expiresAt: Long = Long.MAX_VALUE, state: String = "open", canAllow: Boolean = true, to: List<String> = emptyList()) =
+        Approval(id, "seen", "openclaw", "OpenClaw", "Send an email", "The invoice for December", to, text = text, expiresAt = expiresAt, canAllow = canAllow, state = state)
+
+    @Test fun `the request that runs out first is shown, and none that is over`() {
+        fun ask(vararg r: Approval, sending: Set<String> = emptySet()) = WidgetDeck.of(all, emptyList(), emptySet(), null, emptySet(), r.toList(), sending, now = 1_000).ask
+        assertEquals("b", ask(request(id = "a", expiresAt = 9_000), request(id = "b", expiresAt = 5_000))?.request?.id)
+        assertEquals(null, ask(request(expiresAt = 900), request(state = "allowed")))
+        assertEquals("openclaw" to true, ask(request(), sending = setOf("r1"))?.let { it.kind to it.sending })
+    }
+
+    @Test fun `allow is only there when all of it can be read`() {
+        fun buttons(a: Approval, room: Room = Room(320, 190), sending: Boolean = false): List<Int> {
+            val v = Widgets.askViews(app, WidgetAsk(a, "openclaw", sending), room, false).apply(app, FrameLayout(app))
+            return listOf(R.id.widget_deny, R.id.widget_allow, R.id.widget_read, R.id.widget_sending).filter { v.findViewById<View>(it).visibility == View.VISIBLE }
+        }
+        val answers = listOf(R.id.widget_deny, R.id.widget_allow)
+        val read = listOf(R.id.widget_read)
+        assertEquals(answers, buttons(request()))
+        assertEquals("too long for the widget", read, buttons(request("word ".repeat(30))))
+        assertEquals("too long for a flat widget", read, buttons(request(), Room(320, 140)))
+        assertEquals("a narrow widget has no room", read, buttons(request(), Room(150, 400)))
+        assertEquals("large letters need more room", read, buttons(request(), Room(320, 190, scale = 2f)))
+        assertEquals("part of it is missing", read, buttons(request(canAllow = false)))
+        assertEquals(listOf(R.id.widget_sending), buttons(request(), sending = true))
+        val words = wordsToAllow(request("Hello Sam", to = listOf("sam@example.com")))
+        assertEquals("Send an email\nTo sam@example.com\nThe invoice for December\nHello Sam", words)
     }
 
     @Test fun `without an AI it leads to setup`() {
@@ -102,7 +147,7 @@ class AiWidgetTest {
     }
 
     private fun shot(views: RemoteViews, w: Int, h: Int, name: String): View {
-        // Android only fills the stack of cards inside a widget host.
+        // Android only fills the list of cards inside a widget host.
         val parent = AppWidgetHostView(app)
         val view = views.apply(app, parent)
         val px = app.resources.displayMetrics.density
@@ -117,35 +162,62 @@ class AiWidgetTest {
         return view
     }
 
-    /** The cards as they lie in the widget: about 300x230 on the cover, 140x150 on the home screen. */
-    @Test fun `draws every card for the cover and the home screen`() {
-        val replied = WidgetCard(claude, WidgetCard.State.NEW, "You have two things left today: a dentist visit at 3, and dinner with Sam at 7. Want a reminder?", 1)
-        val done = WidgetCard(claw, WidgetCard.State.NEW, "The flights are booked. Your confirmation is in your email.", 2)
-        val thinking = WidgetCard(claw, WidgetCard.State.THINKING, "Old answer")
-        val other = WidgetCard(Hub.Contact("pc:x", "My helper", "custom", ""), WidgetCard.State.IDLE)
-        for ((where, cover, w, h) in listOf(Place("cover", true, 300, 230), Place("home", false, 140, 150))) {
-            val v = shot(Widgets.cardViews(app, replied, cover), w, h, "widget-$where-reply")
-            assertEquals("Claude", v.findViewById<TextView>(R.id.widget_name).text.toString())
-            val t = shot(Widgets.cardViews(app, thinking, cover), w, h, "widget-$where-thinking")
-            assertEquals(View.VISIBLE, t.findViewById<View>(R.id.widget_moving).visibility)
-            shot(Widgets.cardViews(app, other, cover), w, h, "widget-$where-other")
-            // GitHub's logo says it's Copilot
-            shot(Widgets.cardViews(app, WidgetCard(Hub.Contact("pc:copilot", "GitHub Copilot", "copilot", ""), WidgetCard.State.IDLE), cover), w, h, "widget-$where-copilot")
-            val i = shot(Widgets.inboxViews(app, listOf(done, replied), cover), w, h, "widget-$where-inbox")
-            assertEquals("3 new messages", i.findViewById<TextView>(R.id.widget_name).text.toString())
-            assertEquals(View.GONE, i.findViewById<View>(R.id.widget_row3).visibility)
-        }
-        val deck = WidgetDeck(listOf(done, replied, other))
-        val stack = shot(Widgets.deckViews(app, 7, deck, true), 352, 339, "widget-cover-deck").findViewById<StackView>(R.id.widget_cards)
-        assertEquals("the inbox and three AIs", 4, stack.adapter.count)
-        // StackView also has a child of its own, for the press highlight.
-        val cards = (0 until stack.childCount).mapNotNull { stack.getChildAt(it).findViewById<View>(R.id.widget_card) }
-        assertTrue("several cards are laid out", cards.size > 1)
-        for (c in cards) assertTrue("a card fills the widget: ${c.width} of ${stack.width}", c.width > stack.width * 0.8)
-        shot(Widgets.deckViews(app, 8, deck, false), 160, 170, "widget-home-deck")
+    @Test fun `draws every widget`() {
+        val now = System.currentTimeMillis()
+        val grok = Hub.Contact("pc:grok", "Grok", "grok", "")
+        val chatgpt = Hub.Contact("pc:chatgpt", "ChatGPT", "chatgpt", "")
+        val gemini = Hub.Contact("pc:gemini", "Gemini", "gemini", "")
+        val copilot = Hub.Contact("pc:copilot", "GitHub Copilot", "copilot", "")
+        val other = Hub.Contact("pc:x", "My helper", "custom", "")
+        val new = WidgetCard(claude, WidgetCard.State.NEW, "You have two things left today: the dentist at 3, and dinner with Sam at 7.", now, true)
+        val read = WidgetCard(chatgpt, WidgetCard.State.IDLE, "The flights are booked. Your confirmation is in your email.", now - 1, true)
+        val thinking = WidgetCard(gemini, WidgetCard.State.THINKING, "Old answer", now - 2, true)
+        val deck = WidgetDeck(listOf(new, read, thinking, WidgetCard(grok, WidgetCard.State.IDLE), WidgetCard(claw.copy(name = "OpenClaw"), WidgetCard.State.OFF)))
+        val asking = deck.copy(ask = WidgetAsk(request(), "openclaw", false))
+
+        fun draw(type: Widgets.Type, w: Int, h: Int, name: String, d: WidgetDeck = deck) = shot(Widgets.views(app, type, 7, d, Room(w, h)), w, h, name)
+
+        val latest = draw(Widgets.Type.LATEST, 340, 160, "widget-latest").findViewById<ListView>(R.id.widget_cards)
+        assertEquals("one card for each AI", 5, latest.adapter.count)
+        val card = latest.getChildAt(0)
+        assertEquals("Claude", card.findViewById<TextView>(R.id.widget_name).text.toString())
+        assertEquals("the card fills the widget", latest.height, card.height)
+        draw(Widgets.Type.LATEST, 160, 160, "widget-latest-small")
+        draw(Widgets.Type.LATEST, 340, 480, "widget-latest-tall")
+        val ask = draw(Widgets.Type.LATEST, 340, 190, "widget-ask", asking)
+        assertEquals("the request takes the list's place", View.GONE, ask.findViewById<View>(R.id.widget_cards).visibility)
+        draw(Widgets.Type.LATEST, 160, 160, "widget-ask-small", asking)
+        draw(Widgets.Type.COVER, 352, 339, "widget-cover")
+        draw(Widgets.Type.COVER, 352, 339, "widget-cover-ask", asking)
+
+        fun logos(v: View) = v.findViewById<ViewGroup>(R.id.widget_rows).children.map { (it as ViewGroup).childCount }.toList()
+        assertEquals(listOf(5), logos(draw(Widgets.Type.AGENTS, 340, 80, "widget-agents")))
+        val many = WidgetDeck(deck.cards + WidgetCard(copilot, WidgetCard.State.IDLE) + WidgetCard(other, WidgetCard.State.IDLE))
+        assertEquals("two even rows", listOf(4, 3), logos(draw(Widgets.Type.AGENTS, 340, 160, "widget-agents-many", many)))
+        assertEquals("what doesn't fit is left out", listOf(2), logos(draw(Widgets.Type.AGENTS, 140, 80, "widget-agents-short")))
+
+        shot(Widgets.oneViews(app, 7, new, Room(160, 160)), 160, 160, "widget-one-claude")
+        shot(Widgets.oneViews(app, 7, read, Room(160, 160)), 160, 160, "widget-one-chatgpt")
+        shot(Widgets.oneViews(app, 7, deck.cards.last(), Room(160, 160)), 160, 160, "widget-one-off")
+        shot(Widgets.oneViews(app, 7, WidgetCard(other, WidgetCard.State.IDLE), Room(160, 160)), 160, 160, "widget-one-letters")
+        val tiny = shot(Widgets.oneViews(app, 7, read, Room(70, 80)), 70, 80, "widget-one-tiny")
+        assertEquals(View.GONE, tiny.findViewById<View>(R.id.widget_name).visibility)
     }
 
-    private data class Place(val name: String, val cover: Boolean, val w: Int, val h: Int)
+    @Test fun `a widget remembers its AI until it is taken away`() {
+        Widgets.choose(app, 41, claude.id)
+        assertEquals(claude.id, Widgets.chosen(app, 41))
+        Widgets.forget(app, intArrayOf(41))
+        assertEquals(null, Widgets.chosen(app, 41))
+    }
+
+    @Test fun `asks who a widget is for`() {
+        var picked: Hub.Contact? = null
+        rule.setContent { OpenComsTheme { PickForWidget(all) { picked = it } } }
+        rule.onRoot().captureRoboImage("build/shots/widget-pick.png")
+        rule.onNodeWithText("Claude").performClick()
+        assertEquals(claude, picked)
+    }
 
     private fun talk(mood: String, words: String = "", problem: String? = null, name: String) {
         rule.mainClock.autoAdvance = false
