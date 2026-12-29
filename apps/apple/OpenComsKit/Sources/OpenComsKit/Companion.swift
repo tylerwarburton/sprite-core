@@ -245,7 +245,7 @@ public final class Companion {
             doing[contact] = "Sending"
         }
         Task {
-            let trouble = await post(MessageType.msgUser, MsgUserBody(text: item.text, shows: ["markdown"]), id: item.id, agent: contact)
+            let trouble = await post(MessageType.msgUser, MsgUserBody(text: item.text, shows: ["markdown"], device: "phone"), id: item.id, agent: contact)
             if let trouble {
                 change(item.id) { $0.unsent = true }
                 finish(item.id)

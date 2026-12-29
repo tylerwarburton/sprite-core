@@ -58,6 +58,7 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.NoteStateBody
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
@@ -531,6 +532,28 @@ class ScreenshotTest {
         rule.onNodeWithText("grok-4.7").assertExists()
         rule.onNodeWithText("home-server").assertExists()
         hub.models.clear()
+    }
+
+    /** The person's own words for all agents and for one, and what OpenComs tells it. */
+    @Test fun howTheyAnswer() {
+        paired()
+        hub.wishes.write(null, ""); hub.wishes.write("pc:claude", ""); hub.wishes.clear()
+        show()
+        press("Settings"); tap("Agents"); shot("100-agents-answers")
+        tap("How they answer"); shot("101-answers-empty")
+        rule.onNodeWithText("Reset").assertDoesNotExist()
+        rule.onNodeWithContentDescription("How your agents should answer").performTextInput("Keep it friendly and use metric."); settle()
+        assertEquals("Keep it friendly and use metric.", hub.wishes.words.value.all)
+        hub.wishes.write("pc:claude", "Show me the code first."); settle(); shot("102-answers")
+        tap("Claude"); rule.onNodeWithText("Show me the code first.").assertExists()
+        hub.wishes.onNote(NoteStateBody("claude", BRIDGE_NOTE)); settle(); shot("103-answers-claude")
+        tap("Reset"); assertTrue(hub.wishes.words.value.each.isEmpty())
+        rule.onNodeWithText("Show me the code first.").assertDoesNotExist()
+        hub.wishes.onNote(NoteStateBody("claude")); settle(); shot("104-answers-own-instructions")
+        rule.onNodeWithContentDescription("How Claude should answer").assertDoesNotExist()
+        press("Back"); hub.wishes.onUnsupported(Types.NOTE_GET); settle(); shot("105-answers-old-computer")
+        rule.onNodeWithText("Update OpenComs on your computer for this").assertExists()
+        hub.wishes.write(null, ""); hub.wishes.clear()
     }
 
     /** From the chat screen straight to what can be added, and back to the chat when it's done. */
@@ -1340,5 +1363,13 @@ class ScreenshotTest {
     @Test fun largeText() {
         chatting(); show(1.4f); shot("large-chat")
         press("Settings"); shot("large-settings")
+    }
+
+    private companion object {
+        /** How the computer's note starts (packages/bridge/src/note.ts). */
+        const val BRIDGE_NOTE = "You are talking with the user through OpenComs, an app on their phone and smartwatch.\n" +
+            "A message that ends with the line [watch] was spoken into the watch. They are away from a keyboard, hear the start of your reply and see a few lines at a time. Give the result in 1 to 3 short spoken sentences, about 40 words at most. If they have to decide or do something, end with that one thing, as a question they can answer in a few words. Add details below only when they help.\n" +
+            "A message without that line comes from the phone app. Answer it at your normal length.\n" +
+            "OpenComs adds the line, so don't mention it."
     }
 }

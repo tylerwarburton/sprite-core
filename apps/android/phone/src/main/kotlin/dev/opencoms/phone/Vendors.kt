@@ -231,11 +231,9 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
     override val label = vendor.name
     override val kind = vendor.id
 
-    override suspend fun reply(character: Character, history: List<Turn>, text: String): String = withContext(Dispatchers.IO) {
-        val system = "You are ${vendor.name}, answering through the user's smartwatch. Lead with the answer. " +
-            "Reply in 1-3 short spoken sentences (under 45 words) unless asked for more. No markdown, lists, URLs or emoji. " +
-            "Start sentences with a mood tag when it fits: <<<happy>>>, <<<thinking>>>, <<<focused>>>, <<<sad>>>, <<<surprised>>>. Never explain the tags."
-        val turns = history.takeLast(10).map { (if (it.fromUser) "user" else "assistant") to it.text } + ("user" to text)
+    override suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String): String = withContext(Dispatchers.IO) {
+        val system = PhoneNote.withWishes(PhoneNote.of(conn.model), wishes)
+        val turns = history.takeLast(10).map { (if (it.fromUser) "user" else "assistant") to it.text } + ("user" to PhoneNote.mark(text, fromWatch))
         fun ask(effort: String?) = when (vendor.style) {
             ApiStyle.ANTHROPIC -> Http.call("POST", "${vendor.baseUrl}/messages", anthropicHeaders(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())
             else -> Http.call("POST", "${vendor.baseUrl}/chat/completions", bearer(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())

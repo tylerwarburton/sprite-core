@@ -253,9 +253,22 @@ sends it at that time (`src/mail.ts`). The person's answer goes to that agent as
 next message. What still has to go out, and questions without an answer, are kept in
 `~/.opencoms/outbox.json`, so a restart doesn't lose them.
 
-CLI agents run in `~/.opencoms/workspace`. Every agent gets the watch style
-prompt (short, conclusion first, `<<<emotion>>>` markers), plus the character's
-`behavior` when a `characters/<id>/character.json` "fronts" that agent.
+CLI agents run in `~/.opencoms/workspace`.
+
+## What the agents are told
+
+Every agent gets the same note with its instructions: what OpenComs is, what can be
+shown there, how to leave a message in the inbox (`src/note.ts`). It stays the same from
+message to message, because a tool like Claude Code starts anew when its instructions
+change. An agent that can't know its model (ChatGPT, OpenRouter, Ollama...) also hears that.
+
+- A message from the watch ends with the line `[watch]`, and the note asks for a short
+  answer to those. One from the phone has no such line and gets a normal answer.
+- The person can add words of their own in the phone app (Settings, Agents, "How they answer"),
+  for all agents and for one. They stand after the note, count more than it, and work from
+  the next message on, also in a running conversation. The last ones are kept in `wishes` in
+  `~/.opencoms/config.json`.
+- An agent built in Copilot Studio gets none of this: its maker wrote its instructions.
 
 ## Model and thinking
 

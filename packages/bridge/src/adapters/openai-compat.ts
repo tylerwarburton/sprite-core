@@ -43,7 +43,10 @@ export class OpenAICompatAdapter implements Adapter {
   choice?: Adapter["choice"];
   models?: Adapter["models"];
   showsModel?: true;
+  runs?: Adapter["runs"];
   constructor(private o: OpenAICompatOptions) {
+    // OpenClaw and Hermes are agents themselves: the model behind them is theirs to tell.
+    if (!o.stateful && (o.model || o.choose)) this.runs = () => this.using();
     if (o.choose) this.models = () => this.list(o.choose!);
     this.takes = o.takes;
     this.id = o.id;
@@ -74,13 +77,17 @@ export class OpenAICompatAdapter implements Adapter {
     return first;
   }
 
+  private async using() {
+    return this.choice?.().model ?? this.o.model ?? (await this.firstModel());
+  }
+
   async send(turn: AgentTurn, onStatus: (s: { state: "thinking" }) => void): Promise<string> {
     onStatus({ state: "thinking" });
     const turns = [...(this.o.stateful ? [] : turn.history), { role: "user" as const, content: turn.text, files: turn.files }];
     const seen = pictures(turns);
     const files = !!this.o.takes?.includes("video"); // only OpenRouter takes more than pictures
     const asIs = (f: ChatFile) => files && (f.mime === "application/pdf" || f.kind === "video") && readable(f);
-    const use = this.choice?.().model ?? this.o.model ?? (await this.firstModel());
+    const use = await this.using();
     const messages = [
       { role: "system", content: turn.system },
       ...turns.map((m) => {

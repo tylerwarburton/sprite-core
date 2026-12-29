@@ -197,7 +197,6 @@ Reach-out policy (enforced in relay): per-agent permission (notify / ask / none)
   "id": "claude", "name": "Claude", "version": 2,
   "fronts": "claude",                      // default agent kind
   "bio": "Anthropic's Claude.",
-  "behavior": "Reply in 1-3 short sentences for the watch... Use <<<happy>>> when ...",
   "emotions": ["idle","listening","thinking","talking","happy","sad","surprised","focused"],
   "accent": "#D97757"
 }

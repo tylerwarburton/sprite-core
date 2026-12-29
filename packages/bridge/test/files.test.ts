@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateKeyPair, startRelay, ulid, type AgentMsgBody, type Attachment, type Envelope, type Relay, type StatusBody } from "@opencoms/relay";
 import { Bridge, BodyCrypto, ChatGptAdapter, createPair, DeviceClient, FakeAdapter, openClaw, openRouter } from "../src/index.js";
 import { FILE_PART_BYTES, FileBox, localFile, safeName, type ChatFile, type FilePart } from "../src/files.js";
-import { WATCH_STYLE_PROMPT } from "../src/emotion.js";
-import { OpeningStream, plain, richPrompt, toRichMsg } from "../src/rich.js";
+import { builtInNote } from "../src/note.js";
+import { OpeningStream, plain, toRichMsg } from "../src/rich.js";
 
 let dir: string;
 let relay: Relay;
@@ -245,21 +245,24 @@ describe("rich replies", () => {
     expect([...u.push("[The docs](https://x.y) say so."), ...u.flush()].map((p) => p.text)).toEqual(["The docs say so."]);
   });
 
+  const remote = { id: "chatgpt" };
+  const local = { id: "claude-code", localFiles: { cwd: "/" } };
+
   it("tells an agent only about buttons the device has", () => {
-    expect(richPrompt(SHOWS, false)).not.toContain("buttons");
-    expect(richPrompt([...SHOWS, "reply"], false)).toContain("(reply:)");
-    expect(richPrompt([...SHOWS, "reply"], false)).not.toContain("tel:");
+    expect(builtInNote(remote, SHOWS)).not.toContain("buttons");
+    expect(builtInNote(remote, [...SHOWS, "reply"])).toContain("(reply:)");
+    expect(builtInNote(remote, [...SHOWS, "reply"])).not.toContain("tel:");
   });
 
   it("tells an agent it can send files only when it can", () => {
-    expect(richPrompt(SHOWS, true)).toContain("![short name](<full path>)");
-    expect(richPrompt(SHOWS, false)).toContain("You can't send files");
-    for (const p of [richPrompt(SHOWS, true), WATCH_STYLE_PROMPT]) {
-      expect(p).toContain("on their smartwatch");
+    expect(builtInNote(local, SHOWS)).toContain("![short name](<full path>)");
+    expect(builtInNote(remote, SHOWS)).toContain("You can't send files");
+    for (const p of [builtInNote(local, SHOWS), builtInNote(remote, [])]) {
+      expect(p).toContain("on their phone and smartwatch");
       expect(p).toContain("Use all your tools");
       expect(p).toContain("1 to 3 short spoken sentences");
     }
-    expect(richPrompt(["markdown"], true)).toContain("You can't send files");
+    expect(builtInNote(local, ["markdown"])).toContain("You can't send files");
   });
 
   it("finds files by the ways agents write them", () => {

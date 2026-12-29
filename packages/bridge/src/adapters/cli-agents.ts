@@ -180,6 +180,11 @@ export class GrokBuildAdapter implements Adapter {
     return askGrokModels(this.o.bin);
   }
 
+  /** Its own instructions don't name it. Without a choice, its settings decide, and it doesn't say. */
+  async runs() {
+    return this.choice?.().model ?? this.o.model ?? process.env.GROK_BUILD_MODEL;
+  }
+
   private async rules() {
     const allowed = this.allowedTools?.() ?? [];
     return toolRules(allowed, allowed.length ? await (this.o.version ?? (() => grokVersion(this.o.bin)))() : undefined);
@@ -217,7 +222,7 @@ export class GrokBuildAdapter implements Adapter {
     const rules = [turn.system, ...(acts ? [] : [NO_ACTING_NOTE]), toolNote(tools)].join("\n\n");
     const args = ["-p", prompt, "--rules", rules, ...(acts ? [] : NO_ACTING), ...tools.args];
     const c = this.choice?.() ?? {};
-    const model = c.model ?? this.o.model ?? process.env.GROK_BUILD_MODEL;
+    const model = await this.runs();
     if (model) args.push("-m", model);
     if (c.effort) args.push("--reasoning-effort", c.effort);
     const r = await (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: tools.open.length ? GROK_ENV : { ...GROK_ENV, ...GROK_NO_MCP }, timeoutMs: this.o.timeoutMs, signal: turn.signal });

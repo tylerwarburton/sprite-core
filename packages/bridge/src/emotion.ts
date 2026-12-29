@@ -31,12 +31,6 @@ export function toAgentMsg(raw: string, replyTo?: string): AgentMsgBody {
   return body;
 }
 
-/** For an agent on this computer: how a script or job it leaves running can reach the user when nobody is talking. */
-export function laterPrompt(agentId: string, platform = process.platform): string {
-  const cmd = `${platform === "win32" ? "npx.cmd" : "npx"} opencoms`;
-  return `A script or job you leave running can reach the inbox by itself when it finishes or needs them, with \`${cmd} say "text" --agent ${agentId}\` (add \`--urgent "why"\` under the same rule) or \`${cmd} ask "question" --options "A,B" --agent ${agentId}\`, which waits up to 15 minutes and prints the answer. Only for that: what you know now goes in a block.`;
-}
-
 export interface ReplyPart { text: string; emotion?: string }
 
 /**
@@ -74,21 +68,3 @@ export class SentenceStream {
     return segments.filter((s) => s.text).map((s) => ({ text: s.text, ...(s.emotion ? { emotion: s.emotion } : {}) }));
   }
 }
-
-/**
- * Where the person is and what stays the same, for every agent. The bridge
- * can't tell the watch from the phone, so this holds for both and never changes
- * between messages: a change would make Claude Code start again.
- */
-export const ON_THE_WATCH = [
-  "You are talking with the user through OpenComs. Take it that they are on their smartwatch, away from a keyboard: they speak to you, hear the start of your reply read aloud, and see a few lines at a time. The rest of it is on their phone for later.",
-  "This changes how you report, not what you can do. Use all your tools, write and run code, and do the whole task as thoroughly as you would at their desk.",
-];
-
-export const WATCH_STYLE_PROMPT = [
-  ...ON_THE_WATCH,
-  "Reply in 1 to 3 short spoken sentences, about 40 words at most, with the result first. No markdown, lists, tables or code blocks unless asked.",
-  "If they have to decide or do something, end with that one thing, as a question they can answer in a few spoken words.",
-  "Sum up long work: what you did, whether it worked, and what is left. Give the details when they ask.",
-  "You may set your face by putting a marker before a sentence: <<<happy>>>, <<<sad>>>, <<<surprised>>>, <<<focused>>>, <<<thinking>>>.",
-].join("\n");

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter } from "./adapters/types.js";
 
-export interface CharacterLite { id: string; name: string; fronts?: string; behavior?: string }
+export interface CharacterLite { id: string; name: string; fronts?: string }
 
 /** Load characters/<id>/character.json files (SPEC.md §5); missing dir is fine. */
 export function loadCharacters(dir?: string): Map<string, CharacterLite> {

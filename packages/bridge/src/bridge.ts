@@ -2,9 +2,10 @@ import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, typ
 import type { Adapter, ChatMsg } from "./adapters/types.js";
 import { Begun } from "./begun.js";
 import { FileBox, MAX_ATTACHMENTS, type ChatFile, type FilePart } from "./files.js";
-import { OpeningStream, richPrompt, toRichMsg } from "./rich.js";
-import { laterPrompt, SentenceStream, toAgentMsg, WATCH_STYLE_PROMPT, type ReplyPart } from "./emotion.js";
-import { INBOX_PROMPT, mailNote, MailStream, mergeMail, Outbox, QUESTION_MS, takeMail, type Mail } from "./mail.js";
+import { builtInNote, fromWatch, MAX_WISHES, WATCH_MARK, withWishes } from "./note.js";
+import { OpeningStream, toRichMsg } from "./rich.js";
+import { SentenceStream, toAgentMsg, type ReplyPart } from "./emotion.js";
+import { mailNote, MailStream, mergeMail, Outbox, QUESTION_MS, takeMail, type Mail } from "./mail.js";
 import { type BodyCrypto, RelayLink } from "./link.js";
 import { proofMatches, type Claim } from "./pair-proof.js";
 import type { ApprovalDesk } from "./approvals.js";
@@ -19,8 +20,8 @@ export interface BridgeOptions {
   adapters: Adapter[];
   /** default agent when a msg.user has no `agent` */
   defaultAgent?: string;
-  /** per-character instructions appended to the watch style prompt */
-  characterPrompt?: (characterId: string) => string | undefined;
+  /** the person's own words on how an agent should answer. Without it, a restart forgets them until the next message */
+  wishes?: { get: (agent: string) => string | undefined; set: (agent: string, words: string) => void };
   /** A phone paired. `verified` is true once it proved it read our QR. */
   onDeviceJoined?: (info: { deviceName: string; devicePub: string | null; verified: boolean }) => void;
   /** our own public key, part of the pairing proof */
@@ -79,7 +80,8 @@ export class Bridge {
   private outbox: Outbox;
   private begun: Begun;
   /** what the phone last said it can show; the current app shows all of it */
-  private shows = ["markdown", "image", "video", "audio", "file"];
+  private shows = ["markdown", "image", "video", "audio", "file", "reply", "timer", "tel", "geo"];
+  private wishes = new Map<string, string>();
 
   /** requests waiting for the person's OK, as last sent */
   private waiting = new Set<string>();
@@ -164,7 +166,7 @@ export class Bridge {
     const text = `[My answer to the question you put in my inbox: ${JSON.stringify(q.text)}]\n${said}`;
     const hist = this.history.get(q.thread) ?? [];
     try {
-      const raw = await a.send({ text, thread: q.thread, history: hist.slice(), system: this.system(a) }, () => {});
+      const raw = await a.send({ text, thread: q.thread, history: hist.slice(), system: this.system(a, await this.model(a)) }, () => {});
       this.remember(q.thread, text, raw);
       await this.unasked(a, q.thread, raw);
       this.log(`${a.name} got an answer from the inbox`);
@@ -257,11 +259,32 @@ export class Bridge {
     return !!this.files && this.shows.includes("markdown");
   }
 
-  private system(a: Adapter) {
-    const shown = this.rich ? richPrompt(this.shows, !!a.localFiles) : WATCH_STYLE_PROMPT;
-    const style = [shown, INBOX_PROMPT, ...(a.localFiles ? [laterPrompt(a.id)] : [])].join("\n");
-    const extra = this.o.characterPrompt?.(a.characterId);
-    return extra ? `${style}\n\n${extra}` : style;
+  /** What an agent is told right now, before the person's own words. */
+  private note(a: Adapter, model?: string) {
+    return builtInNote(a, this.rich ? this.shows : [], model);
+  }
+
+  private wishesFor(a: Adapter) {
+    if (!this.wishes.has(a.id)) this.wishes.set(a.id, this.o.wishes?.get(a.id) ?? "");
+    return this.wishes.get(a.id);
+  }
+
+  /** The person's own words, which come with each message. An older app doesn't send any. */
+  private hearWishes(a: Adapter, words: unknown) {
+    if (typeof words !== "string") return;
+    const next = words.trim().slice(0, MAX_WISHES);
+    if (next === this.wishesFor(a)) return;
+    this.wishes.set(a.id, next);
+    this.o.wishes?.set(a.id, next);
+  }
+
+  private system(a: Adapter, model?: string) {
+    return a.ownNote ? "" : withWishes(this.note(a, model), this.wishesFor(a));
+  }
+
+  /** The note must not hold up a message: an agent that can't say its model now goes without. */
+  private model(a: Adapter) {
+    return a.runs?.().catch(() => undefined);
   }
 
   private reply(a: Adapter, raw: string, replyTo?: string) {
@@ -361,6 +384,14 @@ export class Bridge {
         if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
         const desk = this.o.models;
         await this.send("models.state", !desk ? { session: "none", agents: [] } : env.type === "models.set" ? await desk.set(env.body) : desk.state());
+        return;
+      }
+      case "note.get": {
+        if (env.from !== "phone" || !this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        const agent = String((env.body as { agent?: unknown } | null)?.agent ?? "").slice(0, 128);
+        const a = this.adapters.find((x) => x.id === agent);
+        const note = a && !a.ownNote ? this.note(a, await this.model(a)) : undefined;
+        await this.send("note.state", { agent, ...(note ? { note } : {}) });
         return;
       }
       case "file.get": {
@@ -468,6 +499,9 @@ export class Bridge {
       if (!adapter) throw new Error(`agent "${agentId}" isn't set up on this bridge`);
       const files = await this.fetchFiles(adapter, env.body);
       if (!text && !files.length) throw new Error("voice-only messages need on-watch transcription; no text received");
+      this.hearWishes(adapter, env.body?.wishes);
+      // At the end, so a command like /compact still comes first. The chat keeps the bare words.
+      const marked = text && fromWatch(env.body) && !adapter.ownNote && adapter.kind !== "mock" ? `${text}\n\n${WATCH_MARK}` : text;
       const hist = this.history.get(thread) ?? [];
       const inbox = new MailStream();
       const stream = this.rich ? new OpeningStream() : new SentenceStream();
@@ -486,7 +520,7 @@ export class Bridge {
         const shown = inbox.push(delta);
         if (shown) sendParts(stream.push(shown));
       };
-      const reply = await adapter.send({ text, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter), onText }, (s) => {
+      const reply = await adapter.send({ text: marked, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter, await this.model(adapter)), onText }, (s) => {
         // The agent went off to use a tool: what it said so far is complete.
         if (s.state === "working") {
           const shown = inbox.end();
