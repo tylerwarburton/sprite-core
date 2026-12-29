@@ -144,7 +144,7 @@ class InboxTest {
         assertEquals("the other watch hears it too", listOf("1", "2"), a.lastRead)
     }
 
-    /** Duet and the Claude on the computer are one chat. A reply goes to the one that wrote. */
+    /** Duet and the Claude on the computer are one chat. Only a reply to one of Duet's messages goes to Duet. */
     @Test fun `one chat for an AI that writes from two places`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
         val hub = app.hub
@@ -174,9 +174,23 @@ class InboxTest {
             assertEquals(Types.MSG_USER to "mcp:claude", out.type to out.agent)
             val mine = withTimeout(20_000) { hub.items.first { l -> l.any { it.text == "Move the first" } } }.last { it.fromUser }
             assertEquals("Duet", mine.via)
-            val chat = hub.items.value.filter { it.agent == "pc:claude-code" }
-            assertEquals("the conversation goes on there", "And one more.", Hub.fromElsewhere(chat)?.text)
-            assertNull("until the computer's Claude writes", Hub.fromElsewhere(chat + ChatItem("x", "pc:claude-code", false, "Done.", "computer")))
+
+            // A message or an open question from outside doesn't take over the chat.
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
+            hub.sendFromPhone("pc:claude-code", "Which agent are you?")
+            assertEquals("claude-code", sent().agent)
+            val question = ChatItem("ask", "pc:claude-code", false, "Book it?", "computer", kind = InboxKind.QUESTION, askedBy = "mcp:claude", via = "Duet", ask = AskBody("q_ask", "Book it?", listOf("Yes", "No"), true, System.currentTimeMillis() + 60_000))
+            hub.inbox.add(question, unread = true)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
+            hub.sendFromPhone("pc:claude-code", "What's the weather?")
+            assertEquals(Types.MSG_USER to "claude-code", sent().let { it.type to it.agent })
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
+            hub.sendFromPhone("pc:claude-code", "Yes", replyTo = "ask")
+            assertEquals(Types.ANSWER to "mcp:claude", sent().let { it.type to it.agent })
+
+            assertEquals("Claude outside this chat", Hub.writer("Claude", Hub.ELSEWHERE))
+            assertEquals("saved by an older app", "Claude · outside this chat", Hub.named("Claude", "another chat"))
+            assertEquals("Duet", Hub.writer("Claude", "Duet"))
         } finally {
             prefs.edit().clear().commit()
             server.shutdown()
