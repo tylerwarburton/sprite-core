@@ -144,17 +144,27 @@ class InboxTest {
         assertEquals("the other watch hears it too", listOf("1", "2"), a.lastRead)
     }
 
-    /** Duet and the Claude on the computer are one chat. A reply goes to the one that wrote. */
+    /** Duet and the Claude on the computer are one chat. Only a reply to one of Duet's messages goes to Duet. */
     @Test fun `one chat for an AI that writes from two places`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
         val hub = app.hub
-        val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        var state: kotlinx.coroutines.flow.MutableStateFlow<RelayState>? = null
+        val server = okhttp3.mockwebserver.MockWebServer().apply {
+            dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().setBody("{}")
+            }
+            start()
+        }
         val prefs = app.getSharedPreferences("opencoms_relay", android.content.Context.MODE_PRIVATE)
         try {
             prefs.edit().putString("url", server.url("/").toString().trimEnd('/')).putString("pair", "p_1").putString("token", "d_p_1.x").commit()
+            /** What was said next. Once it's connected the phone also asks for things by itself. */
             suspend fun sent(): Envelope {
-                val r = kotlinx.coroutines.withContext(Dispatchers.IO) { server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) }!!
-                return Envelope.decode(r.body.readByteArray())
+                while (true) {
+                    val r = kotlinx.coroutines.withContext(Dispatchers.IO) { server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) }!!
+                    val env = runCatching { Envelope.decode(r.body.readByteArray()) }.getOrNull()
+                    if (env != null && (env.type == Types.MSG_USER || env.type == Types.ANSWER)) return env
+                }
             }
             fun agent(id: String, vendor: String) = dev.opencoms.protocol.AgentInfo(id, id, vendor, id, true, vendor = vendor)
             hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, dev.opencoms.protocol.AgentsListResultBody(listOf(agent("claude-code", "claude"), agent("openclaw", "openclaw"))), from = "bridge"))
@@ -168,16 +178,30 @@ class InboxTest {
             assertNull("the OpenClaw that writes is the one on the computer", wrote("mcp:openclaw", "Disk is full.").via)
             assertEquals("nobody else has this one", "pc:mcp:grok", wrote("mcp:grok", "Hi.").agent)
 
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "Move the first", replyTo = duet.id)
             val out = sent()
             assertEquals(Types.MSG_USER to "mcp:claude", out.type to out.agent)
             val mine = withTimeout(20_000) { hub.items.first { l -> l.any { it.text == "Move the first" } } }.last { it.fromUser }
             assertEquals("Duet", mine.via)
-            val chat = hub.items.value.filter { it.agent == "pc:claude-code" }
-            assertEquals("the conversation goes on there", "And one more.", Hub.fromElsewhere(chat)?.text)
-            assertNull("until the computer's Claude writes", Hub.fromElsewhere(chat + ChatItem("x", "pc:claude-code", false, "Done.", "computer")))
+
+            // A message or an open question from outside doesn't take over the chat.
+            @Suppress("UNCHECKED_CAST")
+            state = hub.relay.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(hub.relay) as kotlinx.coroutines.flow.MutableStateFlow<RelayState>
+            state.value = RelayState.ONLINE
+            hub.sendFromPhone("pc:claude-code", "Which agent are you?")
+            assertEquals("claude-code", sent().agent)
+            val question = ChatItem("ask", "pc:claude-code", false, "Book it?", "computer", kind = InboxKind.QUESTION, askedBy = "mcp:claude", via = "Duet", ask = AskBody("q_ask", "Book it?", listOf("Yes", "No"), true, System.currentTimeMillis() + 60_000))
+            hub.inbox.add(question, unread = true)
+            hub.sendFromPhone("pc:claude-code", "What's the weather?")
+            assertEquals(Types.MSG_USER to "claude-code", sent().let { it.type to it.agent })
+            hub.sendFromPhone("pc:claude-code", "Yes", replyTo = "ask")
+            assertEquals(Types.ANSWER to "mcp:claude", sent().let { it.type to it.agent })
+
+            assertEquals("Claude outside this chat", Hub.writer("Claude", Hub.ELSEWHERE))
+            assertEquals("saved by an older app", "Claude · outside this chat", Hub.named("Claude", "another chat"))
+            assertEquals("Duet", Hub.writer("Claude", "Duet"))
         } finally {
+            state?.value = RelayState.UNPAIRED
             prefs.edit().clear().commit()
             server.shutdown()
         }
