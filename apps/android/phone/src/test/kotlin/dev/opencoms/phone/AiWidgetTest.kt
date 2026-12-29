@@ -10,6 +10,7 @@ import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -221,9 +222,15 @@ class AiWidgetTest {
         assertEquals(claude, picked)
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun voice() = Dictation(kotlinx.coroutines.MainScope(), { _, _ -> null }).also { d ->
+        val loud = d.javaClass.getDeclaredField("_loud").apply { isAccessible = true }.get(d) as kotlinx.coroutines.flow.MutableStateFlow<List<Float>>
+        loud.value = SPOKEN
+    }
+
     private fun talk(mood: String, words: String = "", problem: String? = null, name: String) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { OpenComsTheme { TalkScreen(claw, mood, words, problem, {}, {}, {}) } }
+        rule.setContent { OpenComsTheme { TalkScreen(claw, mood, words, problem, voice(), {}, {}, {}, {}) } }
         rule.mainClock.advanceTimeBy(700)
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("build/shots/$name.png")
@@ -231,12 +238,12 @@ class AiWidgetTest {
 
     @Test fun `talk screen waits`() {
         talk("idle", name = "talk-cover-idle")
-        rule.onNodeWithText("Hold to talk").assertExists()
+        rule.onNodeWithText("Tap to talk").assertExists()
     }
 
     @Test fun `talk screen listens`() {
         talk("listening", "What's left on my calendar today?", name = "talk-cover-listening")
-        rule.onNodeWithText("Let go to send").assertExists()
+        rule.onNodeWithContentDescription("Send").assertExists()
     }
 
     @Test fun `talk screen answers`() {

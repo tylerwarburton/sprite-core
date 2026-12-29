@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SentenceStream } from "../src/emotion.js";
+import { doing } from "../src/adapters/claude-code.js";
 import { ClaudeCodeAdapter } from "../src/index.js";
 import type { ActionRequest, AgentMode, AgentTurn } from "../src/index.js";
 import { fakeCli } from "./fake-cli.js";
@@ -67,6 +68,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     text("Checking. ");
     ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
     text("subagent noise", { parent_tool_use_id: "toolu_1" });
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "" }] } });
   }
   if (said === "limits") out({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.815, resetsAt: 4102444800 } });
   text("Answer ");
@@ -142,12 +144,17 @@ describe("Claude Code, kept running", () => {
     expect(starts()).toHaveLength(2);
   });
 
+  it("says what it does by the tool's name", () => {
+    expect(["Bash", "WebSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__home__lights", "Something", undefined].map(doing))
+      .toEqual(["running a command", "searching the web", "using Gmail", "using home", "using a tool", "using a tool"]);
+  });
+
   it("reports tool use and hides subagent text", async () => {
     const { a } = make();
     const deltas: string[] = [];
     const states: string[] = [];
-    await a.send(turn("tool", { onText: (d) => deltas.push(d) }), (s) => states.push(s.state));
-    expect(states).toEqual(["thinking", "working"]);
+    await a.send(turn("tool", { onText: (d) => deltas.push(d) }), (s) => states.push(s.note ?? s.state));
+    expect(states).toEqual(["thinking", "reading", "thinking"]);
     expect(deltas.join("")).toBe("Checking. Answer 1.");
   });
 
