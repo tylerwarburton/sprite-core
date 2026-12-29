@@ -57,6 +57,7 @@ import dev.opencoms.protocol.ButtonSetup
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
+import dev.opencoms.protocol.ReachTool
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Recording
@@ -473,7 +474,7 @@ class ScreenshotTest {
         force(hub, "_agents", listOf(AgentInfo("chatgpt", "ChatGPT", "chatgpt", "chatgpt", true, "chatgpt", "subscription")))
         show(); computer()
         press("Settings"); tap("Agents"); tap("ChatGPT"); shot("18-linked")
-        tap("Unlink ChatGPT")
+        tap("Remove ChatGPT")
         rule.onNodeWithText("Use my ChatGPT plan").assertExists()
     }
 
@@ -571,7 +572,7 @@ class ScreenshotTest {
         tap("Start with the computer")
         assertEquals(true, hub.computer.state.value?.startup?.on); settle(); shot("60-start-with-computer")
         tap("Start with the computer")
-        press("Back"); press("Back"); tap("Agents"); tap("Ollama"); tap("Unlink Ollama")
+        press("Back"); press("Back"); tap("Agents"); tap("Ollama"); tap("Remove Ollama")
         rule.onNodeWithText("Ollama").assertDoesNotExist()
         hub.models.clear()
     }
@@ -1210,11 +1211,52 @@ class ScreenshotTest {
     @Test fun alwaysOnAgents() {
         paired()
         show(); press("Settings"); tap("Agents"); tap("Add an agent")
-        rule.bring(rule.onNodeWithText("Grok Bot")); shot("60-add-always-on")
-        tap("Grok Bot"); shot("61-reach")
+        rule.onNodeWithText("Let it message you first").assertDoesNotExist()
+        press("Back"); press("Back"); tap("Developer"); tap("Other chats"); tap("Grok Bot"); shot("61-reach")
         rule.onNodeWithText("Not tested yet").assertExists()
         tap("Show address") // no relay here
         rule.waitUntil(10_000) { settle(); rule.onAllNodesWithText("Connect your computer first.").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** What an agent may do by itself is on its own page. */
+    @Config(qualifiers = "w411dp-h1300dp-xhdpi")
+    @Test fun messagesFirst() {
+        paired()
+        fun now(claude: Boolean, note: String? = null) {
+            hub.computer.onState(SetupStateBody(
+                "s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), SetupVendorInfo("chatgpt", "linked", plan = "Plus")),
+                reach = SetupReach(claude, note = note, tools = listOf(ReachTool("claude", claude), ReachTool("chatgpt", false))),
+            ))
+            settle()
+        }
+        now(false)
+        show(); press("Settings"); tap("Agents"); tap("Claude"); now(false)
+        rule.bring(rule.onNodeWithText("Let it message you first")); shot("91-messages-first")
+        tap("From DESKTOP-1")
+        assertEquals(true, hub.computer.state.value?.reach?.tools?.first { it.vendor == "claude" }?.on)
+        now(false, "Claude Code: couldn't connect"); rule.onNodeWithText("Claude Code: couldn't connect").assertExists()
+        now(true); rule.onNodeWithText("Works in new chats there").assertExists()
+        tap("Let it ring you"); assertTrue("pc:claude" in hub.urgent.allowed.value)
+        hub.connectors.wrote("claude", 1_798_560_000_000); settle(); shot("92-messages-first-on")
+        tap("From Claude Duet and scheduled tasks"); shot("93-reach-connected")
+        rule.onNodeWithText("Connected").assertExists(); rule.onNodeWithText("Send a test message").assertExists()
+        press("Back"); press("Back"); tap("ChatGPT"); now(true)
+        rule.bring(rule.onNodeWithText("Not with your Plus plan")); shot("94-messages-first-chatgpt")
+        hub.connectors.clear()
+    }
+
+    /** A connector can't be looked up, so the first message from it is the proof. */
+    @Test fun testConnector() {
+        val opened = mutableListOf<String>()
+        var heard by mutableStateOf<Long?>(null)
+        rule.setContent { OpenComsTheme { ReachScreen(Reach.byId("claude"), { Result.success("https://relay.example/mcp/p_1/secret") }, {}, heard = heard, tried = true) { _, url -> opened += url } } }
+        settle(); shot("95-reach-test")
+        tap("Test it"); shot("96-reach-waiting")
+        assertTrue(opened.single().startsWith("https://claude.ai/new?q=Send%20me%20a%20test%20message"))
+        rule.onNodeWithText("Waiting for its message…").assertExists()
+        heard = 1_798_560_000_000; settle()
+        rule.onNodeWithText("Connected").assertExists()
+        rule.onNodeWithText("Waiting for its message…").assertDoesNotExist()
     }
 
     @Test fun agentAddress() {
@@ -1284,10 +1326,17 @@ class ScreenshotTest {
     @Test fun openOnTheComputer() {
         val opened = mutableListOf<String>()
         var note by mutableStateOf<String?>(null)
-        rule.setContent { OpenComsTheme { ReachScreen(Reach.byId("chatgpt"), { Result.success("https://relay.example/mcp/p_1/secret") }, {}, OnComputer("DESKTOP-1", note) { opened += it }) } }
+        val seen = mutableListOf<String>()
+        rule.setContent {
+            OpenComsTheme {
+                ReachScreen(Reach.byId("chatgpt"), { Result.success("https://relay.example/mcp/p_1/secret") }, {}, OnComputer("DESKTOP-1", note, "https://desktop-1.example/") { opened += it }) { _, url -> seen += url }
+            }
+        }
         settle(); shot("67-reach-chatgpt")
         tap("Open on DESKTOP-1"); assertTrue(opened == listOf("chatgpt"))
-        rule.onNodeWithText("Opened on DESKTOP-1").assertExists()
+        // Once is enough: a second tap would open it twice there.
+        rule.onNodeWithText("Open on DESKTOP-1").assertDoesNotExist(); shot("68-reach-opened")
+        tap("See DESKTOP-1's screen"); assertTrue(seen == listOf("https://desktop-1.example/"))
         note = "This computer couldn't copy the address. Copy it on the phone instead."; settle()
         rule.onNodeWithText("couldn't copy", substring = true).assertExists()
         tap("Show address"); rule.onNodeWithText("https://relay.example/mcp/p_1/secret").assertExists()
@@ -1331,7 +1380,8 @@ class ScreenshotTest {
         tap("Connect")
         assertTrue(opened == listOf("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=OpenComs&connectorUrl=https%3A%2F%2Frelay.example%2Fmcp%2Fp_1%2Fsecret"))
         rule.onNodeWithText("relay.example", substring = true).assertDoesNotExist()
-        tap("Show address"); rule.onNodeWithText("https://relay.example/mcp/p_1/secret").assertExists()
+        rule.onNodeWithText("Test it").assertExists()
+        tap("Connect again"); tap("Show address"); rule.onNodeWithText("https://relay.example/mcp/p_1/secret").assertExists()
     }
 
     @Test fun urgentCall() {

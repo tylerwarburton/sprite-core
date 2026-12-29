@@ -54,6 +54,8 @@ export interface Account {
   login?: Step;
   /** sign-in the person can finish on any device, so on their phone: a page plus a code, or on linkHosts just the page */
   deviceLogin?: Step & { hosts: string[]; linkHosts?: string[] };
+  /** what to add to the sign-in on this computer, for a tool that would guess wrong */
+  loginArgs?: () => Promise<string[]>;
   /** its sign-in asks questions in a terminal, so the phone can only say what to run */
   signInThere?: true;
   /** before signing in with another account, for a tool that keeps only one */
@@ -94,6 +96,15 @@ async function microsoftStatus(m: MicrosoftSignIn, missing: string): Promise<Acc
   const a = m.account();
   // Being signed in doesn't mean it may be used: a test message shows that.
   return a ? { linked: false, installed: true, unchecked: true, signedIn: true, detail: "signed in", ...(a.email ? { account: a.email } : {}) } : { linked: false, installed: true, signedOut: true, detail: "not signed in" };
+}
+
+/**
+ * Kimi has two services with separate accounts and plans: kimi.com for mainland China and kimi.ai for everyone else.
+ * On a computer that keeps UTC, as servers do, Kimi Code 2.9.1 takes the Chinese one. Versions without the choice are left alone.
+ */
+export async function kimiRegion(at: { timeZone: string; locale: string } = new Intl.DateTimeFormat().resolvedOptions(), help = async () => (await run("kimi", ["login", "--help"], { timeoutMs: 20_000 })).stdout): Promise<string[]> {
+  if (/^Asia\/(Shanghai|Urumqi)$/.test(at.timeZone) || /^zh(-hans|-cn|$)/i.test(at.locale)) return [];
+  return /--region/.test(await help().catch(() => "")) ? ["--region", "global"] : [];
 }
 
 export const ACCOUNTS: Account[] = [
@@ -203,6 +214,7 @@ export const ACCOUNTS: Account[] = [
     install: () => npmInstall("@moonshot-ai/kimi-code"),
     login: { display: "kimi login", cmd: "kimi", args: ["login"] },
     deviceLogin: { display: "kimi login", cmd: "kimi", args: ["login"], hosts: ["kimi.com", "kimi.ai"] },
+    loginArgs: kimiRegion,
     status: () => cliStatus("kimi"),
   },
   {

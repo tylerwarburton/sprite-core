@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,11 +57,22 @@ internal data class Reach(
     val link: String? = null,
     /** the computer can open the vendor's page with the address copied: the vendor's name in `setup.do` */
     val page: String? = null,
+    /** opens a new chat with the vendor; the message goes behind it, encoded */
+    val chat: String? = null,
     /** someone got a message from it on a real phone */
     val tested: Boolean = false,
 ) {
+    /** Why it can't write with the person's own [plan], as far as that is known. */
+    fun notWith(plan: String?): String? = if (id == "chatgpt" && plan != null && WRITES.none { plan.contains(it, ignoreCase = true) }) "Not with your $plan plan" else null
+
+    /** What the person asks it, to see that it works. */
+    val test get() = "Send me a test message with OpenComs. Use notify_me with character \"$brand\" and via \"Chat\"."
+
     companion object {
         const val ADDRESS = "ADDRESS"
+
+        /** ChatGPT's plans whose own tools may do more than read. */
+        private val WRITES = listOf("business", "enterprise", "edu", "team")
 
         val all = listOf(
             Reach(
@@ -69,6 +82,8 @@ internal data class Reach(
                 // https://claude.com/docs/connectors/building/directory-vs-custom
                 link = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=OpenComs&connectorUrl=$ADDRESS",
                 page = "claude",
+                chat = "https://claude.ai/new?q=",
+                tested = true,
             ),
             Reach(
                 "grok-bot", "Grok Bot", "grok",
@@ -82,6 +97,7 @@ internal data class Reach(
                 "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
                 plan = "Business, Enterprise or Edu",
                 page = "chatgpt",
+                chat = "https://chatgpt.com/?q=",
             ),
             Reach(
                 "gemini", "Gemini", "gemini",
@@ -109,11 +125,17 @@ internal data class Reach(
 }
 
 /** The paired computer, when it can open a vendor's page by itself. [note]: what didn't work there. */
-internal class OnComputer(val name: String, val note: String?, val open: (vendor: String) -> Unit)
+internal class OnComputer(val name: String, val note: String?, val screen: String? = null, val open: (vendor: String) -> Unit)
 
-/** [address] asks the relay: false shows the address, true replaces it. */
+/**
+ * [address] asks the relay: false shows the address, true replaces it.
+ * [heard]: when this agent wrote last. [tried]: the person was here before to connect it.
+ */
 @Composable
-internal fun ReachScreen(r: Reach, address: suspend (Boolean) -> Result<String>, onBack: () -> Unit, onComputer: OnComputer? = null, open: (Context, String) -> Unit = ::openInBrowser) {
+internal fun ReachScreen(
+    r: Reach, address: suspend (Boolean) -> Result<String>, onBack: () -> Unit, onComputer: OnComputer? = null,
+    heard: Long? = null, tried: Boolean = false, onTried: () -> Unit = {}, plan: String? = null, open: (Context, String) -> Unit = ::openInBrowser,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val onOpen = { url: String -> open(context, url) }
@@ -124,6 +146,14 @@ internal fun ReachScreen(r: Reach, address: suspend (Boolean) -> Result<String>,
     var replacing by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
+    // Connecting can't be seen from here, only that a message came. So it is steps, then a test, then connected.
+    var stage by remember { mutableStateOf(if (heard != null) Stage.CONNECTED else if (tried) Stage.TEST else Stage.STEPS) }
+    var waiting by remember { mutableStateOf(false) }
+    val before = remember { heard }
+    LaunchedEffect(heard) {
+        if (heard != null && heard != before) stage = Stage.CONNECTED
+        waiting = false
+    }
 
     fun ask(renew: Boolean, inBrowser: Boolean = false) {
         if (busy) return
@@ -135,7 +165,11 @@ internal fun ReachScreen(r: Reach, address: suspend (Boolean) -> Result<String>,
             val got = address(renew)
             // After a failed replacement the old one may be gone already, so it isn't shown any more.
             if (!inBrowser) shown = got.getOrNull()
-            else if (r.link != null) got.getOrNull()?.let { onOpen(r.link.replace(Reach.ADDRESS, Uri.encode(it))) }
+            else if (r.link != null) got.getOrNull()?.let {
+                onOpen(r.link.replace(Reach.ADDRESS, Uri.encode(it)))
+                onTried()
+                stage = Stage.TEST
+            }
             problem = got.exceptionOrNull()?.let { it.message ?: "That didn't work. Try again." }
             busy = false
         }
@@ -145,77 +179,130 @@ internal fun ReachScreen(r: Reach, address: suspend (Boolean) -> Result<String>,
         Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             AiBadge(Brands.of(r.brand), "idle", Modifier.size(88.dp))
-            if (!r.tested) {
+            if (stage == Stage.CONNECTED || !r.tested) {
                 Spacer(Modifier.height(12.dp))
-                Pill("Not tested yet", Warn)
+                if (stage == Stage.CONNECTED) Pill("Connected", Good) else Pill("Not tested yet", Warn)
             }
-            r.plan?.let {
+            (r.notWith(plan) ?: r.plan)?.takeIf { stage != Stage.CONNECTED }?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.height(20.dp))
-        (r.steps + "Ask it: send me a test message with OpenComs.").forEachIndexed { i, step -> NumberedStep(i + 1, step) }
-        Spacer(Modifier.height(16.dp))
-        CardGroup {
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val url = shown
-                val there: (@Composable () -> Unit)? = if (onComputer == null || r.page == null) null else ({
-                    // Grok Bot's page is in its own app, which can't be opened from outside.
-                    val does = if (r.page == "grok") "Copy" else "Open"
-                    val label = if (sent) (if (r.page == "grok") "Copied on ${onComputer.name}" else "Opened on ${onComputer.name}") else "$does on ${onComputer.name}"
-                    val tap = {
-                        sent = true
-                        onComputer.open(r.page)
-                    }
-                    if (r.link != null) QuietButton(label) { tap() } else BigButton(label) { tap() }
-                    onComputer.note?.takeIf { sent }?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(it, color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                })
-                if (r.link != null && url == null) {
-                    BigButton(if (busy) "One moment…" else "Connect", enabled = !busy) { ask(false, inBrowser = true) }
-                    Spacer(Modifier.height(4.dp))
-                    there?.invoke()
-                    QuietButton("Show address") { ask(false) }
-                } else if (url == null && there != null) {
-                    there()
-                    QuietButton("Show address") { ask(false) }
-                } else if (url == null) {
-                    BigButton(if (busy) "One moment…" else if (r.command != null) "Show command" else "Show address", enabled = !busy) { ask(false) }
-                } else {
-                    val text = r.command?.replace(Reach.ADDRESS, url) ?: url
-                    Text(text, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(16.dp))
-                    BigButton(if (copied) "Copied" else "Copy", enabled = !busy) {
-                        copyPrivately(context, text)
-                        copied = true
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    if (!replacing) QuietButton("Replace address") { replacing = true }
-                    else {
-                        Spacer(Modifier.height(12.dp))
-                        Text("Agents with the old address can't message you any more.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            QuietButton("Cancel") { replacing = false }
-                            QuietButton("Replace", Warn) { ask(true) }
+        if (stage != Stage.STEPS) {
+            Tested(r, stage, heard, waiting, onAgain = { stage = Stage.STEPS }) {
+                waiting = true
+                copyPrivately(context, r.test)
+                r.chat?.let { onOpen(it + Uri.encode(r.test)) }
+            }
+        } else {
+            (r.steps + "Ask it: send me a test message with OpenComs.").forEachIndexed { i, step -> NumberedStep(i + 1, step) }
+            Spacer(Modifier.height(16.dp))
+            CardGroup {
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val url = shown
+                    val there: (@Composable () -> Unit)? = if (onComputer == null || r.page == null) null else ({
+                        // Grok Bot's page is in its own app, which can't be opened from outside.
+                        val copies = r.page == "grok"
+                        val failed = onComputer.note?.takeIf { sent }
+                        if (sent && failed == null) {
+                            val screen = onComputer.screen
+                            Text(
+                                (if (copies) "The address is copied on ${onComputer.name}." else "The page is open on ${onComputer.name}, with the address copied.") + if (screen == null) " Go on there." else "",
+                                color = Ink, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            if (screen != null) BigButton("See ${onComputer.name}'s screen") { onOpen(screen) }
+                            QuietButton("I've added it", Brand) { stage = Stage.TEST }
+                        } else {
+                            val label = "${if (copies) "Copy" else "Open"} on ${onComputer.name}"
+                            val tap = {
+                                sent = true
+                                onTried()
+                                onComputer.open(r.page)
+                            }
+                            if (r.link != null) QuietButton(label) { tap() } else BigButton(label) { tap() }
+                        }
+                        failed?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    })
+                    if (r.link != null && url == null) {
+                        BigButton(if (busy) "One moment…" else "Connect", enabled = !busy) { ask(false, inBrowser = true) }
+                        Spacer(Modifier.height(4.dp))
+                        there?.invoke()
+                        QuietButton("Show address") { ask(false) }
+                    } else if (url == null && there != null) {
+                        there()
+                        QuietButton("Show address") { ask(false) }
+                    } else if (url == null) {
+                        BigButton(if (busy) "One moment…" else if (r.command != null) "Show command" else "Show address", enabled = !busy) { ask(false) }
+                    } else {
+                        val text = r.command?.replace(Reach.ADDRESS, url) ?: url
+                        Text(text, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(16.dp))
+                        BigButton(if (copied) "Copied" else "Copy", enabled = !busy) {
+                            copyPrivately(context, text)
+                            copied = true
+                            onTried()
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        if (!replacing) QuietButton("Replace address") { replacing = true }
+                        else {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Agents with the old address can't message you any more.", color = Warn, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                QuietButton("Cancel") { replacing = false }
+                                QuietButton("Replace", Warn) { ask(true) }
+                            }
                         }
                     }
-                }
-                problem?.let {
-                    Spacer(Modifier.height(12.dp))
-                    Text(it, color = Bad, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                    problem?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, color = Bad, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                    }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Text("Keep it private. Anyone who has it can message you.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Keep it private. Anyone who has it can message you.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             QuietButton("Help from ${Uri.parse(r.source).host}", Brand) { openUrl(context, r.source) }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+private enum class Stage { STEPS, TEST, CONNECTED }
+
+/** It was connected, or should be: one message from it shows that. */
+@Composable
+private fun Tested(r: Reach, stage: Stage, heard: Long?, waiting: Boolean, onAgain: () -> Unit, onTest: () -> Unit) {
+    val context = LocalContext.current
+    val name = Vendors.byId(r.brand)?.name ?: r.name
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            when {
+                waiting -> "Waiting for its message…"
+                stage == Stage.CONNECTED && heard != null -> "Last wrote " + DateUtils.formatDateTime(context, heard, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL)
+                else -> "Added it? Let it send you a message."
+            },
+            color = Ink, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        if (r.chat != null) {
+            if (waiting) Text("In $name, send the message that is filled in, or paste it. Allow OpenComs if it asks.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(if (waiting) 16.dp else 0.dp))
+            BigButton(if (stage == Stage.CONNECTED) "Send a test message" else "Test it", onClick = onTest)
+        } else {
+            BigButton(if (waiting) "Copied" else "Copy the test question", onClick = onTest)
+            Spacer(Modifier.height(8.dp))
+            Text("Paste it in ${r.name}.", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(4.dp))
+        QuietButton("Connect again", onClick = onAgain)
     }
 }
 

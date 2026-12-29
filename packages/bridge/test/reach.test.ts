@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { openPage, type ReachWorld, setReach } from "../src/reach.js";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { openPage, reachTools, type ReachWorld, setReach } from "../src/reach.js";
 
 const URL = "https://relay.example/mcp/p_1/secret";
 
@@ -7,17 +7,41 @@ function world(here: string[], fail: string[] = [], files: Record<string, string
   const ran: string[] = [];
   const w: ReachWorld = {
     has: async (c) => here.includes(c),
-    run: async (cmd, args) => {
+    run: async (cmd, args, input) => {
       ran.push([cmd, ...args].join(" "));
+      if (cmd === "hermes") return { code: 0, stderr: "", stdout: hermes(args, input) };
       return args.includes("add") && fail.includes(cmd) ? { code: 1, stdout: "", stderr: `bad server ${URL}\nmore` } : { code: 0, stdout: "", stderr: "" };
     },
     read: async (f) => Object.entries(files).find(([name]) => f.endsWith(name))?.[1],
     write: (f, text) => void (files[f.includes("opencode") ? "opencode.jsonc" : "mcp.json"] = text),
     copy: async (text) => (ran.push(`copy ${text}`), !fail.includes("copy")),
     open: (url) => void ran.push(`open ${url}`),
+    noDesktop: () => fail.includes("desktop"),
   };
+  // What Hermes 0.19.0 printed. It ends with 0 whatever happens.
+  let known = false;
+  function hermes(args: string[], input?: string) {
+    const answers = (input ?? "").split("\n");
+    if (args[1] === "remove") return known && answers[0] === "" ? ((known = false), "  Remove server 'opencoms'? [Y/n]:   \x1b[32m✓ Removed 'opencoms' from config\x1b[0m\n") : "  \x1b[31m✗ Server 'opencoms' not found in config.\x1b[0m\n";
+    if (answers[0] !== "n") return "  API key / Bearer token: ";
+    if (fail.includes("hermes")) return `\n  \x1b[31m✗ Failed to connect: ${args.at(-1)} refused\x1b[0m\n  Save config anyway (you can test later)? [y/N]: `;
+    known = answers[1] === "";
+    return "  ✓ Connected! Found 6 tool(s) from 'opencoms':\n  Enable all 6 tools? [Y/n/select]: \n  \x1b[32m✓ Saved 'opencoms' to /h/.hermes/config.yaml (6/6 tools enabled)\x1b[0m\n";
+  }
   return { w, ran, files };
 }
+
+it("answers Hermes' questions, and believes what it says over how it ends", async () => {
+  const { w, ran } = world(["claude", "hermes"]);
+  expect(await reachTools(w)).toEqual([{ vendor: "claude", name: "Claude Code" }, { vendor: "hermes", name: "Hermes Agent" }]);
+  const lines = async (url?: string) => (await setReach(url, w, "hermes")).map((l) => l.line);
+  expect(await lines()).toEqual(["Hermes Agent: wasn't connected"]);
+  expect(await lines(URL)).toEqual(["Hermes Agent: connected"]);
+  expect(await lines()).toEqual(["Hermes Agent: removed"]);
+  expect(ran.filter((r) => r.startsWith("claude"))).toEqual([]);
+  expect(ran).toContain(`hermes mcp add opencoms --url ${URL}`);
+  expect(await setReach(URL, world(["hermes"], ["hermes"]).w)).toEqual([{ name: "Hermes Agent", ok: false, line: "Hermes Agent: couldn't connect (Failed to connect: <address> refused)" }]);
+});
 
 it("connects the tools that are here, replacing an older address", async () => {
   const { w, ran } = world(["claude", "codex", "grok"]);
@@ -74,15 +98,21 @@ it("doesn't touch a settings file it can't read whole", async () => {
   expect(files["opencode.jsonc"]).toBe(text);
 });
 
-it("opens the vendor's page with the address ready to paste", async () => {
+it("opens the vendor's page with the address ready to paste, once for several taps", async () => {
   const { w, ran } = world([]);
-  expect(await openPage("chatgpt", URL, w)).toBeUndefined();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  expect(await openPage("gemini", URL, world([], ["desktop"]).w)).toMatch(/no desktop/);
+  for (let i = 0; i < 5; i++) expect(await openPage("chatgpt", URL, w)).toBeUndefined();
   expect(await openPage("grok", URL, w)).toBeUndefined();
   expect(await openPage("claude", URL, w)).toBeUndefined();
   expect(ran).toEqual([
     `copy ${URL}`, "open https://chatgpt.com/plugins", `copy ${URL}`,
     `open https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=OpenComs&connectorUrl=${encodeURIComponent(URL)}`,
   ]);
+  vi.setSystemTime(Date.now() + 20_000);
+  await openPage("chatgpt", URL, w);
+  expect(ran.filter((r) => r.startsWith("open https://chatgpt"))).toHaveLength(2);
   const none = world([], ["copy"]);
   expect(await openPage("gemini", URL, none.w)).toMatch(/couldn't copy/);
   expect(none.ran).toEqual([`copy ${URL}`]);

@@ -34,6 +34,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "session/new") return has("signed-out") ? out({ id: m.id, error: { code: -32000, message: "Authentication required" } }) : ok({ sessionId: "s1", configOptions: options() });
   if (m.method === "session/set_config_option" && agy && p.value === "auto" && !has("sandbox")) return out({ id: m.id, error: { code: -32602, message: "Auto mode is not available: it needs the OS terminal sandbox" } });
   if (m.method === "session/set_config_option") { mode = p.value; return ok({ configOptions: options() }); }
+  if (m.method === "session/prompt" && has("no-plan")) return out({ id: m.id, error: { code: -32000, message: "Authentication required: Your current subscription does not have access to Kimi Code right now. Upgrade your plan" } });
   if (m.method === "session/prompt" && has("no-model")) {
     const line = 'timestamp=2026-12-29T15:15:26.526Z level=ERROR run=d8 message="stream error" providerID=spark modelID=qwen3-coder:30b session.id=s1 small=false agent=build mode=primary error.error="AI_APICallError: Cannot connect to API: Unable to connect. Is the computer able to access the url?"';
     let n = 0;
@@ -184,6 +185,10 @@ describe("Kimi Code", () => {
     const t = setup("kimi", { files: ["signed-out"] });
     for (let i = 0; i < 2; i++) await expect(t.send("hi")).rejects.toThrow("Kimi Code is not signed in. On the computer, run: kimi login");
     expect(t.calls("session/new")).toHaveLength(2);
+  });
+
+  it("doesn't take a refused plan for a missing sign-in", async () => {
+    await expect(setup("kimi", { files: ["no-plan"] }).send("hi")).rejects.toThrow("Kimi Code failed: Your current subscription does not have access to Kimi Code right now. Upgrade your plan");
   });
 });
 
