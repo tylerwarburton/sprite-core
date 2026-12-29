@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">OpenComs</string>
+    <string name="tile_agents">Your agents</string>
+    <string name="tile_agents_about">One tap to talk</string>
+    <string name="tile_latest">Latest message</string>
+    <string name="tile_latest_about">The newest message, or what needs your OK</string>
+    <string name="face_talk">Talk</string>
+    <string name="face_waiting">What waits for you</string>
 </resources>

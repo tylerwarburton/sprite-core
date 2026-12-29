@@ -7,4 +7,8 @@ DEVELOPMENT_TEAM =
 // Apple wants an app ID that nobody else uses, so it ends in the team.
 OPENCOMS_APP_ID = dev.opencoms.app$(DEVELOPMENT_TEAM)
 
+// Lets the widgets show your messages. If Apple refuses it for your account, make this empty in
+// Local.xcconfig (./run.sh does that for you): then a widget only opens the app.
+OPENCOMS_ENTITLEMENTS = Shared.entitlements
+
 #include? "Local.xcconfig"
