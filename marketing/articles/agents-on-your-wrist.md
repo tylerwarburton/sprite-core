@@ -12,7 +12,7 @@ Give an AI agent a job and it can read the files, write the code and run the tes
 
 You're in the kitchen. The agent waits until you're back at your desk, for a one-word answer.
 
-[OpenComs](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl) is an open source app that sends that question to your watch instead. This is why we think a watch suits it, and where it doesn't.
+[OpenComs](https://github.com/tylerwarburton/OpenComs/tree/main) is an open source app that sends that question to your watch instead. This is why we think a watch suits it, and where it doesn't.
 
 ![A request on the watch: an email with its recipient and text, and the buttons Deny and Allow below it. Allow is tapped.](images/allow.gif)
 
@@ -50,7 +50,7 @@ The bigger worry is how easy "yes" becomes. A request you allow without reading 
 
 OpenComs is an early test build, so things change and break. You need an Android phone, a Wear OS watch and a computer that stays on. It has been used on Galaxy watches so far. Getting the app onto the watch still takes a computer and a few steps, and there's no iPhone or Apple Watch version.
 
-The [getting-started guide](getting-started.md) goes from nothing to a first answer. The code is on [GitHub](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl) under the MIT license.
+The [getting-started guide](getting-started.md) goes from nothing to a first answer. The code is on [GitHub](https://github.com/tylerwarburton/OpenComs/tree/main) under the MIT license.
 
 ---
 

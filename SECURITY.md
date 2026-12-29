@@ -2,7 +2,7 @@
 
 Found a way to read someone's messages, run something on their computer, or get at their keys? Please tell us privately, not in an issue or a pull request.
 
-**[Report it privately](https://github.com/tylerwarburton/sprite-core/security/advisories/new)** (needs a GitHub account). Only you and the people who run OpenComs can see it. Useful to know:
+**[Report it privately](https://github.com/tylerwarburton/OpenComs/security/advisories/new)** (needs a GitHub account). Only you and the people who run OpenComs can see it. Useful to know:
 
 - what someone could do with it, and what they need first
 - the steps to make it happen
@@ -17,7 +17,7 @@ Only the newest version. The phone app and `npx opencoms` update themselves.
 ## What counts
 
 - **Yes:** the phone and watch apps, `npx opencoms`, the relay, the messages between them, and how updates are built and checked.
-- **Known:** until version 1, the test apps are signed with a key that is public in this repo, so install them only from [this repo's releases](https://github.com/tylerwarburton/sprite-core/releases).
+- **Known:** until version 1, the test apps are signed with a key that is public in this repo, so install them only from [this repo's releases](https://github.com/tylerwarburton/OpenComs/releases).
 - **Not ours:** Claude, ChatGPT, Grok and the other AIs. Report those to the company behind them.
 
 Please test only with your own devices, accounts and pairings, and don't flood the shared relay. It serves everyone. To try harder things, [run your own](packages/relay/README.md).

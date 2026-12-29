@@ -50,7 +50,7 @@ Agents: `claude chatgpt codex gemini grok copilot openrouter openclaw hermes oll
 
 `welcome`, `pick` (`picked: { claude: 1 }`), `first`, `connect`, `command`, `scan` (`busy`), `scanner` (`camera(ctx, w, h)` draws what it sees, `found`), `linking` (`title`), `connected`, `mode`, `watch` (`watch`: its name, `sent`), `home` (`chat`, `typing`, `ask`), `settings` (`agents`, `scroll`), `agent` (`model`, `thinking`, `mode`, `confirm`), `tune` (`list`, `on`), `voice` (`voices`), `voicePick` (`with`, `voices`, `on`, `scroll`), `document` (`name`, `title`, `list`), `inbox` (`days`), `updates` (`parts`, `button`, `loading`), `recorder` (`list`), `recording` (`lines`). The fields are above each function in `phone.js`. `shown` 0 to 1 lets a row or bubble appear.
 
-It follows the new look of pull request 150 (`claude/project-thread-j79yrn`).
+It follows the new look from December 2026.
 
 ## Sample words
 

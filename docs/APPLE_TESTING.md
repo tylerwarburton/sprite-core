@@ -18,8 +18,8 @@ You build the app yourself, on your Mac. Your own Claude can do nearly all of it
 3. On it, turn on **Settings > Privacy & Security > Developer Mode** and let it restart. Not in the list? Open Xcode while the device is connected and look again.
 4. Get the code:
    ```bash
-   git clone -b claude/project-thread-wgjjcl https://github.com/tylerwarburton/sprite-core.git
-   cd sprite-core
+   git clone -b main https://github.com/tylerwarburton/OpenComs.git
+   cd OpenComs
    ```
 
 ## 2. Build it
@@ -51,6 +51,6 @@ Not in this version: voice, pictures and files, notifications (answers wait up t
 
 ## 5. Tell us
 
-[Open an issue](https://github.com/tylerwarburton/sprite-core/issues/new/choose): what you did, what happened, a screenshot, your device and its iOS version. The app's version is at the bottom of its settings. Build failed? Add the last lines of `apps/apple/build/log.txt`; they can show your name or Apple team, so look before you post.
+[Open an issue](https://github.com/tylerwarburton/OpenComs/issues/new/choose): what you did, what happened, a screenshot, your device and its iOS version. The app's version is at the bottom of its settings. Build failed? Add the last lines of `apps/apple/build/log.txt`; they can show your name or Apple team, so look before you post.
 
 **Never post the pairing code or the `opencoms://` link**, also not in a screenshot.

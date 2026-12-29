@@ -69,7 +69,7 @@ The $1,000 prize for shared memory fits best. It asks for agents that build on e
 
 ## What to submit
 
-- [ ] Public repository with setup steps. Link to the right branch: `main` holds an older project.
+- [ ] Public repository with setup steps.
 - [ ] Video under 5 minutes
 - [ ] Optional: a page on how it's built and how Meko is used
 - [ ] Registration by the owner: name, email, company, LinkedIn and GitHub profiles

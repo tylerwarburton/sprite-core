@@ -10,7 +10,7 @@ const refused = (patterns: string[]) => {
 
 describe("which connected tools Grok may use", () => {
   it("refuses every name but the allowed ones, also of servers nobody listed", () => {
-    const allowed = ["kb__kb_search", "kb__kb_search_all", "kb__kb_get", "mobile-ai__hub_search", "a-b__get-x"];
+    const allowed = ["kb__kb_search", "kb__kb_search_all", "kb__kb_get", "my-hub__hub_search", "a-b__get-x"];
     const no = refused(allBut(allowed));
     for (const a of allowed) expect(no(a), a).toBe(false);
     const names = new Set(["user-Quo__send", "crm__execute_tool", "paralith__wallet", "kb__kb_note", "KB__KB_SEARCH", "*", "kb__*"]);
@@ -44,7 +44,7 @@ describe("which connected tools Grok may use", () => {
   });
 
   it("takes only whole tool names", () => {
-    for (const ok of ["kb__kb_search", "mobile-ai__hub_search", "my_server__x"]) expect(isToolName(ok), ok).toBe(true);
+    for (const ok of ["kb__kb_search", "my-hub__hub_search", "my_server__x"]) expect(isToolName(ok), ok).toBe(true);
     for (const bad of ["kb", "kb__", "__x", "kb__*", "kb__a b", "kb__[a]", 3, undefined]) expect(isToolName(bad), String(bad)).toBe(false);
   });
 
@@ -56,14 +56,14 @@ describe("which connected tools Grok may use", () => {
 
   it("lists the tools of every server that answers", async () => {
     const out: Record<string, { code: number; stdout: string }> = {
-      "inspect --json": { code: 0, stdout: JSON.stringify({ mcpServers: [{ name: "kb" }, { name: "mobile-ai" }, { name: "crm" }, { name: "a b" }, { name: "--help" }, {}] }) },
+      "inspect --json": { code: 0, stdout: JSON.stringify({ mcpServers: [{ name: "kb" }, { name: "my-hub" }, { name: "crm" }, { name: "a b" }, { name: "--help" }, {}] }) },
       "mcp list-tools kb": { code: 0, stdout: "Tools for kb (3):\r\n- kb_get (ref)\r\n- kb_guide ()\r\n- kb_note\r\n" },
-      "mcp list-tools mobile-ai": { code: 0, stdout: "Tools for mobile-ai (1):\n- hub_search (query)\n  - looks like one: x\n" },
+      "mcp list-tools my-hub": { code: 0, stdout: "Tools for my-hub (1):\n- hub_search (query)\n  - looks like one: x\n" },
       "mcp list-tools crm": { code: 1, stdout: "" },
     };
     const said: string[] = [];
     const ask = async (args: string[]) => out[args.join(" ")] ?? Promise.reject(new Error(`unexpected ${args.join(" ")}`));
-    expect(await listGrokTools(ask, (m) => said.push(m))).toEqual(["kb__kb_get", "kb__kb_guide", "kb__kb_note", "mobile-ai__hub_search"]);
+    expect(await listGrokTools(ask, (m) => said.push(m))).toEqual(["kb__kb_get", "kb__kb_guide", "kb__kb_note", "my-hub__hub_search"]);
     expect(said).toEqual(["Grok: crm didn't list its tools"]);
     out["inspect --json"] = { code: 0, stdout: "{}" };
     expect(await listGrokTools(ask)).toEqual([]);

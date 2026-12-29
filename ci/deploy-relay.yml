@@ -5,7 +5,7 @@ name: Deploy hosted relay
 on:
   workflow_dispatch:
   push:
-    branches: [claude/project-thread-wgjjcl]
+    branches: [main]
     paths: ["packages/relay/**"]
 concurrency: deploy-relay
 permissions:

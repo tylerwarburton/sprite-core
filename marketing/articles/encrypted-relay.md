@@ -10,7 +10,7 @@ Your AI agent runs on your computer. Your phone is on mobile data, behind a carr
 
 The usual fix is a server in the middle that both sides connect out to. That server then carries your calendar, your code and the commands you allow on your own machine, so it had better not be able to read them.
 
-[OpenComs](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl) is an open source app that connects AI agents to an Android phone and a Wear OS watch. Its server is called the relay. This article shows how the relay is kept out of your messages, which ones it can still read, and a hole we found while writing it.
+[OpenComs](https://github.com/tylerwarburton/OpenComs/tree/main) is an open source app that connects AI agents to an Android phone and a Wear OS watch. Its server is called the relay. This article shows how the relay is kept out of your messages, which ones it can still read, and a hole we found while writing it.
 
 ## Three programs and a mailbox
 
@@ -146,7 +146,7 @@ The relay isn't the only place your words pass through. The company behind your 
 
 **There is no forward secrecy.** The shared key stays the same until you pair again. Someone who recorded the traffic and later stole the private key from your phone or computer could read it. On the phone, that key is wrapped by a key in the Android Keystore. On the computer, it's in a file in your user folder, so programs running as you can read it.
 
-**Nobody outside the project has audited it.** The building blocks are well-known libraries, but we chose how to combine them, and we could have made another mistake. If you want to look for one, start with [`crypto.ts`](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/packages/relay/src/crypto.ts) and [`pair-proof.ts`](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/packages/bridge/src/pair-proof.ts). Both are short.
+**Nobody outside the project has audited it.** The building blocks are well-known libraries, but we chose how to combine them, and we could have made another mistake. If you want to look for one, start with [`crypto.ts`](https://github.com/tylerwarburton/OpenComs/blob/main/packages/relay/src/crypto.ts) and [`pair-proof.ts`](https://github.com/tylerwarburton/OpenComs/blob/main/packages/bridge/src/pair-proof.ts). Both are short.
 
 ## Running your own
 
@@ -159,7 +159,7 @@ npx opencoms --local                             # no server: the relay runs ins
 
 Encryption stays on in both cases.
 
-You can also watch the whole thing work without a phone. [CONTRIBUTING.md](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/CONTRIBUTING.md) has two commands: one starts the bridge with an agent that repeats what you say, the other plays the phone.
+You can also watch the whole thing work without a phone. [CONTRIBUTING.md](https://github.com/tylerwarburton/OpenComs/blob/main/CONTRIBUTING.md) has two commands: one starts the bridge with an agent that repeats what you say, the other plays the phone.
 
 ---
 

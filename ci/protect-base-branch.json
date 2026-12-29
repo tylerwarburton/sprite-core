@@ -2,7 +2,7 @@
   "name": "Release branch",
   "target": "branch",
   "enforcement": "active",
-  "conditions": { "ref_name": { "include": ["refs/heads/claude/project-thread-wgjjcl"], "exclude": [] } },
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
   "bypass_actors": [],
   "rules": [
     { "type": "deletion" },

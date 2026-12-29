@@ -3,7 +3,7 @@ const { execFileSync } = require('child_process'), fs = require('fs'), path = re
 const run = process.argv[2];
 if (!/^\d+$/.test(run ?? '')) { console.error('Usage: node screens.js <CI run id>'); process.exit(1); }
 const gh = (p, ...more) => execFileSync('gh', ['api', p, ...more], { maxBuffer: 1 << 30, encoding: 'utf8' });
-const repo = 'repos/tylerwarburton/sprite-core/actions', out = path.join(__dirname, 'screens');
+const repo = 'repos/tylerwarburton/OpenComs/actions', out = path.join(__dirname, 'screens');
 fs.mkdirSync(out, { recursive: true });
 let name = null, data = [], count = 0;
 for (const raw of gh(`${repo}/jobs/${gh(`${repo}/runs/${run}/jobs`, '--jq', '.jobs[0].id').trim()}/logs`).split('\n')) {

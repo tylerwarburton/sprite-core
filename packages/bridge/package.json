@@ -55,10 +55,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tylerwarburton/sprite-core.git",
+    "url": "git+https://github.com/tylerwarburton/OpenComs.git",
     "directory": "packages/bridge"
   },
-  "homepage": "https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl/packages/bridge#readme",
+  "homepage": "https://github.com/tylerwarburton/OpenComs/tree/main/packages/bridge#readme",
   "keywords": [
     "ai",
     "smartwatch",

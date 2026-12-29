@@ -4,13 +4,20 @@
 set -uo pipefail
 export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
 status=0
+# Runs are numbered from 1 again since the move to this repository. The last build before it was 1000, and phones only take a higher one.
+export GITHUB_RUN_NUMBER=$((${GITHUB_RUN_NUMBER:-0} + 2000))
+# Android never updates an app to another key, so a build without the private one would strand everyone who installs it.
+if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "main" ] && [ -z "${OPENCOMS_KEYSTORE_BASE64:-}" ]; then
+  echo "::error title=No private key::Add OPENCOMS_KEYSTORE_PASSWORD and OPENCOMS_KEYSTORE_BASE64 (docs/RELEASING.md), then run this build again."
+  exit 1
+fi
 
 pnpm() { npx -y pnpm@9.15.0 "$@"; }
 
 # Only Apple files changed: ci/apple.sh tests those. Nothing to build here, and no new version for everyone's Android phone.
 # When in doubt (the question fails, or too many files to list) it builds as always.
 if [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
-  main=claude/project-thread-wgjjcl
+  main=main
   from=$main
   [ "$GITHUB_REF_NAME" = "$main" ] && from=$(jq -r '.before // ""' "$GITHUB_EVENT_PATH")
   changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$from...$GITHUB_SHA" --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "too many" end' 2>/dev/null) || changed=""
@@ -38,7 +45,7 @@ gstatus=${PIPESTATUS[0]}
 popd >/dev/null
 echo "::endgroup::"
 # Branch builds: put the app screenshots in the log, so a UI change can be looked at before it merges.
-if [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ]; then
+if [ "${GITHUB_REF_NAME:-}" != "main" ]; then
   echo "::group::App screenshots (base64 PNG)"
   for f in apps/android/{phone,wear}/build/shots/*.png; do
     [ -f "$f" ] && { echo "SHOT-BEGIN $(basename "$f")"; base64 -w 2000 "$f"; echo "SHOT-END"; }
@@ -83,7 +90,7 @@ cat out/update.json
 ls -la out
 
 # Never publish something that failed a check above.
-if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
+if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "main" ] && [ -n "${GH_TOKEN:-}" ]; then
   # A permanent release per build, so versioned links keep working after newer builds.
   gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
@@ -103,7 +110,7 @@ fi
 
 # A branch can publish a test build: put [test-apk] in the commit message. It gets the
 # usual versioned names but never touches the "latest" opencoms-dev release.
-if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ] \
+if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "main" ] && [ -n "${GH_TOKEN:-}" ] \
   && git log -1 --format=%B | grep -qF '[test-apk]'; then
   gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \

@@ -1,6 +1,6 @@
 # For AI agents working on this repo
 
-OpenComs connects a person's AI agents to their watch and phone. [SPEC.md](SPEC.md) is the contract; read the sections your change touches. [CONTRIBUTING.md](CONTRIBUTING.md) has setup and pull request steps. Work from the branch `claude/project-thread-wgjjcl`, not `main` (an older, unrelated project).
+OpenComs connects a person's AI agents to their watch and phone. [SPEC.md](SPEC.md) is the contract; read the sections your change touches. [CONTRIBUTING.md](CONTRIBUTING.md) has setup and pull request steps. Work from the branch `main`.
 
 ## Find your way
 
@@ -79,7 +79,7 @@ Someone wants the app on their own iPhone or iPad? Follow "Build it and run it" 
 
 ## Don't break people's updates
 
-Installed apps and computers update themselves from this repo. Don't rename or move these without reading `docs/RELEASING.md`: the repository, the base branch, `.github/workflows/release-bridge.yml`, the tags `opencoms-dev` and `opencoms-v*`, the APK names, the app id `dev.opencoms`, and `apps/android/debug.keystore` (public on purpose, for test builds).
+Installed apps and computers update themselves from this repo. Don't rename or move these without reading `docs/RELEASING.md`: the repository, the base branch, `.github/workflows/release-bridge.yml`, the tags `opencoms-dev` and `opencoms-v*`, the APK names, the app ID `io.github.tylerwarburton.app`, and `apps/android/debug.keystore` (public on purpose, for test builds).
 
 Every push to the base branch publishes new test builds to everyone's phone. Only the owner merges there and publishes to npm.
 

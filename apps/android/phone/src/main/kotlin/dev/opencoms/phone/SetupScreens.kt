@@ -694,7 +694,7 @@ private fun TestHello(sent: Boolean, onSend: () -> Unit) {
 internal fun watchAppPage(play: Boolean = BuildConfig.PLAY): String =
     if (play) "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}" else INSTALL_DOC
 
-private const val INSTALL_DOC = "https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md"
+private const val INSTALL_DOC = "https://github.com/tylerwarburton/OpenComs/blob/main/docs/INSTALL.md"
 
 internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

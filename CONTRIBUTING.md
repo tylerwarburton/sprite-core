@@ -2,7 +2,7 @@
 
 Bug reports, fixes, new agents and test results from other phones and watches are all welcome.
 
-OpenComs lives on the branch **`claude/project-thread-wgjjcl`** (odd name, but it is the real one: releases are built from it). `main` holds an older project. Start from that branch and send pull requests to it.
+Start from `main` and send pull requests to it. Releases are built from it.
 
 Something doesn't work? Turn on **Settings > Developer > Debug log** in the phone app, let it happen again, then tap **Send the log**. It makes one text file from phone and watch. `npx opencoms logs` prints the computer's part. Messages and keys are left out, but look through the file before you post it in public.
 
@@ -13,8 +13,8 @@ You need Git, [Node.js](https://nodejs.org) 22.18 or newer, and pnpm 9.15 (`npm 
 Fork the repo on GitHub, then:
 
 ```bash
-git clone -b claude/project-thread-wgjjcl https://github.com/<you>/sprite-core.git
-cd sprite-core
+git clone https://github.com/<you>/OpenComs.git
+cd OpenComs
 pnpm install
 pnpm test        # about a minute, should all pass
 ```
@@ -60,11 +60,11 @@ A build of your own has a low version number, so Android refuses to install it o
 
 ## Send a pull request
 
-1. Make a branch from `claude/project-thread-wgjjcl`. One change per pull request, kept small.
+1. Make a branch from `main`. One change per pull request, kept small.
 2. Add or update tests. Never skip a test to make it pass.
 3. For anything on screen, add a before and after picture.
 4. Say what you tested, and on which phone or watch if you used one.
-5. Open it against `claude/project-thread-wgjjcl`. The checks then run by themselves, on Linux and Windows, and all have to pass. For your first pull request someone here may have to start them.
+5. Open it against `main`. The checks then run by themselves, on Linux and Windows, and all have to pass. For your first pull request someone here may have to start them.
 
 For something big, open an issue first so we agree on it before you build it. A change to the messages between phone, watch and computer always comes first, in its own pull request ([SPEC.md](SPEC.md), section 3).
 
@@ -85,7 +85,7 @@ Say in the pull request whether you tried it with a real account. If you can't d
 
 ## Test the apps
 
-Install the newest build ([docs/INSTALL.md](docs/INSTALL.md)), use it, and [report what goes wrong](https://github.com/tylerwarburton/sprite-core/issues/new/choose). The version is at the top of each app. Reports are public: leave out private messages, keys and pairing links.
+Install the newest build ([docs/INSTALL.md](docs/INSTALL.md)), use it, and [report what goes wrong](https://github.com/tylerwarburton/OpenComs/issues/new/choose). The version is at the top of each app. Reports are public: leave out private messages, keys and pairing links.
 
 ## Security problems
 

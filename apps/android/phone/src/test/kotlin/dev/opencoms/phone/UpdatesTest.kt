@@ -12,7 +12,7 @@ import org.junit.Test
 class UpdatesTest {
     @Test fun `the Google Play build sends people to Google Play for the watch app`() {
         assertEquals("https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}", watchAppPage(play = true))
-        assertEquals("docs/INSTALL.md", watchAppPage(play = false).substringAfterLast("wgjjcl/"))
+        assertEquals("docs/INSTALL.md", watchAppPage(play = false).substringAfterLast("main/"))
     }
 
     private val base = "https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-v0.1.120/"

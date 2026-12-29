@@ -20,7 +20,7 @@ When to post what is decided in the launch plan, not here.
 
 ## Before the first post
 
-1. **The link works.** `{link}` stands for one address: the website, or https://github.com/tylerwarburton/sprite-core, whose front page shows OpenComs.
+1. **The link works.** `{link}` stands for one address: the website, or https://github.com/tylerwarburton/OpenComs, whose front page shows OpenComs.
 2. **You tried what the post says.** Posts about a feature carry a "Hold until" line if it still has to be seen working on a real phone or watch. Strike the line out once it has.
 3. **It sounds like you, and it's true.** The numbers and bugs come from the project's notes. The small scenes (walking back to the desk, the kitchen, the line for coffee) and the reasons you built it are guesses: swap in what really happened. Change any word you wouldn't say. Reddit and Hacker News notice, and Hacker News doesn't allow generated text at all.
 

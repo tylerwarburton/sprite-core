@@ -8,7 +8,7 @@ When you finish you will have this layout (any folder works; the commands below 
 
 ```
 C:\Users\<you>\Desktop\AI\OpenComs\
-  repos\sprite-core\   the code (branch claude/project-thread-wgjjcl)
+  repos\OpenComs\   the code (branch main)
   builds\              APKs you download or build
   notes\               your own notes, logs, screenshots
 ```
@@ -60,14 +60,14 @@ first time you push. That's fine too.
 ## 3. Make the workspace and clone the repo
 
 First make your own copy of the project: open
-https://github.com/tylerwarburton/sprite-core/fork and click **Create fork**.
+https://github.com/tylerwarburton/OpenComs/fork and click **Create fork**.
 
 ```powershell
 $ws = "$env:USERPROFILE\Desktop\AI\OpenComs"
 New-Item -ItemType Directory -Force "$ws\repos", "$ws\builds", "$ws\notes" | Out-Null
 cd "$ws\repos"
-git clone -b claude/project-thread-wgjjcl https://github.com/<you>/sprite-core.git   # your fork
-cd sprite-core
+git clone https://github.com/<you>/OpenComs.git   # your fork
+cd OpenComs
 pnpm install
 pnpm test
 ```
@@ -77,7 +77,7 @@ They should all pass. If they do, the computer is ready for code work.
 If PowerShell says that running scripts is disabled, type `pnpm.cmd` and
 `npx.cmd` instead of `pnpm` and `npx`.
 
-To get the latest changes later: `git pull` inside `repos\sprite-core`.
+To get the latest changes later: `git pull` inside `repos\OpenComs`.
 
 ## 4. Get the latest APKs
 
@@ -86,14 +86,14 @@ file names (e.g. `opencoms-phone-v0.1.90.apk`):
 
 ```powershell
 $ws = "$env:USERPROFILE\Desktop\AI\OpenComs"
-$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/sprite-core/releases/tags/opencoms-dev"
+$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/OpenComs/releases/tags/opencoms-dev"
 $rel.assets | Where-Object { $_.name -like "opencoms-*-v*.apk" } | ForEach-Object {
   Invoke-WebRequest $_.browser_download_url -OutFile "$ws\builds\$($_.name)"
 }
 ```
 
 Every build also has its own permanent release, so an older version stays
-downloadable: `https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-v0.1.N/opencoms-phone-v0.1.N.apk`
+downloadable: `https://github.com/tylerwarburton/OpenComs/releases/download/opencoms-v0.1.N/opencoms-phone-v0.1.N.apk`
 (same for `opencoms-watch-v0.1.N.apk`; the newest 20 builds are kept).
 
 ## 5. Pair the phone and watch with adb (wireless)
@@ -139,7 +139,7 @@ the download and adb steps with prompts.
 ## 6. Connect the computer's agents to the phone
 
 ```powershell
-cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\sprite-core"
+cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\OpenComs"
 pnpm --filter opencoms build
 node packages/bridge/dist/cli.js
 ```
@@ -159,7 +159,7 @@ changes yourself, and it uses **your** Cloudflare account, which
 end users never need:
 
 ```powershell
-cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\sprite-core\packages\relay"
+cd "$env:USERPROFILE\Desktop\AI\OpenComs\repos\OpenComs\packages\relay"
 npx.cmd wrangler login    # opens the browser, click Allow
 pnpm worker:deploy
 ```
@@ -186,6 +186,6 @@ Details: [HOSTED_RELAY.md](HOSTED_RELAY.md).
 ## Checklist
 
 - [ ] `git`, `node`, `pnpm`, `adb` all print versions
-- [ ] Repo cloned on `claude/project-thread-wgjjcl`, `pnpm test` passes
+- [ ] Repo cloned on `main`, `pnpm test` passes
 - [ ] Phone and watch show up in `adb devices` and have the latest APKs
 - [ ] Bridge QR scanned, phone shows the computer's agents

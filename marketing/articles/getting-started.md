@@ -6,7 +6,7 @@ tags: tutorial, ai, wearos, android
 cover_image: images/cover-start.jpg
 ---
 
-At the end of this guide you hold your watch, ask Claude, ChatGPT or Grok something, and hear the answer. It uses [OpenComs](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl), a free, open source app, and the plans you already have.
+At the end of this guide you hold your watch, ask Claude, ChatGPT or Grok something, and hear the answer. It uses [OpenComs](https://github.com/tylerwarburton/OpenComs/tree/main), a free, open source app, and the plans you already have.
 
 ![You hold the watch and ask what's left on your calendar, let go, and the answer appears.](images/talk.gif)
 
@@ -23,7 +23,7 @@ OpenComs is an early test build, so expect rough edges. Claude, ChatGPT, Grok an
 
 ## 1. Install the phone app
 
-On your phone, open the [download page](https://github.com/tylerwarburton/sprite-core/releases/tag/opencoms-dev) and tap the file that starts with **opencoms-phone-v**. Android asks whether your browser may install apps. Allow it, then tap **Install**.
+On your phone, open the [download page](https://github.com/tylerwarburton/OpenComs/releases/tag/opencoms-dev) and tap the file that starts with **opencoms-phone-v**. Android asks whether your browser may install apps. Allow it, then tap **Install**.
 
 That question appears for every app from outside Google Play. You can take the permission back afterwards.
 
@@ -75,11 +75,11 @@ The watch app has to be sent from a computer. It takes about five minutes the fi
 
 **On Windows,** the easy way is a script:
 
-1. Open [install-opencoms.ps1](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/scripts/install-opencoms.ps1).
+1. Open [install-opencoms.ps1](https://github.com/tylerwarburton/OpenComs/blob/main/scripts/install-opencoms.ps1).
 2. Click the download button above the code. Then right-click the file and choose **Run with PowerShell**.
 3. Follow its questions. It downloads what it needs and tells you what to tap on the watch.
 
-**On Mac or Linux,** or if you prefer to do it by hand, follow the watch steps in the [install guide](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/INSTALL.md). In short: turn on the watch's developer options, connect to it over Wi-Fi with Google's `adb` tool, and install the file that starts with **opencoms-watch-v**.
+**On Mac or Linux,** or if you prefer to do it by hand, follow the watch steps in the [install guide](https://github.com/tylerwarburton/OpenComs/blob/main/docs/INSTALL.md). In short: turn on the watch's developer options, connect to it over Wi-Fi with Google's `adb` tool, and install the file that starts with **opencoms-watch-v**.
 
 Turn **Wireless debugging** off on the watch when you're done, to save battery.
 
@@ -120,11 +120,11 @@ Good first things to try:
 
 Your agents run on your own computer, signed in as you. Messages between your phone and computer pass through a relay server, encrypted so that the relay can't read them. The company behind each agent still sees what you ask it, as usual.
 
-There is one exception. If you give your personal OpenComs address to an agent that runs somewhere else, the relay handles that agent's messages in readable form. Nothing in this guide uses that. [The relay's README](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl/packages/relay#readme) has the details.
+There is one exception. If you give your personal OpenComs address to an agent that runs somewhere else, the relay handles that agent's messages in readable form. Nothing in this guide uses that. [The relay's README](https://github.com/tylerwarburton/OpenComs/tree/main/packages/relay#readme) has the details.
 
 To stop, press Ctrl+C on the computer and tap **Unlink my computer** in the app.
 
-Stuck? [Open an issue](https://github.com/tylerwarburton/sprite-core/issues/new/choose) and say which phone, watch and agent you use.
+Stuck? [Open an issue](https://github.com/tylerwarburton/OpenComs/issues/new/choose) and say which phone, watch and agent you use.
 
 ---
 

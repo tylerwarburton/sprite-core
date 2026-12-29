@@ -78,7 +78,7 @@ This shows pairing and messages. It doesn't show voice or Allow and Deny.
 
 **With an Android phone (Android 8 or newer).**
 
-1. On the phone, open the [test build](https://github.com/tylerwarburton/sprite-core/releases/tag/opencoms-dev) and install `opencoms-phone-v0.1.N.apk`. Android asks you to allow unknown apps.
+1. On the phone, open the [test build](https://github.com/tylerwarburton/OpenComs/releases/tag/opencoms-dev) and install `opencoms-phone-v0.1.N.apk`. Android asks you to allow unknown apps.
 2. On the computer, run `npx opencoms setup` and scan the code with the app.
 3. Link an agent in the app. At the watch step, tap **Later**.
 4. Open the agent and type, or tap the microphone to talk.

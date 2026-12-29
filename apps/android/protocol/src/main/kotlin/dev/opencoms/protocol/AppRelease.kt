@@ -6,8 +6,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AppRelease(val version: String, val build: Int, val phone: AppFile, val watch: AppFile) {
     companion object {
-        /** Where releases come from: today's repository, and the one the project moves to. */
-        private val DOWNLOADS = listOf("sprite-core", "OpenComs").map { "https://github.com/tylerwarburton/$it/releases/download/" }
+        /** Where releases come from: this repository, and the one the project came from. */
+        private val DOWNLOADS = listOf("OpenComs", "sprite-core").map { "https://github.com/tylerwarburton/$it/releases/download/" }
         val LATEST = DOWNLOADS[0] + "opencoms-dev/update.json"
 
         /** null unless both apps come from this project's releases. */

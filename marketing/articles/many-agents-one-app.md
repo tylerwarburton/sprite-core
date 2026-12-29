@@ -8,7 +8,7 @@ cover_image: images/cover-agents.jpg
 
 Ask Claude Code to delete a file and it can stop and wait for your OK. Give Grok Build the same job from another program and it goes ahead. In our tests it never asked, whichever mode we started it in.
 
-We ran into this while building [OpenComs](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl), an open source app that puts AI agents on an Android phone and a Wear OS watch. You turn the dial to pick an agent, hold the screen and talk. For that to work, a dozen tools from different companies have to look the same from your wrist. Sending them a question was easy. Most of the work went into what they do next.
+We ran into this while building [OpenComs](https://github.com/tylerwarburton/OpenComs/tree/main), an open source app that puts AI agents on an Android phone and a Wear OS watch. You turn the dial to pick an agent, hold the screen and talk. For that to work, a dozen tools from different companies have to look the same from your wrist. Sending them a question was easy. Most of the work went into what they do next.
 
 ![The watch turns from Claude to ChatGPT to Grok, and each shows its answer.](images/dial.gif)
 
@@ -122,7 +122,7 @@ Tea or coffee?
 
 The bridge cuts the block out, waits five minutes and puts the question in your inbox. Your answer goes back to the agent as its next message. The timer is kept in a file, so it survives a restart. It's a crude format, but all it asks of an agent is to write three lines of text.
 
-Agents that run somewhere else can reach you through a server of ours, the relay, which has tools like `notify_me` and `ask_me`. Be aware of what that costs you: the relay handles those messages in readable form, while messages between your own phone and computer are encrypted end to end. [The relay's README](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl/packages/relay#readme) has the details.
+Agents that run somewhere else can reach you through a server of ours, the relay, which has tools like `notify_me` and `ask_me`. Be aware of what that costs you: the relay handles those messages in readable form, while messages between your own phone and computer are encrypted end to end. [The relay's README](https://github.com/tylerwarburton/OpenComs/tree/main/packages/relay#readme) has the details.
 
 ## 34 seconds to say "I'm Codex"
 
@@ -148,7 +148,7 @@ It's there so that "keep it short" isn't taken as "do less of the work".
 
 Anything with a command line or an HTTP address can become an adapter. If it speaks the Agent Client Protocol or offers an OpenAI-style chat endpoint, most of the code is already there.
 
-The adapters are in [`packages/bridge/src/adapters`](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl/packages/bridge/src/adapters), and [AGENTS.md](https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/AGENTS.md) lists every file a new agent touches. That file is written for AI agents, so you could ask yours to add itself. OpenComs is an early test build, and if yours turns out to have a fourth idea of what "ask" means, [we'd like to hear about it](https://github.com/tylerwarburton/sprite-core/issues/new/choose).
+The adapters are in [`packages/bridge/src/adapters`](https://github.com/tylerwarburton/OpenComs/tree/main/packages/bridge/src/adapters), and [AGENTS.md](https://github.com/tylerwarburton/OpenComs/blob/main/AGENTS.md) lists every file a new agent touches. That file is written for AI agents, so you could ask yours to add itself. OpenComs is an early test build, and if yours turns out to have a fourth idea of what "ask" means, [we'd like to hear about it](https://github.com/tylerwarburton/OpenComs/issues/new/choose).
 
 ---
 

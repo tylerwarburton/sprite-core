@@ -15,10 +15,10 @@ if (-not (Test-Path $adb)) {
 }
 
 # 2. Latest APKs from the rolling dev release, saved with their version in the name
-$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/sprite-core/releases/tags/opencoms-dev"
+$rel = Invoke-RestMethod "https://api.github.com/repos/tylerwarburton/OpenComs/releases/tags/opencoms-dev"
 $watchApk = ($rel.assets | Where-Object { $_.name -like "opencoms-watch-v*.apk" } | Select-Object -First 1).name
 $phoneApk = ($rel.assets | Where-Object { $_.name -like "opencoms-phone-v*.apk" } | Select-Object -First 1).name
-$base = "https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-dev"
+$base = "https://github.com/tylerwarburton/OpenComs/releases/download/opencoms-dev"
 Write-Host "Downloading $watchApk and $phoneApk..."
 Invoke-WebRequest "$base/$watchApk" -OutFile $watchApk
 Invoke-WebRequest "$base/$phoneApk" -OutFile $phoneApk

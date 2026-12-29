@@ -29,7 +29,7 @@ OpenComs is my own project, not affiliated with or endorsed by the companies nam
 First comment:
 
 ```linkedin
-Code and install steps: https://github.com/tylerwarburton/sprite-core
+Code and install steps: https://github.com/tylerwarburton/OpenComs
 ```
 
 If the Medium article is out by then, add a second line to that comment: "The longer story: " and its link.

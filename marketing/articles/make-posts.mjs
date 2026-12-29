@@ -9,9 +9,9 @@ import { basename, join } from "node:path";
 const skip = process.argv.includes("--without-gaps");
 const [file, commit, out] = process.argv.slice(2).filter((a) => a !== "--without-gaps");
 if (!out) { console.error("make-posts.mjs <article.md> <commit> <folder>"); process.exit(1); }
-const REPO = "tylerwarburton/sprite-core";
+const REPO = "tylerwarburton/OpenComs";
 const pictures = `https://raw.githubusercontent.com/${REPO}/${commit}/marketing/articles/images/`;
-const articles = `https://github.com/${REPO}/blob/claude/project-thread-wgjjcl/marketing/articles/`;
+const articles = `https://github.com/${REPO}/blob/main/marketing/articles/`;
 
 const [, front, whole] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(file, "utf8").replaceAll("images/", pictures).replace(/\]\(([a-z-]+\.md)\)/g, `](${articles}$1)`));
 const text = skip ? whole.replace(/<!--[\s\S]*?-->\n*/g, "") : whole;

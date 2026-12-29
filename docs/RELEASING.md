@@ -11,7 +11,7 @@ The phone app tells people to run `npx opencoms` (`npx.cmd opencoms` on Windows)
 2. On npmjs.com open the `opencoms` package > Settings > **Trusted Publisher** >
    GitHub Actions. Fill in, spelled exactly like this:
    - Organization or user: `tylerwarburton`
-   - Repository: `sprite-core`
+   - Repository: `OpenComs`
    - Workflow filename: `release-bridge.yml`
    - Environment name: leave empty
    - Allowed actions: turn on `npm publish`. By default only `npm stage publish` is on.
@@ -99,7 +99,7 @@ file outside the app. After the reinstall, **Load** brings them back. Tell teste
    Watch file: Test and release > Advanced settings > Form factors > add Wear OS
    (it wants a watch screenshot), then its own track.
 
-The package name in Play Console has to be `dev.opencoms`. It can't be changed later.
+The package name in Play Console has to be `io.github.tylerwarburton.app`. It can't be changed later.
 
 Before a public listing: every vendor logo marked `cleared: false` in
 `characters/logos/` needs that vendor's OK first.

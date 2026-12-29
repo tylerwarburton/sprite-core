@@ -28,7 +28,7 @@ The form's questions only show after pressing "Request to Join" on Luma, so the 
 
 **Something you built**
 
-> I build OpenComs, an open source app for talking to your AI agents from an Android phone and a Wear OS watch. You hold to talk, let go, and the answer comes back as voice and text. An agent can also message you first, or ask before it runs a command. The agents run on your own computer, and messages between it and the phone are encrypted. It's an early test build: github.com/tylerwarburton/sprite-core
+> I build OpenComs, an open source app for talking to your AI agents from an Android phone and a Wear OS watch. You hold to talk, let go, and the answer comes back as voice and text. An agent can also message you first, or ask before it runs a command. The agents run on your own computer, and messages between it and the phone are encrypted. It's an early test build: github.com/tylerwarburton/OpenComs
 
 **Why you want to join**
 
@@ -40,7 +40,7 @@ The form's questions only show after pressing "Request to Join" on Luma, so the 
 
 **If there is only one text box**
 
-> I build OpenComs, an open source Android and Wear OS app for talking to your AI agents by voice. They can message you back and ask before they act. At Hack-Nation I want to build something new on a voice or agent challenge. [One sentence about you.] Code: github.com/tylerwarburton/sprite-core
+> I build OpenComs, an open source Android and Wear OS app for talking to your AI agents by voice. They can message you back and ask before they act. At Hack-Nation I want to build something new on a voice or agent challenge. [One sentence about you.] Code: github.com/tylerwarburton/OpenComs
 
 ## Question for the organizer
 
@@ -51,6 +51,6 @@ The contact address is on the FAQ page.
 ## Before applying
 
 - [ ] The owner read the text, filled the gaps and checked it's true
-- [ ] The GitHub link opens on the OpenComs README, not on `main`, which holds an older project
+- [ ] The GitHub link opens on the OpenComs README
 - [ ] February 27 and 28 and the March 6 pitch are free
 - [ ] The owner sends it, soon

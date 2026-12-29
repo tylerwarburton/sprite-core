@@ -152,7 +152,7 @@ export function openRouter(o: { apiKey?: string; model?: string; fetchImpl?: typ
     baseUrl: "https://openrouter.ai/api/v1",
     apiKey: o.apiKey ?? process.env.OPENROUTER_API_KEY,
     model: o.model ?? process.env.OPENROUTER_MODEL ?? "openrouter/auto",
-    headers: { "HTTP-Referer": "https://github.com/tylerwarburton/opencoms", "X-Title": "OpenComs" },
+    headers: { "HTTP-Referer": "https://github.com/tylerwarburton/OpenComs", "X-Title": "OpenComs" },
     fetchImpl: o.fetchImpl,
   });
 }

@@ -1,6 +1,6 @@
 {
   "name": "OpenComs",
-  "repo": "https://github.com/tylerwarburton/sprite-core",
+  "repo": "https://github.com/tylerwarburton/OpenComs",
   "areas": [
     { "id": "watch", "name": "Watch app", "step": 1, "at": ["apps/android/wear/"], "about": "What you hold, tap and hear on the wrist. It sends your words to the phone and shows what comes back.", "start": "apps/android/wear/src/main/kotlin/dev/opencoms/wear/WatchApp.kt" },
     { "id": "phone", "name": "Phone app", "step": 2, "at": ["apps/android/phone/"], "about": "The middle of everything: it picks who answers, keeps the chats, speaks replies, and sets up the watch and the computer.", "start": "apps/android/phone/src/main/kotlin/dev/opencoms/phone/Hub.kt" },

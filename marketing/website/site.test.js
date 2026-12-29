@@ -6,7 +6,7 @@ const at = p => new URL(p, import.meta.url);
 const read = p => readFileSync(at(p), 'utf8');
 const html = read('index.html'), css = read('site.css'), js = read('site.js');
 const marks = JSON.parse(read('../../characters/logos/logos.json')).marks;
-const repo = 'https://github.com/tylerwarburton/sprite-core/';
+const repo = 'https://github.com/tylerwarburton/OpenComs/';
 
 test('every file the page asks for is here', () => {
   const files = [...html.matchAll(/(?:src|href|poster|content)="((?:img|media|fonts)\/[^"]+|site\.\w+)"/g), ...css.matchAll(/url\((fonts\/[^)]+)\)/g)].map(m => m[1]);
@@ -24,7 +24,7 @@ test('shared links show a picture', () => {
 test('links on the page go somewhere', () => {
   const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
   for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) assert.ok(ids.has(id), id);
-  for (const [, path] of html.matchAll(/blob\/claude\/project-thread-wgjjcl\/([^"]+)"/g)) assert.ok(existsSync(at('../../' + path)), path);
+  for (const [, path] of html.matchAll(/blob\/main\/([^"]+)"/g)) assert.ok(existsSync(at('../../' + path)), path);
   for (const app of ['phone', 'watch']) assert.ok(html.includes(`${repo}releases/download/opencoms-dev/opencoms-${app}.apk`), app); // fixed names, see docs/INSTALL.md
   for (const [, url] of html.matchAll(/ href="(https:[^"]+)"/g)) assert.ok(url.startsWith(repo) || ['https://opencoms.app/', 'https://nodejs.org', 'https://creatorchords.com', 'https://creativecommons.org/licenses/by/4.0/'].includes(url), url);
 });

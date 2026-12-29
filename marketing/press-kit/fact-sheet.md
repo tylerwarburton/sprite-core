@@ -17,8 +17,8 @@ Hold your watch, ask, let go, and hear the answer. When an agent finishes a job 
 | Status | Early test builds. Not on Google Play yet |
 | Started | December 19, 2026 |
 | Made by | [tylerwarburton](https://github.com/tylerwarburton) |
-| Code | [github.com/tylerwarburton/sprite-core](https://github.com/tylerwarburton/sprite-core/tree/claude/project-thread-wgjjcl) |
-| Questions | [Open an issue](https://github.com/tylerwarburton/sprite-core/issues) |
+| Code | [github.com/tylerwarburton/OpenComs](https://github.com/tylerwarburton/OpenComs/tree/main) |
+| Questions | [Open an issue](https://github.com/tylerwarburton/OpenComs/issues) |
 
 ## What it does
 

@@ -21,7 +21,7 @@ import { installed, isVersion, newer, versionDir, versionsDir } from "./versions
  * run is covered by that one signature.
  */
 const REGISTRY = "https://registry.npmjs.org/opencoms";
-/** Where releases are built: today's repository, and the one the project moves to. Spelled exactly as on GitHub: the signature tells OpenComs from opencoms. */
+/** Where releases are built: this repository, and the one the project came from. Spelled exactly as on GitHub: the signature tells OpenComs from opencoms. */
 const REPOSITORIES = ["tylerwarburton/sprite-core", "tylerwarburton/OpenComs"];
 const ISSUER = "https://token.actions.githubusercontent.com";
 const PROVENANCE = "https://slsa.dev/provenance/v1";
