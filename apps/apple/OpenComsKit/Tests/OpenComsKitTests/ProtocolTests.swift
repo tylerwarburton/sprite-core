@@ -117,6 +117,11 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(urgent.via)
         XCTAssertEqual(try Envelope.decode(Shared.fixture("msg-agent-via")).body(as: MsgAgentBody.self).via, "Duet")
         XCTAssertEqual(try Envelope.decode(Shared.fixture("ask-via")).body(as: AskBody.self).via, "Duet")
+        XCTAssertNil(urgent.problem)
+        let problem = try Envelope.decode(Shared.fixture("msg-agent-problem")).body(as: MsgAgentBody.self)
+        XCTAssertEqual(problem.problem?.steps.count, 2)
+        XCTAssertEqual(problem.problem?.url, "https://github.com/settings/copilot")
+        XCTAssertEqual(problem.spoken, "")
     }
 
     func testANewerVersionsFieldsAndWordsDoNotLoseTheMessage() throws {

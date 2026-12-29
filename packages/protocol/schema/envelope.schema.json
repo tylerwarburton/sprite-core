@@ -808,6 +808,40 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 24
+        },
+        "problem": {
+          "$ref": "#/$defs/Problem"
+        }
+      }
+    },
+    "Problem": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fix": {
+          "enum": [
+            "agent",
+            "retry"
+          ]
         }
       }
     },

@@ -98,6 +98,11 @@ class ProtocolTest {
         assertNull(env.bodyAs<MsgAgentBody>().via)
         assertEquals("Duet", Envelope.decode(File(fixtures, "valid/msg-agent-via.json").readText()).bodyAs<MsgAgentBody>().via)
         assertEquals("Duet", Envelope.decode(File(fixtures, "valid/ask-via.json").readText()).bodyAs<AskBody>().via)
+        assertNull(env.bodyAs<MsgAgentBody>().problem)
+        val problem = Envelope.decode(File(fixtures, "valid/msg-agent-problem.json").readText()).bodyAs<MsgAgentBody>()
+        assertEquals("https://github.com/settings/copilot", problem.problem?.url)
+        assertEquals(2, problem.problem?.steps?.size)
+        assertEquals("", problem.spoken)
         assertEquals("01JFAAAAAAAAAAAAAAAAAAAAAC", Envelope.decode(File(fixtures, "valid/msg-user-reply.json").readText()).bodyAs<MsgUserBody>().replyTo)
     }
 
