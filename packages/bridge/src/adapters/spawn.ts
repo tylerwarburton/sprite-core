@@ -55,6 +55,9 @@ export function which(cmd: string, env: ResolveEnv = realEnv()): string | null {
   return null;
 }
 
+/** Linux without a desktop: no browser can open there. */
+export const noDesktop = () => process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+
 export async function onPath(cmd: string): Promise<boolean> {
   return which(cmd) !== null;
 }
@@ -117,10 +120,12 @@ export function byLine(onLine: (line: string) => void) {
 }
 
 /** Run a CLI with no shell, stdin closed, line callback for stdout, and a timeout: an hour, because these agents do whole tasks. */
-export function run(cmd: string, args: string[], o: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void } = {}): Promise<RunResult> {
+export function run(cmd: string, args: string[], o: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void; input?: string } = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const l = resolveLaunch(cmd, args);
-    const child = spawn(l.file, l.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
+    const child = spawn(l.file, l.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
+    // Nothing to say is the end of its input at once: some tools wait for it.
+    child.stdin.on("error", () => {}).end(o.input ?? "");
     let stdout = "";
     let stderr = "";
     const read = o.onLine && byLine(o.onLine);

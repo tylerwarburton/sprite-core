@@ -10,7 +10,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { encryptBody, generateKeyPair, makeEnvelope, sealBody, startRelay, type AgentsListResultBody, type Envelope, type Relay } from "@opencoms/relay";
 import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, newCode, pairProof, parsePairingUrl, SetupHost } from "../src/index.js";
 import { deriveKey } from "@opencoms/relay";
-import { ACCOUNTS, accountById, type Account, type AccountStatus } from "../src/accounts/index.js";
+import { ACCOUNTS, accountById, kimiRegion, type Account, type AccountStatus } from "../src/accounts/index.js";
 import { LOCAL_AGENTS } from "../src/accounts/local.js";
 import { linkedAdapters } from "../src/adapters/index.js";
 import { addInstallDirs, findDeviceCode, parseSetupDo, pathFromRegistry, runStep, withDirs, type RunStep, SETUP_VENDORS, type SetupHostOptions, type SetupState } from "../src/setup.js";
@@ -244,33 +244,42 @@ describe("what a phone may ask for", () => {
     let agents: string[] | undefined;
     const reach = {
       agents: () => agents,
-      set: vi.fn(async (on: boolean) => ((agents = on ? ["Claude Code"] : undefined), on ? "Grok Build: couldn't connect" : undefined)),
+      tools: async () => [{ vendor: "claude" as const, name: "Claude Code" }, { vendor: "hermes" as const, name: "Hermes Agent" }],
+      set: vi.fn(async (on: boolean, only?: string) => {
+        agents = on ? [only ? "Hermes Agent" : "Claude Code"] : undefined;
+        return on && !only ? "Grok Build: couldn't connect" : undefined;
+      }),
       page: vi.fn(async (): Promise<string | undefined> => { throw new Error("the relay answered 503"); }),
     };
     const { h, go } = host({ reach });
     const next = () => new Promise<SetupState>((r) => (h.onChange = r));
-    expect((await h.state()).reach).toEqual({ on: false });
+    const tools = (claude: boolean, hermes: boolean) => [{ vendor: "claude", on: claude }, { vendor: "hermes", on: hermes }];
+    expect((await h.state()).reach).toEqual({ on: false, tools: tools(false, false) });
     let news = next();
-    expect((await go({ action: "reach", on: true }, "same")).reach).toEqual({ on: true });
+    expect((await go({ action: "reach", on: true }, "same")).reach).toEqual({ on: true, tools: tools(true, true) });
     const s = await news;
-    expect(s.reach).toEqual({ on: true, agents: ["Claude Code"], note: "Grok Build: couldn't connect" });
+    expect(s.reach).toEqual({ on: true, agents: ["Claude Code"], tools: tools(true, false), note: "Grok Build: couldn't connect" });
     expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
     news = next();
     await go({ action: "reach", on: false });
-    expect((await news).reach).toEqual({ on: false });
+    expect((await news).reach).toEqual({ on: false, tools: tools(false, false) });
     news = next();
     await go({ action: "page", vendor: "chatgpt" });
-    expect((await news).reach).toEqual({ on: false, note: "the relay answered 503" });
+    expect((await news).reach).toEqual({ on: false, tools: tools(false, false), note: "the relay answered 503" });
     await go({ action: "page", vendor: "ollama" });
     await go({ action: "page", vendor: "chatgpt", url: "https://evil.example" });
-    await go({ action: "reach", on: true, vendor: "claude" });
+    await go({ action: "reach", on: true, vendor: "ollama" }); // not one of the tools
     expect(reach.set).toHaveBeenCalledTimes(2);
     expect(reach.page).toHaveBeenCalledTimes(1);
+    news = next();
+    expect((await go({ action: "reach", on: true, vendor: "hermes" })).reach).toMatchObject({ on: false, tools: tools(false, true) });
+    expect((await news).reach).toEqual({ on: true, agents: ["Hermes Agent"], tools: tools(false, true) });
+    expect(reach.set).toHaveBeenLastCalledWith(true, "hermes");
 
     expect((await host().h.state()).reach).toBeUndefined();
     const { h: unproven } = host({ allowed: () => false, reach });
     expect((await unproven.do("x", { session: unproven.session, action: "reach", on: true })).reach).toBeUndefined();
-    expect(reach.set).toHaveBeenCalledTimes(2);
+    expect(reach.set).toHaveBeenCalledTimes(3);
   });
 
   it("agrees with the protocol's fixtures", () => {
@@ -324,6 +333,31 @@ describe("linking", () => {
     await ended();
     expect((await h.state()).job).toEqual({ vendor: "opencode", step: "failed", note });
     expect(ran).toEqual([]);
+  });
+
+  it("shows why a plan is refused instead of asking to sign in again, and offers another account", async () => {
+    const note = "Kimi Code failed: Your current subscription does not have access to Kimi Code right now. Upgrade your plan";
+    const { h, world, ran, go, ended } = host({ test: async () => note });
+    world.kimi = { linked: false, installed: true, unchecked: true, detail: "" };
+    const kimi = async () => (await h.state()).vendors.find((v) => v.id === "kimi");
+    await h.state();
+    expect((await kimi())?.canSwitch).toBeUndefined();
+    await go({ action: "link", vendor: "kimi" });
+    await ended();
+    expect((await h.state()).job).toEqual({ vendor: "kimi", step: "failed", note });
+    expect(ran).toEqual([]);
+    expect((await kimi())?.canSwitch).toBe(true);
+    await go({ action: "link", vendor: "kimi", switch: true });
+    await vi.waitFor(() => expect(ran[0]).toMatch(/^kimi login/));
+    await ended();
+  });
+
+  it("signs in to the Kimi that the person's account is with", async () => {
+    const help = async () => "  --region <region>  Login region";
+    expect(await kimiRegion({ timeZone: "UTC", locale: "en-US" }, help)).toEqual(["--region", "global"]);
+    expect(await kimiRegion({ timeZone: "Asia/Shanghai", locale: "en-US" }, help)).toEqual([]);
+    expect(await kimiRegion({ timeZone: "UTC", locale: "zh-Hans-CN" }, help)).toEqual([]);
+    expect(await kimiRegion({ timeZone: "UTC", locale: "en-US" }, async () => "Usage: kimi login")).toEqual([]);
   });
 
   it("finds Kimi's sign-in page and code", () => {
