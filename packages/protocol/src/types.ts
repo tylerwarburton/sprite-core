@@ -177,6 +177,20 @@ export interface MsgAgentBody {
   urgent?: string;
   /** where the agent wrote from, when that isn't the paired computer: "Duet". A label, never proof of who it is */
   via?: string;
+  /** from the phone to the watch only: this isn't an answer, something went wrong */
+  problem?: ProblemBody;
+}
+
+/** What to do about an error. What happened is the message's summary; its segments are empty, so nobody reads it aloud. */
+export interface ProblemBody {
+  /** whole sentences, in this order, 1 to 5 */
+  steps: string[];
+  /** the web page where that is done, https only */
+  url?: string;
+  /** what opens it: "Open Copilot settings" */
+  label?: string;
+  /** what one tap can do: open this agent's page in the phone app, or send the question again */
+  fix?: "agent" | "retry";
 }
 
 /** Phone and watch: the person read these messages on the other one. */

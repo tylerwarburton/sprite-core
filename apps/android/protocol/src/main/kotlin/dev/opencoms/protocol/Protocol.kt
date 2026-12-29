@@ -202,9 +202,30 @@ data class MsgAgentBody(
     val urgent: String? = null,
     /** Where the agent wrote from, when that isn't the paired computer: "Duet". A label, never proof of who it is. */
     val via: String? = null,
+    /** From the phone to the watch only: this isn't an answer, something went wrong. [summary] says what, and nothing is read aloud. */
+    val problem: ProblemBody? = null,
 ) {
     /** What is said out loud. [text] can hold more: formatting, tables, code. */
     val spoken: String get() = segments.joinToString(" ") { it.text }
+}
+
+/** What to do about an error, for its card. */
+@Serializable
+data class ProblemBody(
+    /** whole sentences, in this order */
+    val steps: List<String>,
+    /** the web page where that is done, and what opens it: "Open Copilot settings" */
+    val url: String? = null,
+    val label: String? = null,
+    /** what one tap can do, see [Fixes] */
+    val fix: String? = null,
+)
+
+object Fixes {
+    /** opens this agent's page in the phone app */
+    const val AGENT = "agent"
+    /** sends the question again */
+    const val RETRY = "retry"
 }
 
 /** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
