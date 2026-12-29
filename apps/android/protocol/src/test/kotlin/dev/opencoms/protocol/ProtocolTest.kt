@@ -23,7 +23,8 @@ class ProtocolTest {
             when (env.type) {
                 Types.MSG_USER -> env.bodyAs<MsgUserBody>()
                 Types.STATUS -> env.bodyAs<StatusBody>()
-                Types.MSG_AGENT -> assertTrue(env.bodyAs<MsgAgentBody>().segments.isNotEmpty())
+                // Only an error has nothing to say.
+                Types.MSG_AGENT -> env.bodyAs<MsgAgentBody>().let { assertEquals(it.problem != null, it.segments.isEmpty(), f.name) }
                 Types.ASK -> env.bodyAs<AskBody>()
                 Types.ANSWER -> env.bodyAs<AnswerBody>()
                 Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
