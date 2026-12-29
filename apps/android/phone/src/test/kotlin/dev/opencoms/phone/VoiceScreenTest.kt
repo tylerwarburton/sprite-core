@@ -365,7 +365,7 @@ class VoiceScreenTest {
         speaks("Thanks"); press("Talk to Claude"); until { says("$question Thanks") }
         press("Send"); until { sent().isNotEmpty() }
         assertEquals(listOf("$question Thanks"), sent())
-        rule.onNodeWithContentDescription("Message Claude").assertTextEquals(""); shot("43-talk-sent")
+        rule.onNodeWithContentDescription("Message Claude").assertTextEquals("Message Claude", ""); shot("43-talk-sent")
     }
 
     @Test fun aSpokenMessageSurvivesNoSignal() {

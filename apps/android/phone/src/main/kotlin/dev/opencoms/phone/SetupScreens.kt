@@ -210,7 +210,7 @@ internal fun FamilyScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onPick: (Stri
 // ---------------------------------------------------------------- setting up one AI
 
 /** While nothing is chosen, the computer's own settings count. */
-private const val USUAL = "Same as on your computer"
+internal const val USUAL = "Same as on your computer"
 
 @Composable
 internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Boolean = false, again: Boolean = false, onSkip: (() -> Unit)? = null, onDone: () -> Unit) {

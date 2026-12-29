@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
@@ -56,6 +58,9 @@ class TalkActivity : ComponentActivity() {
     private val hidden = mutableStateOf<String?>(null)
     /** The message from outside this chat that the person chose to answer (ChatItem.via). */
     private val replyTo = mutableStateOf<String?>(null)
+
+    /** Requests the person put off here. They stay in the chat and in the notifications. */
+    private val later = mutableStateListOf<String>()
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) start() else hub.dictation.noMicrophone()
@@ -120,6 +125,20 @@ class TalkActivity : ComponentActivity() {
         val contact = hub.contacts().let { all -> all.firstOrNull { it.id == contactId.value } ?: all.first() }
         val last = items.lastOrNull { it.agent == contact.id }
         val reply = last?.takeIf { !it.fromUser && it.id != hidden.value }
+        val doing by hub.doing.collectAsStateWithLifecycle()
+        val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+        val answering by hub.approvals.sending.collectAsStateWithLifecycle()
+        // Its agent stands still until the answer, so a request comes before everything here.
+        val ask = approvals?.open.orEmpty().firstOrNull { it.id !in later }
+        if (ask != null && now == null) {
+            LifecycleResumeEffect(ask.id) {
+                hub.approvalAlerts.onShown(ask.id)
+                onPauseOrDispose { hub.approvalAlerts.onHidden() }
+            }
+            return Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = PageEdge)) {
+                ApprovalPage(ask, answering[ask.id], onBack = { later += ask.id }) { hub.approvals.answer(ask, it) }
+            }
+        }
         TalkScreen(
             contact,
             mood = when {
@@ -134,8 +153,8 @@ class TalkActivity : ComponentActivity() {
                 reply != null -> reply.text.ifBlank { reply.reply?.spoken.orEmpty() }
                 else -> last?.takeIf { it.fromUser }?.via?.let { Hub.SENT_OUTSIDE }.orEmpty()
             },
-            problem = note?.let { if (it.fix == Dictation.Fix.LINK) "${it.text} Open OpenComs, Settings, Voice." else it.text },
-            waiting = note?.fix == Dictation.Fix.WAIT,
+            problem = note?.let { if (it.fix == Dictation.Fix.LINK) "${it.text} Open OpenComs, Settings, Voice." else it.text } ?: doingWords(doing[contact.id]),
+            waiting = note == null || note?.fix == Dictation.Fix.WAIT,
             dictation = hub.dictation,
             onStart = ::start,
             onSend = {
@@ -163,6 +182,8 @@ class TalkActivity : ComponentActivity() {
             onReply = { hub.tts.stop(); hub.sendFromPhone(contact.id, it, replyTo = reply?.takeIf { r -> r.via != null }?.id) },
             to = items.firstOrNull { it.id == replyTo.value }?.via?.let { Hub.writer(contact.name, it) },
         )
+        // It comes while the person talks. What was said waits in the chat.
+        if (ask != null) Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(listOf(ask)) { hub.dictation.stop() } }
     }
 
     private fun start() {

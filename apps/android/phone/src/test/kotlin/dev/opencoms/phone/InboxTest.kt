@@ -158,6 +158,7 @@ class InboxTest {
     @Test fun `one chat for an AI that writes from two places`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
         val hub = app.hub
+        var state: kotlinx.coroutines.flow.MutableStateFlow<RelayState>? = null
         val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
         val prefs = app.getSharedPreferences("opencoms_relay", android.content.Context.MODE_PRIVATE)
         try {
@@ -186,6 +187,9 @@ class InboxTest {
             assertEquals("Duet", mine.via)
 
             // A message or an open question from outside doesn't take over the chat.
+            @Suppress("UNCHECKED_CAST")
+            state = hub.relay.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(hub.relay) as kotlinx.coroutines.flow.MutableStateFlow<RelayState>
+            state.value = RelayState.ONLINE
             server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "Which agent are you?")
             assertEquals("claude-code", sent().agent)
@@ -202,6 +206,7 @@ class InboxTest {
             assertEquals("saved by an older app", "Claude · outside this chat", Hub.named("Claude", "another chat"))
             assertEquals("Duet", Hub.writer("Claude", "Duet"))
         } finally {
+            state?.value = RelayState.UNPAIRED
             prefs.edit().clear().commit()
             server.shutdown()
         }
