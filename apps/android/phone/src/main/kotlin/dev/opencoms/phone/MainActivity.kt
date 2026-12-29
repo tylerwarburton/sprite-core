@@ -246,20 +246,32 @@ fun PhoneRoot(
                             if (hub.computer.state.value?.jobOf(v.id)?.step in RUNNING) hub.computer.cancel(v.id)
                             hub.setPicked(hub.picked.value - v.id - Vendors.familyOf(v.id)?.id.orEmpty())
                             screen = if (hub.picked.value.isEmpty()) Screen.Pick else Screen.Link
-                        }), onDone = { screen = nextAfterSetup(s) })
+                        }), onReach = { id: String -> screen = Screen.Reach(id, s) }.takeIf { onboarded }, onDone = { screen = nextAfterSetup(s) })
                     }
                 }
-                is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
+                is Screen.Add -> AddAgentScreen(hub, back) { screen = Screen.Setup(it, s) }
                 is Screen.Reach -> {
                     val setup by hub.computer.state.collectAsStateWithLifecycle()
                     val health by hub.computer.reach.collectAsStateWithLifecycle()
                     // One that isn't answering, or is too old for this, isn't offered.
                     val there = setup?.takeIf { it.control == "ok" && health == ComputerReach.READY }
+                    val r = Reach.byId(s.agent)
+                    val heard by hub.connectors.heard.collectAsStateWithLifecycle()
+                    val tried by hub.connectors.tried.collectAsStateWithLifecycle()
                     ReachScreen(
-                        Reach.byId(s.agent),
-                        { renew -> hub.relay.agentAddress(renew).onSuccess { if (renew) hub.computer.addressReplaced() } },
+                        r,
+                        { renew ->
+                            hub.relay.agentAddress(renew).onSuccess {
+                                if (renew) {
+                                    hub.connectors.clear()
+                                    hub.computer.addressReplaced()
+                                }
+                            }
+                        },
                         back,
-                        onComputer = there?.reach?.let { r -> OnComputer(there.computer ?: "your computer", r.note, hub.computer::openPage) },
+                        onComputer = there?.reach?.let { OnComputer(there.computer ?: "your computer", it.note, screenUrl(there), hub.computer::openPage) },
+                        heard = heard[r.brand], tried = r.id in tried, onTried = { hub.connectors.tried(r.id) },
+                        plan = there?.vendors?.firstOrNull { it.id == r.brand }?.plan,
                     )
                 }
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {

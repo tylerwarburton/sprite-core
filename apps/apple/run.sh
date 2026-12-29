@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds OpenComs and starts it on the iPhone or iPad that is connected to this Mac.
 #   ./run.sh              on your device, with your free or paid Apple account
-#   ./run.sh ABCDE12345   the same, with this Apple team (only needed once, if you have several)
+#   ./run.sh iPad         on this one, when several are connected: iPhone, iPad or a part of its name
+#   ./run.sh ABCDE12345   with this Apple team (only needed once, if you have several)
 #   ./run.sh simulator    in the iPad simulator, without an account
 # When something is missing it says what to do. Do that and run it again.
 set -euo pipefail
@@ -15,6 +16,7 @@ xcodebuild -version >/dev/null 2>&1 || stop "Install Xcode from the App Store an
   sudo xcode-select -s /Applications/Xcode.app
   sudo xcodebuild -license accept"
 
+again=
 build() { # destination, then further options
   say "Building. The first time takes a few minutes."
   mkdir -p build
@@ -23,6 +25,14 @@ build() { # destination, then further options
   if grep -E 'error:' build/log.txt | grep -qiE 'app group|application-groups' && ! grep -qs '^OPENCOMS_ENTITLEMENTS' Local.xcconfig; then
     say "Apple doesn't let this account share messages with the widgets, so they will only open the app. Building again."
     echo "OPENCOMS_ENTITLEMENTS =" >>Local.xcconfig
+    build "$@"
+    return
+  fi
+  # Seen once on a real Mac: it failed without a word, and the same build then worked.
+  if [ ! -s build/log.txt ]; then
+    [ -z "$again" ] || stop "Xcode stopped twice without saying why. Open OpenComs.xcodeproj in Xcode and press Run there: it may ask you something."
+    again=1
+    say "Xcode stopped without saying why. Trying once more."
     build "$@"
     return
   fi
@@ -51,10 +61,14 @@ print(found[-1] if found else "")')
   exit 0
 fi
 
+team='' wanted=''
+for word in "$@"; do
+  if [[ $word =~ ^[A-Z0-9]{10}$ ]]; then team=$word; else wanted="${wanted:+$wanted }$word"; fi
+done
+
 # The Apple team: given here, kept from last time, or the only one Xcode knows.
-if [ -n "${1:-}" ]; then
-  [[ $1 =~ ^[A-Z0-9]{10}$ ]] || stop "A team ID is 10 letters and numbers, like ABCDE12345."
-  echo "DEVELOPMENT_TEAM = $1" >Local.xcconfig
+if [ -n "$team" ]; then
+  echo "DEVELOPMENT_TEAM = $team" >Local.xcconfig
 elif [ ! -f Local.xcconfig ]; then
   teams=$(defaults read com.apple.dt.Xcode 2>/dev/null | grep -Eo 'teamID = "?[A-Z0-9]{10}' | grep -Eo '[A-Z0-9]{10}$' | sort -u || true)
   case $(grep -c . <<<"$teams" || true) in
@@ -69,12 +83,14 @@ fi
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
 xcrun devicectl list devices --json-output "$list" >/dev/null 2>&1 || true
-found=$(python3 - "$list" <<'PY'
+found=$(python3 - "$list" "$wanted" <<'PY'
 import json, sys
 try:
     devices = json.load(open(sys.argv[1]))["result"]["devices"]
 except Exception:
     devices = []
+wanted = sys.argv[2].lower()
+rows = []
 for d in devices:
     hardware, about, link = (d.get(k, {}) for k in ("hardwareProperties", "deviceProperties", "connectionProperties"))
     if hardware.get("deviceType") not in ("iPhone", "iPad") or hardware.get("reality", "physical") != "physical":
@@ -82,11 +98,22 @@ for d in devices:
     # Seen before, not here now.
     if link.get("tunnelState") == "unavailable":
         continue
-    print(hardware.get("udid", ""), link.get("pairingState", "paired"), about.get("developerModeStatus", "enabled"), about.get("name", "your device"), sep="\t")
+    kind, name = hardware["deviceType"], about.get("name", "your device")
+    # Its kind or its whole name first, so that "iPad" isn't also the phone called "Not my iPad".
+    fits = 0 if not wanted or wanted in (kind.lower(), name.lower()) else 1 if wanted in name.lower() else 2
+    if fits < 2:
+        rows.append((fits, [hardware.get("udid", ""), link.get("pairingState", "paired"), about.get("developerModeStatus", "enabled"), f"{name} ({kind})"]))
+best = min((f for f, _ in rows), default=0)
+for f, row in rows:
+    if f == best:
+        print(*row, sep="\t")
 PY
 )
-[ -n "$found" ] || stop "No iPhone or iPad found. Connect it with a cable, unlock it and tap Trust."
-if [ "$(grep -c . <<<"$found")" -gt 1 ]; then say "Several devices are connected. Taking the first one."; found=$(head -1 <<<"$found"); fi
+[ -n "$found" ] || stop "No ${wanted:-iPhone or iPad} found. Connect it with a cable, unlock it and tap Trust."
+if [ "$(grep -c . <<<"$found")" -gt 1 ]; then
+  stop "Which one? Run ./run.sh with iPhone, iPad or a part of the name:
+$(cut -f4 <<<"$found")"
+fi
 IFS=$'\t' read -r udid paired developer name <<<"$found"
 [ "$paired" = paired ] || stop "Unlock $name and tap Trust on it."
 [ "$developer" != disabled ] || stop "On $name: Settings > Privacy & Security > Developer Mode, turn it on and let it restart. Then run this again.
