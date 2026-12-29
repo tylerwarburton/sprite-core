@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from "vitest";
-import { openPage, reachTools, type ReachWorld, setReach } from "../src/reach.js";
+import { openPage, pageAddress, reachTools, type ReachWorld, setReach } from "../src/reach.js";
 
 const URL = "https://relay.example/mcp/p_1/secret";
 
@@ -136,4 +136,17 @@ it("says so when one may still have the address", async () => {
     { name: "Codex and the ChatGPT desktop app", ok: false, line: "Codex and the ChatGPT desktop app: couldn't remove it (config.toml is locked)" },
     { name: "Grok Build", ok: false, line: "Grok Build: couldn't remove it" },
   ]);
+});
+
+it("leaves the key out for agents that can sign in, when the relay lets them", async () => {
+  const asked: string[] = [];
+  const relay = (status: number) => (async (u: string) => {
+    asked.push(u);
+    return new Response(null, { status });
+  }) as unknown as typeof fetch;
+  expect(await pageAddress("claude", URL, relay(200))).toBe("https://relay.example/mcp/p_1");
+  expect(asked).toEqual(["https://relay.example/.well-known/oauth-protected-resource/mcp/p_1"]);
+  expect(await pageAddress("chatgpt", URL, relay(404))).toBe(URL);
+  expect(await pageAddress("gemini", URL, relay(200))).toBe(URL);
+  expect(asked).toHaveLength(2);
 });

@@ -4,7 +4,6 @@ import android.content.Context
 import dev.opencoms.ui.Log
 import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.MsgAgentBody
-import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.SpeechPipeline
 import dev.opencoms.ui.BuiltInVoice
 import dev.opencoms.ui.PcmPlayer
@@ -58,8 +57,10 @@ class Speaker(context: Context) {
      * first = how many segments of the same answer were spoken before these.
      */
     fun speak(body: MsgAgentBody, character: Character, append: Boolean = false, agent: String = character.id, first: Int = 0) {
+        // An error, or a picture without words.
+        if (body.problem != null || body.spoken.isBlank()) return
         if (!append) builtIn.stop()
-        val segs = body.segments.ifEmpty { listOf(Segment(body.text, "talking")) }
+        val segs = body.segments
         pipeline.speak(segs.mapIndexed { i, s -> SpeechPipeline.Piece(agent, s.text, s.emotion, first + i) }, append)
         // Already now, before the first sound: whoever kept the watch awake for this answer lets go.
         awake.set(true)

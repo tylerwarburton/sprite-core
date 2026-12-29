@@ -35,6 +35,14 @@ describe("OpenAI-compatible adapters", () => {
     expect(body.messages.map((m: any) => m.role)).toEqual(["system", "user", "assistant", "user"]);
     expect((calls[0]!.init!.headers as any).authorization).toBe("Bearer k");
   });
+  it("sees an error that comes with status 200", async () => {
+    const said = (answer: object) => openRouter({ apiKey: "k", fetchImpl: fakeFetch(answer, []) }).send(turn(), () => {});
+    await expect(said({ error: { message: "Provider is down" } })).rejects.toThrow("OpenRouter failed: Provider is down");
+    await expect(said({ choices: [{ finish_reason: "error", error: { message: "Cut off" }, message: { content: "Half an" } }] })).rejects.toThrow("OpenRouter failed: Cut off");
+    // hermes-agent 0.19.0
+    await expect(said({ choices: [{ finish_reason: "error", message: { content: "API call failed after 3 retries: HTTP 401" } }] })).rejects.toThrow("OpenRouter failed: API call failed after 3 retries: HTTP 401");
+    expect(await said({ choices: [{ finish_reason: "length", message: { content: "Long" } }] })).toBe("Long");
+  });
   it("surfaces HTTP errors", async () => {
     const a = grok({ apiKey: "k", fetchImpl: fakeFetch({ error: "bad key" }, [], 401) });
     await expect(a.send(turn(), () => {})).rejects.toThrow(/Grok \(API key\) returned 401/);

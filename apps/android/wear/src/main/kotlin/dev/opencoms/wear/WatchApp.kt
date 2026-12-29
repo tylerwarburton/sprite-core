@@ -40,6 +40,7 @@ import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.DebugWire
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.FilePartBody
+import dev.opencoms.protocol.Fixes
 import dev.opencoms.protocol.MockAgent
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgReadBody
@@ -53,6 +54,7 @@ import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
 import dev.opencoms.protocol.bySentence
+import dev.opencoms.protocol.hushed
 import dev.opencoms.protocol.short
 import dev.opencoms.ui.open
 import kotlinx.coroutines.CoroutineScope
@@ -228,7 +230,7 @@ class WatchHub(private val context: Context) {
 
     /** What came while the person was elsewhere, newest last. Android may end the app before they look, so it's saved. */
     private val _messages = MutableStateFlow(
-        prefs.getString("messages", null)?.let { runCatching { Protocol.json.decodeFromString(MESSAGES, it) }.getOrNull() }.orEmpty(),
+        prefs.getString("messages", null)?.let { runCatching { Protocol.json.decodeFromString(MESSAGES, it) }.getOrNull() }.orEmpty().map { it.copy(body = it.body.hushed()) },
     )
     val messages: StateFlow<List<WaitingMessage>> = _messages.asStateFlow()
 
@@ -509,6 +511,7 @@ class WatchHub(private val context: Context) {
     /** Off to the phone. False when it certainly didn't get there. */
     private suspend fun post(env: Envelope, agentId: String, text: String, node: String): Boolean {
         waiting.asked(env.id)
+        asked[agentId] = env.id to text
         timeouts[env.id] = scope.launch {
             delay(ACK_TIMEOUT_MS)
             timeouts.remove(env.id)
@@ -593,7 +596,7 @@ class WatchHub(private val context: Context) {
             }
             Types.MSG_AGENT -> {
                 // Whatever the agent wrote, only a few sentences are spoken here. The text stays whole for "More".
-                val body = env.bodyAs<MsgAgentBody>().short().let { b ->
+                val body = env.bodyAs<MsgAgentBody>().hushed().short().let { b ->
                     // Never shown here (pictures come by themselves), and too big to keep.
                     b.copy(attachments = b.attachments?.map { it.copy(thumb = null) })
                 }
@@ -635,6 +638,7 @@ class WatchHub(private val context: Context) {
 
     /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */
     private fun deliver(agent: String, body: MsgAgentBody, note: String?, tail: String? = null, id: String? = null) {
+        if (body.problem != null) return failed(agent, body, id)
         val streamed = tail != null && tail != body.spoken
         setState(agent) { it.copy(last = body, lastId = id, status = note, thinking = false, mood = null) }
         val here = isHere(agent, body.replyTo)
@@ -667,6 +671,42 @@ class WatchHub(private val context: Context) {
         if (!foreground) notify(agent, body, silent = here || body.urgent != null)
     }
 
+    /** Something went wrong. It shows as a card and buzzes once, briefly. Nobody reads it out, now or later. */
+    private fun failed(agent: String, body: MsgAgentBody, id: String?) {
+        // It may have begun to answer.
+        if (speaker.playing.value?.agent == agent) speaker.stop()
+        val here = isHere(agent, body.replyTo)
+        body.replyTo?.let {
+            going -= it
+            missed -= it
+        }
+        setState(agent) { it.copy(last = body, lastId = id, status = null, thinking = false, mood = "sad") }
+        Log.i(TAG, "error from $agent, screen ${if (foreground) "on" else "off"}")
+        if (!here && id != null && synchronized(readOnPhone) { id in readOnPhone }) return
+        if (here || !alerts.quiet) buzz()
+        if (here && foreground) {
+            if (id != null) readHere(listOf(id))
+            return
+        }
+        changeMessages { it + WaitingMessage(agent, body, id, said = here) }
+        if (!foreground) notify(agent, body, silent = true)
+    }
+
+    /** What this watch asked each agent last: the question's id and its words. */
+    private val asked = ConcurrentHashMap<String, Pair<String, String>>()
+
+    /** The button on an error: its name and what it does. Null when a button can't help. */
+    fun fixFor(agent: String, body: MsgAgentBody?): Pair<String, () -> Unit>? {
+        val p = body?.problem ?: return null
+        val question = asked[agent]?.takeIf { it.first == body.replyTo }?.second
+        return when {
+            // The same card is there, with the steps and the button to the right page.
+            p.url != null || p.fix == Fixes.AGENT -> "Fix on phone" to { opener.chat(agent) }
+            p.fix == Fixes.RETRY && question != null -> "Try again" to { sendText(agent, question) }
+            else -> null
+        }
+    }
+
     private val parts = dev.opencoms.protocol.PartTracker(short = true)
 
     /** Shows and says the newest message that waits from [agent]. Older ones, and those of others, go on waiting. */
@@ -674,7 +714,7 @@ class WatchHub(private val context: Context) {
 
     /** From a notification, which brings its message along: Android may have ended the app since it came. */
     fun openMessage(agent: String, encoded: String?) =
-        encoded?.let { runCatching { Protocol.json.decodeFromString(MsgAgentBody.serializer(), it) }.getOrNull() }?.let { showMessage(agent, it) } ?: openMessage(agent)
+        encoded?.let { runCatching { Protocol.json.decodeFromString(MsgAgentBody.serializer(), it).hushed() }.getOrNull() }?.let { showMessage(agent, it) } ?: openMessage(agent)
 
     private fun showMessage(agent: String, body: MsgAgentBody?) {
         if (body != null) setState(agent) { it.copy(last = body, lastId = _messages.value.lastOrNull { m -> m.agent == agent && m.body == body }?.id, status = null, mood = null, opened = SystemClock.elapsedRealtime()) }

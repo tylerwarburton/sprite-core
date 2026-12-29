@@ -15,7 +15,7 @@ import { SimulatedApprovals } from "./simulate-approvals.js";
 import { OpenClawApprovals, type ApprovalsState } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
 import { addInstallDirs, SetupHost, type SetupVendor } from "./setup.js";
-import { openPage, reachTools, setReach } from "./reach.js";
+import { openPage, pageAddress, reachTools, setReach } from "./reach.js";
 import { keepLine, logPath, readLog } from "./log-file.js";
 import { isRunning, takeOver } from "./single.js";
 import { answers } from "./port.js";
@@ -552,7 +552,7 @@ async function start(cfg: BridgeConfig) {
         if (failed.length) return failed.join(". ");
         return on && !connectedChats() ? "Found no agents there that can do this." : undefined;
       },
-      page: async (vendor) => openPage(vendor, await agentAddress(loadConfig().pairing!)),
+      page: async (vendor) => openPage(vendor, await pageAddress(vendor, await agentAddress(loadConfig().pairing!))),
     },
     startup: starter && { isOn: () => starter.isOn(), set: (on) => (on ? starter.turnOn(startArgs()) : starter.turnOff(background)) },
     allowed: () => secure && !!loadConfig().pairing?.verified,

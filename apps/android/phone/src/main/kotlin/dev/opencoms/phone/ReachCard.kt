@@ -36,6 +36,7 @@ internal fun ReachCard(hub: Hub, v: Vendor, onReach: (String) -> Unit) {
     if (relay == RelayState.UNPAIRED || hub.relay.relayUrl?.startsWith("http://") == true) return
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val heard by hub.connectors.heard.collectAsStateWithLifecycle()
+    val signIns by hub.signIns.list.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val conns by hub.connections.collectAsStateWithLifecycle()
     val allowed by hub.urgent.allowed.collectAsStateWithLifecycle()
@@ -59,7 +60,7 @@ internal fun ReachCard(hub: Hub, v: Vendor, onReach: (String) -> Unit) {
         }
         elsewhere.forEachIndexed { i, r ->
             if (tool != null || i > 0) RowDivider(16.dp)
-            val on = heard[r.brand] != null
+            val on = heard[r.brand] != null || signIns?.connections.orEmpty().any { it.host in r.hosts }
             ListRow(if (r.command != null) r.name else "From ${r.name}", if (on) "Connected" else r.notWith(setup?.vendors?.firstOrNull { it.id == v.id }?.plan) ?: r.plan, onClick = { onReach(r.id) }) { RowStatus(on) }
         }
         val mine = remember(agents, conns, setup, relay) { hub.contacts().filter { it.kind == v.id }.map { it.id } }

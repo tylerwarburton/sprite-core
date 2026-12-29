@@ -61,6 +61,7 @@ import dev.opencoms.protocol.ReachTool
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.NoteStateBody
 import dev.opencoms.protocol.Place
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
@@ -80,6 +81,7 @@ import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1135,12 +1137,55 @@ class ScreenshotTest {
         hub.onRelayEnvelope(Envelope.make(Types.STATUS, StatusBody("error", raw, ref = "a"), from = Senders.BRIDGE, agent = "grok-build"))
         hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("<<<sad>>>I couldn't do that. $raw", replyTo = "a"), from = Senders.BRIDGE, agent = "grok-build"))
         settle(); shot("46-error")
+        assertNull("errors are never read aloud", hub.tts.playing.value)
+        rule.onNodeWithText("Play").assertDoesNotExist()
         rule.onNodeWithText("Grok says you've hit your usage limit.").assertExists()
         rule.onNodeWithText("Check that Grok is linked with the account that has your plan.").assertExists()
         rule.onAllNodesWithText("Hooks loaded", substring = true).assertCountEquals(0)
         rule.onAllNodesWithText("Premium gives you", substring = true).assertCountEquals(0)
         tap("Details"); shot("47-error-details")
         rule.onNodeWithText("You've hit your usage limit: Premium gives you more", substring = true).assertExists()
+    }
+
+    /** Copilot hands its errors over as answers. No status says so. */
+    @Test fun errorThatCameAsAnAnswer() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("copilot", "Copilot", "copilot", "copilot", true, "copilot", "subscription")))
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:copilot", true, "What changed in the repo today?", "phone")))
+        show()
+        val raw = "Error: Access denied by policy settings. Your Copilot CLI policy setting may be preventing access."
+        hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT_PART, dev.opencoms.protocol.MsgAgentPartBody("a", 0, "Error: Access denied by policy settings."), from = Senders.BRIDGE, agent = "copilot"))
+        settle()
+        rule.onAllNodesWithText("policy", substring = true).assertCountEquals(0)
+        hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply(raw, replyTo = "a"), from = Senders.BRIDGE, agent = "copilot"))
+        settle(); shot("48-error-copilot")
+        val item = hub.items.value.last()
+        assertEquals("", item.reply!!.spoken)
+        assertNull(hub.tts.playing.value)
+        rule.onNodeWithText("GitHub is blocking Copilot for this account.").assertExists()
+        rule.onNodeWithText("Open Copilot settings").assertExists()
+        rule.onAllNodesWithText("may be preventing", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun errorsWithTheirButton() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("kimi", "Kimi Code", "kimi", "kimi", true, "kimi", "subscription")))
+        fun error(id: String, raw: String): ChatItem {
+            val p = Problems.of("kimi", "Kimi Code", raw).reply(id)
+            return ChatItem("$id-e", "pc:kimi", false, p.text, "computer", reply = p, problem = Problems.tidy(raw))
+        }
+        force(hub.inbox, "_chats", listOf(
+            ChatItem("a", "pc:kimi", true, "Is the server up?", "phone"),
+            error("a", "Kimi Code failed: Your current subscription does not have access to Kimi Code right now. Upgrade your plan"),
+            ChatItem("b", "pc:kimi", true, "And now?", "phone"),
+            error("b", "Kimi Code took longer than 3600s"),
+        ))
+        show(); shot("49-error-buttons")
+        rule.onNodeWithText("Your Kimi Code plan doesn't include this.").assertExists()
+        rule.onNodeWithText("Send your message again.").assertDoesNotExist()
+        rule.onNodeWithText("Try again").assertExists()
+        tap("Kimi Code settings")
+        rule.onNodeWithText("Try again").assertDoesNotExist()
     }
 
     @Test fun reportAnAnswer() {
@@ -1320,6 +1365,37 @@ class ScreenshotTest {
         press("Back"); press("Back"); tap("ChatGPT"); now(true)
         rule.bring(rule.onNodeWithText("Not with your Plus plan")); shot("94-messages-first-chatgpt")
         hub.connectors.clear()
+    }
+
+    /** An agent without a key gets in only with the person's yes, and can be removed alone. */
+    @Test fun signIn() {
+        paired()
+        val ask = SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000)
+        val url = "https://relay.example/mcp/p_1"
+        fun now(l: SignInList?) { force(hub.signIns, "_list", l); settle() }
+        show(); now(SignInList(url, listOf(ask))); shot("97-sign-in")
+        rule.onNodeWithText("Claude wants to connect").assertExists(); rule.onNodeWithText("4827").assertExists()
+        now(SignInList(url)); rule.onNodeWithText("4827").assertDoesNotExist()
+        press("Settings"); tap("Developer"); tap("Other chats"); tap("Claude Duet and scheduled tasks"); shot("98-reach-sign-in")
+        rule.onNodeWithText("Choose OAuth, then Add, then Connect.").assertExists()
+        tap("Show address"); rule.onNodeWithText(url).assertExists(); rule.onNodeWithText("Replace address").assertDoesNotExist()
+        now(SignInList(url, connections = listOf(SignedIn("c1", "Claude", "claude.ai", 1, 1), SignedIn("c2", "Cursor", "a program on your computer", 1, 1))))
+        rule.onNodeWithText("Connected").assertExists(); shot("99-reach-signed-in")
+        press("Back"); rule.bring(rule.onNodeWithText("Cursor")); shot("99-other-chats-allowed")
+        now(null)
+    }
+
+    /** An agent that stands still comes first, and the sign-in is there again after it. */
+    @Test fun signInAndRequest() {
+        claws(); show()
+        force(hub.signIns, "_list", SignInList("https://relay.example/mcp/p_1", listOf(SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000))))
+        asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("97-sign-in-and-request")
+        rule.onNodeWithText("4827").assertExists()
+        rule.onAllNodesWithText("Mail needs your OK").onLast().performClick(); settle()
+        rule.onNodeWithText("4827").assertDoesNotExist()
+        rule.onNodeWithText("To: sam@example.com").assertExists()
+        asks(null); rule.onNodeWithText("4827").assertExists()
+        force(hub.signIns, "_list", null as SignInList?)
     }
 
     /** A connector can't be looked up, so the first message from it is the proof. */

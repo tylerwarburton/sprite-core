@@ -100,9 +100,69 @@ class ProblemsTest {
         assertEquals("q1", r.replyTo)
         assertEquals("Grok says you've hit your usage limit.", r.summary)
         assertTrue(r.text.startsWith("**Grok says you've hit your usage limit.**\n\n1. Check"))
-        // the watch says all of it, so it needs no "More"
-        assertFalse(r.short().hasMore)
+        assertEquals("", r.spoken)
+        assertEquals(2, r.problem?.steps?.size)
         assertFalse("exit" in r.text || "Hooks" in r.text)
+    }
+
+    /** Signed in, but the plan doesn't come with it: signing in again wouldn't help. */
+    @Test fun planWithoutIt() {
+        val raw = "Kimi Code failed: Your current subscription does not have access to Kimi Code right now. Upgrade your plan"
+        val p = Problems.of("kimi", "Kimi Code", raw)
+        assertEquals("Your Kimi Code plan doesn't include this.", p.title)
+        assertEquals(Fixes.AGENT, p.fix)
+        assertEquals("Then tap Try again.", Problems.of("kimi", "Kimi Code", raw, linking = true).steps.last())
+        assertEquals("Kimi Code says you've hit your usage limit.", title("Kimi Code failed: You've reached your usage limit. Upgrade your plan for more", "kimi", "Kimi Code"))
+    }
+
+    @Test fun errorsThatComeAsAnswers() {
+        fun hidden(vendor: String, text: String) = Problems.disguised(vendor, text)
+        // Copilot 1.0.129
+        val policy = "Error: Access denied by policy settings. Your Copilot CLI policy setting may be preventing access."
+        assertEquals(policy, hidden("copilot", policy))
+        assertEquals("GitHub is blocking Copilot for this account.", title(policy, "copilot", "Copilot"))
+        // openclaw 2026.9.2
+        for (t in listOf("⚠️ Agent failed before reply: boom.", "⚠️ API rate limit reached. Please try again later.", "⚠️ Anthropic returned a billing error — your API key has run out of credits.", "No response from OpenClaw.")) assertEquals(t, hidden("openclaw", t))
+        assertEquals("Your OpenClaw account is out of credit.", title("⚠️ Anthropic returned a billing error — check your account.", "openclaw", "OpenClaw"))
+        // hermes-agent 0.19.0
+        assertEquals("Hermes isn't signed in any more.", hidden("hermes", "API call failed after 3 retries: HTTP 401: invalid api key")?.let { title(it, "hermes", "Hermes") })
+        // The computer's own words, when its status didn't arrive.
+        assertEquals("Codex failed: boom", hidden("chatgpt", "I couldn't do that. Codex failed: boom"))
+        val cut = "OpenComs restarted on your computer before I finished this. I didn't start it again. Send it again if you still want it."
+        assertEquals("Claude was interrupted.", title(hidden("claude", cut)!!))
+    }
+
+    @Test fun realAnswersStay() {
+        for ((vendor, text) in listOf(
+            "copilot" to "The log says Error: 402, which means there is no credit left.",
+            "claude" to "Error: 402 means that a payment is needed.",
+            "claude" to "I couldn't do that. The file isn't there any more.",
+            "openclaw" to "⚠️ Storm warning for tonight. Take the plants inside.",
+            "hermes" to "The API call failed because the key is old.",
+        )) assertEquals(null, Problems.disguised(vendor, text), text)
+    }
+
+    @Test fun oldErrorsFallSilent() {
+        val old = MsgAgentBody(
+            "**GitHub is blocking Copilot for this account.**\n\n1. Check your plan.\n2. Then send your message again.\n\n[Open Copilot settings](https://github.com/settings/copilot)",
+            listOf(Segment("GitHub is blocking Copilot for this account. Check your plan. Then send your message again.", "sad")), summary = "GitHub is blocking Copilot for this account.", replyTo = "q",
+        )
+        val now = old.hushed()
+        assertEquals("", now.spoken)
+        assertEquals(ProblemBody(listOf("Check your plan. Then send your message again."), "https://github.com/settings/copilot", "Open Copilot settings"), now.problem)
+        assertEquals(now, now.hushed())
+        val answer = Emotions.reply("<<<sad>>> Bad news. The train is late.")
+        assertEquals(answer, answer.hushed())
+    }
+
+    @Test fun buttonReplacesItsStep() {
+        val busy = Problems.of("claude", "Claude", "Claude returned 429").reply().problem!!
+        assertEquals(Fixes.RETRY, busy.fix)
+        assertEquals(listOf("Wait a minute."), busy.stepsBeside(true))
+        assertEquals(listOf("Wait a minute.", "Then send your message again."), busy.stepsBeside(false))
+        assertEquals(listOf("Sign in again, then resend your message."), Problems.of("claude", "Claude", "Not logged in").reply().problem!!.stepsBeside(true))
+        // where there is a Try again button already
+        assertEquals(null, Problems.of("claude", "Claude", "Not logged in", linking = true).fix)
     }
 
     @Test fun tidyFindsTheReason() {

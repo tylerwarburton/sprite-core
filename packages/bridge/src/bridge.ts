@@ -481,8 +481,9 @@ export class Bridge {
   private async cutShort(env: Envelope) {
     this.log(`${env.agent ?? "an agent"}: a message from before the restart was not run again`);
     const to = { agent: env.agent, thread: env.thread };
-    await this.send("msg.agent", toAgentMsg("<<<sad>>>OpenComs restarted on your computer before I finished this. I didn't start it again. Send it again if you still want it.", env.id), to, true);
-    await this.send("status", { state: "done", ref: env.id }, to).catch(() => {});
+    const note = "OpenComs restarted on your computer before I finished this. I didn't start it again. Send it again if you still want it.";
+    await this.send("status", { state: "error", note, ref: env.id }, to).catch(() => {});
+    await this.send("msg.agent", toAgentMsg(`<<<sad>>>${note}`, env.id), to, true);
   }
 
   private async onUserMessage(env: Envelope<UserMsgBody>) {

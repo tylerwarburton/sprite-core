@@ -205,6 +205,8 @@ internal fun OtherChatsScreen(hub: Hub, onBack: () -> Unit, onReach: (String) ->
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val heardAt by hub.connectors.heard.collectAsStateWithLifecycle()
+    val signIns by hub.signIns.list.collectAsStateWithLifecycle()
+    val signedIn = signIns?.connections.orEmpty()
     KeepAsking(hub, relay)
     Page(onBack, title = "Other chats") {
         Lead("They can message you too")
@@ -215,8 +217,23 @@ internal fun OtherChatsScreen(hub: Hub, onBack: () -> Unit, onReach: (String) ->
             CardGroup {
                 Reach.all.forEachIndexed { i, r ->
                     if (i > 0) RowDivider()
-                    val heard = r.brand in heardAt
+                    val heard = r.brand in heardAt || signedIn.any { it.host in r.hosts }
                     ListRow(r.name, if (heard) "Connected" else null, onClick = { onReach(r.id) }, leading = { AiBadge(Brands.of(r.brand), "idle", Modifier.size(44.dp)) }) { RowStatus(heard) }
+                }
+            }
+            if (signedIn.isNotEmpty()) {
+                SectionLabel("Allowed by you")
+                CardGroup {
+                    signedIn.forEachIndexed { i, c ->
+                        if (i > 0) RowDivider(16.dp)
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                                Text(c.host, color = Muted, fontSize = 14.sp)
+                            }
+                            QuietButton("Remove", Bad) { hub.signIns.remove(c.id) }
+                        }
+                    }
                 }
             }
         } else if (relay == RelayState.UNPAIRED) Note("Connect your computer first")

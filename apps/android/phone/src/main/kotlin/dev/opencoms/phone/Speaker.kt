@@ -3,7 +3,6 @@ package dev.opencoms.phone
 import android.content.Context
 import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.MsgAgentBody
-import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.SpeechPipeline
 import dev.opencoms.ui.BuiltInVoice
 import dev.opencoms.ui.PcmPlayer
@@ -41,8 +40,10 @@ class Speaker(context: Context) {
      * agent = the contact id, which decides whose voice is used.
      */
     fun speak(body: MsgAgentBody, character: Character, append: Boolean = false, agent: String = character.id) {
+        // An error, or a picture without words.
+        if (body.problem != null || body.spoken.isBlank()) return
         if (!append) builtIn.stop()
-        val segs = body.segments.ifEmpty { listOf(Segment(body.text, "talking")) }
+        val segs = body.segments
         pipeline.speak(segs.mapIndexed { i, s -> SpeechPipeline.Piece(agent, s.text, s.emotion, i) }, append)
     }
 

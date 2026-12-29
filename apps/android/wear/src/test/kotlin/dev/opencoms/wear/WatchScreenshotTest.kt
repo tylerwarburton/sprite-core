@@ -134,6 +134,29 @@ class WatchScreenshotTest {
         force("_waiting", emptyList<UnsentMessage>(), hub.unsent)
     }
 
+    /** A card of its own, with one thing to do, and nothing of the raw error. */
+    @Test fun errors() {
+        show()
+        fun error(p: dev.opencoms.protocol.Problem, replyTo: String? = null) { claude(AgentState()); claude(AgentState(last = p.reply(replyTo), mood = "sad")) }
+        error(dev.opencoms.protocol.Problems.of("copilot", "Copilot", "Error: Access denied by policy settings"))
+        sees("GitHub is blocking Copilot for this account."); sees("Fix on phone"); shot("error-link")
+        rule.onNodeWithText("Check that", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("More").assertDoesNotExist()
+        error(dev.opencoms.protocol.Problems.of("kimi", "Kimi Code", "Your current subscription does not have access to Kimi Code right now. Upgrade your plan"))
+        sees("Your Kimi Code plan doesn't include this."); sees("Fix on phone"); shot("error-plan")
+        force("_states", mapOf("pc:claude" to AgentState()))
+        hub.javaClass.getDeclaredField("asked").apply { isAccessible = true }.let { @Suppress("UNCHECKED_CAST") (it.get(hub) as MutableMap<String, Pair<String, String>>)["pc:claude"] = "q" to "Hi" }
+        error(dev.opencoms.protocol.Problems.of("claude", "Claude", "Claude returned 429"), "q")
+        sees("Claude is getting too many messages."); sees("Wait a minute."); sees("Try again"); shot("error-again")
+    }
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun errorOnSmallWatch() {
+        show()
+        claude(AgentState(last = dev.opencoms.protocol.Problems.of("copilot", "Copilot", "Error: Access denied by policy settings").reply(), mood = "sad"))
+        sees("Fix on phone"); shot("small-error")
+    }
+
     /** An answer from an agent you turned away from waits, and never pulls you back. */
     @Test fun replyFromAnotherAgent() {
         show()

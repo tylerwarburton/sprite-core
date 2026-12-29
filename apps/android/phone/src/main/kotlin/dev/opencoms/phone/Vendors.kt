@@ -244,6 +244,7 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
         if (code !in 200..299) {
             throw Refused("${vendor.name} returned $code: ${Http.errorMessage(body).take(300)}")
         }
+        lateError(body)?.let { throw Refused("${vendor.name} failed: ${it.take(300)}") }
         answer(vendor, body)?.takeIf { it.isNotBlank() } ?: throw Refused("${vendor.name} returned an empty reply")
     }
 
@@ -279,6 +280,14 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
 
         internal fun refusesEffort(code: Int, body: String): Boolean =
             (code == 400 || code == 422) && Regex("effort|reasoning|thinking", RegexOption.IGNORE_CASE).containsMatchIn(Http.errorMessage(body))
+
+        /** OpenRouter answers 200 even if something goes wrong while the model writes, maybe with half an answer. */
+        internal fun lateError(body: String): String? {
+            val json = Protocol.json.parseToJsonElement(body).jsonObject
+            if (json["error"] is JsonObject) return Http.errorMessage(body)
+            val choice = (json["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+            return choice?.takeIf { it["error"] is JsonObject }?.let { Http.errorMessage(it.toString()) }
+        }
 
         /** Claude may put its thinking before the words. */
         internal fun answer(vendor: Vendor, body: String): String? {

@@ -327,6 +327,11 @@ class Hub(private val context: Context) {
     /** What the computer said went wrong, by question. Its answer follows and gets words for the person instead. */
     private val failed = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Answers (by question) that began like an error. Nothing of them is shown or said until all of it is here. */
+    private val doubtful = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun vendorOf(contactId: String) = contacts().firstOrNull { it.id == contactId }?.kind ?: contactId.removePrefix(PC)
+
     private fun explain(contactId: String, raw: String): Problem {
         val c = contacts().firstOrNull { it.id == contactId }
         val agent = relayAgentFor(contactId)
@@ -335,7 +340,7 @@ class Hub(private val context: Context) {
             agent?.auth == "subscription" -> Problems.Way.PLAN
             else -> Problems.Way.ON_COMPUTER
         }
-        val vendor = c?.kind ?: contactId.removePrefix(PC)
+        val vendor = vendorOf(contactId)
         return Problems.of(vendor, c?.name ?: Brands.of(vendor).name, raw, way).on(computer.state.value?.computer)
     }
 
@@ -365,6 +370,9 @@ class Hub(private val context: Context) {
 
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
 
+    /** Agents elsewhere that ask to be let in, and those that were. */
+    val signIns = SignIns(context, scope, relay, notifier)
+
     /** Pictures and files that go with messages. */
     val files = ChatFiles(context, scope) { sendToComputer(Types.FILE_GET, Protocol.json.encodeToJsonElement(FileGetBody.serializer(), it).jsonObject) }
 
@@ -373,6 +381,7 @@ class Hub(private val context: Context) {
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
         inbox.onRead = { ids -> scope.launch { watchSender.send(readForWatch(ids), null) } }
+        relay.onSignIn = signIns::look
         relay.start()
         scope.launch { computer.state.collect { s -> s?.computer?.let(away::named) } }
         // Ask the computer for its agents every time the link (re)connects, so a restarted
@@ -380,6 +389,7 @@ class Hub(private val context: Context) {
         scope.launch {
             relay.state.collect {
                 if (it == RelayState.ONLINE) {
+                    signIns.look()
                     computer.refresh()
                     requestAgents()
                     approvals.refresh()
@@ -419,6 +429,7 @@ class Hub(private val context: Context) {
     private fun forgetComputer() {
         relay.unpair()
         connectors.clear()
+        signIns.clear()
         away.set(false)
         computer.clear()
         approvals.clear()
@@ -512,9 +523,11 @@ class Hub(private val context: Context) {
             Types.FILE_PART -> files.shelf.onPart(env.bodyAs())
             Types.MSG_AGENT_PART -> {
                 val part = env.bodyAs<MsgAgentPartBody>()
-                val upd = parts.onPart(part) ?: return
                 val p = pending[part.replyTo]
                 val character = p?.character ?: characterForAgent(env.agent)
+                if (part.seq == 0 && Problems.disguised(vendorOf(character), part.text) != null) doubtful += part.replyTo
+                if (part.replyTo in doubtful) return
+                val upd = parts.onPart(part) ?: return
                 _doing.update { it - character }
                 if (part.seq == 0) Timing.mark(part.replyTo, "first part")
                 if (nobodyWaits(part.replyTo, character) || elsewhere(character)) silent += part.replyTo
@@ -530,9 +543,14 @@ class Hub(private val context: Context) {
             Types.MSG_AGENT -> {
                 val answer = env.bodyAs<MsgAgentBody>()
                 heardFrom(env.agent, answer.via, env.ts)
-                val problem = answer.replyTo?.let { failed.remove(it) }
-                val body = if (problem == null) answer else explain(pending[answer.replyTo]?.character ?: characterForAgent(env.agent), problem).reply(answer.replyTo)
-                val content = if (problem == null) env.body else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
+                val who = answer.replyTo?.let { pending[it] }?.character ?: characterForAgent(env.agent)
+                answer.replyTo?.let { doubtful -= it }
+                val problem = answer.replyTo?.let { failed.remove(it) } ?: Problems.disguised(vendorOf(who), answer.text)
+                // Only this app says what an error is. Nobody else gets to put a button on that card.
+                val body = if (problem == null) answer.copy(problem = null) else explain(who, problem).reply(answer.replyTo)
+                // The beginning may already be playing.
+                if (problem != null && tts.playing.value?.agent == who) tts.stop()
+                val content = if (problem == null) JsonObject(env.body - "problem") else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
                 body.replyTo?.let { Timing.mark(it, "final") }
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
@@ -670,6 +688,11 @@ class Hub(private val context: Context) {
         handle(env, sourceNode = null)
     }
 
+    /** What the person asked before this error, to ask it again. Null if it's gone. */
+    fun questionOf(error: ChatItem): ChatItem? = error.reply?.replyTo?.let { id -> items.value.lastOrNull { it.id == id && it.fromUser && it.via == null } }
+
+    fun askAgain(question: ChatItem) = sendFromPhone(question.agent, question.text, question.attachments)
+
     /** Rings once, a moment later so that there's time to lock the phone. Not one of the day's calls. */
     fun tryCall(contact: Contact) {
         scope.launch {
@@ -805,7 +828,7 @@ class Hub(private val context: Context) {
                 explain(agentId, raw).reply(env.id)
             }
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
-            arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem), onWatch = fromWatch)
+            arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem ?: "".takeIf { body.problem != null }), onWatch = fromWatch)
             _busy.update { it - agentId }
             if (fromWatch) watchSender.send(out, sourceNode) else if (!elsewhere(agentId)) tts.speak(body, Cast.byId(agentId), agent = agentId)
         }
