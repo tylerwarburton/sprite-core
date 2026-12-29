@@ -13,6 +13,11 @@ const IDLE_MS = 10 * 60_000;
 /** After it failed to start, how long to go without it before trying again. */
 const RETRY_MS = 10 * 60_000;
 
+/** How long it gets to stop by itself. */
+const STOP_MS = 3000;
+/** This often in a row without reaching its model, about 15 seconds, means that nothing is there. */
+const STUCK = 4;
+
 /** What the phone shows while the agent is busy with something. */
 const DOING: Record<string, string> = { execute: "running a command", edit: "changing files", delete: "changing files", move: "changing files", fetch: "going online", search: "searching", read: "reading" };
 
@@ -39,6 +44,11 @@ class AcpProcess {
     this.child = start(a.bin, a.args, { cwd: a.cwd, env: a.env });
     this.child.stdout.setEncoding("utf8").on("data", byLine((line) => this.read(line)));
     this.child.stderr.setEncoding("utf8").on("data", (d: string) => (this.err = (this.err + d).slice(-2000)));
+    if (a.stuck)
+      this.child.stderr.on("data", byLine((line) => {
+        const why = a.stuck!(line);
+        if (why) for (const r of [...this.running.values()]) r.stuck(why);
+      }));
     this.child.stdin.on("error", () => {});
     this.child.on("error", (e) => this.lost(e.message));
     this.child.on("close", (code) => this.lost(`exit ${code}${this.err ? `: ${this.err.trim().slice(-300)}` : ""}`));
@@ -63,6 +73,9 @@ class AcpProcess {
 
   kill(why = "closed") {
     this.child.kill("SIGTERM");
+    // OpenCode 1.17 and 1.19 can get so busy looking for a model that isn't there that they never notice.
+    const force = setTimeout(() => this.child.kill("SIGKILL"), STOP_MS).unref();
+    this.child.once("exit", () => clearTimeout(force));
     this.lost(why);
   }
 
@@ -112,6 +125,8 @@ interface Option { id: string; currentValue?: unknown }
 interface Running {
   update: (u: any) => void;
   reject: (e: Error) => void;
+  /** it couldn't reach its model, and will try again */
+  stuck: (why: string) => void;
   /** questions the person hasn't answered yet */
   asking: Set<AbortController>;
   /** what it said about each thing it does, by its id: a question may only name the id */
@@ -136,6 +151,8 @@ export interface AcpAgent {
   modeOption: { id: string; values: Partial<Record<AgentMode, string>> & { ask: string } };
   /** without that setting it wouldn't ask, so then it isn't used at all */
   mustSetMode?: true;
+  /** a line of its log that says it can't reach its model: why, for the person. It would try again forever without saying so */
+  stuck?: (line: string) => string | undefined;
   /** hand over the instructions. It reads them when a conversation is opened, new or old. Left out: they go in front of the first message */
   instruct?: (system: string) => void;
 }
@@ -298,6 +315,8 @@ export class AcpTalker {
       let said = ""; // since it last did something
       let last = "";
       let spoke = false;
+      let failures = 0;
+      let trouble: string | undefined; // while it can't reach its model
       const next = () => {
         if (said.trim()) last = said.trim();
         said = "";
@@ -305,7 +324,13 @@ export class AcpTalker {
       const r: Running = {
         asking: new Set(),
         calls: new Map(),
+        stuck: (why) => {
+          trouble = why;
+          if (++failures >= STUCK) stop(why);
+        },
         update: (u) => {
+          failures = 0;
+          trouble = undefined;
           if ((u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && u.toolCallId) r.calls.set(u.toolCallId, { ...r.calls.get(u.toolCallId), ...u });
           if (u.sessionUpdate === "agent_message_chunk" && typeof u.content?.text === "string") {
             // Copilot's own notes to its screen, e.g. the name of a file it wrote.
@@ -330,7 +355,7 @@ export class AcpTalker {
         // The next message waits until it has really stopped, but not forever.
         const force = setTimeout(() => p.kill("didn't stop"), 3000).unref();
         ended.then(() => clearTimeout(force));
-        void ended.then(() => r.reject(new Error(why)));
+        void ended.then(() => r.reject(new Error(trouble ?? why)));
       };
       const ms = this.a.timeoutMs ?? 3_600_000;
       // Waiting for the person doesn't count.

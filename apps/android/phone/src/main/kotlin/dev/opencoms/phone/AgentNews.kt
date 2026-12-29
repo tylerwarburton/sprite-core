@@ -59,7 +59,7 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
     @Synchronized
     fun onState(s: SetupStateBody) {
         // In the middle of looking or linking, nothing is certain yet.
-        if (s.control != "ok" || s.looking == true || s.job?.step in WORKING) return
+        if (s.control != "ok" || s.looking == true || s.linking().isNotEmpty()) return
         val seen = kept.seen.toMutableMap()
         val news = _news.value.toMutableMap()
         val told = kept.told.toMutableSet()
@@ -70,7 +70,7 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
             // "unknown" means nobody could tell. That doesn't take away one that worked.
             if (v.state == "unknown" && old == Seen.WORKS.name) continue
             seen[v.id] = now.name
-            val linkedHere = s.job?.vendor == v.id
+            val linkedHere = s.jobOf(v.id) != null
             when (now) {
                 Seen.WORKS -> if (old != null && old != now.name && !linkedHere) news[v.id] = AgentChange.CONNECTED else if (news[v.id] != AgentChange.CONNECTED && news[v.id] != AgentChange.ENDING) news -= v.id
                 Seen.SILENT -> if (old == Seen.WORKS.name) news[v.id] = AgentChange.LOST
@@ -114,8 +114,6 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
     }
 
     companion object {
-        private val WORKING = setOf("checking", "installing", "sign_in", "testing")
-
         /** Why a linked agent that runs by itself doesn't answer. Null when it does, or isn't of that kind. */
         fun silent(v: SetupVendorInfo?, computer: String?): Problem? {
             val vendor = Vendors.byId(v?.id)?.takeIf { it.style == ApiStyle.COMPUTER } ?: return null

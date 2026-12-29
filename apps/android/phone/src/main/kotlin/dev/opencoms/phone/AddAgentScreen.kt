@@ -39,8 +39,10 @@ internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onReach: (String) -> U
         if (relay == RelayState.ONLINE && s?.control == "ok") CheckAgain(s) { hub.computer.look() }
         Group("With your account", online, onSetup) { v ->
             WayTags(v)
+            val going = s?.linking().orEmpty().firstOrNull { j -> j.vendor == v.id || v.members.any { it.id == j.vendor } }
+            if (going != null) Text(if (going.step == "sign_in") "Waiting for you to sign in" else "Linking…", color = Brand, fontSize = 14.sp, lineHeight = 20.sp)
             // Its own tool is installed there, and as far as anyone knows signed in.
-            if (s?.vendors?.any { it.id == v.id && it.state == "unknown" } == true) Text("Found on ${s.computer ?: "your computer"}", color = Good, fontSize = 14.sp, lineHeight = 20.sp)
+            else if (s?.vendors?.any { it.id == v.id && it.state == "unknown" } == true) Text("Found on ${s.computer ?: "your computer"}", color = Good, fontSize = 14.sp, lineHeight = 20.sp)
         }
         Group("Agents you run yourself", local, onSetup) { v ->
             val state = s?.vendors?.firstOrNull { it.id == v.id }?.state

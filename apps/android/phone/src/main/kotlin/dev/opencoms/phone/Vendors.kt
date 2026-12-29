@@ -184,9 +184,13 @@ object Vendors {
         untested = true,
     )
     val copilotStudio = Vendor(
-        "copilot-studio", "Copilot Studio", ApiStyle.SOON,
-        noPlanNote = "Agents your company builds itself. They can't be connected yet.",
-        about = "Agents your company built",
+        "copilot-studio", "Copilot Studio", ApiStyle.SUBSCRIPTION_ONLY,
+        plans = "Work or school account",
+        noPlanNote = "First add your agent on your computer. This shows how:\nnpx opencoms link copilot-studio",
+        planNote = "Microsoft bills each message to the agent's owner.",
+        about = "An agent you or your company built",
+        short = "Studio",
+        untested = true,
     )
     val msCopilot = Vendor(
         "ms-copilot", "Personal Copilot", ApiStyle.SOON,
@@ -197,7 +201,7 @@ object Vendors {
     val copilots = Vendor("copilots", "Copilot", ApiStyle.FAMILY, members = listOf(githubCopilot, microsoft365, copilotStudio, msCopilot))
 
     /** Only AIs that can really be set up today (no "not available" rows). */
-    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, opencode, kimi, microsoft365, openrouter, openclaw, hermes, ollama, lmStudio)
+    val all = listOf(claude, chatgpt, gemini, grok, githubCopilot, opencode, kimi, microsoft365, copilotStudio, openrouter, openclaw, hermes, ollama, lmStudio)
 
     fun familyOf(id: String): Vendor? = copilots.takeIf { f -> f.members.any { it.id == id } }
 

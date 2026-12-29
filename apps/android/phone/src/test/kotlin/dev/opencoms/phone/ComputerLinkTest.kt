@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SetupDoBody
+import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupReach
 import dev.opencoms.protocol.SetupStartup
 import dev.opencoms.protocol.SetupStateBody
@@ -50,6 +51,27 @@ class ComputerLinkTest {
         c.signInAgain("claude")
         assertEquals("checking", c.state.value?.job?.step)
         assertEquals(SetupDoBody("s_1", "link", "claude", again = true), asked(0))
+    }
+
+    @Test fun cancelStopsOnlyTheOneThatIsMeant() {
+        val c = link()
+        c.onState(state("s_1").copy(job = SetupJob("opencode", "testing")))
+        c.cancel("kimi") // an older computer would stop OpenCode
+        assertEquals(0, sent.size)
+        assertEquals("opencode", c.state.value?.ahead("kimi")?.vendor)
+        c.cancel("opencode")
+        assertEquals(SetupDoBody("s_1", "cancel", "opencode"), asked(0))
+    }
+
+    @Test fun linksSideBySideWhereTheComputerCan() {
+        val c = link()
+        val other = SetupJob("opencode", "testing")
+        c.onState(state("s_1").copy(job = other, jobs = listOf(other)))
+        assertNull(c.state.value?.ahead("kimi"))
+        c.link("kimi")
+        assertEquals(listOf(other, SetupJob("kimi", "checking")), c.state.value?.jobs)
+        c.unlink("kimi")
+        assertEquals(listOf(other), c.state.value?.jobs)
     }
 
     @Test fun opensOnlyASecurePageForTheComputersScreen() {

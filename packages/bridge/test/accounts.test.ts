@@ -266,7 +266,7 @@ describe("accounts", () => {
     expect(accountById("microsoft")?.planLink).toBe(false);
     expect(accountById("microsoft")?.why).toMatch(/Microsoft/);
     expect(accountById("openai")?.id).toBe("chatgpt");
-    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "gemini"]);
+    expect(ACCOUNTS.filter((a) => a.planLink).map((a) => a.id)).toEqual(["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilot-studio", "gemini"]);
   });
 });
 

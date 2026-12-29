@@ -67,19 +67,19 @@ class ComputerLink(
     // Link and unlink show at once; the computer's answer then replaces the guess.
     fun link(vendor: String, install: Boolean = false) {
         act(SetupActions.LINK, vendor, if (install) true else null)
-        _state.update { it?.copy(job = SetupJob(vendor, if (install) "installing" else "checking")) }
+        _state.update { it?.with(SetupJob(vendor, if (install) "installing" else "checking")) }
     }
 
     /** A new sign-in with the same account. What it has now keeps working until the new one is done. */
     fun signInAgain(vendor: String) {
         act(SetupActions.LINK, vendor, again = true)
-        _state.update { it?.copy(job = SetupJob(vendor, "checking")) }
+        _state.update { it?.with(SetupJob(vendor, "checking")) }
     }
 
     /** Signs the vendor's tool on the computer out, then in with whichever account the person picks. */
     fun switchAccount(vendor: String) {
         act(SetupActions.LINK, vendor, switch = true)
-        _state.update { it?.copy(job = SetupJob(vendor, "checking")) }
+        _state.update { it?.with(SetupJob(vendor, "checking")) }
     }
 
     /** Who the computer is signed in as: "me@example.com, Free plan". Null when it doesn't say. */
@@ -90,7 +90,7 @@ class ComputerLink(
     fun unlink(vendor: String) {
         act(SetupActions.UNLINK, vendor)
         news?.unlinked(vendor)
-        _state.update { s -> s?.copy(job = null, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
+        _state.update { s -> s?.copy(job = s.job?.takeIf { it.vendor != vendor }, jobs = s.jobs?.filter { it.vendor != vendor }, vendors = s.vendors.map { if (it.id == vendor) it.copy(state = "off", detail = null) else it }) }
     }
 
     /** Ask it to update itself. It decides to what, and restarts when it isn't answering anyone. */
@@ -99,7 +99,10 @@ class ComputerLink(
         _state.update { s -> s?.copy(update = s.update?.copy(state = "updating", note = null)) }
     }
 
-    fun cancel() = act(SetupActions.CANCEL, null)
+    /** Stop linking this one. An older computer stops whatever it's doing, so it's asked only when that is this one. */
+    fun cancel(vendor: String) {
+        if (_state.value?.jobOf(vendor) != null) act(SetupActions.CANCEL, vendor)
+    }
 
     /** Should OpenComs start when the person signs in to the computer? */
     fun startWithComputer(on: Boolean) {
@@ -188,6 +191,17 @@ class ComputerLink(
         _reach.value = ComputerReach.WAITING
     }
 }
+
+/** How linking [vendor] is going, or how it ended. */
+internal fun SetupStateBody.jobOf(vendor: String): SetupJob? = (jobs ?: listOfNotNull(job)).firstOrNull { it.vendor == vendor }
+
+/** Being linked right now. */
+internal fun SetupStateBody.linking(): List<SetupJob> = (jobs ?: listOfNotNull(job)).filter { it.step in RUNNING }
+
+/** Another one that has to end first: only on a computer that links one at a time. */
+internal fun SetupStateBody.ahead(vendor: String): SetupJob? = if (jobs != null) null else linking().firstOrNull { it.vendor != vendor }
+
+private fun SetupStateBody.with(j: SetupJob) = copy(job = j, jobs = jobs?.filter { it.vendor != j.vendor }?.plus(j))
 
 internal fun accountLine(s: SetupStateBody, vendor: String): String? {
     val v = s.vendors.firstOrNull { it.id == vendor } ?: return null

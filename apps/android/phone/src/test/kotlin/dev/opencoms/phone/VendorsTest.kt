@@ -20,6 +20,7 @@ class VendorsTest {
                 "opencode" to listOf(Way.PLAN),
                 "kimi" to listOf(Way.PLAN),
                 "microsoft365" to listOf(Way.PLAN),
+                "copilot-studio" to listOf(Way.PLAN),
                 "openrouter" to listOf(Way.KEY),
                 "openclaw" to listOf(Way.COMPUTER),
                 "hermes" to listOf(Way.COMPUTER),

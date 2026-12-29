@@ -443,10 +443,16 @@ class ScreenshotTest {
         tap("Microsoft 365 Copilot"); shot("73-copilot-365-not-yet")
         rule.onNodeWithText("Use my Microsoft 365 Copilot plan").assertDoesNotExist()
         tap("OK")
-        val both = listOf(SetupVendorInfo("copilot", "linked"), SetupVendorInfo("microsoft365", "off"))
+        tap("Copilot Studio"); shot("73-copilot-studio-not-yet")
+        rule.onNodeWithText("First add your agent on your computer.", substring = true).assertExists()
+        tap("OK")
+        val both = listOf(SetupVendorInfo("copilot", "linked"), SetupVendorInfo("microsoft365", "off"), SetupVendorInfo("copilot-studio", "off"))
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", both)); settle()
         force(hub, "_agents", listOf(claude, github)); settle(); shot("74-one-copilot-linked")
-        rule.onNodeWithText("Not tested yet").assertExists()
+        assertEquals(2, rule.onAllNodesWithText("Not tested yet").fetchSemanticsNodes().size)
+        tap("Copilot Studio"); shot("75-copilot-studio")
+        rule.onNodeWithText("Use my Copilot Studio plan").assertExists()
+        press("Back")
         tap("Microsoft 365 Copilot"); shot("75-copilot-365")
         rule.onNodeWithText("Use my Microsoft 365 Copilot plan").assertExists()
         press("Back"); rule.onNodeWithText("Which Copilot?").assertExists()
@@ -643,6 +649,39 @@ class ScreenshotTest {
         now(grok = "unknown", ollama = "Ollama isn't answering at http://home-server:11434."); tap("Lost connection to Ollama"); shot("66-local-silent")
         tap("Try again"); assertEquals(true, hub.computer.state.value?.looking)
         now(grok = "unknown"); rule.onNodeWithText("Ollama connected").assertExists()
+    }
+
+    /** One that doesn't answer never keeps the person from the next, and each says whether it's on the computer yet. */
+    @Test fun linkSideBySide() {
+        paired(); show()
+        val stuck = SetupJob("opencode", "testing")
+        fun now(vararg jobs: SetupJob, old: Boolean = false) {
+            val there = listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("opencode", "unknown"), SetupVendorInfo("kimi", "not_installed"))
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "home-server", there, jobs.lastOrNull(), if (old) null else jobs.toList())); settle()
+        }
+        now(); tap("Add agent"); tap("OpenCode"); shot("70-already-there")
+        rule.onNodeWithText("Already on home-server", substring = true).assertExists()
+        tap("Use my OpenCode plan"); now(stuck); shot("71-saying-hello")
+        rule.onNodeWithText("Saying hello to OpenCode…").assertExists()
+        rule.mainClock.advanceTimeBy(9_000); settle(); shot("71-saying-hello-slow")
+        rule.onNodeWithText("You can go back and link others meanwhile.", substring = true).assertExists()
+        press("Back"); press("Back"); shot("72-still-linking")
+        rule.onNodeWithText("Linking…").assertExists()
+        tap("Kimi Code"); shot("73-not-there-yet")
+        rule.onNodeWithText("Not on home-server yet", substring = true).assertExists()
+        tap("Use my Kimi Code plan")
+        assertEquals(listOf("opencode", "kimi"), hub.computer.state.value?.jobs?.map { it.vendor })
+        now(stuck, SetupJob("kimi", "confirm_install", installs = "npm install -g @moonshot-ai/kimi-code")); shot("74-install")
+        rule.onNodeWithText("Install Kimi Code on home-server?").assertExists()
+        press("Back"); press("Back"); tap("OpenCode"); tap("Use my OpenCode plan")
+        now(SetupJob("opencode", "failed", note = "OpenCode can't reach its AI model qwen3-coder:30b (spark).")); shot("75-model-silent")
+        rule.onNodeWithText("OpenCode's AI model isn't answering").assertExists()
+        // A computer that links one at a time says what the other one waits for.
+        press("Back"); press("Back"); now(stuck, old = true); tap("Kimi Code"); tap("Use my Kimi Code plan"); shot("76-one-at-a-time")
+        rule.onNodeWithText("OpenCode is still linking").assertExists()
+        assertEquals("opencode", hub.computer.state.value?.job?.vendor)
+        now(SetupJob("opencode", "cancelled"), old = true)
+        assertEquals("kimi", hub.computer.state.value?.job?.vendor)
     }
 
     @Test fun approvalSwitch() {

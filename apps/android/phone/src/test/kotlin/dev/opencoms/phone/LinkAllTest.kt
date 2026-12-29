@@ -64,6 +64,23 @@ class LinkAllTest {
         assertNull(nextToLink(steps, s.copy(control = "rescan")))
     }
 
+    @Test fun `one that waits for an answer or a tap here doesn't hold up the next`() {
+        val steps = listOf(Vendors.chatgpt to LinkStep.NEXT)
+        fun next(job: SetupJob) = nextToLink(steps, state(null, "chatgpt" to "off").copy(job = job, jobs = listOf(job)))
+        assertEquals("chatgpt", next(SetupJob("opencode", "testing")))
+        assertEquals("chatgpt", next(SetupJob("copilot", "sign_in", url = "https://github.com/login/device")))
+        assertNull("two pages at once in the computer's browser", next(SetupJob("claude", "sign_in")))
+        assertNull(next(SetupJob("kimi", "installing")))
+    }
+
+    @Test fun `side by side, each row shows its own`() {
+        val s = state(SetupJob("grok", "testing"), "copilot" to "off", "grok" to "off")
+            .copy(jobs = listOf(SetupJob("copilot", "sign_in", url = "https://github.com/login/device"), SetupJob("grok", "testing")))
+        assertEquals(LinkStep.SIGN_IN, step(Vendors.githubCopilot, s, "copilot"))
+        assertEquals(LinkStep.SIGN_IN, step(Vendors.copilots, s))
+        assertEquals(LinkStep.WORKING, step(Vendors.grok, s, "grok"))
+    }
+
     @Test fun `a computer that restarted is asked again`() {
         val run = LinkRun()
         val s = state()
@@ -89,6 +106,13 @@ class LinkAllTest {
         val all = listOf("ask", "auto", "full")
         val modes = listOf(AgentModeInfo("a", "ask", all), AgentModeInfo("b", "full", all), AgentModeInfo("c", "ask", listOf("ask", "full")), AgentModeInfo("d", "ask", all), AgentModeInfo("e", "ask", all, cantAsk = true))
         assertEquals(listOf("a"), askable(modes, setOf("a", "b", "c", "e")).map { it.agent })
+    }
+
+    @Test fun `only an agent with a tool of its own is said to be on the computer`() {
+        val s = state(null, "claude" to "linked", "grok" to "not_installed", "chatgpt" to "linked", "microsoft365" to "unknown", "copilot-studio" to "unknown")
+        assertEquals("Already on PC", Places.tool(Vendors.claude, s))
+        assertEquals("Not on PC yet", Places.tool(Vendors.grok, s))
+        listOf(Vendors.chatgpt, Vendors.microsoft365, Vendors.copilotStudio, Vendors.kimi).forEach { assertNull(it.id, Places.tool(it, s)) }
     }
 
     private fun item(id: String, agent: String, fromUser: Boolean, origin: String) = ChatItem(id, agent, fromUser, id, origin)

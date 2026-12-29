@@ -16,6 +16,7 @@ interface Spec {
   modes: AcpAgent["modeOption"];
   mustSetMode?: true;
   env?: () => Record<string, string>;
+  stuck?: AcpAgent["stuck"];
   /** the command that signs it in, on the computer */
   signIn: string;
   /** why it wouldn't ask even when told to, and what the person can do about it */
@@ -62,7 +63,7 @@ class AcpAdapter implements Adapter {
     if (wontAsk) throw new Error(wontAsk);
     this.talker ??= new AcpTalker({
       name: spec.name, bin: o.bin ?? spec.bin, args: spec.args, cwd: o.cwd, timeoutMs: o.timeoutMs, idleMs: o.idleMs,
-      env: spec.env?.(), modeOption: spec.modes, mustSetMode: spec.mustSetMode, retryMs: 0,
+      env: spec.env?.(), modeOption: spec.modes, mustSetMode: spec.mustSetMode, stuck: spec.stuck, retryMs: 0,
     }, this);
     const said = await this.talker.send(turn, turn.system, onStatus);
     if (said !== undefined) return said;
@@ -103,11 +104,20 @@ export function openCodeConfig(own = process.env.OPENCODE_CONFIG_CONTENT): strin
   });
 }
 
+/** OpenCode's log is the only place where it says that its model can't be reached: it keeps trying, at most 30 seconds apart. */
+export function openCodeStuck(line: string): string | undefined {
+  // The one that thinks of a title fails too, for the same reason.
+  if (!line.includes('message="stream error"') || !line.includes("Cannot connect to API") || line.includes("small=true")) return;
+  const model = /\bmodelID=(\S+)/.exec(line)?.[1];
+  const from = /\bproviderID=(\S+)/.exec(line)?.[1];
+  return `OpenCode can't reach its AI model${model ? ` ${model}${from ? ` (${from})` : ""}` : ""}.`.slice(0, 200);
+}
+
 /** OpenCode (`opencode acp`), with whichever AI the person set up in it. */
 export class OpenCodeAdapter extends AcpAdapter {
   constructor(o: Options = {}) {
     super({
-      id: "opencode", name: "OpenCode", bin: "opencode", args: ["acp"], signIn: "opencode auth login",
+      id: "opencode", name: "OpenCode", bin: "opencode", args: ["acp", "--print-logs", "--log-level", "ERROR"], stuck: openCodeStuck, signIn: "opencode auth login",
       modes: { id: "mode", values: { ask: "opencoms", full: "opencoms-full" } }, mustSetMode: true,
       env: () => ({ OPENCODE_CONFIG_CONTENT: openCodeConfig() }),
     }, o);

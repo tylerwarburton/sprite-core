@@ -3,11 +3,11 @@ import { onPath, resolveLaunch, run } from "../adapters/spawn.js";
 import { copilotAccount, grokAccount, type ToolAccount } from "../usage.js";
 import { loadConfig } from "../config.js";
 import { chatGptLinked } from "./chatgpt-auth.js";
-import { microsoftAccount, microsoftReady } from "./microsoft365-auth.js";
+import { copilotStudio, microsoft365, type MicrosoftSignIn } from "./microsoft-auth.js";
 import { localStatus, type LocalAgent } from "./local.js";
 import type { Place } from "./place.js";
 
-export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "opencode" | "kimi" | "microsoft365" | "gemini" | "microsoft" | "openrouter" | LocalAgent;
+export type VendorId = "claude" | "chatgpt" | "grok" | "copilot" | "opencode" | "kimi" | "microsoft365" | "copilot-studio" | "gemini" | "microsoft" | "openrouter" | LocalAgent;
 
 export interface Step { display: string; cmd: string; args: string[] }
 
@@ -88,6 +88,13 @@ async function toolStatus(bin: string, ask: () => Promise<ToolAccount | undefine
 
 /** Anthropic ends a sign-in on a date set when it was made, up to 3 days earlier than it says. Using Claude doesn't move it. */
 const CLAUDE_EARLY = 3 * 24 * 60 * 60_000;
+
+async function microsoftStatus(m: MicrosoftSignIn, missing: string): Promise<AccountStatus> {
+  if (!m.ready()) return { linked: false, detail: missing };
+  const a = m.account();
+  // Being signed in doesn't mean it may be used: a test message shows that.
+  return a ? { linked: false, installed: true, unchecked: true, signedIn: true, detail: "signed in", ...(a.email ? { account: a.email } : {}) } : { linked: false, installed: true, signedOut: true, detail: "not signed in" };
+}
 
 export const ACCOUNTS: Account[] = [
   {
@@ -206,13 +213,19 @@ export const ACCOUNTS: Account[] = [
     planLink: true,
     how: "Sign in with your work or school account in your browser. OpenComs then asks Copilot through Microsoft's own Chat API (a preview). Your organization's admin may have to approve OpenComs first. Not tested with a real account yet.",
     agents: ["microsoft365"],
-    ready: () => microsoftReady(),
-    status: async () => {
-      if (!microsoftReady()) return { linked: false, detail: "not available yet: OpenComs isn't registered with Microsoft" };
-      const a = microsoftAccount();
-      // Being signed in doesn't mean there is a license: a test message shows that.
-      return a ? { linked: false, installed: true, unchecked: true, signedIn: true, detail: "signed in", ...(a.email ? { account: a.email } : {}) } : { linked: false, installed: true, signedOut: true, detail: "not signed in" };
-    },
+    ready: microsoft365.ready,
+    status: () => microsoftStatus(microsoft365, "not available yet: OpenComs isn't registered with Microsoft"),
+  },
+  {
+    id: "copilot-studio",
+    aliases: ["copilotstudio"],
+    name: "Copilot Studio",
+    plans: "work or school, for an agent built in Copilot Studio",
+    planLink: true,
+    how: "Talks to one agent you or your company built in Copilot Studio, signed in as you. Microsoft bills its messages to the organization that owns the agent. Not tested with a real account yet.\nIt needs three things, once: the agent's connection string, and the client ID and tenant ID of an app registration in the same organization.\n  npx opencoms link copilot-studio --url \"<connection string>\" --client <client ID> --tenant <tenant ID>\nWhere to find them: https://github.com/tylerwarburton/sprite-core/blob/claude/project-thread-wgjjcl/docs/subscriptions.md#copilot-studio",
+    agents: ["copilot-studio"],
+    ready: copilotStudio.ready,
+    status: () => microsoftStatus(copilotStudio, "no agent added yet"),
   },
   {
     id: "gemini",

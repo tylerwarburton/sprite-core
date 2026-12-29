@@ -32,7 +32,7 @@ import { isLocalAgent, localAddress } from "./accounts/local.js";
 import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.js";
 import { launch, LAUNCHED } from "./update/launcher.js";
 import { Updater } from "./update/updater.js";
-import { unlinkMicrosoft } from "./accounts/microsoft365-auth.js";
+import { MICROSOFT, studioAddress } from "./accounts/microsoft-auth.js";
 import { chatGptLinked, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
 import { renewSignIn } from "./accounts/renew.js";
 import { SignIns } from "./sign-ins.js";
@@ -45,7 +45,7 @@ Usage
 
 Without the phone
   npx opencoms link <account>   Use your own subscription: claude | chatgpt | grok | copilot |
-                                opencode | kimi | microsoft365 | gemini,
+                                opencode | kimi | microsoft365 | copilot-studio | gemini,
                                 or an agent here: openclaw | hermes | ollama | lmstudio
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink <account> Stop using that subscription
@@ -128,6 +128,8 @@ const readArgs = () => parseArgs({
     "no-browser": { type: "boolean" },
     codex: { type: "boolean" },
     url: { type: "string" },
+    client: { type: "string" },
+    tenant: { type: "string" },
     "no-update": { type: "boolean" },
     background: { type: "boolean" }, // started by the computer (startup.ts)
     help: { type: "boolean", short: "h" },
@@ -190,7 +192,13 @@ async function main() {
     case "setup": {
       const ids = positionals.slice(1).flatMap((x) => x.split(",")).filter(Boolean);
       if (!ids.length && cmd === "link") return showAccounts();
-      if (flags.url && !(ids.length === 1 && (await saveAddress(ids[0]!, flags.url)))) {
+      if (ids.length === 1 && MICROSOFT[accountById(ids[0]!)?.id ?? ""] && (flags.url || flags.client || flags.tenant)) {
+        const wrong = saveMicrosoft(accountById(ids[0]!)!.id, flags);
+        if (wrong) {
+          process.exitCode = 1;
+          return console.log(wrong);
+        }
+      } else if (flags.url && !(ids.length === 1 && (await saveAddress(ids[0]!, flags.url)))) {
         process.exitCode = 1;
         return console.log("Usage: npx opencoms link <openclaw|hermes|ollama|lmstudio> --url <its address>");
       }
@@ -215,13 +223,13 @@ async function main() {
         unlinkChatGpt();
         return console.log("ChatGPT sign-in removed from this computer. To fully revoke it: ChatGPT > Settings > Security and login > Login connections > OpenComs > Disconnect.");
       }
-      if (a?.id === "microsoft365") {
-        unlinkMicrosoft();
-        return console.log("Microsoft 365 sign-in removed from this computer. To revoke it at Microsoft too: myapps.microsoft.com > OpenComs > Manage your application.");
+      if (a && MICROSOFT[a.id]) {
+        MICROSOFT[a.id]!.unlink();
+        return console.log(`${a.name} sign-in removed from this computer. To revoke it at Microsoft too: myapps.microsoft.com > OpenComs > Manage your application.`);
       }
       if (a?.login) return console.log(`OpenComs won't use ${a.name} any more. You're still signed in to ${a.name}'s own app on this computer.`);
       if (a?.local) return console.log(`OpenComs won't use ${a.name} any more. ${a.name} itself is unchanged.`);
-      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|opencode|kimi|microsoft365|gemini|openclaw|hermes|ollama|lmstudio>");
+      return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|opencode|kimi|microsoft365|copilot-studio|gemini|openclaw|hermes|ollama|lmstudio>");
     }
     case "agents": {
       const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
@@ -351,6 +359,19 @@ async function connectChats(on: boolean) {
 function connectedChats(): string[] | undefined {
   const { reach, pairing } = loadConfig();
   return reach && reach.pair === pairing?.pair ? reach.agents : undefined;
+}
+
+/** Where the person's own app registration at Microsoft goes, and for Copilot Studio the agent. None of it is secret. Returns what is wrong. */
+function saveMicrosoft(id: string, o: { url?: string; client?: string; tenant?: string }): string | undefined {
+  const guid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  if (o.client && !guid.test(o.client)) return "The client ID looks like 00000000-0000-0000-0000-000000000000. In Microsoft Entra it's called Application (client) ID.";
+  if (o.tenant && !guid.test(o.tenant) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(o.tenant)) return "The tenant ID looks like 00000000-0000-0000-0000-000000000000. In Microsoft Entra it's called Directory (tenant) ID.";
+  if (o.url && (id !== "copilot-studio" || !studioAddress(o.url))) return "That isn't a Copilot Studio connection string. Copy it whole, in quotes, from the agent's page: Channels > App.";
+  const key = id === "copilot-studio" ? "copilotStudio" : "microsoft365";
+  updateConfig((c) => {
+    c.agents = { ...c.agents, [key]: { ...c.agents?.[key], ...(o.url ? { url: o.url } : {}), ...(o.client ? { clientId: o.client } : {}), ...(o.tenant ? { tenant: o.tenant } : {}) } };
+  });
+  return undefined;
 }
 
 /** For a local agent that isn't at its usual place. The key is typed in, so it doesn't stay in the terminal's history. */

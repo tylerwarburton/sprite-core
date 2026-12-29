@@ -228,7 +228,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val sub = remember(agents, relayState, setup) { hub.subscriptionAgent(v.id) }
     val keyConn = conns.firstOrNull { it.vendor == v.id }
-    val job = setup?.job
+    val job = setup?.jobOf(v.id)
     // the agent whose model or thinking is being chosen
     var tuning by remember(v.id) { mutableStateOf<Pair<String, Tune>?>(null) }
     when {
@@ -238,7 +238,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
         }
         mode == "again" -> ComputerFlow(hub, v, onAgain = if (again) onDone else ({ mode = "choose" }), onBack = if (again) onBack else ({ mode = "choose" }))
         // Until the new account has answered; the old one may still be listed.
-        mode == "switching" && !(sub != null && job?.vendor == v.id && job.step == "done") -> ComputerFlow(hub, v, switched = true, onBack = { mode = "choose" })
+        mode == "switching" && !(sub != null && job?.step == "done") -> ComputerFlow(hub, v, switched = true, onBack = { mode = "choose" })
         sub != null -> {
             // Older computers can't unlink one AI, only the whole computer.
             val one = setup?.control == "ok"
@@ -308,7 +308,8 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             VendorHeader(v, 112.dp)
             Heading(if (AgentNews.signIn(setup, v.id)?.state == SignInInfo.ENDED) "${v.name} is signed out" else "Connect ${v.name}")
             Spacer(Modifier.height(28.dp))
-            OptionCard("Use my ${v.name} plan", "${v.plans}, through your computer", recommended = true) { mode = "sub" }
+            val here = setup?.let { Places.tool(v, it) }
+            OptionCard("Use my ${v.name} plan", listOfNotNull("${v.plans}, through your computer", here).joinToString("\n"), recommended = true) { mode = "sub" }
             if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
                 Spacer(Modifier.height(12.dp))
                 OptionCard("Use an API key", if (v.freeKey) "Free, with limits" else "Billed separately") { mode = "key" }

@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
@@ -79,10 +80,10 @@ internal class LinkRun {
 /** [setup]: what the computer says; null when there is none. */
 internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tried: Set<String>, agreed: Set<String> = emptySet()): LinkStep {
     if (connected) return LinkStep.READY
-    val job = setup?.job
+    val job = setup?.jobOf(v.id)
     if (v.style == ApiStyle.FAMILY) {
         // One of them may be on its way already.
-        val m = v.members.firstOrNull { job?.vendor == it.id && job.step in RUNNING }
+        val m = v.members.firstOrNull { setup?.jobOf(it.id)?.step in RUNNING }
         return if (m == null) LinkStep.CHOOSE else linkStep(m, false, setup, tried, agreed)
     }
     val key = v.style == ApiStyle.OPENAI_COMPAT || v.style == ApiStyle.ANTHROPIC
@@ -91,7 +92,7 @@ internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tri
     val state = setup.vendors.firstOrNull { it.id == v.id }?.state
     // It answers, but was made before this agent could be linked.
     if (state == null && (v.addedLater || v.style == ApiStyle.COMPUTER)) return LinkStep.UPDATE
-    if (job?.vendor == v.id && job.step in RUNNING) return when {
+    if (job != null && job.step in RUNNING) return when {
         job.step != "sign_in" -> LinkStep.WORKING
         signInUrl(v.id, job.url) != null -> LinkStep.SIGN_IN
         else -> LinkStep.SIGN_IN_THERE
@@ -100,15 +101,18 @@ internal fun linkStep(v: Vendor, connected: Boolean, setup: SetupStateBody?, tri
         v.planNote != null && v.id !in agreed -> LinkStep.AGREE
         v.id !in tried -> LinkStep.NEXT
         // Linked, only the list of agents isn't here yet.
-        state == "linked" || (job?.vendor == v.id && job.step == "done") -> LinkStep.WORKING
-        v.style != ApiStyle.COMPUTER && (state == "not_installed" || (job?.vendor == v.id && job.step == "confirm_install")) -> LinkStep.INSTALL
+        state == "linked" || job?.step == "done" -> LinkStep.WORKING
+        v.style != ApiStyle.COMPUTER && (state == "not_installed" || job?.step == "confirm_install") -> LinkStep.INSTALL
         else -> LinkStep.STOPPED
     }
 }
 
-/** The computer does one at a time. Those it calls linked come last: they usually turn up by themselves. */
+/** Keeps the next one waiting. An answer, or a sign-in on this phone, needn't: only an older computer does one at a time. */
+private fun holdsUp(j: SetupJob, s: SetupStateBody) = s.jobs == null || (j.step != "testing" && !(j.step == "sign_in" && signInUrl(j.vendor, j.url) != null))
+
+/** One starts after the other, so no two pages open at once in the computer's browser. Those it calls linked come last: they usually turn up by themselves. */
 internal fun nextToLink(steps: List<Pair<Vendor, LinkStep>>, setup: SetupStateBody): String? {
-    if (setup.control != "ok" || setup.looking == true || setup.job?.let { it.step in RUNNING } == true) return null
+    if (setup.control != "ok" || setup.looking == true || setup.linking().any { holdsUp(it, setup) }) return null
     return steps.filter { it.second == LinkStep.NEXT }.map { it.first.id }.minByOrNull { id -> if (setup.vendors.any { it.id == id && it.state == "linked" }) 1 else 0 }
 }
 
@@ -148,7 +152,7 @@ private fun LinkList(
         run.trying(setup, next)
     }
     LaunchedEffect(run.checking, setup?.looking) { if (run.checking && setup != null && setup.looking != true) run.looked(setup) }
-    LaunchedEffect(setup?.job) { if (setup?.job?.step == "done") hub.refreshAgents() }
+    LaunchedEffect(setup?.job, setup?.jobs) { if (setup?.job?.step == "done") hub.refreshAgents() }
 
     val moving = steps.any { it.second.moving }
     val ready = steps.count { it.second == LinkStep.READY }
@@ -176,15 +180,15 @@ private fun LinkList(
         CardGroup {
             steps.forEachIndexed { i, (v, step) ->
                 if (i > 0) RowDivider()
-                ListRow(v.name, if (step == LinkStep.AGREE) v.planNote else line(step, setup, computer), onClick = { onAgent(v.id, false) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) {
-                    // Of a family, the one that is being linked.
-                    val id = if (v.style == ApiStyle.FAMILY && step != LinkStep.CHOOSE) setup?.job?.vendor ?: v.id else v.id
+                // Of a family, the one that is being linked.
+                val id = if (v.style == ApiStyle.FAMILY && step != LinkStep.CHOOSE) v.members.firstOrNull { setup?.jobOf(it.id)?.step in RUNNING }?.id ?: v.id else v.id
+                val job = setup?.jobOf(id)
+                ListRow(v.name, if (step == LinkStep.AGREE) v.planNote else line(step, job, computer), onClick = { onAgent(v.id, false) }, leading = { AiBadge(Brands.of(v.id), "idle", Modifier.size(52.dp)) }) {
                     when (step) {
                         LinkStep.READY -> Box(Modifier.size(24.dp).clip(CircleShape).background(Good), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK, Bg, 14.dp) }
                         LinkStep.WORKING, LinkStep.SIGN_IN_THERE -> CircularProgressIndicator(color = Brand, trackColor = Hairline, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
                         LinkStep.NEXT -> {}
                         LinkStep.SIGN_IN -> Do("Sign in") {
-                            val job = setup?.job
                             // A code has to be seen; without one the page is all there is.
                             if (job?.code == null) signInUrl(id, job?.url)?.let { openUrl(context, it) } else onAgent(id, true)
                         }
@@ -217,9 +221,9 @@ private fun LinkList(
     }
 }
 
-private fun line(step: LinkStep, setup: SetupStateBody?, computer: String): String = when (step) {
+private fun line(step: LinkStep, job: SetupJob?, computer: String): String = when (step) {
     LinkStep.READY -> "Ready"
-    LinkStep.WORKING -> when (setup?.job?.step) {
+    LinkStep.WORKING -> when (job?.step) {
         "checking" -> "Checking…"
         "installing" -> "Installing…"
         else -> "Saying hello…"

@@ -238,7 +238,7 @@ data class AgentInfo(
     val kind: String,
     val characterId: String,
     val online: Boolean,
-    /** AI account: claude, chatgpt, grok, copilot, microsoft365, gemini, openrouter, openclaw... */
+    /** AI account: claude, chatgpt, grok, copilot, microsoft365, copilot-studio, gemini, openrouter, openclaw... */
     val vendor: String? = null,
     /** "subscription" (the person's own plan), "api-key" or "local" */
     val auth: String? = null,

@@ -7,6 +7,7 @@ import { ChatGptAdapter } from "./chatgpt.js";
 import { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
 import { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
 import { Microsoft365Adapter } from "./microsoft365.js";
+import { CopilotStudioAdapter } from "./copilot-studio.js";
 import { ACCOUNTS } from "../accounts/index.js";
 import { CHAT_MODELS, isLocalAgent, LOCAL_AGENTS, localAddress, type LocalAgent } from "../accounts/local.js";
 
@@ -17,6 +18,7 @@ export { CodexAdapter } from "./codex.js";
 export { FakeAdapter } from "./fake.js";
 export { ChatGptAdapter, readResponseStream } from "./chatgpt.js";
 export { Microsoft365Adapter } from "./microsoft365.js";
+export { CopilotStudioAdapter } from "./copilot-studio.js";
 export { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
 export { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
 
@@ -38,13 +40,15 @@ export interface AgentConfig {
   gemini?: { cwd?: string };
   /** an app registration of your own at Microsoft, instead of the one that comes with OpenComs */
   microsoft365?: { clientId?: string; tenant?: string };
+  /** one agent built in Copilot Studio (url: its connection string) and the app registration to sign in with, in the same organization */
+  copilotStudio?: { url?: string; clientId?: string; tenant?: string };
   /** include the built-in echo agent (always works, handy for first pairing) */
   echo?: boolean;
 }
 
 /**
  * All adapters in priority order: the person's own subscriptions first
- * (Claude, ChatGPT, Codex, Grok, Copilot, OpenCode, Kimi Code, Microsoft 365), then local agents, then API keys.
+ * (Claude, ChatGPT, Codex, Grok, Copilot, OpenCode, Kimi Code, Microsoft 365, Copilot Studio), then local agents, then API keys.
  */
 export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: string): Adapter[] {
   const list: Adapter[] = [
@@ -57,6 +61,7 @@ export function allAdapters(cfg: AgentConfig = {}, workDir?: string, filesDir?: 
     new KimiCodeAdapter({ cwd: cfg.kimi?.cwd ?? workDir }),
     new GeminiAdapter({ cwd: cfg.gemini?.cwd ?? workDir }),
     new Microsoft365Adapter(),
+    new CopilotStudioAdapter(),
     ...LOCAL_AGENTS.map((id) => localAdapter(id, cfg)),
     openRouter(cfg.openrouter),
     grok(cfg.grok),

@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { ACCOUNTS, accountById, runInteractive, type Account } from "./index.js";
 import { signInWithChatGpt } from "./chatgpt-auth.js";
-import { signInWithMicrosoft } from "./microsoft365-auth.js";
+import { MICROSOFT } from "./microsoft-auth.js";
 import { allAdapters } from "../adapters/index.js";
 import { loadConfig } from "../config.js";
 import { onPath } from "../adapters/spawn.js";
@@ -34,11 +34,14 @@ export async function showAccounts() {
   say("\nLink one in the phone app, or with: npx opencoms link <name>   (? = there, but not linked or not checked; × = can't use the plan, see `npx opencoms link <name>`)");
 }
 
+/** A model on the person's own computer may have to be loaded first. */
+const TEST_MS = 3 * 60_000;
+
 /** Send one short message through the agent so we know the plan really works. Returns what went wrong, or null. */
 export async function testAgent(agentId: string, cfg: AgentConfig, workDir: string, signal?: AbortSignal, onReply: (reply: string) => void = () => {}): Promise<string | null> {
   const a = allAdapters(cfg, workDir).find((x) => x.id === agentId);
   if (!a || !(await a.available())) return "It isn't ready on this computer yet.";
-  const limit = AbortSignal.timeout(180_000);
+  const limit = AbortSignal.timeout(TEST_MS);
   try {
     const reply = await a.send(
       { text: "Reply with exactly: Linked to OpenComs.", thread: `link-test-${Date.now()}`, history: [], system: "You are being connected to the user's smartwatch. Keep replies very short.", signal: signal ? AbortSignal.any([signal, limit]) : limit },
@@ -47,7 +50,8 @@ export async function testAgent(agentId: string, cfg: AgentConfig, workDir: stri
     onReply(reply.trim().slice(0, 80));
     return null;
   } catch (e) {
-    return (e as Error).message;
+    const why = (e as Error).message;
+    return limit.aborted && !signal?.aborted && why === "cancelled" ? `${a.name} didn't answer within ${TEST_MS / 60_000} minutes.` : why;
   } finally {
     a.close?.();
   }
@@ -134,16 +138,20 @@ export async function linkAccount(id: string, o: { yes?: boolean; codex?: boolea
     }
     say("Step 2 of 2:");
     ok = await showTest("chatgpt", o.cfg, o.workDir);
-  } else if (a.id === "microsoft365") {
+  } else if (MICROSOFT[a.id]) {
+    if (a.ready?.() === false) {
+      say(`✗ ${(await a.status()).detail}`);
+      return false;
+    }
     say("Step 1 of 2: sign in with your work or school account.");
     try {
-      await signInWithMicrosoft({ log: say });
+      await MICROSOFT[a.id]!.signIn({ log: say });
     } catch (e) {
       say(`✗ ${(e as Error).message}`);
       return false;
     }
     say("Step 2 of 2:");
-    ok = await showTest("microsoft365", o.cfg, o.workDir);
+    ok = await showTest(a.agents[0]!, o.cfg, o.workDir);
   } else if (a.id === "chatgpt") {
     const codex: Account = {
       ...a,

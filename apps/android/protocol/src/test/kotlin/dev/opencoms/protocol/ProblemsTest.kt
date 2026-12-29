@@ -60,6 +60,8 @@ class ProblemsTest {
         assertEquals("Hermes isn't running on your computer.", title("Hermes isn't running on this computer. Put API_SERVER_ENABLED=true and an API_SERVER_KEY in /h/.hermes/.env, then run: hermes gateway", "hermes", "Hermes"))
         assertEquals("OpenClaw isn't answering.", title("OpenClaw isn't answering at http://box:18789.", "openclaw", "OpenClaw"))
         assertEquals("OpenCode has no AI to use yet.", title("OpenCode is not signed in. On the computer, run: opencode auth login", "opencode", "OpenCode"))
+        assertEquals("OpenCode's AI model isn't answering.", title("OpenCode can't reach its AI model qwen3-coder:30b (spark).", "opencode", "OpenCode"))
+        assertEquals("OpenCode is set to use qwen3-coder:30b. Start the program that runs it.", Problems.of("opencode", "OpenCode", "OpenCode can't reach its AI model qwen3-coder:30b (spark).").steps.first())
         assertEquals("Kimi Code isn't signed in any more.", title("Kimi Code is not signed in. On the computer, run: kimi login", "kimi", "Kimi Code"))
         assertEquals("Gemini isn't signed in any more.", title("Gemini is not signed in. On the computer, run: agy login", "gemini", "Gemini"))
         assertEquals("A rule on your computer is stopping ChatGPT.", title("Codex failed: invalid thread settings override: invalid value for `approval_policy`: `OnRequest` is not in the allowed set [Never] (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)", "chatgpt", "ChatGPT"))

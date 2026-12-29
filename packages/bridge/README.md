@@ -43,6 +43,7 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 | Kimi Code | Kimi membership | Moonshot's Kimi Code CLI (`kimi login`, `kimi acp`). On Windows it needs Git for Windows. | `npx opencoms link kimi` |
 | Gemini | Google AI Pro, Ultra, or free | Google's own Antigravity CLI (`agy login`, `agy acp`), for personal Google accounts. Google may use what you send unless you turn that off in its settings. | `npx opencoms link gemini` |
 | Microsoft 365 Copilot | Work or school, with a Microsoft 365 Copilot license | Microsoft's Copilot Chat API (preview). Browser sign-in, tokens stay in `~/.opencoms/microsoft365.json` (0600). **Not tested with a real account, and off until there is an app registration**: [how to add one](../../docs/subscriptions.md#microsoft-365-copilot). | `npx opencoms link microsoft365` |
+| Copilot Studio | Work or school, for one agent built there | The way Microsoft documents for apps of your own. Browser sign-in, tokens stay in `~/.opencoms/copilot-studio.json` (0600). Billed by Microsoft to the agent's owner. **Not tested with a real account.** [What it needs](../../docs/subscriptions.md#copilot-studio). | `npx opencoms link copilot-studio` |
 | Personal Copilot | personal Microsoft account | **Not possible.** Microsoft gives other apps no way to use it. | |
 
 Agents that already run on this computer can be linked too, in the phone app or
@@ -183,6 +184,7 @@ system sets it for every program. Not available with `--local` or `--tunnel`.
 | Grok | `grok-build` | your plan | `grok` (Grok Build) on PATH and signed in. `GROK_BUILD_MODEL` to pin a model. |
 | Copilot | `copilot` | your plan | `copilot` on PATH and signed in. One Copilot session per thread (`--session-id`). |
 | Microsoft 365 Copilot | `microsoft365` | your work or school plan | an app registration and `npx opencoms link microsoft365`. One Microsoft conversation per thread. Words only: it does nothing on this computer. |
+| Copilot Studio | `copilot-studio` | your work or school account | its connection string and an app registration, see above. One Microsoft conversation per thread; after a restart it starts a new one. It gets your words only, not the watch style instructions. |
 | OpenClaw | `openclaw` | local | gateway at `OPENCLAW_GATEWAY_URL` (default `http://127.0.0.1:18789`) with `gateway.http.endpoints.chatCompletions.enabled: true`; `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT`. Its other agents show up too. The names, the main agent and each one's model and thinking come from OpenClaw itself; `OPENCLAW_AGENT` picks another main one. |
 | OpenRouter | `openrouter` | API key | `OPENROUTER_API_KEY` (`OPENROUTER_MODEL`, default `openrouter/auto`) |
 | Grok (API key) | `grok` | API key | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) |
@@ -270,7 +272,7 @@ npx opencoms                        run it; pair with the phone the first time
 npx opencoms [--relay URL | --local] [--agent id] [--new]
 
 Without the phone:
-npx opencoms link <account>         claude | chatgpt [--codex] | grok | copilot | microsoft365
+npx opencoms link <account>         claude | chatgpt [--codex] | grok | copilot | microsoft365 | copilot-studio
 npx opencoms accounts               which subscriptions are linked
 npx opencoms unlink <account>       stop using that subscription
 npx opencoms setup                  show a new pairing code, then run

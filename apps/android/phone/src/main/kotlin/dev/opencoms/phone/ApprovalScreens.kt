@@ -191,7 +191,8 @@ internal const val ONLY_CHATS = "It only chats, so there's nothing to approve"
 /** Why this agent on the computer has no modes: it can't stop to ask, it only chats, or OpenComs there is too old. */
 internal fun noModeLine(agent: String, cantAsk: Boolean) = when {
     cantAsk -> "It can't ask you first"
-    agent == "chatgpt" -> ONLY_CHATS
+    agent in listOf("chatgpt", "microsoft365") -> ONLY_CHATS
+    agent == "copilot-studio" -> "Its maker decides what it may do"
     else -> "Update OpenComs on your computer to choose"
 }
 

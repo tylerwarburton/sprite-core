@@ -156,11 +156,13 @@ used it with a real account yet, and the phone says so.
 
 - **Who:** work and school accounts with a Microsoft 365 Copilot license.
   Microsoft lists personal accounts as not supported. Whether the small-business
-  "Copilot Business" plans count isn't stated.
+  "Copilot Business" plans count isn't stated; one user
+  [reports](https://learn.microsoft.com/en-us/answers/questions/5706038/microsoft-365-copilot-retrieval-api-errors-with-au)
+  that they do for the related Retrieval API, some hours after buying.
 - **How:** `POST /beta/copilot/conversations` and `.../chat` on Microsoft Graph,
   at no extra cost with the license. It answers with text and takes no actions.
 - **Admin:** it needs seven read permissions (`GRAPH_SCOPES` in
-  `accounts/microsoft365-auth.ts`), and an admin of the organization has to
+  `accounts/microsoft-auth.ts`), and an admin of the organization has to
   approve them. They cover mail, chats and files, which is what Copilot answers
   from. OpenComs itself calls only the Copilot addresses.
 - **Preview:** Microsoft may change or stop it, says it isn't for production, and
@@ -174,13 +176,50 @@ under App registrations:
 1. New registration, for accounts in any organizational directory.
 2. Redirect URI: "Mobile and desktop applications", `http://localhost`.
 3. API permissions, Microsoft Graph, Delegated: the seven from `GRAPH_SCOPES`.
-4. Copy the Application (client) ID. It isn't a secret. Put it in
-   `~/.opencoms/config.json` as `"agents": {"microsoft365": {"clientId": "..."}}`
-   to use it on one computer, or in `CLIENT_ID` for everyone. No client secret.
+4. Copy the Application (client) ID. It isn't a secret. To use it on one
+   computer: `npx opencoms link microsoft365 --client <client ID>`. For everyone:
+   `CLIENT_ID` in the code. No client secret.
 
 Not used: **Work IQ**, which bills each question in Copilot Credits on top of the
-license. Later: **Copilot Studio**, which needs its own registration and bills
-separately.
+license.
+
+## Copilot Studio
+
+Checked December 29, 2026. Written from Microsoft's documentation and its own
+open source client; nobody has used it with a real account yet, and the phone
+says so.
+
+- **Who:** anyone a [Copilot Studio](https://copilotstudio.microsoft.com) agent
+  is shared with, signed in with a work or school account. One agent per
+  computer for now.
+- **How:** the way Microsoft documents for
+  [apps of your own](https://learn.microsoft.com/en-us/microsoft-copilot-studio/publication-integrate-web-or-native-app-m365-agents-sdk),
+  with the person signed in. It may act, but only as its maker set it up, and
+  not on this computer. Answers that are only a card can't be shown.
+- **Cost:** Microsoft bills the organization in Copilot Credits: $0.01 each
+  through Azure, or packs of 25,000 a month. An answer takes 1 to 10 or more. A
+  Microsoft 365 Copilot license doesn't cover agents used from other apps, and a
+  Copilot Studio trial can't publish an agent.
+
+It needs three things from the organization that owns the agent:
+
+1. The agent, published. On its page under Channels > App, copy the "Connection
+   string".
+2. In the [Microsoft Entra admin center](https://entra.microsoft.com), App
+   registrations > New registration, for accounts in this organization only, with
+   the redirect URI "Mobile and desktop applications", `http://localhost`. Copy
+   the Application (client) ID and the Directory (tenant) ID. No client secret.
+3. There, API permissions > Add > APIs my organization uses > Power Platform API >
+   Delegated > `CopilotStudio.Copilots.Invoke`, and grant it.
+
+Then, on the computer:
+
+```
+npx opencoms link copilot-studio --url "<connection string>" --client <client ID> --tenant <tenant ID>
+```
+
+None of the three is a secret. After that the phone can sign in and link it too.
+OpenComs sends the sign-in only to Microsoft's `*.environment.api.powerplatform.com`.
 
 ## Grok and Cursor
 

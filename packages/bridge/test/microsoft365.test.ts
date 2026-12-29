@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Microsoft365Adapter } from "../src/adapters/microsoft365.js";
 import { linkedAdapters } from "../src/adapters/index.js";
 import { accountById } from "../src/accounts/index.js";
-import { GRAPH_SCOPES, microsoftAccount, microsoftProblem, microsoftToken, signInWithMicrosoft, unlinkMicrosoft } from "../src/accounts/microsoft365-auth.js";
+import { GRAPH_SCOPES, microsoft365, microsoftProblem } from "../src/accounts/microsoft-auth.js";
 import type { AgentTurn } from "../src/adapters/types.js";
 
 const turn = (o: Partial<AgentTurn> = {}): AgentTurn => ({ text: "What's next today?", thread: "t1", history: [], system: "SYS", ...o });
@@ -41,7 +41,7 @@ describe("signing in with Microsoft", () => {
       if (f.get("grant_type") === "refresh_token") return json({ access_token: "at2", refresh_token: "rt2", expires_in: 3600 });
       return json({ access_token: "at1", refresh_token: "rt1", expires_in: expiresIn, id_token: jwt({ aud: "app-1", nonce: seen.auth!.searchParams.get("nonce"), preferred_username: "ada@example.com" }) });
     }) as typeof fetch;
-    await signInWithMicrosoft({ open: false, fetchImpl, log: browser(seen, () => ({ code: "c1" })) });
+    await microsoft365.signIn({ open: false, fetchImpl, log: browser(seen, () => ({ code: "c1" })) });
     return { seen, forms, fetchImpl };
   }
 
@@ -53,26 +53,26 @@ describe("signing in with Microsoft", () => {
     expect(forms[0]!.get("code_verifier")).toBeTruthy();
     expect(forms[0]!.has("client_secret")).toBe(false);
     if (process.platform !== "win32") expect(statSync(join(home, "microsoft365.json")).mode & 0o777).toBe(0o600);
-    expect(microsoftAccount()?.email).toBe("ada@example.com");
-    expect(await Promise.all([microsoftToken(fetchImpl), microsoftToken(fetchImpl)])).toEqual(["at2", "at2"]);
+    expect(microsoft365.account()?.email).toBe("ada@example.com");
+    expect(await Promise.all([microsoft365.token(fetchImpl), microsoft365.token(fetchImpl)])).toEqual(["at2", "at2"]);
     expect(forms).toHaveLength(2);
     expect(JSON.parse(readFileSync(join(home, "microsoft365.json"), "utf8")).refreshToken).toBe("rt2");
-    unlinkMicrosoft();
+    microsoft365.unlink();
     expect(existsSync(join(home, "microsoft365.json"))).toBe(false);
   });
 
   it("says when an admin has to approve, and keeps nothing", async () => {
-    const refuse = signInWithMicrosoft({ open: false, log: browser({}, () => ({ error: "access_denied", error_description: "AADSTS90094: needs admin" })) });
+    const refuse = microsoft365.signIn({ open: false, log: browser({}, () => ({ error: "access_denied", error_description: "AADSTS90094: needs admin" })) });
     await expect(refuse).rejects.toThrow("Your organization's Microsoft admin has to approve OpenComs first.");
-    expect(microsoftAccount()).toBeUndefined();
+    expect(microsoft365.account()).toBeUndefined();
     expect(microsoftProblem("invalid_request AADSTS50020: user account from identity provider")).toMatch(/not a personal one/);
     expect(microsoftProblem("x AADSTS12345: secret details")).toBe("Microsoft refused the sign-in (AADSTS12345).");
   });
 
   it("refuses an answer meant for another sign-in", async () => {
     const fetchImpl = (async () => json({ access_token: "a", refresh_token: "r", id_token: jwt({ aud: "app-1", nonce: "other" }) })) as unknown as typeof fetch;
-    await expect(signInWithMicrosoft({ open: false, fetchImpl, log: browser({}, () => ({ code: "c" })) })).rejects.toThrow(/check failed/);
-    expect(microsoftAccount()).toBeUndefined();
+    await expect(microsoft365.signIn({ open: false, fetchImpl, log: browser({}, () => ({ code: "c" })) })).rejects.toThrow(/check failed/);
+    expect(microsoft365.account()).toBeUndefined();
   });
 
   it("isn't offered while OpenComs has no registration at Microsoft", async () => {
@@ -81,7 +81,7 @@ describe("signing in with Microsoft", () => {
     expect(a.ready!()).toBe(false);
     expect((await a.status()).detail).toContain("isn't registered with Microsoft");
     expect(await new Microsoft365Adapter().available()).toBe(false);
-    await expect(signInWithMicrosoft({ open: false, log: () => {} })).rejects.toThrow(/can't be linked yet/);
+    await expect(microsoft365.signIn({ open: false, log: () => {} })).rejects.toThrow(/can't be linked yet/);
   });
 
   it("is offered only after it answered a test message", async () => {

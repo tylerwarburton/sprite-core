@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +43,8 @@ import dev.opencoms.protocol.SetupStateBody
 import kotlinx.coroutines.delay
 
 private const val STEPS = 3
+private const val SLOW_MS = 8_000L
+private const val MEANWHILE = "You can go back and link others meanwhile."
 
 /**
  * Links one AI's plan: get the computer connected (once), then let it do the rest while we show how it's going.
@@ -53,7 +56,7 @@ internal fun ComputerFlow(hub: Hub, v: Vendor, switched: Boolean = false, onAgai
         if (v.addedLater && s.vendors.none { it.id == v.id }) {
             KeepAsking(hub, hub.relay.state.collectAsStateWithLifecycle().value)
             UpdateFirst(hub, v, s, onBack)
-        } else LinkProgress(hub, v, s.session, s.job, s.computer ?: "your computer", switched, onAgain, onBack)
+        } else LinkProgress(hub, v, s, switched, onAgain, onBack)
     }
 }
 
@@ -102,8 +105,12 @@ private fun ScanAgain(hub: Hub, v: Vendor, onBack: () -> Unit) {
 }
 
 @Composable
-private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, computer: String, switched: Boolean, onAgain: (() -> Unit)?, onBack: () -> Unit) {
+private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boolean, onAgain: (() -> Unit)?, onBack: () -> Unit) {
     val context = LocalContext.current
+    val session = s.session
+    val computer = s.computer ?: "your computer"
+    val job = s.jobOf(v.id)
+    val ahead = s.ahead(v.id)
     // Coming here is the request: start once, not again when the screen is redrawn.
     // A new session means the computer restarted and lost the job, so ask again.
     var asked by rememberSaveable(v.id, session) { mutableStateOf(false) }
@@ -113,13 +120,13 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
     var began by rememberSaveable(v.id) { mutableStateOf(false) }
     val start = { if (onAgain != null) hub.computer.signInAgain(v.id) else hub.computer.link(v.id) }
     val running = job != null && job.step in RUNNING
-    val mine = job?.takeIf { it.vendor == v.id && asked } ?: SetupJob(v.id, "checking")
-    LaunchedEffect(asked, running) {
+    val mine = job?.takeIf { asked } ?: SetupJob(v.id, "checking")
+    LaunchedEffect(asked, running, ahead != null) {
         if (renewed) return@LaunchedEffect
-        if (!asked && !running) {
+        if (!asked && !running && ahead == null) {
             start()
             asked = true
-        } else if (job?.vendor == v.id) {
+        } else if (running) {
             asked = true
         }
     }
@@ -131,7 +138,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
         }
     }
     val cancel = {
-        hub.computer.cancel()
+        hub.computer.cancel(v.id)
         onBack()
     }
     val who = hub.computer.accountLine(v.id)
@@ -147,21 +154,38 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
     }
     LaunchedEffect(asked, mine.step) {
         if (onAgain == null || !asked) return@LaunchedEffect
-        if (job?.vendor == v.id && running) began = true else if (began && mine.step == "done") renewed = true
+        if (running) began = true else if (began && mine.step == "done") renewed = true
     }
     if (onAgain != null && renewed) {
         val ends = AgentNews.signIn(hub.computer.state.collectAsStateWithLifecycle().value, v.id)?.endsAt
         Step(v, Scene.DONE, 3, STEPS, "${v.name} is signed in", listOfNotNull(who, ends?.let { "Until around ${AgentNews.day(it)}" }).joinToString("\n").ifEmpty { null }, onAgain, bottom = { BigButton("Done", onClick = onAgain) })
         return
     }
-    if (running && job?.vendor != v.id) {
-        val other = Vendors.byId(job?.vendor)?.name ?: "another agent"
-        Step(v, Scene.TERMINAL, 2, STEPS, "Finishing $other first", onBack = onBack, bottom = { QuietButton("Cancel $other") { hub.computer.cancel() } }) { Spinner(v) }
+    if (ahead != null) {
+        val other = Vendors.byId(ahead.vendor)?.name ?: "Another agent"
+        val why = when (ahead.step) {
+            "sign_in" -> "It waits for you to sign in."
+            "installing" -> "$computer is installing it."
+            else -> "$computer is waiting for its first answer."
+        }
+        Step(v, Scene.TERMINAL, 2, STEPS, "$other is still linking", "$why\n${v.name} comes right after.", onBack, bottom = {
+            QuietButton("Stop $other") { hub.computer.cancel(ahead.vendor) }
+        }) { Spinner(v) }
         return
+    }
+    // What is on the computer is looked up again only when the link has ended.
+    var installed by rememberSaveable(v.id) { mutableStateOf(false) }
+    LaunchedEffect(mine.step) { if (mine.step == "installing") installed = true }
+    val there = if (installed) "Now on $computer" else Places.tool(v, s)
+    var slow by remember(mine.step) { mutableStateOf(false) }
+    // An older computer can't go on with another one meanwhile.
+    LaunchedEffect(mine.step) {
+        delay(SLOW_MS)
+        slow = s.jobs != null
     }
     when (mine.step) {
         "confirm_install" -> Step(
-            v, Scene.TERMINAL, 2, STEPS, "Install ${v.name} on $computer?", "This runs there:", onBack = cancel,
+            v, Scene.TERMINAL, 2, STEPS, "Install ${v.name} on $computer?", "It isn't there yet. This runs there:", onBack = cancel,
             bottom = {
                 BigButton("Install") { hub.computer.link(v.id, install = true) }
                 QuietButton("Not now", onClick = cancel)
@@ -188,7 +212,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
                 })
             }
         }
-        "testing", "done" -> Step(v, Scene.DONE, 2, STEPS, "Saying hello to ${v.name}…", who, onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
+        "testing", "done" -> Step(v, if (mine.step == "done") Scene.DONE else Scene.TERMINAL, 2, STEPS, "Saying hello to ${v.name}…", listOfNotNull(who ?: there, MEANWHILE.takeIf { slow }).joinToString("\n").ifEmpty { null }, onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
         "failed", "cancelled" -> {
             val again = { start() }
             val page = blockedPage(v.id, mine.note)
@@ -210,7 +234,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
                 }) { if (problem != null) FixSteps(problem.steps) else Spacer(Modifier.height(1.dp)) }
             }
         }
-        else -> Step(v, Scene.TERMINAL, 2, STEPS, "Checking $computer…", onBack = onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
+        else -> Step(v, Scene.TERMINAL, 2, STEPS, "Checking $computer…", there, onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
     }
 }
 

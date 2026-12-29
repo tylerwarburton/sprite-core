@@ -229,7 +229,7 @@ fun PhoneRoot(
                         if (!onboarded) BackWhenLinked(hub, v) { screen = Screen.Link }
                         SetupScreen(hub, v, onBack = back, withPlan = s.now, again = s.again, onSkip = if (onboarded) null else ({
                             // Not this one after all, so the others needn't wait for it.
-                            if (hub.computer.state.value?.job?.let { it.vendor == v.id && it.step in RUNNING } == true) hub.computer.cancel()
+                            if (hub.computer.state.value?.jobOf(v.id)?.step in RUNNING) hub.computer.cancel(v.id)
                             hub.setPicked(hub.picked.value - v.id - Vendors.familyOf(v.id)?.id.orEmpty())
                             screen = if (hub.picked.value.isEmpty()) Screen.Pick else Screen.Link
                         }), onDone = { screen = nextAfterSetup(s) })

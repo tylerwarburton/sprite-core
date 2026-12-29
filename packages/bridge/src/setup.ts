@@ -5,7 +5,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus, type Step } from "./accounts/index.js";
 import { signInWithChatGpt, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
-import { signInWithMicrosoft, unlinkMicrosoft } from "./accounts/microsoft365-auth.js";
+import { MICROSOFT } from "./accounts/microsoft-auth.js";
 import { forgetAccounts, type VendorUsage } from "./usage.js";
 import type { UpdateState } from "./update/updater.js";
 import { LOCAL_AGENTS } from "./accounts/local.js";
@@ -22,7 +22,7 @@ import { PAGE_VENDORS, type PageVendor } from "./reach.js";
  * that can run is in accounts/index.ts; nothing from a message ever reaches a
  * command line.
  */
-export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "gemini", ...LOCAL_AGENTS] as const;
+export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilot-studio", "gemini", ...LOCAL_AGENTS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
@@ -47,6 +47,7 @@ export interface SetupState {
   computer?: string;
   vendors: SetupVendorInfo[];
   job?: SetupJob;
+  jobs?: SetupJob[];
   update?: UpdateState;
   startup?: { on: boolean; note?: string };
   reach?: { on: boolean; agents?: string[]; note?: string };
@@ -124,8 +125,7 @@ export interface SetupHostOptions {
   findTools?: () => Promise<void>;
   chatGptSignIn?: (signal: AbortSignal) => Promise<unknown>;
   chatGptUnlink?: () => void;
-  microsoftSignIn?: (signal: AbortSignal) => Promise<unknown>;
-  microsoftUnlink?: () => void;
+  microsoft?: typeof MICROSOFT;
 }
 
 const MINUTES = 60_000;
@@ -142,8 +142,13 @@ export class SetupHost {
   readonly session = "s_" + randomBytes(12).toString("base64url");
   onChange: (s: SetupState) => void = () => {};
   private used = new Set<string>();
-  private job?: SetupJob;
-  private running?: AbortController;
+  /** each vendor's link, under way or how it ended. The one that changed last comes last */
+  private jobs = new Map<SetupVendor, SetupJob>();
+  private running = new Map<SetupVendor, AbortController>();
+  /** one after the other: two of npm's at once can break each other */
+  private installing: Promise<unknown> = Promise.resolve();
+  /** one after the other, so the list of agents found last is also the one used */
+  private refreshing: Promise<unknown> = Promise.resolve();
   private vendors: SetupVendorInfo[] = [];
   private startup?: { on: boolean; note?: string };
   private reachNote?: string;
@@ -174,7 +179,7 @@ export class SetupHost {
   async state(): Promise<SetupState> {
     if (!this.o.allowed()) return this.snapshot();
     if (!this.vendors.length) await this.look();
-    else if (!this.running) void this.lookAgain();
+    else if (!this.busy) void this.lookAgain();
     return this.snapshot();
   }
 
@@ -196,7 +201,7 @@ export class SetupHost {
   async checkSignIns() {
     if (!this.o.allowed()) return;
     // The next regular look is hours away.
-    if (this.running || this.o.online?.() === false) return this.checkIn(10 * MINUTES);
+    if (this.busy || this.o.online?.() === false) return this.checkIn(10 * MINUTES);
     if (Date.now() - this.renewedAt > 23 * 60 * MINUTES) {
       this.renewedAt = Date.now();
       for (const v of this.vendors.filter((x) => x.state === "linked" || this.signIns.refused(x.id))) {
@@ -209,7 +214,7 @@ export class SetupHost {
     await this.lookAgain();
     if (this.signIns.unsure) this.checkIn(SURE_MS + 1000);
     for (const a of this.signIns.due()) {
-      if (this.running) return this.checkIn(10 * MINUTES); // signing in right now
+      if (this.busy) return this.checkIn(10 * MINUTES); // signing in right now
       const { name, agents } = this.account(a.vendor as SetupVendor);
       this.log(a.kind === "ended" ? `${name} is signed out` : `${name}'s sign-in ends soon`);
       await this.o.tell?.(alertText(a, name, this.computer), a.agent ?? agents[0]!);
@@ -261,14 +266,14 @@ export class SetupHost {
 
   /** An agent signed in or out on the computer itself comes or goes without the phone linking it. */
   private async useWhatIsHere() {
-    if (!this.o.using || this.running) return;
+    if (!this.o.using || this.busy) return;
     const using = new Set(this.o.using());
     const wrong = this.vendors
       // A local agent that only isn't running stays: its conversations go on when it's back.
       .filter((v) => (v.state === "linked" ? !using.has(v.id) : gone(v) && using.has(v.id) && !this.account(v.id).local))
       .map((v) => v.id)
       .join();
-    if (wrong && wrong !== this.triedFor) await this.o.refresh();
+    if (wrong && wrong !== this.triedFor) await this.refresh();
     this.triedFor = wrong;
   }
 
@@ -306,23 +311,25 @@ export class SetupHost {
     }
     if (r.action === "reach" || r.action === "page") return this.snapshot();
     if (r.action === "look") {
-      if (!this.looking && !this.running) void this.lookNow();
+      if (!this.looking && !this.busy) void this.lookNow();
       return this.snapshot();
     }
     if (r.action === "cancel") {
-      if (this.running) this.running.abort();
-      else this.job = undefined;
+      const which = r.vendor ?? this.job?.vendor;
+      const ctl = which && this.running.get(which);
+      if (ctl) ctl.abort();
+      else if (which) this.jobs.delete(which);
       return this.snapshot();
     }
-    if (this.running) return this.snapshot(); // one at a time; the phone sees which
     const vendor = r.vendor!;
+    if (this.running.has(vendor)) return this.snapshot();
     if (r.action === "unlink") {
       await this.unlink(vendor);
       await this.look();
       return this.snapshot();
     }
     const ctl = new AbortController();
-    this.running = ctl;
+    this.running.set(vendor, ctl);
     this.step({ vendor, step: "checking" });
     void this.link(vendor, r.install === true, r.switch === true, r.again === true, ctl.signal)
       .then(
@@ -334,9 +341,10 @@ export class SetupHost {
         },
       )
       .then(async (end) => {
-        this.running = undefined;
-        this.job = end;
+        this.running.delete(vendor);
+        this.keep(end);
         await this.look().catch(() => {});
+        if (this.running.has(vendor)) return; // started again meanwhile
         this.step(end);
       });
     return this.snapshot();
@@ -358,7 +366,7 @@ export class SetupHost {
 
   /** a job from the phone is under way */
   get busy() {
-    return !!this.running;
+    return this.running.size > 0;
   }
 
   /** Tell the phone that something besides a job changed. */
@@ -370,7 +378,7 @@ export class SetupHost {
     this.onChange = () => {};
     this.timers.forEach(clearTimeout);
     clearTimeout(this.sooner);
-    this.running?.abort();
+    for (const ctl of this.running.values()) ctl.abort();
   }
 
   private get computer() {
@@ -388,6 +396,7 @@ export class SetupHost {
       ...(screen ? { screen } : {}),
       vendors: ok ? this.vendors : [],
       ...(ok && this.job ? { job: this.job } : {}),
+      ...(ok ? { jobs: [...this.jobs.values()] } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
       ...(ok && this.startup ? { startup: this.startup } : {}),
       ...(ok && this.o.reach ? { reach: reachState(this.o.reach.agents(), this.reachNote, this.reachTo) } : {}),
@@ -395,8 +404,23 @@ export class SetupHost {
     };
   }
 
+  private get job(): SetupJob | undefined {
+    return [...this.jobs.values()].at(-1);
+  }
+
+  private keep(job: SetupJob) {
+    this.jobs.delete(job.vendor);
+    this.jobs.set(job.vendor, job);
+  }
+
+  private refresh(): Promise<void> {
+    const next = this.refreshing.then(() => this.o.refresh());
+    this.refreshing = next.catch(() => {});
+    return next;
+  }
+
   private step(job: SetupJob) {
-    this.job = job;
+    this.keep(job);
     this.log(`setup from phone: ${this.account(job.vendor).name}, ${job.step.replace("_", " ")}${job.note ? ` (${job.note})` : ""}`);
     this.onChange(this.snapshot());
   }
@@ -441,11 +465,11 @@ export class SetupHost {
   private async unlink(vendor: SetupVendor) {
     // Only what OpenComs signed in itself is deleted. The vendor CLIs belong to the person, who may use them elsewhere.
     if (vendor === "chatgpt") (this.o.chatGptUnlink ?? unlinkChatGpt)();
-    if (vendor === "microsoft365") (this.o.microsoftUnlink ?? unlinkMicrosoft)();
+    (this.o.microsoft ?? MICROSOFT)[vendor]?.unlink();
     this.o.choose(vendor, "off");
-    if (this.job?.vendor === vendor) this.job = undefined;
+    this.jobs.delete(vendor);
     this.log(`${this.account(vendor).name} unlinked from the phone`);
-    await this.o.refresh();
+    await this.refresh();
   }
 
   private async link(vendor: SetupVendor, install: boolean, other: boolean, again: boolean, signal: AbortSignal) {
@@ -462,7 +486,9 @@ export class SetupHost {
       if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
       if (!install) throw new Stop("confirm_install", { installs: step.display });
       this.step({ vendor, step: "installing" });
-      const r = await this.run(step, signal, 10 * MINUTES);
+      const turn = this.installing.then(() => (signal.throwIfAborted(), this.run(step, signal, 10 * MINUTES)));
+      this.installing = turn.catch(() => {});
+      const r = await turn;
       await addInstallDirs();
       if (r.code !== 0 || !(await this.has(a.bin))) throw failed(`The install didn't finish. On the computer, run: ${step.display}`);
     }
@@ -476,7 +502,9 @@ export class SetupHost {
     } else if (again || this.signIns.refused(vendor) || (!s.linked && !s.signedIn)) {
       // Some CLIs can't say whether someone is signed in: a test message can.
       const maybe = s.installed && !s.signedOut && !again && !this.signIns.refused(vendor);
+      if (maybe) this.step({ vendor, step: "testing" });
       const problem = maybe ? await this.o.test(vendor, signal) : "";
+      signal.throwIfAborted();
       if (problem === null) return this.finish(vendor);
       if (problem && (problem === COPILOT_BLOCKED || a.signInThere)) throw failed(problem); // signed in already, or only possible there
       await this.signIn(a, vendor, signal);
@@ -495,7 +523,7 @@ export class SetupHost {
 
   private async finish(vendor: SetupVendor) {
     this.o.choose(vendor, "on");
-    await this.o.refresh();
+    await this.refresh();
   }
 
   private async signIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
@@ -517,10 +545,8 @@ export class SetupHost {
       await (this.o.chatGptSignIn ?? ((sig) => signInWithChatGpt({ log: this.log, signal: sig })))(signal);
       return;
     }
-    if (vendor === "microsoft365") {
-      await (this.o.microsoftSignIn ?? ((sig) => signInWithMicrosoft({ log: this.log, signal: sig })))(signal);
-      return;
-    }
+    const microsoft = (this.o.microsoft ?? MICROSOFT)[vendor];
+    if (microsoft) return microsoft.signIn({ log: this.log, signal });
     const step = a.deviceLogin ?? a.login!;
     let shown = ""; // what the person was given to sign in with
     const limit = 15 * MINUTES;

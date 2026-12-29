@@ -21,6 +21,7 @@ if (process.argv[2] === "login") {
   process.exit(has("signed-out") ? 1 : 0);
 }
 log({ start: process.argv.slice(2), config: process.env.OPENCODE_CONFIG_CONTENT });
+if (has("busy")) { log({ pid: process.pid }); process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); }
 let mode = kimi || agy ? "default" : "build", ask;
 const options = () => has("no-modes") ? [] : [{ id: "mode", currentValue: mode }];
 const once = [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }];
@@ -33,6 +34,14 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "session/new") return has("signed-out") ? out({ id: m.id, error: { code: -32000, message: "Authentication required" } }) : ok({ sessionId: "s1", configOptions: options() });
   if (m.method === "session/set_config_option" && agy && p.value === "auto" && !has("sandbox")) return out({ id: m.id, error: { code: -32602, message: "Auto mode is not available: it needs the OS terminal sandbox" } });
   if (m.method === "session/set_config_option") { mode = p.value; return ok({ configOptions: options() }); }
+  if (m.method === "session/prompt" && has("no-model")) {
+    const line = 'timestamp=2026-12-29T15:15:26.526Z level=ERROR run=d8 message="stream error" providerID=spark modelID=qwen3-coder:30b session.id=s1 small=false agent=build mode=primary error.error="AI_APICallError: Cannot connect to API: Unable to connect. Is the computer able to access the url?"';
+    let n = 0;
+    const t = setInterval(() => { console.error(line.replace("small=false", "small=true")); console.error(line); if (has("comes-back") && ++n === 3) { clearInterval(t); say("Back."); ok({ stopReason: "end_turn" }); } }, 5);
+    ask = () => { clearInterval(t); ok({ stopReason: "cancelled" }); };
+    return;
+  }
+  if (m.method === "session/cancel" && typeof ask === "function") return ask();
   if (m.method === "session/prompt") {
     if (!p.prompt[0].text.endsWith("do it") || /full|^auto$/.test(mode)) { say("Done."); return ok({ stopReason: "end_turn" }); }
     ask = m.id;
@@ -49,7 +58,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     return out({ id: 900, method: "session/request_permission", params: { sessionId: "s1", options: once, toolCall } });
   }
   if (m.id === 900) { const yes = m.result.outcome.optionId === "yes"; if (kimi || yes) say(yes ? "Written." : "Fine, I won't."); out({ id: ask, result: { stopReason: "end_turn" } }); }
-}).on("close", () => process.exit(0));
+}).on("close", () => has("busy") || process.exit(0));
 `;
 
 const quiet = () => {};
@@ -79,6 +88,23 @@ function setup(which: "opencode" | "kimi" | "agy", o: { mode?: AgentMode; answer
 }
 
 describe("OpenCode", () => {
+  it("stops one that is too busy to notice that it should", async () => {
+    const t = setup("opencode", { files: ["busy"] });
+    await t.send("hi");
+    const pid = t.log().find((l) => l.pid).pid as number;
+    const alive = () => { try { return process.kill(pid, 0); } catch { return false; } };
+    t.a.close();
+    await new Promise((r) => setTimeout(r, 300));
+    if (process.platform !== "win32") expect(alive()).toBe(true); // Windows has no polite way
+    await vi.waitFor(() => expect(alive()).toBe(false), 6000);
+  }, 10_000);
+
+  it("says so when nothing answers where its model should be, instead of waiting with it", async () => {
+    const t = setup("opencode", { files: ["no-model"] });
+    await expect(t.send("hi")).rejects.toThrow("OpenCode can't reach its AI model qwen3-coder:30b (spark).");
+    expect(await setup("opencode", { files: ["no-model", "comes-back"] }).send("hi")).toBe("Back.");
+  });
+
   it("works as an agent of its own that asks, whatever the person's settings allow", async () => {
     const t = setup("opencode");
     await t.send("do it");

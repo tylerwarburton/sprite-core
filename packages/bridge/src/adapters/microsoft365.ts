@@ -1,6 +1,6 @@
 import type { StatusBody } from "@opencoms/relay";
 import type { Adapter, AgentTurn } from "./types.js";
-import { microsoftAccount, microsoftReady, microsoftToken } from "../accounts/microsoft365-auth.js";
+import { microsoft365 } from "../accounts/microsoft-auth.js";
 
 const API = "https://graph.microsoft.com/beta/copilot/conversations";
 
@@ -29,12 +29,12 @@ export class Microsoft365Adapter implements Adapter {
   constructor(private o: Microsoft365Options = {}) {}
 
   async available() {
-    return (this.o.linked ?? (() => microsoftReady() && !!microsoftAccount()))();
+    return (this.o.linked ?? (() => microsoft365.ready() && !!microsoft365.account()))();
   }
 
   async send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string> {
     onStatus({ state: "thinking" });
-    const token = await (this.o.token ?? (() => microsoftToken(this.o.fetchImpl)))();
+    const token = await (this.o.token ?? (() => microsoft365.token(this.o.fetchImpl)))();
     const limit = AbortSignal.timeout(this.o.timeoutMs ?? 300_000);
     const signal = turn.signal ? AbortSignal.any([turn.signal, limit]) : limit;
     const post = (path: string, body: object) =>

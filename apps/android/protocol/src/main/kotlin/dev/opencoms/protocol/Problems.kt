@@ -77,6 +77,10 @@ object Problems {
             // It asks which AI to use in a terminal, so the phone can't do this part.
             vendor == "opencode" && has("opencode auth login") ->
                 Problem("OpenCode has no AI to use yet.", listOf("On your computer, open a terminal and run opencode auth login.", again))
+            vendor == "opencode" && has("can't reach its ai model") -> {
+                val model = OWN_MODEL.find(raw)?.groupValues?.get(1)
+                Problem("OpenCode's AI model isn't answering.", listOf(if (model != null) "OpenCode is set to use $model. Start the program that runs it." else "Start the program that runs its model.", "Or choose another model in OpenCode on your computer.", again))
+            }
             has("isn't running on this computer") -> Problem("$name isn't running on your computer.", start(vendor, name) + again)
             has("isn't answering at http") -> Problem("$name isn't answering.", listOf("Check that it's running on its computer, and that yours can reach it.", again))
             vendor == "hermes" && has("needs a key") -> Problem("Hermes needs a key.", listOf("Add an API_SERVER_KEY to Hermes' .env file on your computer.", "Restart hermes gateway.", again))
@@ -196,6 +200,8 @@ object Problems {
     private val CODE = Regex("""\b(?:returned(?: error)?|error|error code|status|status code|http|code)\W{0,3}([45]\d\d)\b""")
     private val BARE_CODE = Regex("""^(?:[\w ]+: )?([45]\d\d)\b""")
     private val LIMIT = Regex("""usage limit|(?:hit|reached|exceeded) your (?:\w+ ){0,3}(?:limit|quota)|limit reached|(?:quota|limit) exceeded|exceeded your current quota""")
+    /** in packages/bridge/src/adapters/acp-agents.ts: "its AI model NAME (WHERE)" */
+    private val OWN_MODEL = Regex("""AI model (\S+) \(""")
     private val RESET = Regex("""\bresets? ((?:at |on |in )?[^.|\n·]{2,60})""", RegexOption.IGNORE_CASE)
     private val SIGNED_OUT = Regex(
         """not (?:logged|signed) in|isn't linked|link expired|unauthori[sz]ed|unauthenticated|authentication[ _](?:error|failed|required)|failed to authenticate|run /login|log ?in again|sign in again|login (?:has )?(?:expired|reached its time limit)|""" +

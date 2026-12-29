@@ -81,10 +81,12 @@ function host(o: Partial<SetupHostOptions> = {}) {
 
 it("signs in to Microsoft on the computer, and leaves Microsoft out where it can't", async () => {
   expect((await host().h.state()).vendors.map((v) => v.id)).not.toContain("microsoft365");
+  expect((await host().h.state()).vendors.map((v) => v.id)).not.toContain("copilot-studio");
   vi.stubEnv("OPENCOMS_MICROSOFT_CLIENT_ID", "app-1");
   cleanups.push(() => vi.unstubAllEnvs());
   const microsoftUnlink = vi.fn();
-  const t = host({ microsoftSignIn: async () => void (t.world.microsoft365 = { linked: false, installed: true, signedIn: true, unchecked: true, detail: "signed in" }), microsoftUnlink, test: async () => null });
+  const signIn = async () => void (t.world.microsoft365 = { linked: false, installed: true, signedIn: true, unchecked: true, detail: "signed in" });
+  const t = host({ microsoft: { microsoft365: { signIn, unlink: microsoftUnlink } }, test: async () => null });
   await t.go({ action: "link", vendor: "microsoft365" });
   await t.ended();
   expect(t.steps).toEqual(expect.arrayContaining(["sign_in", "testing", "done"]));
@@ -367,17 +369,68 @@ describe("linking", () => {
     expect(seen.find((s) => s.job!.code)!.job).toEqual({ vendor: "copilot", step: "sign_in", url: "https://github.com/login/device", code: "12AB-5678" });
   });
 
-  it("does one thing at a time, and cancel stops it", async () => {
+  it("links several side by side, and cancel stops the one that is named", async () => {
     const run: RunStep = (_s, o) => new Promise((r) => o.signal.addEventListener("abort", () => r({ code: 1, output: "" })));
     const { h, go, steps, choices } = host({ runStep: run });
+    const jobs = async () => Object.fromEntries((await h.state()).jobs!.map((j) => [j.vendor, j.step]));
     await go({ action: "link", vendor: "claude" });
     await vi.waitFor(() => expect(steps.at(-1)).toBe("sign_in"));
-    expect((await go({ action: "unlink", vendor: "copilot" })).job!.vendor).toBe("claude");
-    expect(choices).toEqual({});
-    await go({ action: "cancel" });
+    await go({ action: "link", vendor: "claude" }); // already on it
+    expect((await go({ action: "link", vendor: "grok" })).job).toEqual({ vendor: "grok", step: "checking" });
+    await vi.waitFor(async () => expect(await jobs()).toEqual({ claude: "sign_in", grok: "confirm_install" }));
+    await go({ action: "unlink", vendor: "copilot" });
+    expect(choices).toEqual({ copilot: "off" });
+    await go({ action: "cancel", vendor: "copilot" }); // nothing to stop
+    expect(await jobs()).toEqual({ claude: "sign_in", grok: "confirm_install" });
+    await go({ action: "cancel", vendor: "claude" });
+    await vi.waitFor(async () => expect(await jobs()).toEqual({ claude: "cancelled", grok: "confirm_install" }));
     await vi.waitFor(() => expect(steps.at(-1)).toBe("cancelled"));
+    // A phone that knows only one job means the one it sees.
+    expect((await go({ action: "cancel" })).job).toMatchObject({ vendor: "grok", step: "confirm_install" });
     expect((await go({ action: "cancel" })).job).toBeUndefined();
+    expect(h.busy).toBe(false);
     expect(h.session).toMatch(/^s_/);
+  });
+
+  it("installs one after the other", async () => {
+    let now = 0;
+    let most = 0;
+    const missing = new Set(["claude", "copilot"]);
+    const t = host({
+      installed: async (bin) => !missing.has(bin),
+      test: async () => null,
+      runStep: async (s) => {
+        most = Math.max(most, ++now);
+        await new Promise((r) => setTimeout(r, 20));
+        now--;
+        const v = s.display.includes("copilot") ? "copilot" : "claude";
+        missing.delete(v);
+        t.world[v] = { linked: true, installed: true, detail: "signed in" };
+        return { code: 0, output: "" };
+      },
+    });
+    await t.go({ action: "link", vendor: "claude", install: true });
+    await t.go({ action: "link", vendor: "copilot", install: true });
+    await vi.waitFor(async () => expect((await t.h.state()).jobs!.map((j) => j.step)).toEqual(["done", "done"]));
+    expect(most).toBe(1);
+    expect(t.choices).toEqual({ claude: "on", copilot: "on" });
+  });
+
+  it("one that doesn't answer never holds up the next", async () => {
+    let answer!: (problem: string) => void;
+    const t = host({ test: (v) => (v === "opencode" ? new Promise((r) => (answer = r)) : Promise.resolve(null)) });
+    t.world.opencode = { linked: false, installed: true, unchecked: true, detail: "" };
+    await t.go({ action: "link", vendor: "opencode" });
+    await vi.waitFor(() => expect(t.steps.at(-1)).toBe("testing"));
+    await t.go({ action: "link", vendor: "copilot" });
+    await vi.waitFor(() => expect(t.steps.at(-1)).toBe("done"));
+    const s = await t.h.state();
+    expect(s.jobs).toEqual([{ vendor: "opencode", step: "testing" }, { vendor: "copilot", step: "done" }]);
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+    const note = "OpenCode can't reach its AI model x (y).";
+    answer(note);
+    await vi.waitFor(() => expect(t.steps.at(-1)).toBe("failed"));
+    expect((await t.h.state()).job).toEqual({ vendor: "opencode", step: "failed", note });
   });
 
   it("unlinking ChatGPT deletes our sign-in; unlinking Claude leaves the person's own", async () => {
