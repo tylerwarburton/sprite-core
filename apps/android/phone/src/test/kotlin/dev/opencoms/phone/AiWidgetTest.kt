@@ -164,6 +164,8 @@ class AiWidgetTest {
 
     @Test fun `draws every widget`() {
         val now = System.currentTimeMillis()
+        // Android's own clock stands at 1970 here, so nothing would be from today.
+        android.os.SystemClock.setCurrentTimeMillis(now)
         val grok = Hub.Contact("pc:grok", "Grok", "grok", "")
         val chatgpt = Hub.Contact("pc:chatgpt", "ChatGPT", "chatgpt", "")
         val gemini = Hub.Contact("pc:gemini", "Gemini", "gemini", "")
