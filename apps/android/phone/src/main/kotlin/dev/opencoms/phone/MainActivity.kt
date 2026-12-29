@@ -124,6 +124,8 @@ private sealed interface Screen {
     data object Inbox : Screen
     data object Settings : Screen
     data object Agents : Screen
+    data object Answers : Screen
+    data class AgentAnswers(val contact: String) : Screen
     data object Devices : Screen
     data object Developer : Screen
     data object Chats : Screen
@@ -148,6 +150,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
     SettingsPage.DETAILS -> Screen.Details
     SettingsPage.DEBUG -> Screen.Debug
     SettingsPage.CHATS -> Screen.Chats
+    SettingsPage.ANSWERS -> Screen.Answers
 }
 
 @Composable
@@ -190,6 +193,8 @@ fun PhoneRoot(
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Agents, Screen.Devices, Screen.Developer, Screen.Privacy -> Screen.Settings
         Screen.Details, Screen.Debug, Screen.Chats -> Screen.Developer
+        Screen.Answers -> Screen.Agents
+        is Screen.AgentAnswers -> Screen.Answers
         is Screen.Voice -> s.from
         is Screen.Calls -> s.from
         is Screen.Updates -> s.from
@@ -302,8 +307,10 @@ fun PhoneRoot(
                     screen = Screen.Home
                 }, onVoice = { screen = Screen.Voice(s) }, onBack = back)
                 Screen.Settings -> SettingsScreen(hub, back) { screen = settings(it, s) }
-                Screen.Agents -> AgentsScreen(hub, back, onAgent = { screen = Screen.Setup(it, s) }) { screen = Screen.Add(s) }
+                Screen.Agents -> AgentsScreen(hub, back, onAgent = { screen = Screen.Setup(it, s) }, onOpen = { screen = settings(it, s) }) { screen = Screen.Add(s) }
                 Screen.Devices -> DevicesScreen(hub, back, onWatch = { screen = Screen.Watch(s) }, onComputer = { screen = Screen.Setup(Vendors.computer.id, s) }) { screen = Screen.Updates(s) }
+                Screen.Answers -> WishesScreen(hub, back) { screen = Screen.AgentAnswers(it) }
+                is Screen.AgentAnswers -> AgentWishesScreen(hub, s.contact, back)
                 Screen.Chats -> OtherChatsScreen(hub, back) { screen = Screen.Reach(it, s) }
                 Screen.Developer -> DeveloperScreen(hub, back, { screen = settings(it, s) }) {
                     hub.setOnboarded(false)

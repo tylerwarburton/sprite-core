@@ -56,6 +56,10 @@ export class ChatGptAdapter implements Adapter {
     return recommend((await this.list(token)).map((m) => (m.id === usual ? { ...m, isDefault: true as const } : m)), /^gpt-[\d.]+-sol$/);
   }
 
+  async runs() {
+    return this.choice?.().model ?? this.model ?? (await this.pickModel(await this.token()));
+  }
+
   private token() {
     return (this.o.token ?? (() => chatGptAccessToken(this.o.fetchImpl)))();
   }
@@ -74,7 +78,7 @@ export class ChatGptAdapter implements Adapter {
     onStatus({ state: "thinking" });
     const token = await this.token();
     const c = this.choice?.() ?? {};
-    const model = c.model ?? await this.pickModel(token);
+    const model = c.model ?? (await this.pickModel(token));
     const turns = [...turn.history, { role: "user" as const, content: turn.text, files: turn.files }];
     const seen = pictures(turns);
     const isPdf = (f: ChatFile) => f.mime === "application/pdf" && readable(f);

@@ -56,8 +56,8 @@ Playwright), run the tests.
 
 ## Files per agent
 
-`<id>/character.json` (schema/character.schema.json): name, vendor, accent colour, the moods the AI may use, and `behavior`,
-the reply style the bridge adds to every message. The bridge ships these files. The phone and watch draw the badge and its
+`<id>/character.json` (schema/character.schema.json): name, vendor, accent colour, and the moods the AI may use.
+The bridge ships these files. What every AI is told is in `packages/bridge/src/note.ts`. The phone and watch draw the badge and its
 animated states themselves (`AiBadge.kt` in `apps/android/ui`).
 
 ## Commands

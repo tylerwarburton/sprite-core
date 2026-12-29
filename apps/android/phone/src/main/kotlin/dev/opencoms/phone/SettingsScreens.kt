@@ -33,7 +33,7 @@ import dev.opencoms.protocol.SetupReach
 import dev.opencoms.ui.AiBadge
 
 /** The pages behind Settings. What only helps to find a fault, or takes some knowing, belongs on [DEVELOPER]. */
-internal enum class SettingsPage { AGENTS, VOICE, CALLS, DEVICES, RECORDER, PRIVACY, DEVELOPER, UPDATES, DETAILS, DEBUG, CHATS }
+internal enum class SettingsPage { AGENTS, VOICE, CALLS, DEVICES, RECORDER, PRIVACY, DEVELOPER, UPDATES, DETAILS, DEBUG, CHATS, ANSWERS }
 
 /** Short on purpose: each row says how things are, and everything to change is a page further. */
 @Composable
@@ -127,7 +127,7 @@ internal fun devicesLine(watches: List<Watch>, computer: String?): String =
     (watches.filter { it.link.connected }.map { watchName(it) } + listOfNotNull(computer)).joinToString(", ").ifEmpty { "Connect your watch and computer" }
 
 @Composable
-internal fun AgentsScreen(hub: Hub, onBack: () -> Unit, onAgent: (String) -> Unit, onAdd: () -> Unit) {
+internal fun AgentsScreen(hub: Hub, onBack: () -> Unit, onAgent: (String) -> Unit, onOpen: (SettingsPage) -> Unit, onAdd: () -> Unit) {
     KeepAsking(hub, hub.relay.state.collectAsStateWithLifecycle().value)
     val rows = rememberAgentRows(hub)
     Page(onBack, title = "Agents") {
@@ -138,6 +138,11 @@ internal fun AgentsScreen(hub: Hub, onBack: () -> Unit, onAgent: (String) -> Uni
                 RowDivider()
             }
             ListRow("Add an agent", onClick = onAdd, leading = { Tile(Glyph.PLUS, Brand) }) { RowStatus(false) }
+        }
+        if (rows.isNotEmpty()) {
+            val words by hub.wishes.words.collectAsStateWithLifecycle()
+            Spacer(Modifier.height(16.dp))
+            CardGroup { Go("How they answer", if (words == OwnWords()) "In your own words" else "Your words added", Glyph.PENCIL) { onOpen(SettingsPage.ANSWERS) } }
         }
         Spacer(Modifier.height(24.dp))
     }

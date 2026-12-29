@@ -54,7 +54,7 @@ export interface StatusBody { state: AgentState; note?: string; ref?: string }
 export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean; takes?: string[] }
 export interface AgentsListResultBody { agents: AgentInfo[] }
 export interface AudioRef { mime: string; b64?: string; ref?: string }
-export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: Attachment[]; shows?: string[]; replyTo?: string }
+export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: Attachment[]; shows?: string[]; replyTo?: string; device?: "watch" | "phone"; wishes?: string }
 export interface Segment { text: string; emotion?: string; audio?: AudioRef }
 /** A file is named here and fetched by id with file.get. */
 export interface Attachment { kind: "image" | "video" | "audio" | "file" | "link" | "card"; id?: string; name?: string; mime?: string; size?: number; title?: string; url?: string; [k: string]: unknown }

@@ -14,13 +14,15 @@ interface AgentBackend {
     /** short label shown in the UI, e.g. "demo", "OpenRouter" */
     val label: String
     val kind: String
-    suspend fun reply(character: Character, history: List<Turn>, text: String): String
+
+    /** [wishes]: the person's own words on how to answer, empty when there are none. */
+    suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String): String
 }
 
 object MockBackend : AgentBackend {
     override val label = "demo"
     override val kind = "mock"
-    override suspend fun reply(character: Character, history: List<Turn>, text: String): String {
+    override suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String): String {
         kotlinx.coroutines.delay(600) // feel like an agent, show the thinking face
         return MockAgent.reply(character, text)
     }

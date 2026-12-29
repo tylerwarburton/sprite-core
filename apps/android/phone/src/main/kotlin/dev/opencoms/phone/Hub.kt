@@ -293,7 +293,10 @@ class Hub(private val context: Context) {
      * Who can be asked about a recording. Not agents that write through the relay's address: what they get isn't encrypted
      * for the relay, and a recording has names, places and other people's words in it.
      */
-    fun askable(): List<Contact> = contacts().filter { mayGetRecordings(it.id) }
+    fun askable(): List<Contact> = talkers()
+
+    /** Who gets messages from here: not the demo, and not agents that only write by themselves. */
+    fun talkers(): List<Contact> = contacts().filter { mayGetRecordings(it.id) }
 
     val tts = Speaker(context)
 
@@ -355,6 +358,9 @@ class Hub(private val context: Context) {
 
     /** Which model the computer's agents use, and how long they think. */
     val models = Models(scope) { type, body -> sendToComputer(type, body) }
+
+    /** How agents should answer, in the person's own words. */
+    val wishes = Wishes(scope, prefs.getString(KEY_WISHES, null), { prefs.edit().putString(KEY_WISHES, it).apply() }) { type, body -> sendToComputer(type, body) }
     val approvalAlerts = ApprovalAlerts(context, notifier)
 
     private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
@@ -428,6 +434,7 @@ class Hub(private val context: Context) {
         computer.clear()
         approvals.clear()
         models.clear()
+        wishes.clear()
         approvalAlerts.onOpen(emptyList())
         scope.launch { tellWatchApprovals() }
         _agents.value = emptyList()
@@ -485,7 +492,11 @@ class Hub(private val context: Context) {
                 scope.launch { tellWatchApprovals() }
             }
             Types.MODELS_STATE -> models.onState(env.bodyAs())
-            Types.UNSUPPORTED -> computer.onHeard()
+            Types.NOTE_STATE -> wishes.onNote(env.bodyAs())
+            Types.UNSUPPORTED -> {
+                computer.onHeard()
+                wishes.onUnsupported(env.bodyAs<UnsupportedBody>().type)
+            }
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
                 if (s.state == StatusStates.WORKING) s.about?.let { parts.onPause(it) }
@@ -793,7 +804,7 @@ class Hub(private val context: Context) {
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
                 unheard += env.id
-                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id))) {
+                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = withSetting(env.body, fromWatch, wishes.words.value.of(agentId))))) {
                     waitForComputer(env.id)
                     return@launch
                 }
@@ -809,7 +820,7 @@ class Hub(private val context: Context) {
                 // Only the demo makes answers up.
                 if (away != null) NOT_SENT.reply(env.id)
                 else if (agentId.startsWith(PC)) (relay.trouble.value ?: Problems.COMPUTER_AWAY).reply(env.id)
-                else Emotions.reply(backendFor(agentId).reply(Cast.byId(agentId), history, text), replyTo = env.id)
+                else Emotions.reply(backendFor(agentId).reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
             } catch (e: Exception) {
                 Log.w(TAG, "backend failed", e)
                 val raw = if (e is Refused) e.message!! else "${e.javaClass.simpleName}: ${e.message}"
@@ -888,6 +899,10 @@ class Hub(private val context: Context) {
         /** Who wrote a message with this [via]: "Duet", or "Claude outside this chat". */
         internal fun writer(name: String, via: String) = if (via == ELSEWHERE || via == ELSEWHERE_BEFORE) "$name $ELSEWHERE" else via
 
+        /** Where the message was said or typed, and the person's own words on how to answer. The watch doesn't know the latter. */
+        internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String): JsonObject =
+            JsonObject(body + mapOf("device" to JsonPrimitive(if (fromWatch) Senders.WATCH else Senders.PHONE), "wishes" to JsonPrimitive(wishes)))
+
         internal fun mayGetRecordings(contactId: String) = contactId != DEMO && !isConnector(contactId.removePrefix(PC))
 
         private val NOT_SENT = Problem("Your reply wasn't sent.", listOf("Check your phone's internet.", "Then send it again."))
@@ -912,5 +927,6 @@ class Hub(private val context: Context) {
         private const val KEY_WATCHES = "known_watches"
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"
+        private const val KEY_WISHES = "wishes"
     }
 }

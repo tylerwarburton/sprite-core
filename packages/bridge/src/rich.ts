@@ -1,6 +1,6 @@
 import { summarize, type AgentMsgBody, type Attachment } from "@opencoms/relay";
 import { localFile, MAX_ATTACHMENTS, type ChatFile, type FileBox } from "./files.js";
-import { ON_THE_WATCH, parseEmotions, SentenceStream, type ReplyPart } from "./emotion.js";
+import { parseEmotions, SentenceStream, type ReplyPart } from "./emotion.js";
 
 const MARKER = /<<<\s*[a-zA-Z][\w-]*?\s*>>>[ \t]*/g;
 /** A line that starts something to look at instead of listen to. */
@@ -131,40 +131,6 @@ export class OpeningStream {
   private say(parts: ReplyPart[]) {
     return parts.map((p) => ({ ...p, text: plain(p.text) })).filter((p) => p.text.trim());
   }
-}
-
-/** What the agent is told about where its replies are shown. */
-export function richPrompt(shows: string[], canSendFiles: boolean): string {
-  const files = canSendFiles && shows.some((s) => s === "image" || s === "file");
-  return [
-    ...ON_THE_WATCH,
-    "Start with the result in 1 to 3 short spoken sentences of plain text, about 40 words at most. Only this opening is read aloud and shown first on the watch.",
-    "If they have to decide or do something, end the opening with that one thing, as a question they can answer in a few spoken words.",
-    "Often the opening is the whole reply. When details help, add them below it in markdown: short headings, lists, tables of up to 3 columns, code blocks and links all show properly. Keep them to about one phone screen.",
-    "Sum up long work: what you did, whether it worked, and what is left. Don't paste whole files, logs or diffs; say where they are, and give more when they ask.",
-    files
-      ? "You can send pictures, videos, PDFs and any other file from this computer, up to 25 MB each: write ![short name](<full path>) on its own line. The watch plays videos of up to 30 seconds. When the user would rather see or keep something, send it instead of describing it."
-      : "You can't send files or pictures yourself. When a picture or page on the web helps, link to it.",
-    "The user can send you pictures and files too.",
-    ...buttonsPrompt(shows),
-    "You may set your face by putting a marker before a sentence: <<<happy>>>, <<<sad>>>, <<<surprised>>>, <<<focused>>>, <<<thinking>>>.",
-  ].join("\n");
-}
-
-const BUTTON_USE: Record<string, string> = {
-  reply: "[4:30](reply:) sends its own words, 4:30, as the user's answer: offer 2 to 4 of one to three words when you ask something with a few clear answers",
-  timer: "[Pasta](timer:600) starts a timer of 600 seconds",
-  tel: "[Dr. Lee](tel:+15550100) calls that number",
-  geo: "[Corner Bakery](geo:0,0?q=Corner%20Bakery%2C%20Main%20St) opens the map there",
-};
-
-function buttonsPrompt(shows: string[]): string[] {
-  const has = Object.keys(BUTTON_USE).filter((k) => shows.includes(k));
-  if (!has.length) return [];
-  return [
-    `You can offer buttons: put links like these alone on a line of their own, after a blank line. ${has.map((k) => BUTTON_USE[k]).join("; ")}. ` +
-      "Buttons are not read aloud, so your sentences must make sense without them. Nothing happens until the user taps, so never say it's done. Use a number or place only when you know it.",
-  ];
 }
 
 /** Tells an agent that reads files itself where they are. */
