@@ -53,7 +53,7 @@ internal data class WidgetDeck(val cards: List<WidgetCard>, val ask: WidgetAsk? 
     val top: String get() = latest.first().let { "${it.contact.id}:${it.at}" }
 
     /** News first, then who spoke last. AIs you haven't talked to keep their usual order, after the others. */
-    val latest: List<WidgetCard> get() = cards.sortedWith(compareByDescending<WidgetCard> { it.state == WidgetCard.State.NEW }.thenByDescending { it.at ?: 0 })
+    val latest: List<WidgetCard> get() = cards.sortedWith(compareByDescending<WidgetCard> { it.state == WidgetCard.State.NEW }.thenByDescending { it.at ?: 0L })
 
     /** The same places every day, so a finger finds them. An AI that works behind another one comes last. */
     val row: List<WidgetCard> get() = cards.sortedBy { it.contact.helper }

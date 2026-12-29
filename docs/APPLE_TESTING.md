@@ -45,6 +45,7 @@ No AI in the list? Stop it with Ctrl+C, run `npx opencoms link claude` (your bro
 - Leave the app while an answer is being written, and come back.
 - Turn Wi-Fi off and on.
 - On an iPad: turn it, and put OpenComs beside another app.
+- Add the widgets: hold a free spot on the Home Screen, tap **Edit > Add Widget**, look for OpenComs. Three kinds, and two of them also fit the Lock Screen. Do they show your AIs and the last message? They change only while the app is open.
 - Close the app and open it again. Your chats should still be there.
 
 Not in this version: voice, pictures and files, notifications (answers wait up to a day until you open the app), and the Apple Watch.

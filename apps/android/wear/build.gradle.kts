@@ -121,8 +121,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     // Screen tests: the real screens, drawn on the JVM (pictures land in build/shots).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // Draws the tiles in tests. Its styles are only found when it is part of the test build itself.
+    debugImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
