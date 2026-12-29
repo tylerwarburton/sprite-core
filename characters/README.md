@@ -27,7 +27,7 @@ identify the service you connected.
 site (zips unpacked), with `SOURCES.txt` listing every URL. `logos/logos.json` picks the file each badge uses, the disc colour behind it
 and how it fits, and records the owner, the brand terms and what they say. `python3 tools/logos.py` renders each file
 unchanged (Chromium) onto a 256 px round badge face, `logo_<id>.png` in `apps/android/ui`, which both apps use, and writes `BrandMarks.kt` and
-`LogoRes.kt` (and `FaceRes.kt` for the watch). The tests fail if anything generated is stale or an agent has neither a logo nor a reason under `none`.
+`LogoRes.kt` (and `FaceRes.kt` for the watch's start screen and the widgets). The tests fail if anything generated is stale or an agent has neither a logo nor a reason under `none`.
 
 | Badge | File | Vendor's published rules allow it |
 |---|---|---|

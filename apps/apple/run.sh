@@ -18,15 +18,21 @@ xcodebuild -version >/dev/null 2>&1 || stop "Install Xcode from the App Store an
 build() { # destination, then further options
   say "Building. The first time takes a few minutes."
   mkdir -p build
-  if ! xcodebuild build -quiet -project OpenComs.xcodeproj -scheme OpenComs -destination "$@" -derivedDataPath build >build/log.txt 2>&1; then
-    grep -E 'error:|is not installed' build/log.txt | sort -u | head -20 >&2 || tail -40 build/log.txt >&2
-    if grep -q 'is not installed' build/log.txt; then stop "Xcode is missing a part. Run:  xcodebuild -downloadPlatform iOS"; fi
-    if grep -qE 'No Account|No profiles|requires a development team|provisioning' build/log.txt; then
-      stop "Apple didn't let Xcode sign the app. Look in Xcode > Settings > Accounts: is your account there, without a warning?
-If the team is the wrong one, run ./run.sh with the right team ID."
-    fi
-    stop "The build failed. All of it is in apps/apple/build/log.txt."
+  if xcodebuild build -quiet -project OpenComs.xcodeproj -scheme OpenComs -destination "$@" -derivedDataPath build >build/log.txt 2>&1; then return; fi
+  # The widgets read what the app wrote in a shared folder, an "app group". Not every free account gets one.
+  if grep -E 'error:' build/log.txt | grep -qiE 'app group|application-groups' && ! grep -qs '^OPENCOMS_ENTITLEMENTS' Local.xcconfig; then
+    say "Apple doesn't let this account share messages with the widgets, so they will only open the app. Building again."
+    echo "OPENCOMS_ENTITLEMENTS =" >>Local.xcconfig
+    build "$@"
+    return
   fi
+  grep -E 'error:|is not installed' build/log.txt | sort -u | head -20 >&2 || tail -40 build/log.txt >&2
+  if grep -q 'is not installed' build/log.txt; then stop "Xcode is missing a part. Run:  xcodebuild -downloadPlatform iOS"; fi
+  if grep -qE 'No Account|No profiles|requires a development team|provisioning' build/log.txt; then
+    stop "Apple didn't let Xcode sign the app. Look in Xcode > Settings > Accounts: is your account there, without a warning?
+If the team is the wrong one, run ./run.sh with the right team ID."
+  fi
+  stop "The build failed. All of it is in apps/apple/build/log.txt."
 }
 
 if [ "${1:-}" = simulator ]; then
