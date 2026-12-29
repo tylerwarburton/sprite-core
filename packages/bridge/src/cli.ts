@@ -18,6 +18,7 @@ import { addInstallDirs, SetupHost, type SetupVendor } from "./setup.js";
 import { openPage, pageAddress, reachTools, setReach } from "./reach.js";
 import { keepLine, logPath, readLog } from "./log-file.js";
 import { isRunning, takeOver } from "./single.js";
+import { answers } from "./port.js";
 import { findStartup } from "./startup.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, keepActing, workDir, type BridgeConfig, type PairState } from "./config.js";
@@ -408,6 +409,8 @@ async function startLocalRelay(host: string) {
   const first = Number(flags.port ?? 8787);
   for (let port = first; port < first + (fixed ? 1 : 10); port++) {
     try {
+      // A Mac lets us listen here beside a program that has only part of the port, and phones may then reach that one.
+      if (await answers(port, ["127.0.0.1", "::1", host])) throw Object.assign(new Error(), { code: "EADDRINUSE" });
       return await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;

@@ -114,7 +114,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         }
     }
     val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
-    /** the message chosen in the inbox to answer */
+    /** the message the person tapped Reply on. Everything else goes to the agent on the computer. */
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(replyTo) {
         if (replyTo != null) {
@@ -122,8 +122,6 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             onReplying()
         }
     }
-    /** the message from elsewhere that the person doesn't want to answer now */
-    var notTo by rememberSaveable { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(contact.id) {
         hub.onShown(contact.id)
         onPauseOrDispose { hub.onHidden(contact.id) }
@@ -185,9 +183,9 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         CallsQuestion(hub, onCalls)
 
         val thread = items.filter { it.agent == contact.id }
-        val last = Hub.fromElsewhere(thread)
-        // The same AI, but not the one on the computer: a reply goes to where the message came from.
-        val to = (thread.firstOrNull { it.id == chosen && it.via != null } ?: last?.takeIf { it.id != notTo })?.takeUnless { Hub.isConnector(contact.id.removePrefix(Hub.PC)) }
+        // An AI that is only outside this chat gets everything anyway, so there is nothing to choose.
+        val split = !Hub.isConnector(contact.id.removePrefix(Hub.PC))
+        val to = thread.firstOrNull { it.id == chosen && it.via != null }?.takeIf { split }
         val say = { text: String, files: List<Attachment> ->
             hub.sendFromPhone(contact.id, text, files, replyTo = to?.id)
             chosen = null
@@ -235,7 +233,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     CompositionLocalProvider(LocalReply provides { hub.sendFromPhone(contact.id, it, replyTo = item.id.takeIf { item.via != null }) }) {
-                        Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                        Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                     }
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
@@ -251,11 +249,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         }
         // Only words get there.
         Composer(
-            if (to != null) contact.copy(takes = emptyList()) else contact, accent, hub.files, to = to?.via,
-            onNotTo = if (to?.isOpenQuestion() == true) null else ({
-                notTo = last?.id
-                chosen = null
-            }),
+            if (to != null) contact.copy(takes = emptyList()) else contact, accent, hub.files, to = to,
+            onNotTo = { chosen = null },
             onTalk = talk.takeIf { contact.id != Hub.DEMO }, onSend = say,
         )
     }
@@ -292,7 +287,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
 }
 
 @Composable
-private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: String?, onNotTo: (() -> Unit)?, onTalk: (() -> Unit)?, onSend: (String, List<Attachment>) -> Unit) {
+private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: ChatItem?, onNotTo: () -> Unit, onTalk: (() -> Unit)?, onSend: (String, List<Attachment>) -> Unit) {
     val name = contact.name
     var draft by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -308,14 +303,15 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: 
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).clip(RoundedCornerShape(28.dp)).background(Card)) {
         if (to != null) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 20.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("To $to", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (onNotTo != null) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Don't answer it", onClick = onNotTo).semantics { contentDescription = "Don't answer $to" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Glyph.CLOSE, Muted, 14.dp) }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reply to ${Hub.writer(name, to.via.orEmpty())}", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(preview(to.text), color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Don't reply to it", onClick = onNotTo).semantics { contentDescription = "Don't reply to it" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Glyph.CLOSE, Muted, 14.dp) }
             }
         }
         if (picked.isNotEmpty()) {
@@ -344,7 +340,7 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: 
                 modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = "Message $name" },
                 decorationBox = { field ->
                     Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                        if (draft.isEmpty()) Text("Message ${to ?: name}", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (draft.isEmpty()) Text(if (to != null) "Reply" else "Message $name", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                 },
@@ -398,7 +394,7 @@ private fun AddRow(files: ChatFiles, takesAny: Boolean, onPicked: (List<Uri>) ->
 }
 
 @Composable
-private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReport: (() -> Unit)?, onPlay: () -> Unit) {
+private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReply: (() -> Unit)?, onReport: (() -> Unit)?, onPlay: () -> Unit) {
     val mine = item.fromUser
     val speaks = item.reply != null && item.reply.spoken.isNotBlank()
     val report = onReport.takeIf { !mine && !item.isPart && item.problem == null }
@@ -414,13 +410,16 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             ) {
                 if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
                 item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
-                if (speaks || report != null) {
+                if (speaks || report != null || onReply != null) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (speaks) {
                             Icon(Glyph.PLAY, accent, 12.dp)
                             Spacer(Modifier.width(6.dp))
                             Text("Play", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.width(12.dp))
+                        }
+                        if (!mine && onReply != null) {
+                            Text("Reply", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Reply to this message", onClick = onReply).padding(horizontal = 10.dp, vertical = 8.dp))
                         }
                         report?.let { ReportLink(it) }
                     }
@@ -437,7 +436,7 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             }
         }
         // Nobody is told when it's read there, and that can take hours.
-        item.via?.let { Text(if (mine) "To $it, for when it looks" else "From $it", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
+        item.via?.let { Text(if (mine) "Reply to ${Hub.writer(name, it)}. An answer can take a while." else "From ${Hub.writer(name, it)}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
     }
 }
 
