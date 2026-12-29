@@ -177,6 +177,20 @@ export interface MsgAgentBody {
   urgent?: string;
   /** where the agent wrote from, when that isn't the paired computer: "Duet". A label, never proof of who it is */
   via?: string;
+  /** from the phone to the watch only: this isn't an answer, something went wrong */
+  problem?: ProblemBody;
+}
+
+/** What to do about an error. What happened is the message's summary; its segments are empty, so nobody reads it aloud. */
+export interface ProblemBody {
+  /** whole sentences, in this order, 1 to 5 */
+  steps: string[];
+  /** the web page where that is done, https only */
+  url?: string;
+  /** what opens it: "Open Copilot settings" */
+  label?: string;
+  /** what one tap can do: open this agent's page in the phone app, or send the question again */
+  fix?: "agent" | "retry";
 }
 
 /** Phone and watch: the person read these messages on the other one. */
@@ -248,7 +262,10 @@ export interface SetupDoBody {
   /** `session` from the latest setup.state; the bridge refuses any other, so old requests can't be replayed */
   session: string;
   action: SetupAction;
-  /** required for link and unlink, and for page: one of PAGE_VENDORS. cancel: which link to stop; left out, the one in `job` */
+  /**
+   * required for link and unlink, and for page: one of PAGE_VENDORS. cancel: which link to stop; left out, the one in `job`.
+   * reach: only this agent, one of `reach.tools`; left out, all of them
+   */
   vendor?: SetupVendor;
   /** link: the person agreed to install the vendor's official CLI */
   install?: boolean;
@@ -374,9 +391,10 @@ export interface SetupStateBody {
   startup?: { on: boolean; note?: string };
   /**
    * may the person's other chats on that computer message the phone? `agents`: the tools that are connected, by name.
+   * `tools`: every one found there and whether it's connected. Absent from a bridge that only does all of them at once and refuses a `vendor`.
    * `note`: what didn't work last time, in plain words. Absent when this bridge can't, so the phone offers neither `reach` nor `page`
    */
-  reach?: { on: boolean; agents?: string[]; note?: string };
+  reach?: { on: boolean; agents?: string[]; tools?: { vendor: SetupVendor; on: boolean }[]; note?: string };
   /** still looking for what changed since, after a `look`. Absent when it's done, and from a bridge too old for `look` */
   looking?: true;
 }

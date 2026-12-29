@@ -808,6 +808,40 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 24
+        },
+        "problem": {
+          "$ref": "#/$defs/Problem"
+        }
+      }
+    },
+    "Problem": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fix": {
+          "enum": [
+            "agent",
+            "retry"
+          ]
         }
       }
     },
@@ -1106,13 +1140,26 @@
               "on"
             ],
             "properties": {
-              "vendor": false,
               "install": false
             }
           },
           "else": {
             "properties": {
               "on": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "startup"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "vendor": false
             }
           }
         },
@@ -1468,6 +1515,39 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 60
+              }
+            },
+            "tools": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "vendor",
+                  "on"
+                ],
+                "properties": {
+                  "vendor": {
+                    "enum": [
+                      "claude",
+                      "chatgpt",
+                      "grok",
+                      "copilot",
+                      "opencode",
+                      "kimi",
+                      "microsoft365",
+                      "copilot-studio",
+                      "gemini",
+                      "openclaw",
+                      "hermes",
+                      "ollama",
+                      "lmstudio"
+                    ]
+                  },
+                  "on": {
+                    "type": "boolean"
+                  }
+                }
               }
             },
             "note": {
