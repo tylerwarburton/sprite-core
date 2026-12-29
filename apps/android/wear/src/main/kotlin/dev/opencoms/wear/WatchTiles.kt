@@ -159,7 +159,7 @@ internal object TileArt {
     fun latest(app: String, glance: Glance, size: Float): LayoutElement {
         glance.ask?.let { a ->
             val brand = Brands.of(glance.contacts.firstOrNull { it.id == "pc:${a.agent}" }?.kind ?: a.agent, a.agentName)
-            return card(brand, "${a.agentName} needs your OK", "Read it", size, press("ask", open(app, WatchActivity.EXTRA_ASK to a.id)))
+            return card(brand, "${a.agentName}\nneeds your OK", "Read it", size, press("ask", open(app, WatchActivity.EXTRA_ASK to a.id)))
         }
         glance.message?.let { (contact, m) ->
             // Opening it plays it, so the tile needn't hold more than the start.
@@ -170,9 +170,13 @@ internal object TileArt {
         val look = brand.look
         val face = brand.mark?.let { faceRes(it.id)?.let { _ -> "face_${it.id}" } }
         val whole = screen(look.back, press(contact.id, open(app, WatchActivity.EXTRA_AGENT to contact.id)), "Talk to ${brand.name}")
-        if (face != null) whole.addContent(image(face, size)) else whole.addContent(monogram(brand, size * 0.5f))
+        // Smaller than on the start screen, so the words below never touch a logo's edge.
+        val logo = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(dp(size * 0.73f))
+            .addContent(if (face != null) image(face, size * 0.73f) else monogram(brand, size * 0.5f))
         val hint = LayoutElementBuilders.Column.Builder().setWidth(expand()).setHeight(expand()).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .addContent(space(0f, size * 0.79f))
+            .addContent(space(0f, size * 0.06f))
+            .addContent(logo.build())
+            .addContent(space(0f, size * 0.01f))
             .addContent(words("Tap to talk", look.accent, size * 0.062f, bold = true))
         return whole.addContent(hint.build()).build()
     }

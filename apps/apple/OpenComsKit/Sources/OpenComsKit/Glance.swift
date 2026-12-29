@@ -11,6 +11,10 @@ public struct Glance: Codable, Equatable, Sendable {
         /// it said something the person hasn't seen
         public var isNew: Bool
 
+        public init(id: String, name: String, kind: String?, online: Bool, isNew: Bool) {
+            (self.id, self.name, self.kind, self.online, self.isNew) = (id, name, kind, online, isNew)
+        }
+
         public var brand: Brand { Brand.of(kind, name: name) }
     }
 
@@ -18,6 +22,8 @@ public struct Glance: Codable, Equatable, Sendable {
         public var agent: String
         public var text: String
         public var at: Int64
+
+        public init(agent: String, text: String, at: Int64) { (self.agent, self.text, self.at) = (agent, text, at) }
     }
 
     /// Something that needs the person's OK. The answer is given in the app, where all of it can be read.
@@ -26,6 +32,10 @@ public struct Glance: Codable, Equatable, Sendable {
         public var name: String
         public var title: String
         public var expiresAt: Int64
+
+        public init(agent: String?, name: String, title: String, expiresAt: Int64) {
+            (self.agent, self.name, self.title, self.expiresAt) = (agent, name, title, expiresAt)
+        }
     }
 
     public var agents: [Agent] = []
