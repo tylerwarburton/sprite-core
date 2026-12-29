@@ -179,6 +179,16 @@ class Hub(private val context: Context) {
     private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.map { Vendors.familyOf(it)?.id ?: it }.toSet())
     val picked: StateFlow<Set<String>> = _picked.asStateFlow()
 
+    val agentOrder = AgentOrder(prefs.getString(KEY_ORDER, null)) { prefs.edit().putString(KEY_ORDER, it).apply() }
+
+    /** Who is linked now takes a place in the order. */
+    private fun noteAgents() = agentOrder.saw(_connections.value.map { it.vendor } + _agents.value.filter { it.online && it.kind != "mock" }.map { it.vendor ?: it.id })
+
+    fun arrange(vendors: List<String>) {
+        agentOrder.arrange(vendors)
+        scope.launch { watchSender.send(agentsForWatch(), null) }
+    }
+
     private val _onboarded = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
     val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
 
@@ -197,6 +207,7 @@ class Hub(private val context: Context) {
         val list = _connections.value.filter { it.vendor != conn.vendor } + conn
         prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
         _connections.value = list
+        noteAgents()
         scope.launch { watchSender.send(agentsForWatch(), null) }
     }
 
@@ -242,7 +253,7 @@ class Hub(private val context: Context) {
     }
 
     /**
-     * One entry per thing you can talk to: direct connections, then computer agents.
+     * One entry per thing you can talk to, in the person's order.
      *
      * - [id]: the vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise.
      * - [helper]: works behind another agent of the same vendor, which is the one to talk to on the watch.
@@ -286,7 +297,7 @@ class Hub(private val context: Context) {
             out += Contact(id, if (kind.isEmpty()) "Agent" else Brands.of(kind).name, kind.ifEmpty { "agent" }, "writes by itself")
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
-        return out
+        return out.sortedBy { agentOrder.rank(it.kind) }
     }
 
     /**
@@ -377,6 +388,7 @@ class Hub(private val context: Context) {
     val files = ChatFiles(context, scope) { sendToComputer(Types.FILE_GET, Protocol.json.encodeToJsonElement(FileGetBody.serializer(), it).jsonObject) }
 
     init {
+        noteAgents()
         inbox.onDropped = { old -> files.shelf.delete(old.flatMap { it.attachments }.mapNotNull { it.id }) }
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
@@ -481,6 +493,7 @@ class Hub(private val context: Context) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
+                noteAgents()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { watchSender.send(agentsForWatch(), null) }
             }
@@ -923,6 +936,7 @@ class Hub(private val context: Context) {
         private const val COMPUTER_MS = 8_000L
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
+        private const val KEY_ORDER = "agent_order"
         private const val KEY_NEWS = "agent_news"
         private const val KEY_WATCHES = "known_watches"
         private const val KEY_PICKED = "picked_vendors"

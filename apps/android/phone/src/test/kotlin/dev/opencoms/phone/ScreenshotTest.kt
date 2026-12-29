@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,6 +47,7 @@ import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.ModelsSetBody
 import dev.opencoms.protocol.ModelsStateBody
 import dev.opencoms.protocol.Approval
@@ -875,6 +877,35 @@ class ScreenshotTest {
         press("Back"); tap("GitHub Copilot"); shot("46-model-none")
         rule.onNodeWithText("GitHub Copilot uses the model set on your computer").assertExists()
         hub.models.clear(); hub.approvals.clear()
+    }
+
+    /** Dragged in Settings or held and moved in the chat: the phone keeps the order, and the watch gets the same one. */
+    @Test fun agentsInMyOrder() {
+        paired()
+        force(hub, "_connections", listOf(Connection("openrouter", "k", "openrouter/auto")))
+        force(hub, "_agents", listOf("claude", "chatgpt", "grok").map { AgentInfo(it, it, it, it, true, it, "subscription") })
+        fun order() = hub.contacts().map { it.kind }
+        fun drag(node: SemanticsNodeInteraction, by: androidx.compose.ui.geometry.Offset, picture: String) {
+            node.performTouchInput { down(center) }; settle()
+            repeat(10) { node.performTouchInput { moveBy(by / 10f) }; rule.mainClock.advanceTimeBy(50); rule.waitForIdle() }
+            shot(picture)
+            node.performTouchInput { up() }; settle()
+        }
+        show()
+        assertEquals("a key on the phone doesn't come before the computer's agents", listOf("claude", "chatgpt", "grok", "openrouter"), order())
+        shot("90-order-chat")
+        press("Settings"); tap("Agents"); shot("91-order-settings")
+        drag(rule.onNodeWithContentDescription("Move OpenRouter"), androidx.compose.ui.geometry.Offset(0f, -360f), "92-order-dragging")
+        assertEquals(listOf("claude", "openrouter", "chatgpt", "grok"), order()); shot("93-order-dragged")
+        press("Back"); press("Back")
+        drag(rule.onAllNodesWithText("Claude").onFirst(), androidx.compose.ui.geometry.Offset(200f, 0f), "94-order-chat-dragging")
+        assertEquals(listOf("openrouter", "claude", "chatgpt", "grok"), order()); shot("95-order-chat-dragged")
+        rule.onNodeWithContentDescription("Message Claude").assertExists() // its chat stays open
+        val watch = hub.agentsForWatch().bodyAs<AgentsListResultBody>()
+        assertEquals(order(), watch.agents.map { it.kind })
+        // One that is added goes to the end.
+        hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(hub.agents.value + AgentInfo("gemini", "Gemini", "gemini", "gemini", true, "gemini", "subscription")), from = Senders.BRIDGE))
+        assertEquals("gemini", order().last())
     }
 
     /** What answers is said in the chat, and a second tap on the agent changes it there. */

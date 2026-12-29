@@ -110,7 +110,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     // Its name, and where each agent runs, can arrive after the agents.
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val writers = remember(messages) { messages.map { it.contactId }.toSet() }
-    val contacts = remember(conns, agents, relayState, writers, setup) { hub.contacts() }
+    val order by hub.agentOrder.vendors.collectAsStateWithLifecycle()
+    val contacts = remember(conns, agents, relayState, writers, setup, order) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
     var reporting by remember { mutableStateOf<ChatItem?>(null) }
@@ -187,7 +188,11 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         var menu by remember { mutableStateOf(false) }
         val tune = chatModels(hub, contact, look = menu)
         val linked = contact.id != Hub.DEMO && !Hub.isConnector(contact.id.removePrefix(Hub.PC))
-        AgentPicker(contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd)
+        AgentPicker(contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd, onArrange = {
+            // Without a choice the first one's chat is open. Moving them must not open another.
+            selected = contact.id
+            hub.arrange(it)
+        })
         LaunchedEffect(contact.id, relayState) { if (linked && tune == null && relayState == RelayState.ONLINE) hub.models.refresh() }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (linked && tune != null) ModelLine(tune.info) { menu = true }

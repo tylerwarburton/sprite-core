@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,12 +19,17 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,7 +105,8 @@ private fun rememberAgentRows(hub: Hub): List<AgentLine> {
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val fault by hub.relay.trouble.collectAsStateWithLifecycle()
     val news by hub.agentNews.news.collectAsStateWithLifecycle()
-    val (on, off) = remember(conns, relay, agents, setup) { Vendors.all.partition { hub.isConnected(it.id) } }
+    val order by hub.agentOrder.vendors.collectAsStateWithLifecycle()
+    val (on, off) = remember(conns, relay, agents, setup, order) { Vendors.all.sortedBy { hub.agentOrder.rank(it.id) }.partition { hub.isConnected(it.id) } }
     val (health, problem) = computerHealth(relay, reach, fault)
     return on.map { v ->
         AgentLine(
@@ -107,6 +114,26 @@ private fun rememberAgentRows(hub: Hub): List<AgentLine> {
                 ?: AgentNews.silent(setup?.vendors?.firstOrNull { it.id == v.id }, setup?.computer)?.let { AgentNews.lost(v, setup) },
         )
     } + off.filter { news[it.id] == AgentChange.LOST && relay != RelayState.UNPAIRED }.map { AgentLine(it, AgentNews.lost(it, setup), lost = true) }
+}
+
+/** Without dragging, a screen reader offers the same as "Move up" and "Move down". */
+@Composable
+private fun MoveHandle(r: Reorder, v: Vendor, all: List<String>, onArrange: (List<String>) -> Unit) {
+    val i = all.indexOf(v.id)
+    fun swap(name: String, with: Int) = all.getOrNull(with)?.let { other ->
+        CustomAccessibilityAction(name) {
+            onArrange(all.map { if (it == v.id) other else if (it == other) v.id else it })
+            true
+        }
+    }
+    val steps = listOfNotNull(swap("Move up", i - 1), swap("Move down", i + 1))
+    Box(
+        Modifier.padding(start = 4.dp).size(48.dp).grip(r, v.id, all, hold = false, onArrange).semantics {
+            contentDescription = "Move ${v.name}"
+            customActions = steps
+        },
+        contentAlignment = Alignment.CenterEnd,
+    ) { Icon(Glyph.DRAG, Muted, 22.dp) }
 }
 
 /** What is wrong if anything is, otherwise who is there. */
@@ -130,15 +157,27 @@ internal fun devicesLine(watches: List<Watch>, computer: String?): String =
 internal fun AgentsScreen(hub: Hub, onBack: () -> Unit, onAgent: (String) -> Unit, onOpen: (SettingsPage) -> Unit, onAdd: () -> Unit) {
     KeepAsking(hub, hub.relay.state.collectAsStateWithLifecycle().value)
     val rows = rememberAgentRows(hub)
+    val reorder = rememberReorder(Orientation.Vertical)
     Page(onBack, title = "Agents") {
         Spacer(Modifier.height(12.dp))
         CardGroup {
-            rows.forEach { r ->
-                ListRow(r.vendor.name, r.trouble, onClick = { onAgent(r.vendor.id) }, leading = { AiBadge(Brands.of(r.vendor.id), "idle", Modifier.size(52.dp)) }) { RowStatus(r.trouble == null) }
-                RowDivider()
+            Column {
+                reorder.of(rows) { it.vendor.id }.forEach { r ->
+                    key(r.vendor.id) {
+                        val held = reorder.held == r.vendor.id
+                        Column(Modifier.moves(reorder, r.vendor.id).background(if (held) Raised else Color.Transparent)) {
+                            ListRow(r.vendor.name, r.trouble, onClick = { onAgent(r.vendor.id) }, leading = { AiBadge(Brands.of(r.vendor.id), "idle", Modifier.size(52.dp)) }) {
+                                RowStatus(r.trouble == null)
+                                if (rows.size > 1) MoveHandle(reorder, r.vendor, rows.map { it.vendor.id }, hub::arrange)
+                            }
+                            RowDivider()
+                        }
+                    }
+                }
             }
             ListRow("Add an agent", onClick = onAdd, leading = { Tile(Glyph.PLUS, Brand) }) { RowStatus(false) }
         }
+        if (rows.size > 1) Text("Drag to change the order. Your watch follows.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
         if (rows.isNotEmpty()) {
             val words by hub.wishes.words.collectAsStateWithLifecycle()
             Spacer(Modifier.height(16.dp))

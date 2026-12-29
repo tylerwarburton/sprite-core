@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -47,10 +48,12 @@ internal fun pickerName(shown: Hub.Contact, group: List<Hub.Contact>): String {
     return if (group.size > 1) Vendors.byId(shown.kind)?.short ?: shown.name else family.name
 }
 
-/** Who to talk to. A second tap opens the menu of the chosen one, which the arrow next to its name is for. */
+/** Who to talk to. Held, one can be moved to another place. A second tap opens the menu of the chosen one, which the arrow next to its name is for. */
 @Composable
-internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: Set<String>, mood: (String) -> String, onSelect: (String) -> Unit, onMenu: (() -> Unit)?, onAdd: () -> Unit) {
-    val groups = remember(contacts) { pickerGroups(contacts) }
+internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: Set<String>, mood: (String) -> String, onSelect: (String) -> Unit, onMenu: (() -> Unit)?, onAdd: () -> Unit, onArrange: (List<String>) -> Unit) {
+    val all = remember(contacts) { pickerGroups(contacts) }
+    val reorder = rememberReorder(Orientation.Horizontal)
+    val groups = reorder.of(all) { it.first().id }
     LazyRow(
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -60,7 +63,11 @@ internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: 
             val shown = group.firstOrNull { it.id == selected } ?: group.first()
             val many = group.size > 1
             val menu = onMenu.takeIf { on }
-            PickerItem(pickerName(shown, group), on, more = many || menu != null, label = if (menu != null) "Open its menu" else null, onClick = { menu?.invoke() ?: onSelect(shown.id) }) {
+            val id = group.first().id
+            val grip = Modifier.grip(reorder, id, all.map { it.first().id }, hold = true) { ids ->
+                onArrange(ids.flatMap { i -> all.firstOrNull { it.first().id == i }.orEmpty().map { it.kind } })
+            }
+            PickerItem(pickerName(shown, group), on, Modifier.moves(reorder, id), grip, more = many || menu != null, label = if (menu != null) "Open its menu" else null, onClick = { menu?.invoke() ?: onSelect(shown.id) }) {
                 val new = group.any { it.id in unread }
                 AiBadge(Brands.of(shown.kind, shown.name), mood(shown.id), Modifier.size(64.dp).alpha(if (on || new) 1f else 0.55f))
                 if (new) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(14.dp).clip(CircleShape).background(Bg).padding(2.dp).clip(CircleShape).background(Brand))
@@ -75,9 +82,9 @@ internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: 
 }
 
 @Composable
-private fun PickerItem(name: String, on: Boolean, more: Boolean = false, label: String? = null, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
+private fun PickerItem(name: String, on: Boolean, modifier: Modifier = Modifier, grip: Modifier = Modifier, more: Boolean = false, label: String? = null, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 6.dp),
+        modifier.width(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, onClick = onClick).then(grip).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { face() }
