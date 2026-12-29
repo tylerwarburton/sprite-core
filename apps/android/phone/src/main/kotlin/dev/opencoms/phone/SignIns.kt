@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -93,9 +94,9 @@ class SignIns(private val context: Context, private val scope: CoroutineScope, p
     }
 }
 
-/** Lies over whatever is on screen until the person decides. */
+/** Lies over whatever is on screen until the person decides. [above]: what is even more urgent. */
 @Composable
-internal fun SignInAsk(r: SignInRequest, onAnswer: suspend (Boolean) -> Boolean) {
+internal fun SignInAsk(r: SignInRequest, above: @Composable () -> Unit = {}, onAnswer: suspend (Boolean) -> Boolean) {
     val scope = rememberCoroutineScope()
     var busy by remember(r.id) { mutableStateOf(false) }
     var failed by remember(r.id) { mutableStateOf(false) }
@@ -109,29 +110,29 @@ internal fun SignInAsk(r: SignInRequest, onAnswer: suspend (Boolean) -> Boolean)
         Unit
     }
     // Nothing below may be touched.
-    Column(
-        Modifier.fillMaxSize().background(Bg).pointerInput(Unit) {}.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // The name is only what it says about itself. Where it goes back to is checked.
-        Reach.all.firstOrNull { r.host in it.hosts }?.let {
-            AiBadge(Brands.of(it.brand), "idle", Modifier.size(88.dp))
-            Spacer(Modifier.height(24.dp))
-        }
-        Text("${r.name} wants to connect", color = Ink, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text("From ${r.host}. It can then message you.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(40.dp))
-        Text(r.number, color = Ink, fontSize = 52.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text("Allow it only if your browser shows this number", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(40.dp))
-        BigButton(if (busy) "One moment…" else "Allow", enabled = !busy) { answer(true) }
-        Spacer(Modifier.height(4.dp))
-        QuietButton("Don't allow") { if (!busy) answer(false) }
-        if (failed) {
-            Spacer(Modifier.height(12.dp))
-            Text("That didn't work. Connect again in your browser.", color = Bad, fontSize = 14.sp, textAlign = TextAlign.Center)
+    Column(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) {}.safeDrawingPadding().padding(horizontal = 24.dp)) {
+        above()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The name is only what it says about itself. Where it goes back to is checked.
+            Reach.all.firstOrNull { r.host in it.hosts }?.let {
+                AiBadge(Brands.of(it.brand), "idle", Modifier.size(88.dp))
+                Spacer(Modifier.height(24.dp))
+            }
+            Text("${r.name} wants to connect", color = Ink, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text("From ${r.host}. It can then message you.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(40.dp))
+            Text(r.number, color = Ink, fontSize = 52.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text("Allow it only if your browser shows this number", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(40.dp))
+            BigButton(if (busy) "One moment…" else "Allow", enabled = !busy) { answer(true) }
+            Spacer(Modifier.height(4.dp))
+            QuietButton("Don't allow") { if (!busy) answer(false) }
+            if (failed) {
+                Spacer(Modifier.height(12.dp))
+                Text("That didn't work. Connect again in your browser.", color = Bad, fontSize = 14.sp, textAlign = TextAlign.Center)
+            }
         }
     }
 }

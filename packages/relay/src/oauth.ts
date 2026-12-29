@@ -60,6 +60,8 @@ const ACCESS_TTL_S = 60 * 60;
 /** An agent that wasn't here for this long has to ask again. */
 export const UNUSED_CONNECTION_MS = 90 * 24 * 60 * 60_000;
 const MAX_REQUESTS = 5;
+/** It is kept with the request, and anyone who knows the pairing can make one. */
+const MAX_STATE = 4000;
 export const MAX_CONNECTIONS = 20;
 const HOUR = 60 * 60_000;
 const NO_STORE = { "cache-control": "no-store" };
@@ -242,6 +244,7 @@ function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: st
   // Never send the person on to an address the agent didn't register.
   if (!client?.r.some((r) => sameRedirect(r, redirect))) return page(400, "This link doesn't work", "Go back and connect again.");
   const state = q.get("state") || undefined;
+  if (state && state.length > MAX_STATE) return page(400, "This link doesn't work", "Go back and connect again.");
   const no = (error: string): OAuthAnswer => ({ status: 302, headers: { ...NO_STORE, location: back(redirect, issuer, state, { error }) } });
   if (q.get("response_type") !== "code") return no("unsupported_response_type");
   const challenge = q.get("code_challenge") ?? "";
@@ -258,7 +261,9 @@ function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: st
   };
   const c = connect(pair);
   const others = open(pair, now);
-  c.requests = [...others, r].slice(-MAX_REQUESTS);
+  // One that the phone answered stays until its code is used, however many ask. The phone can only have answered a few.
+  const answered = others.filter((x) => x.answer);
+  c.requests = [...answered, ...[...others.filter((x) => !x.answer), r].slice(-MAX_REQUESTS)];
   save();
   ask(!others.some((x) => !x.answer));
   return page(200, r.number, `Open OpenComs on your phone. If it shows this number, tap Allow.`, r.poll);

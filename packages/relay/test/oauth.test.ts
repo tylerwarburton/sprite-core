@@ -128,6 +128,21 @@ describe("agents sign in instead of having a key in the address", () => {
     ws.close();
   });
 
+  it("keeps an allowed request while others flood it, and takes no endless state", async () => {
+    const p = await pairUp();
+    const agent = new Agent();
+    const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: agent.clientMetadata })).json;
+    const ask = (state: string) => openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, state, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
+    const path = `/v0/pairs/${p.pair}/connections`;
+    const page = await ask("s");
+    const [r] = (await api(path, { token: p.deviceToken })).json.requests;
+    await api(path, { token: p.deviceToken, body: { id: r.id, allow: true } });
+    for (let i = 0; i < 12; i++) await ask("s");
+    expect((await page.wait()).state).toBe("allowed");
+    expect((await api(path, { token: p.deviceToken })).json.requests).toHaveLength(5);
+    expect((await ask("s".repeat(4001))).res.status).toBe(400);
+  });
+
   it("never sends the person to an address the agent didn't register", async () => {
     const p = await pairUp();
     const base = `${relay.url}/oauth/${p.pair}`;

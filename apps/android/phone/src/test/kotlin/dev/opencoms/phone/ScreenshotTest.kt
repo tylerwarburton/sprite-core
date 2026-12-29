@@ -636,9 +636,8 @@ class ScreenshotTest {
         tap("Check again"); now(grok = "unknown"); shot("62-found-again")
         rule.onNodeWithText("Found Grok").assertExists()
         rule.onNodeWithText("Found on DESKTOP-1").assertExists()
-        press("Back"); shot("63-news-found")
-        rule.onNodeWithText("Found Grok").assertExists()
-        press("Dismiss"); rule.onNodeWithText("Found Grok").assertDoesNotExist()
+        // A chat never says so: only this page does.
+        press("Back"); rule.onAllNodesWithText("Found", substring = true).assertCountEquals(0)
         now(claude = "off", grok = "unknown"); shot("64-news-lost")
         rule.onNodeWithText("Lost connection to Claude").assertExists()
         press("Settings"); shot("65-settings-lost")
@@ -851,6 +850,61 @@ class ScreenshotTest {
         press("Back"); tap("GitHub Copilot"); shot("46-model-none")
         rule.onNodeWithText("GitHub Copilot uses the model set on your computer").assertExists()
         hub.models.clear(); hub.approvals.clear()
+    }
+
+    /** What answers is said in the chat, and a second tap on the agent changes it there. */
+    @Test fun agentMenu() {
+        chatting()
+        val levels = listOf("low", "medium", "high")
+        val list = listOf(
+            AgentModel("opus", "Opus 5.6", "Most capable for complex work", levels, isDefault = true),
+            AgentModel("sonnet", "Sonnet 5.6", "Best for everyday tasks", levels, recommended = true),
+            AgentModel("haiku", "Haiku", "Fastest for quick answers"),
+        )
+        var mode = "ask"
+        fun now(model: String?, effort: String?) {
+            hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("claude", model, effort, list), AgentModels("ollama", models = listOf(AgentModel("qwen3:8b", "qwen3:8b", isDefault = true), AgentModel("gpt-oss:20b", "gpt-oss:20b"))))))
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude", mode, listOf("ask", "auto", "full")))))
+            settle()
+        }
+        force(hub, "_agents", listOf(AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"), AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")))
+        show(); computer(); hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), SetupVendorInfo("ollama", "linked"))))
+        force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("Thinking", System.currentTimeMillis())))
+        now("sonnet", "low")
+        rule.onNodeWithText("Claude is connected").assertExists(); press("Dismiss"); shot("80-model-in-chat")
+        rule.onNodeWithText("Sonnet 5.6 · Low thinking").assertExists()
+        tap("Claude"); menu("81-agent-menu")
+        rule.onNodeWithText("Permission").assertExists()
+        tap("Model"); menu("82-menu-models"); tap("Haiku")
+        assertEquals("haiku", hub.models.choosing.value["claude"]?.model)
+        now("haiku", null); rule.onNodeWithText("Thinking").assertDoesNotExist()
+        now("sonnet", "low"); tap("Thinking"); menu("83-menu-thinking"); tap("High")
+        assertEquals("high", hub.models.choosing.value["claude"]?.effort)
+        now("sonnet", "high"); tap("Permission"); menu("84-menu-permission")
+        // Full auto says what it means first.
+        tap("Full auto"); menu("85-menu-full-auto"); assertTrue(hub.approvals.choosing.value.isEmpty())
+        tap("Cancel"); tap("Auto"); assertEquals("auto", hub.approvals.choosing.value["claude"])
+        mode = "auto"; now("sonnet", "high")
+        tap("More"); rule.onNodeWithText("Before Claude acts").assertExists()
+        press("Back")
+        // Only what an agent really offers: the models installed for Ollama, and nothing else.
+        tap("Ollama"); rule.onNodeWithText("qwen3:8b").assertExists()
+        tap("Ollama"); menu("86-menu-ollama")
+        rule.onNodeWithText("Thinking").assertDoesNotExist(); rule.onNodeWithText("Permission").assertDoesNotExist()
+        tap("Model"); tap("gpt-oss:20b"); assertEquals("gpt-oss:20b", hub.models.choosing.value["ollama"]?.model)
+        hub.models.clear(); hub.approvals.clear()
+    }
+
+    /** An agent stands still until the answer, so a request shows whatever is open. */
+    @Test fun requestsShowEverywhere() {
+        chatting(); show()
+        press("Settings"); tap("Voice")
+        val a = request("dir").copy(agent = "claude", agentName = "Claude", title = "Run a command", summary = "List files", to = emptyList(), toCount = null)
+        asks(a); shot("87-request-in-settings")
+        tap("Claude needs your OK"); rule.onNodeWithText("Allow").assertIsEnabled(); shot("88-request-page")
+        press("Back"); shot("89-request-in-chat")
+        rule.onNodeWithContentDescription("Claude: Waiting for you", substring = true).assertExists()
+        hub.approvals.clear()
     }
 
     /** From a request to the page where the agent can be told to ask less. */
@@ -1263,6 +1317,19 @@ class ScreenshotTest {
         now(null)
     }
 
+    /** An agent that stands still comes first, and the sign-in is there again after it. */
+    @Test fun signInAndRequest() {
+        claws(); show()
+        force(hub.signIns, "_list", SignInList("https://relay.example/mcp/p_1", listOf(SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000))))
+        asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("97-sign-in-and-request")
+        rule.onNodeWithText("4827").assertExists()
+        rule.onAllNodesWithText("Mail needs your OK").onLast().performClick(); settle()
+        rule.onNodeWithText("4827").assertDoesNotExist()
+        rule.onNodeWithText("To: sam@example.com").assertExists()
+        asks(null); rule.onNodeWithText("4827").assertExists()
+        force(hub.signIns, "_list", null as SignInList?)
+    }
+
     /** A connector can't be looked up, so the first message from it is the proof. */
     @Test fun testConnector() {
         val opened = mutableListOf<String>()
@@ -1386,8 +1453,8 @@ class ScreenshotTest {
     /** Before anything is said, it's clear who will hear it. */
     @Test fun talkingToDuet() {
         val claude = Hub.Contact("pc:claude", "Claude", "claude", "")
-        rule.setContent { OpenComsTheme { TalkScreen(claude, "idle", "Two of your meetings on Friday clash. Shall I move one?", null, {}, {}, {}, to = "Duet") } }
-        rule.onNodeWithText("Hold to talk to Duet").assertExists(); shot("38-talk-to-duet")
+        rule.setContent { OpenComsTheme { TalkScreen(claude, "idle", "Two of your meetings on Friday clash. Shall I move one?", null, hub.dictation, {}, {}, {}, {}, to = "Duet") } }
+        rule.onNodeWithText("Tap to talk to Duet").assertExists(); shot("38-talk-to-duet")
     }
 
     /** Claude's own link opens its form filled in, without showing the address here. */

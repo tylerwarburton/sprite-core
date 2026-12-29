@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 /** Colours and shared controls for every phone screen. */
 internal val Bg = Color(0xFF0E1116)
 internal val Card = Color(0xFF181D25)
+/** A menu over cards. */
+internal val Raised = Color(0xFF222936)
 internal val Hairline = Color(0xFF262D38)
 internal val Ink = Color(0xFFF3F5F8)
 internal val Muted = Color(0xFF9DA7B6)
@@ -297,7 +299,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, PAUSE, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER, RECORD, PIN, MORE, PENCIL, GRID, CODE }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, PAUSE, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER, RECORD, PIN, MORE, PENCIL, GRID, CODE, STOP }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -328,6 +330,7 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
             drawPath(poly(5.5f, 11f, 12f, 4.5f, 18.5f, 11f), color, style = line)
         }
         Glyph.PLAY -> drawPath(poly(7f, 4.5f, 19.5f, 12f, 7f, 19.5f, close = true), color, style = Fill)
+        Glyph.STOP -> drawRoundRect(color, Offset(5.5f * u, 5.5f * u), Size(13f * u, 13f * u), CornerRadius(3f * u))
         Glyph.PAUSE -> {
             drawPath(poly(6.5f, 5f, 10f, 5f, 10f, 19f, 6.5f, 19f, close = true), color, style = Fill)
             drawPath(poly(14f, 5f, 17.5f, 5f, 17.5f, 19f, 14f, 19f, close = true), color, style = Fill)
