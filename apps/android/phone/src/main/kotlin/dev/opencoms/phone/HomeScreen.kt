@@ -277,7 +277,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                     CompositionLocalProvider(LocalReply provides { hub.sendFromPhone(contact.id, it, replyTo = item.id.takeIf { item.via != null }) }) {
                         if (item.problem != null && !item.fromUser) {
                             val again = remember(item.id) { hub.questionOf(item) }
-                            ErrorCard(item, contact.name, onAgent = { onAgent(contact.kind) }, onAgain = again?.let { q -> { hub.askAgain(q) } })
+                            ErrorCard(item, contact.name, onAgent = { onAgent(contact.kind) }.takeIf { Vendors.byId(contact.kind) != null }, onAgain = again?.let { q -> { hub.askAgain(q) } })
                         } else Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { hub.dictation.stop(); reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                     }
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
@@ -547,13 +547,13 @@ private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles
  * what happened, and one button for what helps.
  */
 @Composable
-internal fun ErrorCard(item: ChatItem, name: String, onAgent: () -> Unit, onAgain: (() -> Unit)?) {
+internal fun ErrorCard(item: ChatItem, name: String, onAgent: (() -> Unit)?, onAgain: (() -> Unit)?) {
     val p = item.reply?.problem
     val web = LocalUriHandler.current
     val url = p?.url?.takeIf(Markdown::safe)
     val fix: Pair<String, () -> Unit>? = when {
         url != null -> (p?.label ?: "Open") to { runCatching { web.openUri(url) } }
-        p?.fix == Fixes.AGENT -> "$name settings" to onAgent
+        p?.fix == Fixes.AGENT && onAgent != null -> "$name settings" to onAgent
         p?.fix == Fixes.RETRY && onAgain != null -> "Try again" to onAgain
         else -> null
     }
