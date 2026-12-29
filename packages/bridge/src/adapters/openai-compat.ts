@@ -112,9 +112,12 @@ export class OpenAICompatAdapter implements Adapter {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
       throw new Error(`${this.name} returned ${res.status}${detail ? `: ${detail}` : ""}`);
     }
-    const j = (await res.json()) as { choices?: { message?: { content?: string | { type: string; text?: string }[] } }[] };
+    const j = (await res.json()) as { error?: { message?: string }; hermes?: { error?: string }; choices?: { finish_reason?: string; error?: { message?: string }; message?: { content?: string | { type: string; text?: string }[] } }[] };
     const c = j.choices?.[0]?.message?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p.text ?? "").join("") : "";
+    // OpenRouter and Hermes say 200 to an error that came up while the answer was being written.
+    const error = j.error ?? j.choices?.[0]?.error;
+    if (error || j.choices?.[0]?.finish_reason === "error") throw new Error(`${this.name} failed: ${(error?.message || j.hermes?.error || text.trim() || "no reason given").slice(0, 300)}`);
     if (!text.trim()) throw new Error(`${this.name} returned an empty reply`);
     return text;
   }

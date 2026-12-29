@@ -60,6 +60,7 @@ import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.ReachTool
 import dev.opencoms.protocol.Segment
 import dev.opencoms.protocol.Place
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
@@ -79,6 +80,7 @@ import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1112,12 +1114,55 @@ class ScreenshotTest {
         hub.onRelayEnvelope(Envelope.make(Types.STATUS, StatusBody("error", raw, ref = "a"), from = Senders.BRIDGE, agent = "grok-build"))
         hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("<<<sad>>>I couldn't do that. $raw", replyTo = "a"), from = Senders.BRIDGE, agent = "grok-build"))
         settle(); shot("46-error")
+        assertNull("errors are never read aloud", hub.tts.playing.value)
+        rule.onNodeWithText("Play").assertDoesNotExist()
         rule.onNodeWithText("Grok says you've hit your usage limit.").assertExists()
         rule.onNodeWithText("Check that Grok is linked with the account that has your plan.").assertExists()
         rule.onAllNodesWithText("Hooks loaded", substring = true).assertCountEquals(0)
         rule.onAllNodesWithText("Premium gives you", substring = true).assertCountEquals(0)
         tap("Details"); shot("47-error-details")
         rule.onNodeWithText("You've hit your usage limit: Premium gives you more", substring = true).assertExists()
+    }
+
+    /** Copilot hands its errors over as answers. No status says so. */
+    @Test fun errorThatCameAsAnAnswer() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("copilot", "Copilot", "copilot", "copilot", true, "copilot", "subscription")))
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:copilot", true, "What changed in the repo today?", "phone")))
+        show()
+        val raw = "Error: Access denied by policy settings. Your Copilot CLI policy setting may be preventing access."
+        hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT_PART, dev.opencoms.protocol.MsgAgentPartBody("a", 0, "Error: Access denied by policy settings."), from = Senders.BRIDGE, agent = "copilot"))
+        settle()
+        rule.onAllNodesWithText("policy", substring = true).assertCountEquals(0)
+        hub.onRelayEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply(raw, replyTo = "a"), from = Senders.BRIDGE, agent = "copilot"))
+        settle(); shot("48-error-copilot")
+        val item = hub.items.value.last()
+        assertEquals("", item.reply!!.spoken)
+        assertNull(hub.tts.playing.value)
+        rule.onNodeWithText("GitHub is blocking Copilot for this account.").assertExists()
+        rule.onNodeWithText("Open Copilot settings").assertExists()
+        rule.onAllNodesWithText("may be preventing", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun errorsWithTheirButton() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("kimi", "Kimi Code", "kimi", "kimi", true, "kimi", "subscription")))
+        fun error(id: String, raw: String): ChatItem {
+            val p = Problems.of("kimi", "Kimi Code", raw).reply(id)
+            return ChatItem("$id-e", "pc:kimi", false, p.text, "computer", reply = p, problem = Problems.tidy(raw))
+        }
+        force(hub.inbox, "_chats", listOf(
+            ChatItem("a", "pc:kimi", true, "Is the server up?", "phone"),
+            error("a", "Kimi Code failed: Your current subscription does not have access to Kimi Code right now. Upgrade your plan"),
+            ChatItem("b", "pc:kimi", true, "And now?", "phone"),
+            error("b", "Kimi Code took longer than 3600s"),
+        ))
+        show(); shot("49-error-buttons")
+        rule.onNodeWithText("Your Kimi Code plan doesn't include this.").assertExists()
+        rule.onNodeWithText("Send your message again.").assertDoesNotExist()
+        rule.onNodeWithText("Try again").assertExists()
+        tap("Kimi Code settings")
+        rule.onNodeWithText("Try again").assertDoesNotExist()
     }
 
     @Test fun reportAnAnswer() {

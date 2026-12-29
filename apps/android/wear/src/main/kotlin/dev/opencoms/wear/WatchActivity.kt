@@ -803,6 +803,7 @@ fun WatchScreen(
                     replying = replying?.let { it.agent == contact.id && it.id == st.lastId } == true,
                     onReply = { hub.replyToThis(contact.id, toggle = true) }.takeIf { st.last?.via != null && st.lastId != null },
                     onPhone = openChat,
+                    onFix = hub.fixFor(contact.id, st.last),
                     still = resting,
                 )
             }
