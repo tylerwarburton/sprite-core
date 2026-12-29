@@ -44,7 +44,7 @@ test('a hidden play button stays hidden, or it covers the video', () => assert.m
 
 test('nothing private, and nothing we may not claim', () => {
   const words = html + js;
-  assert.doesNotMatch(words, /workers\.dev|[\w.]+@(?!example\.com)[\w-]+\.\w+/i);
+  assert.doesNotMatch(words.replaceAll('contact@opencoms.app', ''), /workers\.dev|[\w.]+@(?!example\.com)[\w-]+\.\w+/i);
   assert.doesNotMatch(words, /OpenComms/i);
   assert.doesNotMatch(words, /\bthe (first|only)\b (app|way|watch)|fully encrypted|any Wear OS watch/i);
   assert.match(html, /early test version/);

@@ -69,9 +69,9 @@ export class ApprovalDesk {
   }
 
   /** The chosen mode doesn't work on this computer: ask again, and let the phone show that. */
-  refused(a: Adapter, mode: AgentMode) {
+  refused(a: Adapter, mode: AgentMode, why?: string) {
     if (this.o.modes?.get(a.id) !== mode) return;
-    this.log(`${a.name}: ${mode} doesn't work on this computer, so it asks again`);
+    this.log(`${a.name}: ${mode} doesn't work on this computer, so it asks again${why ? ` (${why.slice(0, 300)})` : ""}`);
     this.o.modes.set(a.id, "ask");
     a.modeChanged?.();
     this.onChange(this.state());

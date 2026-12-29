@@ -111,8 +111,8 @@ private sealed interface Screen {
     data object Welcome : Screen
     data object Pick : Screen
     data object Link : Screen
-    /** [now]: with the plan, without asking how first */
-    data class Setup(val vendor: String, val from: Screen = Settings, val now: Boolean = false) : Screen
+    /** [now]: with the plan, without asking how first. [again]: only sign in again */
+    data class Setup(val vendor: String, val from: Screen = Settings, val now: Boolean = false, val again: Boolean = false) : Screen
     data class Add(val from: Screen) : Screen
     data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
@@ -227,7 +227,7 @@ fun PhoneRoot(
                     if (v.style == ApiStyle.FAMILY) FamilyScreen(hub, v, back) { screen = Screen.Setup(it, s) }
                     else {
                         if (!onboarded) BackWhenLinked(hub, v) { screen = Screen.Link }
-                        SetupScreen(hub, v, onBack = back, withPlan = s.now, onSkip = if (onboarded) null else ({
+                        SetupScreen(hub, v, onBack = back, withPlan = s.now, again = s.again, onSkip = if (onboarded) null else ({
                             // Not this one after all, so the others needn't wait for it.
                             if (hub.computer.state.value?.job?.let { it.vendor == v.id && it.step in RUNNING } == true) hub.computer.cancel()
                             hub.setPicked(hub.picked.value - v.id - Vendors.familyOf(v.id)?.id.orEmpty())
@@ -252,7 +252,7 @@ fun PhoneRoot(
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.Link) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) { id, message ->
                     picked = id
                     replyTo = message

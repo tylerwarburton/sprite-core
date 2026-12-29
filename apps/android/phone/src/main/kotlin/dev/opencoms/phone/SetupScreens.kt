@@ -1,10 +1,14 @@
 package dev.opencoms.phone
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -66,6 +70,7 @@ import dev.opencoms.protocol.AgentModel
 import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.SignInInfo
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -208,7 +213,7 @@ internal fun FamilyScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onPick: (Stri
 private const val USUAL = "Same as on your computer"
 
 @Composable
-internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Boolean = false, onSkip: (() -> Unit)? = null, onDone: () -> Unit) {
+internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Boolean = false, again: Boolean = false, onSkip: (() -> Unit)? = null, onDone: () -> Unit) {
     if (v.id == Vendors.computer.id) return ComputerSetup(hub, v, onBack, onDone)
     if (v.style == ApiStyle.COMPUTER) return LocalAgentScreen(hub, v, onBack, onDone)
     if (v.style == ApiStyle.SOON) return NotAvailable(v, onBack)
@@ -216,7 +221,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
     val reported by hub.computer.state.collectAsStateWithLifecycle()
     if (v.untested && reported?.vendors?.any { it.id == v.id } != true) return NotAvailable(v, onBack)
     // Subscription first (recommended), API key as the fallback.
-    var mode by rememberSaveable(v.id) { mutableStateOf(if (v.plans == null) "key" else if (withPlan) "sub" else "choose") }
+    var mode by rememberSaveable(v.id) { mutableStateOf(if (v.plans == null) "key" else if (again) "again" else if (withPlan) "sub" else "choose") }
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
@@ -231,6 +236,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             hub.computer.switchAccount(v.id)
             mode = "switching"
         }
+        mode == "again" -> ComputerFlow(hub, v, onAgain = if (again) onDone else ({ mode = "choose" }), onBack = if (again) onBack else ({ mode = "choose" }))
         // Until the new account has answered; the old one may still be listed.
         mode == "switching" && !(sub != null && job?.vendor == v.id && job.step == "done") -> ComputerFlow(hub, v, switched = true, onBack = { mode = "choose" })
         sub != null -> {
@@ -268,7 +274,16 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                     else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
-                if (one && hub.computer.canSwitch(v.id)) QuietButton("Use another account") { mode = "ask-switch" }
+                // An older computer doesn't say, and couldn't do it.
+                val signIn = AgentNews.signIn(setup, v.id).takeIf { one && !fresh }
+                if (signIn != null) {
+                    signIn.endsAt?.let {
+                        Spacer(Modifier.height(16.dp))
+                        Text("Signed in until around ${AgentNews.day(it)}", color = if (signIn.state == SignInInfo.ENDING) Warn else Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    }
+                    Middle { QuietButton("Sign in again") { mode = "again" } }
+                }
+                if (one && hub.computer.canSwitch(v.id)) Middle { QuietButton("Use another account") { mode = "ask-switch" } }
             }) {
                 if (one) hub.computer.unlink(v.id) else hub.unpair()
                 mode = "choose"
@@ -291,7 +306,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
         }
         mode == "choose" -> Page(onBack, centered = true, bottom = { QuietButton("Skip for now", onClick = onSkip ?: onDone) }) {
             VendorHeader(v, 112.dp)
-            Heading("Connect ${v.name}")
+            Heading(if (AgentNews.signIn(setup, v.id)?.state == SignInInfo.ENDED) "${v.name} is signed out" else "Connect ${v.name}")
             Spacer(Modifier.height(28.dp))
             OptionCard("Use my ${v.name} plan", "${v.plans}, through your computer", recommended = true) { mode = "sub" }
             if (v.style != ApiStyle.SUBSCRIPTION_ONLY) {
@@ -307,6 +322,9 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
         else -> KeySetup(hub, v, onBack = if (v.plans != null) ({ mode = "choose" }) else onBack)
     }
 }
+
+@Composable
+private fun Middle(content: @Composable () -> Unit) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { content() }
 
 @Composable
 internal fun VendorHeader(v: Vendor, size: Dp) {
@@ -505,7 +523,10 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
     KeepAsking(hub, state)
     when {
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
-            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = { StartupCard(hub) }) { hub.unpair() }
+            Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
+                StartupCard(hub)
+                AwayCard(hub)
+            }) { hub.unpair() }
         state != RelayState.UNPAIRED -> ComputerAway(hub, v, onBack)
         else -> ComputerPage(hub, onBack)
     }
@@ -516,19 +537,45 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
 private fun StartupCard(hub: Hub) {
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val s = setup?.startup ?: return
+    SwitchCard("Start with the computer", s.note ?: "OpenComs runs once you sign in there", s.on, warn = s.note != null) { hub.computer.startWithComputer(it) }
+}
+
+/** The computer can't say that it stopped, so the phone looks. For one that is meant to be always on. */
+@Composable
+private fun AwayCard(hub: Hub) {
+    // A relay on that computer goes away with it, and couldn't say.
+    if (hub.relay.relayUrl?.startsWith("https://") != true) return
+    val on by hub.away.on.collectAsStateWithLifecycle()
+    var refused by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        refused = !ok
+        if (ok) hub.away.set(true)
+    }
+    val may = hub.notifier.allowed
+    SwitchCard(
+        "Tell me if it stops",
+        if (refused || on && !may) "Allow notifications for OpenComs in your phone's settings" else "For a computer that is always on. Can take an hour or more",
+        on, warn = refused || on && !may,
+    ) {
+        if (it && !may && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else hub.away.set(it)
+    }
+}
+
+@Composable
+private fun SwitchCard(title: String, line: String, on: Boolean, warn: Boolean, onChange: (Boolean) -> Unit) {
     Spacer(Modifier.height(24.dp))
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card)
-            .toggleable(s.on, role = Role.Switch, onValueChange = { hub.computer.startWithComputer(it) }).padding(20.dp),
+            .toggleable(on, role = Role.Switch, onValueChange = onChange).padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Start with the computer", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(s.note ?: "OpenComs runs once you sign in there", color = if (s.note != null) Warn else Muted, fontSize = 14.sp, lineHeight = 19.sp)
+            Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(line, color = if (warn) Warn else Muted, fontSize = 14.sp, lineHeight = 19.sp)
         }
         Spacer(Modifier.width(12.dp))
         Switch(
-            s.on, null,
+            on, null,
             colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
         )
     }

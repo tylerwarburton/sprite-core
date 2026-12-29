@@ -25,13 +25,14 @@ import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.SignInInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
-/** FOUND: installed since, and could be added. CONNECTED: works now without anyone linking it here. LOST: worked before. */
-enum class AgentChange { FOUND, CONNECTED, LOST }
+/** FOUND: installed since, and could be added. CONNECTED: works now without anyone linking it here. LOST: worked before. ENDING: its sign-in ends soon. */
+enum class AgentChange { FOUND, CONNECTED, LOST, ENDING }
 
 /**
  * Pairing is done once, but agents come and go on the computer. This remembers what the phone
@@ -40,9 +41,12 @@ enum class AgentChange { FOUND, CONNECTED, LOST }
 class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) {
     private enum class Seen { WORKS, SILENT, HERE, GONE }
 
-    /** [told]: found once already. A local agent is found again each time it's started, which is no news. */
+    /**
+     * [told]: found once already. A local agent is found again each time it's started, which is no news.
+     * [ends]: the end of a sign-in the person was already told about.
+     */
     @Serializable
-    private data class Kept(val seen: Map<String, String> = emptyMap(), val news: Map<String, String> = emptyMap(), val told: Set<String> = emptySet())
+    private data class Kept(val seen: Map<String, String> = emptyMap(), val news: Map<String, String> = emptyMap(), val told: Set<String> = emptySet(), val ends: Map<String, Long> = emptyMap())
 
     private var kept = saved?.let { runCatching { Protocol.json.decodeFromString(Kept.serializer(), it) }.getOrNull() } ?: Kept()
     private val _news = MutableStateFlow(read(kept.news).filterValues { it != AgentChange.CONNECTED })
@@ -59,6 +63,7 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
         val seen = kept.seen.toMutableMap()
         val news = _news.value.toMutableMap()
         val told = kept.told.toMutableSet()
+        val ends = kept.ends.toMutableMap()
         for (v in s.vendors) {
             val old = seen[v.id]
             val now = look(v)
@@ -67,16 +72,20 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
             seen[v.id] = now.name
             val linkedHere = s.job?.vendor == v.id
             when (now) {
-                Seen.WORKS -> if (old != null && old != now.name && !linkedHere) news[v.id] = AgentChange.CONNECTED else if (news[v.id] != AgentChange.CONNECTED) news -= v.id
+                Seen.WORKS -> if (old != null && old != now.name && !linkedHere) news[v.id] = AgentChange.CONNECTED else if (news[v.id] != AgentChange.CONNECTED && news[v.id] != AgentChange.ENDING) news -= v.id
                 Seen.SILENT -> if (old == Seen.WORKS.name) news[v.id] = AgentChange.LOST
                 Seen.HERE, Seen.GONE -> when {
                     old == Seen.WORKS.name || old == Seen.SILENT.name -> news[v.id] = AgentChange.LOST
                     now == Seen.HERE && old == Seen.GONE.name && !linkedHere && told.add(v.id) -> news[v.id] = AgentChange.FOUND
-                    news[v.id] == AgentChange.CONNECTED || (news[v.id] == AgentChange.FOUND && now == Seen.GONE) -> news -= v.id
+                    news[v.id] == AgentChange.CONNECTED || news[v.id] == AgentChange.ENDING || (news[v.id] == AgentChange.FOUND && now == Seen.GONE) -> news -= v.id
                 }
             }
+            val end = v.signIn?.takeIf { now == Seen.WORKS && it.state == SignInInfo.ENDING }?.endsAt
+            if (end == null) {
+                if (news[v.id] == AgentChange.ENDING) news -= v.id
+            } else if (ends.put(v.id, end) != end) news[v.id] = AgentChange.ENDING
         }
-        keep(Kept(seen, told = told), news)
+        keep(Kept(seen, told = told, ends = ends), news)
     }
 
     /** The person unlinked it here, so it isn't lost. */
@@ -114,6 +123,11 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
             return v.detail?.let { Problems.of(vendor.id, vendor.name, it, Problems.Way.ON_COMPUTER, linking = true).on(computer) }?.takeIf { it.known }
         }
 
+        fun signIn(s: SetupStateBody?, vendor: String): SignInInfo? = s?.vendors?.firstOrNull { it.id == vendor }?.signIn
+
+        /** "January 12". A sign-in can end a little earlier, so say "around" it. */
+        fun day(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", java.util.Locale.US))
+
         /** Where an agent that worked before went, in a few words. */
         fun lost(v: Vendor, s: SetupStateBody?): String {
             val computer = s?.computer ?: "your computer"
@@ -128,7 +142,7 @@ class AgentNews(saved: String? = null, private val save: (String) -> Unit = {}) 
 
 /** One thing at a time: what stopped working comes first. Also asks the computer whenever this comes into view. */
 @Composable
-internal fun AgentNewsBanner(hub: Hub, onSetup: (String) -> Unit, onAdd: () -> Unit) {
+internal fun AgentNewsBanner(hub: Hub, onSetup: (String) -> Unit, onSignIn: (String) -> Unit, onAdd: () -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val all by hub.agentNews.news.collectAsStateWithLifecycle()
@@ -140,10 +154,14 @@ internal fun AgentNewsBanner(hub: Hub, onSetup: (String) -> Unit, onAdd: () -> U
     fun those(c: AgentChange) = all.filterValues { it == c }.keys.mapNotNull(Vendors::byId)
     val computer = setup?.computer ?: "your computer"
     val lost = those(AgentChange.LOST).firstOrNull()
+    val ending = those(AgentChange.ENDING).firstOrNull()
     val found = those(AgentChange.FOUND)
     val on = those(AgentChange.CONNECTED)
     when {
+        lost != null && AgentNews.signIn(setup, lost.id)?.state == SignInInfo.ENDED ->
+            Notice("${lost.name} is signed out", "On $computer", Warn, "Sign in", { onSignIn(lost.id) }) { hub.agentNews.dismiss(listOf(lost.id)) }
         lost != null -> Notice("Lost connection to ${lost.name}", AgentNews.lost(lost, setup), Warn, if (lost.style == ApiStyle.COMPUTER) "Fix" else "Connect", { onSetup(lost.id) }) { hub.agentNews.dismiss(listOf(lost.id)) }
+        ending != null -> Notice("${ending.name}'s sign-in ends soon", AgentNews.signIn(setup, ending.id)?.endsAt?.let { "Around ${AgentNews.day(it)}, on $computer" } ?: "On $computer", Warn, "Sign in", { onSignIn(ending.id) }) { hub.agentNews.dismiss(listOf(ending.id)) }
         found.isNotEmpty() -> Notice("Found ${names(found)}", "On $computer", Good, "Add", {
             hub.agentNews.dismiss(found.map { it.id })
             found.singleOrNull()?.let { onSetup(it.id) } ?: onAdd()

@@ -44,6 +44,8 @@ class ProblemsTest {
         assertEquals("Claude says you've hit your usage limit.", title("Claude Code failed: You've hit your limit · resets 3pm (America/New_York)"))
         assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Not logged in · Please run /login"))
         assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Failed to authenticate. API Error: 401 {\"type\":\"error\""))
+        assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Login expired · Please run /login"))
+        assertEquals("Claude isn't signed in any more.", title("Claude Code failed: Your login has reached its time limit"))
         assertEquals("Claude is having trouble right now.", title("Claude Code failed: API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}"))
         assertEquals("Claude took too long.", title("Claude Code took longer than 60 minutes"))
         assertEquals("Claude's app is missing on your computer.", title("spawn claude ENOENT"))

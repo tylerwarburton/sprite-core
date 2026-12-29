@@ -44,6 +44,21 @@ class ComputerLinkTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun signsInAgainWithTheSameAccount() {
+        val c = link()
+        c.onState(state("s_1"))
+        c.signInAgain("claude")
+        assertEquals("checking", c.state.value?.job?.step)
+        assertEquals(SetupDoBody("s_1", "link", "claude", again = true), asked(0))
+    }
+
+    @Test fun opensOnlyASecurePageForTheComputersScreen() {
+        fun url(u: String?) = screenUrl(state("s").copy(screen = u))
+        assertEquals("https://box.example:15446/", url("https://box.example:15446/"))
+        for (bad in listOf("http://box.example/", "javascript:alert(1)", "https://", "not a page", null)) assertNull(bad, url(bad))
+        assertNull(screenUrl(null))
+    }
+
     @Test fun anAnsweredRequestIsNotRepeated() {
         val c = link()
         c.onState(state("s_1"))
@@ -168,5 +183,6 @@ class ComputerLinkTest {
         for (bad in listOf("http://github.com/login", "https://github.com.evil.io/", "https://github.com@evil.io/", "https://evilgithub.com/", "javascript:alert(1)", "", null))
             assertNull(bad, signInUrl("copilot", bad))
         assertNull(signInUrl("claude", "https://claude.ai/"))
+        assertEquals("https://auth.openai.com/codex/device", signInUrl("chatgpt", "https://auth.openai.com/codex/device"))
     }
 }

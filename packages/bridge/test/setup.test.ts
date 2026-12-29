@@ -60,6 +60,7 @@ function host(o: Partial<SetupHostOptions> = {}) {
     accounts: ACCOUNTS.map((a): Account => ({ ...a, status: async () => world[a.id] ?? a.status() })),
     installed: async (bin) => world[bin]?.installed !== false,
     findTools: async () => {},
+    noDesktop: () => false,
     runStep: async (s) => {
       ran.push([s.cmd, ...s.args].join(" "));
       const v = ["grok", "copilot", "claude"].find((x) => s.cmd === x || s.display.includes(x) || s.display.includes("x.ai"))!;

@@ -28,6 +28,8 @@ export interface AccountStatus {
   /** who that is, and their plan. For the phone, never for a log */
   account?: string;
   plan?: string;
+  /** the earliest the sign-in may end by itself, ms since 1970, where the vendor's tool says so */
+  endsAt?: number;
 }
 
 export interface Account {
@@ -84,6 +86,9 @@ async function toolStatus(bin: string, ask: () => Promise<ToolAccount | undefine
   return { linked: false, installed: true, unchecked: true, signedIn: true, detail: `signed in${plan ? ` (${plan} plan)` : ""}`, account, plan };
 }
 
+/** Anthropic ends a sign-in on a date set when it was made, up to 3 days earlier than it says. Using Claude doesn't move it. */
+const CLAUDE_EARLY = 3 * 24 * 60 * 60_000;
+
 export const ACCOUNTS: Account[] = [
   {
     id: "claude",
@@ -99,11 +104,13 @@ export const ACCOUNTS: Account[] = [
     status: () =>
       cliStatus("claude", async () => {
         const r = await run("claude", ["auth", "status", "--json"], { timeoutMs: 20_000 });
-        const j = JSON.parse(r.stdout || "{}") as { loggedIn?: boolean; authMethod?: string; email?: string; subscriptionType?: string };
+        const j = JSON.parse(r.stdout || "{}") as { loggedIn?: boolean; authMethod?: string; email?: string; subscriptionType?: string; loginExpiresAt?: string | null };
         if (!j.loggedIn) return { linked: false, signedOut: true, detail: "installed, not signed in" };
+        const ends = Date.parse(j.loginExpiresAt ?? "");
         const viaKey = /api.?key|console/i.test(j.authMethod ?? "");
         return {
           linked: true,
+          ...(ends && !viaKey ? { endsAt: ends - CLAUDE_EARLY } : {}),
           detail: viaKey
             ? `signed in with an API key (${j.authMethod}); run \`claude auth login\` to use your plan instead`
             : `signed in with your Claude account${j.subscriptionType ? ` (${j.subscriptionType})` : ""}`,
@@ -118,6 +125,8 @@ export const ACCOUNTS: Account[] = [
     planLink: true,
     how: "Sign in with ChatGPT in your browser and allow OpenComs to use your plan. OpenAI offers this to open-source apps; messages count toward your ChatGPT usage, and you can cap or disconnect it in ChatGPT settings.",
     agents: ["chatgpt", "codex"],
+    // Only for a Codex that was in use: OpenComs' own ChatGPT sign-in finishes on the computer. https://learn.chatgpt.com/docs/auth
+    deviceLogin: { display: "codex login --device-auth", cmd: "codex", args: ["login", "--device-auth"], hosts: ["auth.openai.com"] },
     status: async () => {
       if (chatGptLinked()) return { linked: true, detail: "signed in with ChatGPT (plan usage)" };
       if (await onPath("codex")) {

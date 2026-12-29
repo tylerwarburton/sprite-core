@@ -597,6 +597,8 @@ data class SetupStateBody(
     val computer: String? = null,
     val vendors: List<SetupVendorInfo> = emptyList(),
     val job: SetupJob? = null,
+    /** one for each vendor; null when the computer does one at a time and refuses a second */
+    val jobs: List<SetupJob>? = null,
     /** null when the computer can't update itself */
     val update: SetupUpdate? = null,
     /** null when the computer can't start OpenComs by itself */

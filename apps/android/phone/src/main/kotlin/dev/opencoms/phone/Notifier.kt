@@ -18,15 +18,16 @@ class Notifier(private val context: Context) {
     enum class Channel(val id: String, val label: String) {
         MESSAGES("messages", "Messages"),
         APPROVALS("approvals", "Needs your OK"),
+        COMPUTER("computer", "Your computer"),
     }
 
     val allowed: Boolean
         get() = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** Same [id] again replaces the earlier one. A tap runs [open]. [silent]: something else makes the noise. */
+    /** Same [id] again replaces the earlier one. A tap runs [open]. [silent]: something else makes the noise. [watchToo]: the watch app doesn't know about it. */
     @SuppressLint("MissingPermission") // allowed
-    fun notify(id: String, title: String, text: String, open: Intent, channel: Channel = Channel.MESSAGES, silent: Boolean = false) {
+    fun notify(id: String, title: String, text: String, open: Intent, channel: Channel = Channel.MESSAGES, silent: Boolean = false, watchToo: Boolean = false) {
         if (!allowed) return
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(channel.id, channel.label, NotificationManager.IMPORTANCE_HIGH))
@@ -42,7 +43,7 @@ class Notifier(private val context: Context) {
             // The same request again, after the app was restarted, isn't news.
             .setOnlyAlertOnce(channel == Channel.APPROVALS)
             // The watch app has its own, with the voice.
-            .setLocalOnly(true)
+            .setLocalOnly(!watchToo)
             .setSilent(silent)
             .setContentIntent(tap)
             .build()

@@ -321,6 +321,9 @@ class Hub(private val context: Context) {
     /** Setup of the paired computer, run from here. */
     val computer = ComputerLink(scope, news = agentNews) { type, body -> sendToComputer(type, body) }
 
+    /** Looks after the computer while the app is closed. */
+    val away = ComputerWatch(context, notifier)
+
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
 
@@ -343,6 +346,7 @@ class Hub(private val context: Context) {
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         inbox.onRead = { ids -> scope.launch { watchSender.send(readForWatch(ids), null) } }
         relay.start()
+        scope.launch { computer.state.collect { s -> s?.computer?.let(away::named) } }
         // Ask the computer for its agents every time the link (re)connects, so a restarted
         // app or bridge never leaves the watch on the Demo fallback.
         scope.launch {
@@ -386,6 +390,7 @@ class Hub(private val context: Context) {
 
     private fun forgetComputer() {
         relay.unpair()
+        away.set(false)
         computer.clear()
         approvals.clear()
         models.clear()

@@ -31,14 +31,16 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const say = (text) => up({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   if (m.method === "initialize") return ok({ protocolVersion: 1 });
   if (m.method === "session/new") return has("signed-out") ? out({ id: m.id, error: { code: -32000, message: "Authentication required" } }) : ok({ sessionId: "s1", configOptions: options() });
-  if (m.method === "session/set_config_option" && agy && p.value === "auto" && !has("sandbox")) return out({ id: m.id, error: { code: -32602, message: "invalid mode" } });
+  if (m.method === "session/set_config_option" && agy && p.value === "auto" && !has("sandbox")) return out({ id: m.id, error: { code: -32602, message: "Auto mode is not available: it needs the OS terminal sandbox" } });
   if (m.method === "session/set_config_option") { mode = p.value; return ok({ configOptions: options() }); }
   if (m.method === "session/prompt") {
     if (!p.prompt[0].text.endsWith("do it") || /full|^auto$/.test(mode)) { say("Done."); return ok({ stopReason: "end_turn" }); }
     ask = m.id;
     const args = { path: "/w/a.txt", content: "one\\ntwo" };
     if (kimi) up({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Write", kind: "edit", status: "pending", content: [{ type: "content", content: { type: "text", text: JSON.stringify(args).slice(0, has("half") ? 20 : 999) } }] });
-    const agyCall = has("command")
+    const agyCall = has("tool")
+      ? { title: "MCP Tool kb_get", kind: "execute", rawInput: { ServerName: "kb", ToolName: "kb_get", Arguments: { id: "kim" } } }
+      : has("command")
       ? { title: "touch a.txt", kind: "execute", rawInput: { CommandLine: "touch a.txt", WaitMsBeforeAsync: 5000, toolSummary: "Make a file", IsDaemon: true } }
       : { title: "File a.txt", kind: "edit", rawInput: { Path: "/w/a.txt", Content: "one\\ntwo" }, content: [{ type: "diff", path: "/w/a.txt", newText: "one\\ntwo" }] };
     const toolCall = agy ? { toolCallId: "t1", status: "pending", ...agyCall } : kimi
@@ -64,15 +66,16 @@ function setup(which: "opencode" | "kimi" | "agy", o: { mode?: AgentMode; answer
   const a = which === "agy" ? new GeminiAdapter({ bin, cwd: dir, settings: join(dir, "settings.json") }) : new (which === "kimi" ? KimiCodeAdapter : OpenCodeAdapter)({ bin, cwd: dir });
   const asked: ActionRequest[] = [];
   const refused: AgentMode[] = [];
+  const whys: (string | undefined)[] = [];
   const s = { mode: o.mode ?? ("ask" as AgentMode) };
   a.askFirst = async (r) => (asked.push(r), o.answer ?? "allowed");
   a.mode = () => s.mode;
-  a.onModeRefused = (m) => void refused.push(m);
+  a.onModeRefused = (m, why) => (refused.push(m), whys.push(why));
   open.push(a);
   const send = (text: string, t: Partial<AgentTurn> = {}) => a.send({ text, thread: "a", history: [], system: "SYS", ...t }, quiet);
   const log = (): any[] => readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const calls = (method: string) => log().filter((l) => l.method === method).map((l) => l.params);
-  return { a, dir, bin, s, asked, refused, send, log, calls, modes: () => calls("session/set_config_option").map((p) => p.value) };
+  return { a, dir, bin, s, asked, refused, whys, send, log, calls, modes: () => calls("session/set_config_option").map((p) => p.value) };
 }
 
 describe("OpenCode", () => {
@@ -169,6 +172,12 @@ describe("Gemini", () => {
     expect(t.asked[1]).toEqual({ title: "Run a command", summary: "Make a file", text: 'touch a.txt\n\n{\n  "IsDaemon": true\n}' });
   });
 
+  it("asks before it uses a connected tool, and shows which one and with what", async () => {
+    const t = setup("agy", { files: ["tool"] });
+    expect(await t.send("do it")).toBe("Written.");
+    expect(t.asked).toEqual([{ title: "Use a tool", summary: "kb_get (kb)", text: 'kb_get (kb)\n\n{\n  "Arguments": {\n    "id": "kim"\n  }\n}' }]);
+  });
+
   it("says that it left it when Google's tool stops at a no without a word", async () => {
     expect(await setup("agy", { answer: "denied" }).send("do it")).toBe("Okay, I left that.");
   });
@@ -178,6 +187,7 @@ describe("Gemini", () => {
     expect(t.a.offers()).toEqual(["ask", "auto"]);
     await t.send("do it");
     expect(t.refused).toEqual(["auto"]);
+    expect(t.whys[0]).toContain("needs the OS terminal sandbox");
     expect(t.asked).toHaveLength(1);
     const boxed = setup("agy", { mode: "auto", files: ["sandbox"] });
     expect(await boxed.send("do it")).toBe("Done.");

@@ -335,6 +335,8 @@ public struct SetupStateBody: Codable, Equatable, Sendable {
     public var computer: String?
     @EmptyIfMissing public var vendors: [SetupVendorInfo]
     public var job: SetupJob?
+    /// one for each vendor; nil when the computer does one at a time and refuses a second
+    public var jobs: [SetupJob]?
     /// nil when the computer can't update itself
     public var update: SetupUpdate?
     /// nil when the computer can't start OpenComs by itself

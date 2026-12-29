@@ -87,7 +87,7 @@ class VendorsTest {
     /** Only these sites may be opened to sign a computer in. */
     @Test fun signInSites() {
         assertEquals(
-            mapOf("grok" to listOf("x.ai", "grok.com", "cursor.com"), "copilot" to listOf("github.com"), "kimi" to listOf("kimi.com", "kimi.ai")),
+            mapOf("chatgpt" to listOf("auth.openai.com"), "grok" to listOf("x.ai", "grok.com", "cursor.com"), "copilot" to listOf("github.com"), "kimi" to listOf("kimi.com", "kimi.ai")),
             Vendors.all.filter { it.signInHosts.isNotEmpty() }.associate { it.id to it.signInHosts },
         )
     }

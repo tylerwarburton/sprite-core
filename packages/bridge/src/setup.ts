@@ -12,6 +12,7 @@ import { LOCAL_AGENTS } from "./accounts/local.js";
 import type { Place } from "./accounts/place.js";
 import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
 import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
+import { alertText, saysSignedOut, SignIns, SURE_MS, type SignIn } from "./sign-ins.js";
 import { PAGE_VENDORS, type PageVendor } from "./reach.js";
 
 /**
@@ -26,7 +27,7 @@ export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
-export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; usage?: VendorUsage; runs?: Place }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; signIn?: SignIn; usage?: VendorUsage; runs?: Place }
 export interface SetupUpdater { state(): UpdateState; now(): void }
 /** Starting with the computer. */
 export interface SetupStartup { isOn(): Promise<boolean>; set(on: boolean): Promise<void> }
@@ -50,6 +51,7 @@ export interface SetupState {
   startup?: { on: boolean; note?: string };
   reach?: { on: boolean; agents?: string[]; note?: string };
   looking?: true;
+  screen?: string;
 }
 
 export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup" | "look" | "reach" | "page"; vendor?: SetupVendor; install?: boolean; switch?: true; again?: true; on?: boolean }
@@ -100,6 +102,20 @@ export interface SetupHostOptions {
   /** left out when this copy can't connect other chats */
   reach?: SetupReach;
   computer?: string;
+  /** a page that shows this computer's screen, as the person set it here */
+  screen?: () => string | undefined;
+  /** which sign-ins were in use, and what the person heard about them */
+  signIns?: SignIns;
+  /** the agent that uses this vendor's sign-in now */
+  agentOf?: (vendor: SetupVendor) => string | undefined;
+  /** ask the vendor itself, which also keeps an idle sign-in fresh: false when it's refused, undefined when that can't be said */
+  renew?: (vendor: SetupVendor) => Promise<boolean | undefined>;
+  /** the phone and the watch show it as a message from this agent */
+  tell?: (text: string, agent: string) => Promise<unknown>;
+  /** connected to the phone's relay, so the internet works here */
+  online?: () => boolean;
+  /** nobody can see a browser here: a Linux computer without a desktop */
+  noDesktop?: () => boolean;
   log?: (m: string) => void;
   // replaceable in tests
   accounts?: Account[];
@@ -143,8 +159,13 @@ export class SetupHost {
   private triedFor = "";
   private accounts: Account[];
   private log: (m: string) => void;
+  private signIns: SignIns;
+  private timers: NodeJS.Timeout[] = [];
+  private sooner?: NodeJS.Timeout;
+  private renewedAt = 0;
 
   constructor(private o: SetupHostOptions) {
+    this.signIns = o.signIns ?? new SignIns();
     this.accounts = o.accounts ?? ACCOUNTS;
     this.log = o.log ?? (() => {});
   }
@@ -164,6 +185,57 @@ export class SetupHost {
     await this.look().catch(() => {});
     await this.useWhatIsHere().catch((e) => this.log(`couldn't change the agents: ${(e as Error).message}`));
     if (seen() !== before) this.onChange(this.snapshot());
+  }
+
+  /** Look at the sign-ins every 6 hours, so the person hears of one that ended before they need it. A message that fails says so at once. */
+  watchSignIns(first = 2 * MINUTES, every = 6 * 60 * MINUTES) {
+    const check = () => void this.checkSignIns().catch((e) => this.log(`couldn't check the sign-ins: ${(e as Error).message}`));
+    this.timers = [setTimeout(check, first).unref(), setInterval(check, every).unref()];
+  }
+
+  async checkSignIns() {
+    if (!this.o.allowed()) return;
+    // The next regular look is hours away.
+    if (this.running || this.o.online?.() === false) return this.checkIn(10 * MINUTES);
+    if (Date.now() - this.renewedAt > 23 * 60 * MINUTES) {
+      this.renewedAt = Date.now();
+      for (const v of this.vendors.filter((x) => x.state === "linked" || this.signIns.refused(x.id))) {
+        const ok = await this.o.renew?.(v.id).catch(() => undefined);
+        if (ok === false) this.signIns.refuse(v.id);
+        if (ok) this.signIns.works(v.id);
+      }
+    }
+    forgetAccounts();
+    await this.lookAgain();
+    if (this.signIns.unsure) this.checkIn(SURE_MS + 1000);
+    for (const a of this.signIns.due()) {
+      if (this.running) return this.checkIn(10 * MINUTES); // signing in right now
+      const { name, agents } = this.account(a.vendor as SetupVendor);
+      this.log(a.kind === "ended" ? `${name} is signed out` : `${name}'s sign-in ends soon`);
+      await this.o.tell?.(alertText(a, name, this.computer), a.agent ?? agents[0]!);
+      this.signIns.told(a);
+    }
+  }
+
+  private checkIn(ms: number) {
+    clearTimeout(this.sooner);
+    this.sooner = setTimeout(() => void this.checkSignIns().catch(() => {}), ms).unref();
+  }
+
+  /** A message to this vendor's agent failed, and the person sees why. */
+  failed(vendor: string | undefined, agent: string, note: string) {
+    if (!this.watched(vendor) || !saysSignedOut(note)) return;
+    this.signIns.refuse(vendor, agent, true);
+    void this.lookAgain();
+  }
+
+  /** It answered a message, whatever was said about its sign-in before. */
+  answered(vendor: string | undefined) {
+    if (this.watched(vendor) && this.signIns.works(vendor)) void this.lookAgain();
+  }
+
+  private watched(vendor: string | undefined): vendor is SetupVendor {
+    return SETUP_VENDORS.includes(vendor as SetupVendor) && !this.account(vendor as SetupVendor).local;
   }
 
   /** The person asked, so nothing remembered counts, and the phone hears when it's done. */
@@ -252,7 +324,7 @@ export class SetupHost {
     const ctl = new AbortController();
     this.running = ctl;
     this.step({ vendor, step: "checking" });
-    void this.link(vendor, r.install === true, r.switch === true, ctl.signal)
+    void this.link(vendor, r.install === true, r.switch === true, r.again === true, ctl.signal)
       .then(
         () => ({ vendor, step: "done" }) as SetupJob,
         (e) => {
@@ -296,16 +368,24 @@ export class SetupHost {
 
   stop() {
     this.onChange = () => {};
+    this.timers.forEach(clearTimeout);
+    clearTimeout(this.sooner);
     this.running?.abort();
+  }
+
+  private get computer() {
+    return (this.o.computer ?? hostname()).slice(0, 80);
   }
 
   private snapshot(): SetupState {
     const ok = this.o.allowed();
+    const screen = ok ? this.o.screen?.() : undefined;
     return {
       session: this.session,
       control: ok ? "ok" : "rescan",
       ...(this.o.version ? { bridgeVersion: this.o.version } : {}),
-      computer: (this.o.computer ?? hostname()).slice(0, 80),
+      computer: this.computer,
+      ...(screen ? { screen } : {}),
       vendors: ok ? this.vendors : [],
       ...(ok && this.job ? { job: this.job } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
@@ -336,9 +416,13 @@ export class SetupHost {
         let s = await a.status();
         // One slow or failed answer doesn't mean it's gone.
         if (gone(read(s)) && this.vendors.some((v) => v.id === id && v.state === "linked") && choices[id] !== "off") s = await a.status();
+        const signIn = a.local ? undefined : this.signIns.see(id, s, choices[id], this.o.agentOf?.(id));
+        const now = read(s);
         const v: SetupVendorInfo = {
           id,
-          ...read(s),
+          // Its tool still believes in a sign-in that the vendor refuses.
+          ...(signIn?.state === "ended" && now.state === "linked" ? { state: "off" as const } : now),
+          ...(signIn ? { signIn } : {}),
           ...(s.account ? { account: s.account.slice(0, 200) } : {}),
           ...(s.runs ? { runs: s.runs } : {}),
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
@@ -364,7 +448,7 @@ export class SetupHost {
     await this.o.refresh();
   }
 
-  private async link(vendor: SetupVendor, install: boolean, other: boolean, signal: AbortSignal) {
+  private async link(vendor: SetupVendor, install: boolean, other: boolean, again: boolean, signal: AbortSignal) {
     const a = this.account(vendor);
     if (a.local) {
       const { problem } = await a.status();
@@ -389,9 +473,9 @@ export class SetupHost {
       this.o.choose(vendor, "off");
       if (a.logout) await this.run(a.logout, signal, MINUTES);
       await this.signIn(a, vendor, signal);
-    } else if (!s.linked && !s.signedIn) {
+    } else if (again || this.signIns.refused(vendor) || (!s.linked && !s.signedIn)) {
       // Some CLIs can't say whether someone is signed in: a test message can.
-      const maybe = s.installed && !s.signedOut;
+      const maybe = s.installed && !s.signedOut && !again && !this.signIns.refused(vendor);
       const problem = maybe ? await this.o.test(vendor, signal) : "";
       if (problem === null) return this.finish(vendor);
       if (problem && (problem === COPILOT_BLOCKED || a.signInThere)) throw failed(problem); // signed in already, or only possible there
@@ -420,12 +504,16 @@ export class SetupHost {
     } finally {
       forgetAccounts();
     }
+    this.signIns.works(vendor);
     await this.look(); // so the phone shows who it is while the test runs
   }
 
   private async askToSignIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
+    const codex = vendor === "chatgpt" && this.signIns.agent(vendor) === "codex";
+    const here = vendor === "chatgpt" ? !codex : !a.deviceLogin;
+    if (here && (this.o.noDesktop ?? noDesktop)()) throw failed(`${this.computer} has no desktop to sign in on. Run this there: ${a.agents.includes("chatgpt") || !a.login ? `npx opencoms link ${vendor}` : a.login.display}`);
     this.step({ vendor, step: "sign_in" });
-    if (vendor === "chatgpt") {
+    if (vendor === "chatgpt" && !codex) {
       await (this.o.chatGptSignIn ?? ((sig) => signInWithChatGpt({ log: this.log, signal: sig })))(signal);
       return;
     }
@@ -447,6 +535,7 @@ export class SetupHost {
     // Copilot: "Device code expired before authorization completed"
     if (r.code !== 0 && shown && (/\bexpired\b/i.test(r.output) || Date.now() - from >= limit))
       throw failed(`The ${shown} ran out. Try again for a new one.`);
+    if (codex && r.code !== 0 && !shown) throw failed("In ChatGPT's security settings, turn on device code sign-in. Then try again.");
     if (r.code !== 0) throw failed(`${a.name}'s sign-in didn't finish.`);
   }
 
@@ -460,6 +549,8 @@ export class SetupHost {
     return (this.o.installed ?? onPath)(bin);
   }
 }
+
+const noDesktop = () => process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
 
 const gone = (v: { state: SetupVendorInfo["state"] }) => v.state === "off" || v.state === "not_installed";
 

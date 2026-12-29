@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To wait for a connection before a recording is written down (TranscribeJob). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- "Tell me if it stops" goes on after the phone restarts (ComputerWatch.kt). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Timers from a button in an answer. -->
@@ -181,6 +183,12 @@
         </service>
         <service
             android:name=".TranscribeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Looks now and then if the computer is still there, once the person asked for it. -->
+        <service
+            android:name=".ComputerWatchJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

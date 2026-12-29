@@ -57,12 +57,18 @@ class ProtocolTest {
                         assertEquals(listOf(SetupVendorInfo("grok", "not_installed")), s.vendors)
                         continue
                     }
+                    if (f.name == "setup-state-jobs.json") {
+                        assertEquals(listOf("opencode" to "testing", "kimi" to "confirm_install"), s.jobs?.map { it.vendor to it.step })
+                        assertEquals(s.jobs?.last(), s.job)
+                        continue
+                    }
                     if (f.name == "setup-state-sign-in.json") {
                         assertEquals(listOf(SignInInfo(SignInInfo.ENDING, 1734900000000), SignInInfo(SignInInfo.ENDED), SignInInfo("ok")), s.vendors.map { it.signIn })
                         assertEquals("https://home-server.example.ts.net:8443/", s.screen)
                         continue
                     }
                     assertEquals(null, s.looking)
+                    assertEquals(null, s.jobs)
                     assertEquals(null, s.vendors[0].signIn)
                     assertEquals("ABCD-1234", s.job?.code)
                     assertEquals(81.5, s.vendors[0].usage?.limits?.first()?.usedPercent)

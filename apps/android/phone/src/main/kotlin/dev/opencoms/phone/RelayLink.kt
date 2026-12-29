@@ -321,6 +321,17 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
         }
     }
 
+    @Serializable
+    private data class PairResp(val bridgeOnline: Boolean? = null)
+
+    /** Is the computer connected to the relay? Null when nobody could say. */
+    suspend fun computerThere(): Boolean? = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, text) = http("GET", "$relayUrl/v0/pairs/${pair!!}", null, token)
+            if (code in 200..299) Protocol.json.decodeFromString(PairResp.serializer(), text).bridgeOnline else null
+        }.getOrNull()
+    }
+
     /** A failure here doesn't change [state]: this one request may have hit a gap while the connection itself is fine. */
     suspend fun send(env: Envelope): Boolean = withContext(Dispatchers.IO) {
         val url = relayUrl ?: return@withContext false

@@ -110,6 +110,13 @@ describe("Sign in with ChatGPT", () => {
     expect(await chatGptAccessToken()).toBe("at2");
     expect(Object.fromEntries(tokenForm!)).toMatchObject({ grant_type: "refresh_token", client_id: "cid_1", refresh_token: "rt1" });
     expect(loadStore().creds?.refresh_token).toBe("rt2");
+
+    // Trouble at OpenAI doesn't mean signed out; a refusal does.
+    vi.useFakeTimers({ now: Date.now() + 3_600_000, toFake: ["Date"] });
+    const says = (status: number) => chatGptAccessToken((async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status })) as typeof fetch);
+    await expect(says(503)).rejects.toThrow("having trouble right now");
+    await expect(says(400)).rejects.toThrow("ChatGPT link expired (invalid_grant)");
+    vi.useRealTimers();
   });
 
   it("rejects a sign-in without plan usage", async () => {

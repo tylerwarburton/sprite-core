@@ -89,7 +89,7 @@ private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
 }
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -181,7 +181,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         AgentPicker(hub, contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onAdd = onAdd)
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
-        AgentNewsBanner(hub, onAgent, onAdd)
+        AgentNewsBanner(hub, onAgent, onSignIn, onAdd)
         CallsQuestion(hub, onCalls)
 
         val thread = items.filter { it.agent == contact.id }

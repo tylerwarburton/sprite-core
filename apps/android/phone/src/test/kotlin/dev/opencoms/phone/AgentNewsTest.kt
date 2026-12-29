@@ -1,12 +1,14 @@
 package dev.opencoms.phone
 
 import dev.opencoms.phone.AgentChange.CONNECTED
+import dev.opencoms.phone.AgentChange.ENDING
 import dev.opencoms.phone.AgentChange.FOUND
 import dev.opencoms.phone.AgentChange.LOST
 import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.SignInInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -87,6 +89,26 @@ class AgentNewsTest {
         later.clear()
         assertEquals(emptyMap<String, AgentChange>(), later.news.value)
         assertEquals(emptyMap<String, AgentChange>(), AgentNews("not json").news.value)
+    }
+
+    @Test fun saysOnceThatASignInEndsSoon() {
+        fun claude(state: String, signIn: SignInInfo?) = news.onState(SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("claude", state, signIn = signIn))))
+        claude("linked", SignInInfo("ok", 9_000))
+        assertEquals(emptyMap<String, AgentChange>(), news.news.value)
+        claude("linked", SignInInfo(SignInInfo.ENDING, 9_000))
+        claude("linked", SignInInfo(SignInInfo.ENDING, 9_000))
+        assertEquals(mapOf("claude" to ENDING), news.news.value)
+        news.dismiss(listOf("claude"))
+        claude("linked", SignInInfo(SignInInfo.ENDING, 9_000))
+        assertEquals(emptyMap<String, AgentChange>(), news.news.value)
+        // The next sign-in has its own end.
+        claude("linked", SignInInfo("ok", 99_000))
+        claude("linked", SignInInfo(SignInInfo.ENDING, 99_000))
+        assertEquals(mapOf("claude" to ENDING), news.news.value)
+        claude("linked", SignInInfo("ok", 999_000))
+        assertEquals(emptyMap<String, AgentChange>(), news.news.value)
+        claude("off", SignInInfo(SignInInfo.ENDED))
+        assertEquals(mapOf("claude" to LOST), news.news.value)
     }
 
     @Test fun wordsForWhereItWent() {

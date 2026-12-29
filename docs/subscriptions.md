@@ -66,7 +66,27 @@ message. Where the sign-in finishes:
 | Grok | On the phone: a link to its sign-in page on cursor.com, with no code (grok 1 showed a code on x.ai) |
 | Kimi Code | On the phone: Kimi's page plus a one-time code |
 | OpenCode | In a terminal on the computer: `opencode auth login` asks which AI to use. The phone says so |
-| Claude, ChatGPT, Microsoft 365, Gemini | In the computer's browser; the vendor's sign-in has to finish there |
+| ChatGPT through Codex | On the phone: OpenAI's page plus a one-time code (`codex login --device-auth`), if the person turned device codes on in ChatGPT's security settings |
+| Claude, ChatGPT, Microsoft 365, Gemini | In the computer's browser; the vendor's sign-in has to finish there. The phone can open a page with the computer's screen (`npx opencoms screen`), so it can be done from the phone |
+
+Claude and Google also have sign-ins that end with a code to paste. OpenComs doesn't take
+that code: Anthropic forbids others to "collect, store, or intermediate" sign-ins.
+
+## How long a sign-in lasts
+
+Checked December 29, 2026.
+
+- **Claude:** until a fixed day, set at sign-in. Use doesn't extend it
+  ([Claude Code, authentication](https://code.claude.com/docs/en/authentication)).
+  `claude auth status --json` gives it as `loginExpiresAt` (from 2.1.318). It can end up
+  to three days earlier, so OpenComs warns with those three days taken off. The one-year
+  token of `claude setup-token` works without the person's connectors, so it isn't offered.
+- **Codex:** renews itself while it is used ([OpenAI](https://learn.chatgpt.com/docs/auth)).
+  OpenComs also has it renew once a day. No end date is published.
+- **Grok, GitHub Copilot, Gemini:** no lifetime found in their makers' documentation.
+
+OpenComs warns before an end it knows and says when one has ended: "Staying signed in" in
+[the bridge's README](../packages/bridge/README.md#staying-signed-in).
 
 Unlinking makes OpenComs stop using the account. It deletes the ChatGPT and
 Microsoft 365 sign-ins, which OpenComs made, and leaves the person's own CLI sign-ins alone.
@@ -120,8 +140,14 @@ page said so until then. Read the terms again before each release.
   its settings still apply, and files in the system's temp folder need no OK. With
   `toolPermission: always-proceed` in those settings it would never ask, so then
   the bridge doesn't use it and says how to change that.
-- Auto is Google's own. It needs `agy`'s sandbox, and without it OpenComs asks.
-  Not tried yet. Full auto isn't offered: `agy` takes it only when it starts.
+- Connected tools ask too, each time, also the ones that only read. To let one run
+  without asking, the person adds it to the rules in
+  `~/.gemini/antigravity-cli/settings.json`:
+  `"permissions": {"allow": ["mcp(server/tool)"]}`. Tried with 1.6.2.
+- Auto is Google's own. It needs `agy`'s sandbox, and without it OpenComs asks
+  and writes `agy`'s reason in its log. Linux can block that sandbox, as Ubuntu does
+  for programs without rights of their own. Auto itself hasn't been seen working yet.
+  Full auto isn't offered: `agy` takes it only when it starts.
 
 ## Microsoft 365 Copilot
 

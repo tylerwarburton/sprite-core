@@ -248,7 +248,7 @@ export interface SetupDoBody {
   /** `session` from the latest setup.state; the bridge refuses any other, so old requests can't be replayed */
   session: string;
   action: SetupAction;
-  /** required for link and unlink, and for page: one of PAGE_VENDORS */
+  /** required for link and unlink, and for page: one of PAGE_VENDORS. cancel: which link to stop; left out, the one in `job` */
   vendor?: SetupVendor;
   /** link: the person agreed to install the vendor's official CLI */
   install?: boolean;
@@ -361,8 +361,10 @@ export interface SetupStateBody {
   /** a page that shows this computer's screen, for signing in there from the phone. The person set it on the computer */
   screen?: string;
   vendors: SetupVendorInfo[];
-  /** the link in progress, or how the last one ended */
+  /** the link that changed last: in progress, or how it ended */
   job?: SetupJob;
+  /** every link in progress, and how the last one of each vendor ended. Absent from a bridge that does one at a time and refuses a second */
+  jobs?: SetupJob[];
   /** absent when this bridge can't update itself, so the phone offers no update */
   update?: SetupUpdate;
   /**

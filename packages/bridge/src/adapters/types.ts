@@ -72,7 +72,7 @@ export interface Adapter {
   /** the person chose another mode: use it for what is running, too */
   modeChanged?(): void;
   /** set by the bridge: this mode turned out not to work here */
-  onModeRefused?: (mode: AgentMode) => void;
+  onModeRefused?: (mode: AgentMode, why?: string) => void;
   /** the models its own tool offers now, and how long each can think. Left out: it can't say */
   models?(): Promise<ModelInfo[]>;
   /** its model is set in its own app, so there is nothing to choose and it can change there at any time */

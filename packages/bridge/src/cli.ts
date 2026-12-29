@@ -33,7 +33,9 @@ import { canUpdate, connectLauncher, type LauncherLink } from "./update/worker.j
 import { launch, LAUNCHED } from "./update/launcher.js";
 import { Updater } from "./update/updater.js";
 import { unlinkMicrosoft } from "./accounts/microsoft365-auth.js";
-import { unlinkChatGpt } from "./accounts/chatgpt-auth.js";
+import { chatGptLinked, unlinkChatGpt } from "./accounts/chatgpt-auth.js";
+import { renewSignIn } from "./accounts/renew.js";
+import { SignIns } from "./sign-ins.js";
 
 const HELP = `OpenComs bridge: your AI agents on your watch.
 
@@ -61,6 +63,8 @@ Without the phone
   npx opencoms mcp-url          Print your personal MCP connector URL (--new replaces it)
   npx opencoms reach on|off     Let your other chats with agents (Claude Code, Codex, Grok...) on this
                                 computer message you too. Run it again after replacing the address
+  npx opencoms screen <address>  A page that shows this computer's screen, for finishing sign-ins from
+                                the phone when nobody sits here (https only; \`screen off\` ends it)
   npx opencoms logs             What OpenComs noted on this computer, without your messages
   npx opencoms reset            Forget the pairing
 
@@ -293,6 +297,16 @@ async function main() {
       if (act === "off") await s.turnOff(await isRunning());
       return console.log((await s.isOn()) ? "OpenComs starts when you sign in to this computer." : "OpenComs doesn't start by itself.");
     }
+    case "screen": {
+      const to = positionals[1];
+      if (!to) return console.log(cfg.screen ?? "npx opencoms screen <https address>   lets the phone open a page that shows this computer's screen, to finish a sign-in there\nnpx opencoms screen off               takes that back");
+      if (to !== "off" && (!URL.canParse(to) || new URL(to).protocol !== "https:" || to.length > 300)) {
+        process.exitCode = 1;
+        return console.log("That has to be an address that starts with https://");
+      }
+      updateConfig((c) => (to === "off" ? delete c.screen : (c.screen = to)));
+      return console.log(to === "off" ? "The phone doesn't offer this computer's screen any more." : "The phone offers it when a sign-in has to finish on this computer.");
+    }
     case "logs": {
       const text = readLog();
       if (!text) return console.log("Nothing noted yet.");
@@ -501,6 +515,7 @@ async function start(cfg: BridgeConfig) {
   const updater = launcher && !(choice.mode === "local" && choice.tunnel) ? makeUpdater(launcher, () => bridge) : undefined;
   // The relay in this window has an address that can change, which would unpair the phone.
   const starter = local ? undefined : findStartup(PACKAGE);
+  let online = false;
   const setup = new SetupHost({
     updater,
     reach: {
@@ -519,8 +534,14 @@ async function start(cfg: BridgeConfig) {
     choose: (id, v) => void updateConfig((c) => (c.accounts = { ...c.accounts, [id]: v })),
     refresh: async () => bridge.setAdapters(await findAgents()),
     using: () => bridge.vendors(),
-    test: (id, signal) => testAgent(accountById(id)!.agents[0]!, loadConfig().agents ?? {}, workDir(), signal),
+    test: (id, signal) => testAgent(id === "chatgpt" && !chatGptLinked() ? "codex" : accountById(id)!.agents[0]!, loadConfig().agents ?? {}, workDir(), signal),
     usage: async (id) => bridge.usage(id),
+    screen: () => loadConfig().screen,
+    signIns: new SignIns(join(configDir(), "sign-ins.json")),
+    agentOf: (id) => bridge.agentOf(id),
+    renew: renewSignIn,
+    tell: (text, agent) => bridge.say(text, agent),
+    online: () => online,
     version: BRIDGE_VERSION,
     log,
   });
@@ -571,7 +592,7 @@ async function start(cfg: BridgeConfig) {
     ...pairingHooks(cfg, pairing, (name) => log(`✓ Paired with ${name}. Do the rest in the phone app, and leave this running.`)),
   });
   running = bridge;
-  bridge.link.setOnState((s) => log(s === "open" ? "connected to relay" : "relay connection lost, retrying…"));
+  bridge.link.setOnState((s) => ((online = s === "open"), log(s === "open" ? "connected to relay" : "relay connection lost, retrying…")));
   await bridge.start();
   launcher?.ready();
   if (updater) {
@@ -580,6 +601,7 @@ async function start(cfg: BridgeConfig) {
   }
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
   void setup.state().catch(() => {}); // ready to answer the phone
+  setup.watchSignIns();
   log("For agents that run elsewhere: npx opencoms mcp-url");
   if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');

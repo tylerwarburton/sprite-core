@@ -198,7 +198,7 @@ object Problems {
     private val LIMIT = Regex("""usage limit|(?:hit|reached|exceeded) your (?:\w+ ){0,3}(?:limit|quota)|limit reached|(?:quota|limit) exceeded|exceeded your current quota""")
     private val RESET = Regex("""\bresets? ((?:at |on |in )?[^.|\n·]{2,60})""", RegexOption.IGNORE_CASE)
     private val SIGNED_OUT = Regex(
-        """not (?:logged|signed) in|isn't linked|link expired|unauthori[sz]ed|unauthenticated|authentication[ _](?:error|failed|required)|failed to authenticate|run /login|log ?in again|sign in again|""" +
+        """not (?:logged|signed) in|isn't linked|link expired|unauthori[sz]ed|unauthenticated|authentication[ _](?:error|failed|required)|failed to authenticate|run /login|log ?in again|sign in again|login (?:has )?(?:expired|reached its time limit)|""" +
             """(?:token|session|credentials?) (?:has |have |is |was )?(?:expired|revoked|invalid)|(?:invalid|incorrect|expired|missing) (?:x-)?(?:api[ -]key|bearer|token|credentials)|no authentication information""",
     )
     private val NO_TOOL = Regex("""spawn \S+ enoent|command not found|not recognized as an internal""")

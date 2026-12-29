@@ -42,6 +42,8 @@ export interface BridgeConfig {
   quick?: true;
   /** the tools whose other chats may message the phone, by name (reach.ts), and the pairing whose address they have. Left out: that's off */
   reach?: { pair: string; agents: string[] };
+  /** a page that shows this computer's screen, so a sign-in can be finished there from the phone (https only) */
+  screen?: string;
   /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
   openclawKey?: string;
 }

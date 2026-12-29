@@ -269,18 +269,20 @@ export class AcpTalker {
   private async work(p: AcpProcess, id: string, mode: AgentMode) {
     const o = this.a.modeOption;
     const now = () => p.open.get(id)?.find((x) => x.id === o.id)?.currentValue;
+    let why: string | undefined;
     const go = async (m: AgentMode) => {
       if (now() === undefined) return m === "ask" && !this.a.mustSetMode; // an older one, which always asks
       const value = o.values[m];
       if (value === undefined) return false;
       await this.set(p, id, o.id, value).catch((e) => {
         if (e instanceof AcpLost) throw e;
+        why ??= (e as Error).message;
       });
       return now() === value;
     };
     if (await go(mode)) return;
     // Its version or a company's rules. Ask instead, never do more than was chosen.
-    if (mode !== "ask") this.h.onModeRefused?.(mode);
+    if (mode !== "ask") this.h.onModeRefused?.(mode, why);
     if (mode === "ask" || !(await go("ask"))) throw new BadChoice("it can't be set to ask first");
   }
 

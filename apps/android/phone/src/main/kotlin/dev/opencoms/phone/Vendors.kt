@@ -115,6 +115,7 @@ object Vendors {
         alsoKnownAs = listOf("codex", "openai"),
         app = "com.openai.chatgpt",
         planUsageUrl = "https://chatgpt.com/settings/usage",
+        signInHosts = listOf("auth.openai.com"), // when the computer uses Codex
         keyUsageUrl = "https://platform.openai.com/usage",
     )
     val gemini = Vendor(

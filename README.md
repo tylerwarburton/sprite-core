@@ -12,7 +12,7 @@ Hold to talk, let go, and the answer comes back as voice and text. Your agents c
 2. On your computer (Node 22 or newer), run `npx opencoms`. On Windows: `npx.cmd opencoms`.
 3. Scan the QR code with the phone app and pick your agents.
 
-Something broken? [Open an issue](https://github.com/tylerwarburton/sprite-core/issues/new/choose).
+Something broken? [Open an issue](https://github.com/tylerwarburton/sprite-core/issues/new/choose). Anything that shouldn't be public: [contact@opencoms.app](mailto:contact@opencoms.app).
 
 ## How it works
 

@@ -25,7 +25,8 @@ When the phone links an AI, the bridge installs the vendor's own CLI if needed
 (the phone asks first and shows the exact command), starts the vendor's own
 sign-in, and sends one test message. Copilot and Grok sign-ins finish on the
 phone with a code; Claude and ChatGPT open in this computer's browser, because
-those sign-ins have to finish there.
+those sign-ins have to finish there. ChatGPT through Codex can finish on the phone
+too, see [Staying signed in](#staying-signed-in).
 
 The phone can only ask for a fixed set of actions: link, unlink or cancel, for
 one of the accounts or local agents below. It can't send a command to run. The bridge takes
@@ -118,6 +119,39 @@ the watch keep their own once you turn on **Settings > Developer > Debug log** i
 **Send the log** there makes one file of both. All three use the same way of writing
 the time, so they can be read side by side.
 
+## Staying signed in
+
+OpenComs looks at every sign-in it uses two minutes after it starts and then every
+6 hours. If a message fails because of the sign-in, you see that at once. Once a day it lets ChatGPT and Codex renew theirs. The agent it is about sends
+a message to your phone and watch:
+
+- a week before a sign-in ends, and again on the last day, if its maker says when it ends
+- when it has ended, after a second look at least five minutes later
+
+Each is said once. **Sign in** in the phone app then starts the vendor's own sign-in
+here. A sign-in that still works is kept until the new one is done.
+
+| | When it ends |
+|---|---|
+| Claude | On a fixed day that is set when you sign in. Using it doesn't move that day. `claude auth status` shows it |
+| ChatGPT, Codex, Grok, Copilot, Gemini | Their makers don't say. You hear about it when it has ended |
+
+**Nobody sits at this computer?** Claude's and Gemini's sign-ins have to finish in a
+browser here, and OpenComs never takes or passes on a sign-in code for them. If you
+have a page that shows this computer's screen (noVNC, for example), tell OpenComs once:
+
+```
+npx opencoms screen https://my-server.example/screen
+```
+
+The phone then has a button that opens it. Protect that page well: whoever opens it
+controls this computer. OpenComs needs `DISPLAY` set to that screen to open a browser on it.
+Codex shows a link and a code on the phone instead, once device codes are
+turned on in ChatGPT's security settings.
+
+If the computer itself is off, it can't tell you. The phone can: **Settings > Devices >
+your computer > Tell me if it stops**.
+
 ## Start with the computer
 
 Off until you turn it on: **Settings > your computer > Start with the computer** in
@@ -194,7 +228,7 @@ OpenCode, Kimi Code and Gemini run through the same interface (`opencode acp`, `
 
 - **OpenCode** does everything without asking unless its settings say otherwise. So OpenComs brings two agents of its own for its own process (`OPENCODE_CONFIG_CONTENT`): one that asks, whatever the person's settings allow, and one for **Full auto**. There is no Auto, because OpenCode has no safety check of its own. While it asks, it can't start helper agents, since those follow their own rules.
 - **Kimi Code** has all three, as its own Default, YOLO and Auto. In **Auto** it does routine work by itself and asks about risky steps. "Always allow" rules in Kimi's own config still count.
-- **Gemini** has Ask and Google's own Auto, which needs the sandbox of Google's tool; without it the bridge asks. "Allow" rules in its own settings still count, and files in the system's temp folder need no OK. If those settings say `"toolPermission": "always-proceed"`, the bridge doesn't use it.
+- **Gemini** has Ask and Google's own Auto, which needs the sandbox of Google's tool; without it the bridge asks and logs why. "Allow" rules in its own settings still count, and files in the system's temp folder need no OK. If those settings say `"toolPermission": "always-proceed"`, the bridge doesn't use it.
 
 Grok has no choice: grok 2.0.25 never asked through that interface, whatever mode it was started in (tried December 25, 2026). It also follows the `defaultMode` in Claude Code's settings. So OpenComs has Grok refuse every command and file change until the person turns on "Change things on my computer" on Grok's page (or runs `npx opencoms tools allow commands`). After that it acts without asking. While it is off, OpenComs also looks once at what a Grok version it doesn't know would offer its model, and doesn't start one that could still change something. Connected tools have their own switches and are off as well. A computer where Grok was already in use when this arrived keeps it on until the person changes it; pairing another phone turns it off.
 
@@ -247,6 +281,7 @@ npx opencoms ask "Deploy?" --options "Yes,No"
 npx opencoms simulate <link>        terminal phone
 npx opencoms mcp-url                personal MCP connector URL (keep it private; --new replaces it)
 npx opencoms reach on|off            lets your other chats with agents on this computer message you (also a switch in the phone app)
+npx opencoms screen <address>|off   a page that shows this computer's screen, to finish sign-ins from the phone
 npx opencoms relay                  standalone relay
 npx opencoms reset                  forget the pairing
 ```

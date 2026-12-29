@@ -100,6 +100,9 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(setup.reach?.agents, ["Claude Code", "Codex"])
         XCTAssertNil(setup.vendors[0].signIn, "an older bridge leaves it out")
 
+        XCTAssertNil(setup.jobs, "an older bridge leaves it out")
+        XCTAssertEqual(try Envelope.decode(Shared.fixture("setup-state-jobs")).body(as: SetupStateBody.self).jobs?.map(\.step), ["testing", "confirm_install"])
+
         let ending = try Envelope.decode(Shared.fixture("setup-state-sign-in")).body(as: SetupStateBody.self)
         XCTAssertEqual(ending.vendors.map(\.signIn?.state), ["ending", "ended", "ok"])
         XCTAssertEqual(ending.vendors[0].signIn?.endsAt, 1_734_900_000_000)

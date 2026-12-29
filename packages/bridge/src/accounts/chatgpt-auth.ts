@@ -218,6 +218,8 @@ export async function chatGptAccessToken(fetchImpl: typeof fetch = fetch): Promi
   refreshing ??= (async () => {
     const res = await tokenRequest({ grant_type: "refresh_token", client_id: c.client_id, refresh_token: c.refresh_token, resource: RESOURCE }, fetchImpl);
     const j = (await res.json().catch(() => ({}))) as Record<string, any>;
+    // Trouble at OpenAI passes; only a refusal ends the link.
+    if (res.status === 429 || res.status >= 500) throw new Error(`ChatGPT is having trouble right now (error ${res.status}). Try again in a minute.`);
     if (!res.ok) throw new Error(`ChatGPT link expired (${j.error ?? res.status}). Link ChatGPT again in the phone app.`);
     const next: ChatGptCreds = {
       ...c,

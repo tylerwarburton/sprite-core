@@ -85,7 +85,7 @@ Say in the pull request whether you tried it with a real account. If you can't d
 
 ## Test the apps
 
-Install the newest build ([docs/INSTALL.md](docs/INSTALL.md)), use it, and [report what goes wrong](https://github.com/tylerwarburton/sprite-core/issues/new/choose). The version is at the top of each app. Reports are public: leave out private messages, keys and pairing links.
+Install the newest build ([docs/INSTALL.md](docs/INSTALL.md)), use it, and [report what goes wrong](https://github.com/tylerwarburton/sprite-core/issues/new/choose). The version is at the top of each app. Reports are public: leave out private messages, keys and pairing links. For anything private, write to [contact@opencoms.app](mailto:contact@opencoms.app).
 
 ## Security problems
 

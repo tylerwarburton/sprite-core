@@ -68,6 +68,7 @@ import dev.opencoms.protocol.SetupStartup
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
+import dev.opencoms.protocol.SignInInfo
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UsageLimit
@@ -395,6 +396,33 @@ class ScreenshotTest {
         force(hub.computer, "_reach", ComputerReach.OLD); settle(); shot("17-update")
         rule.onNodeWithText("npx opencoms@latest").assertExists()
         rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
+    }
+
+    /** A sign-in that is over, or soon will be: one tap on the home screen, and back there when it's done. */
+    @Test fun signInAgain() {
+        paired()
+        val end = java.time.LocalDate.of(2027, 1, 12).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun claude(state: String, signIn: SignInInfo, job: SetupJob? = null, screen: String? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "mobile-ai", listOf(SetupVendorInfo("claude", state, signIn = signIn)), job, screen = screen)); settle()
+        }
+        show(); claude("linked", SignInInfo("ok"))
+        claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "done")); shot("90-signed-out")
+        rule.onNodeWithText("Claude is signed out").assertExists()
+        tap("Sign in"); rule.onNodeWithText("Claude is signed in").assertDoesNotExist()
+        claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "sign_in"))
+        rule.onNodeWithText("Open mobile-ai's screen").assertDoesNotExist()
+        claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "sign_in"), "https://box.example/"); shot("91-sign-in-on-its-screen")
+        rule.onNodeWithText("Open mobile-ai's screen").assertExists()
+        claude("linked", SignInInfo("ok", end), SetupJob("claude", "done")); shot("92-signed-in")
+        rule.onNodeWithText("Until around January 12", substring = true).assertExists()
+        tap("Done")
+        rule.onNodeWithText("Claude is signed out").assertDoesNotExist()
+        claude("linked", SignInInfo(SignInInfo.ENDING, end)); shot("93-ends-soon")
+        rule.onNodeWithText("Around January 12, on mobile-ai").assertExists()
+        press("Settings"); tap("Agents"); tap("Claude"); shot("94-sign-in-date")
+        rule.onNodeWithText("Signed in until around January 12").assertExists()
+        rule.onNodeWithText("Sign in again").assertExists()
+        hub.computer.clear()
     }
 
     /** One Copilot to tap, then which one; linked ones share a place in the row of agents. */

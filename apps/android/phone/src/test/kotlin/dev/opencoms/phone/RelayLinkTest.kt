@@ -58,6 +58,8 @@ class RelayLinkTest {
     private var acceptSockets = true
     private var refusal = ""
     private var answerPings = true
+    private var there = true
+    private var thereCode = 200
 
     @Before fun start() {
         server.dispatcher = object : Dispatcher() {
@@ -69,6 +71,7 @@ class RelayLinkTest {
                         addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
                         MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
                     }
+                    path == "/v0/pairs/p_1" -> MockResponse().setResponseCode(thereCode).setBody("""{"pair":"p_1","bridgeOnline":$there}""")
                     request.method == "GET" -> {
                         polls += path
                         if (path.endsWith("wait=0")) MockResponse().setBody("""{"envelopes":[]}""") else MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
@@ -132,6 +135,15 @@ class RelayLinkTest {
         assertEquals(listOf("GET", "POST").map { "$it /v0/pairs/p_1/mcp-url Bearer d_p_1.x" }, addressAsks.toList())
         addressCode = 404 // a relay from before this
         assertTrue(link.agentAddress().isFailure)
+    }
+
+    @Test fun knowsIfTheComputerIsThere() = runBlocking {
+        val link = link()
+        assertEquals(true, link.computerThere())
+        there = false
+        assertEquals(false, link.computerThere())
+        thereCode = 503
+        assertEquals(null, link.computerThere())
     }
 
     @Test fun agentsGetTheNewNameOfTheSameRelay() {

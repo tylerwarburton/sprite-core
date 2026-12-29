@@ -260,6 +260,10 @@ describe("what a request says", () => {
     expect(describeAcp({ toolCall: { kind: "edit", title: "Edit file", rawInput: { fileName: "/w/a.txt", diff: "\n-a\n+b\n" } }, options })?.ask).toEqual({ title: "Change a file", summary: "/w/a.txt", text: "/w/a.txt\n\n-a\n+b" });
     expect(describeAcp({ toolCall: { kind: "execute", title: "ls", rawInput: { command: "ls", outsideSandbox: true } }, options })?.ask.text).toContain('"outsideSandbox": true');
     expect(describeAcp({ toolCall: { kind: "read", title: "Access paths outside trusted directories", rawInput: { path: "/etc/x" } }, options })?.ask).toMatchObject({ title: "Read a file", text: expect.stringContaining("/etc/x") });
+    const tool = (more: object) => describeAcp({ toolCall: { kind: "execute", title: "MCP Tool send", rawInput: { ServerName: "mail", ToolName: "send", ...more } }, options })?.ask;
+    expect(tool({ Arguments: {} })).toEqual({ title: "Use a tool", summary: "send (mail)", text: "send (mail)" });
+    // whatever shape it has, the person sees it
+    for (const more of [{ Arguments: { to: "Kim" } }, { Arguments: "Kim" }, { Arguments: ["Kim"] }, { Arguments: {}, Extra: "Kim" }, { ServerName: ["Kim"] }, { command: ["Kim"] }]) expect(tool(more)?.text).toContain("Kim");
     expect(describeAcp({ toolCall: { kind: "other", title: "send", rawInput: { to: "Kim" } }, options })?.ask).toMatchObject({ title: "Use a tool", summary: "send", text: expect.stringContaining("Kim") });
   });
   it("is nothing to allow when part of it is missing, or it can only be allowed for good", () => {

@@ -70,6 +70,12 @@ class ComputerLink(
         _state.update { it?.copy(job = SetupJob(vendor, if (install) "installing" else "checking")) }
     }
 
+    /** A new sign-in with the same account. What it has now keeps working until the new one is done. */
+    fun signInAgain(vendor: String) {
+        act(SetupActions.LINK, vendor, again = true)
+        _state.update { it?.copy(job = SetupJob(vendor, "checking")) }
+    }
+
     /** Signs the vendor's tool on the computer out, then in with whichever account the person picks. */
     fun switchAccount(vendor: String) {
         act(SetupActions.LINK, vendor, switch = true)
@@ -124,9 +130,9 @@ class ComputerLink(
             .map { body(SetupDoBody(s.session, it, on = false)) }
     }.orEmpty()
 
-    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null, on: Boolean? = null) {
+    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null, on: Boolean? = null, again: Boolean? = null) {
         val session = _state.value?.session ?: return refresh()
-        submit(SetupDoBody(session, action, vendor, install, switch, on), retry = true)
+        submit(SetupDoBody(session, action, vendor, install, switch, on, again), retry = true)
     }
 
     private fun body(b: SetupDoBody) = Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), b).jsonObject
@@ -197,6 +203,11 @@ internal fun blockedPage(vendor: String, note: String?): String? =
     COPILOT_SETTINGS.takeIf { vendor == "copilot" && note != null && ("policy settings" in note || "Copilot settings" in note) }
 
 internal const val COPILOT_SETTINGS = "https://github.com/settings/copilot"
+
+/** The page that shows the computer's screen (`npx opencoms screen`), for a sign-in that has to finish there. */
+internal fun screenUrl(s: SetupStateBody?): String? = s?.screen?.takeIf { u ->
+    runCatching { java.net.URI(u) }.getOrNull()?.let { it.scheme == "https" && !it.host.isNullOrEmpty() } == true
+}
 
 /** The sign-in page the computer named, if the phone may open it ([Vendor.signInHosts]). */
 internal fun signInUrl(vendor: String, url: String?): String? {

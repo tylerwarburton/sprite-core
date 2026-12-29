@@ -53,6 +53,17 @@ export function describeAcp(p: AcpPermission, before?: AcpCall): { ask: ActionRe
 
   if (kind === "execute") {
     const command = take("command") ?? take("CommandLine");
+    // Google's tool calls a connected tool "execute" too, and names it in what it was given.
+    const tool = str(raw.ToolName);
+    if (!command && tool) {
+      const server = str(raw.ServerName);
+      const { ToolName: _t, ServerName, Arguments, ...others } = raw;
+      // Only what is empty or already in the name may go unshown.
+      const left = { ...(server ? {} : { ServerName }), ...(JSON.stringify(Arguments) === "{}" ? {} : { Arguments }), ...others };
+      const name = server ? `${tool} (${server})` : tool;
+      const more = JSON.stringify(left, null, 2);
+      return { ask: { title: "Use a tool", summary: firstLine(name), text: more === "{}" ? name : `${name}\n\n${more}` }, yes };
+    }
     if (!command) return;
     return { ask: { title: "Run a command", summary: firstLine(str(raw.description) ?? str(raw.toolSummary) ?? command), text: whole(command) }, yes };
   }

@@ -43,14 +43,17 @@ import kotlinx.coroutines.delay
 
 private const val STEPS = 3
 
-/** Links one AI's plan: get the computer connected (once), then let it do the rest while we show how it's going. */
+/**
+ * Links one AI's plan: get the computer connected (once), then let it do the rest while we show how it's going.
+ * [onAgain]: it was linked before and only needs a new sign-in; called when the person is done looking at the result.
+ */
 @Composable
-internal fun ComputerFlow(hub: Hub, v: Vendor, switched: Boolean = false, onBack: () -> Unit) {
+internal fun ComputerFlow(hub: Hub, v: Vendor, switched: Boolean = false, onAgain: (() -> Unit)? = null, onBack: () -> Unit) {
     ComputerFirst(hub, v, onBack) { s ->
         if (v.addedLater && s.vendors.none { it.id == v.id }) {
             KeepAsking(hub, hub.relay.state.collectAsStateWithLifecycle().value)
             UpdateFirst(hub, v, s, onBack)
-        } else LinkProgress(hub, v, s.session, s.job, s.computer ?: "your computer", switched, onBack)
+        } else LinkProgress(hub, v, s.session, s.job, s.computer ?: "your computer", switched, onAgain, onBack)
     }
 }
 
@@ -99,16 +102,22 @@ private fun ScanAgain(hub: Hub, v: Vendor, onBack: () -> Unit) {
 }
 
 @Composable
-private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, computer: String, switched: Boolean, onBack: () -> Unit) {
+private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, computer: String, switched: Boolean, onAgain: (() -> Unit)?, onBack: () -> Unit) {
     val context = LocalContext.current
     // Coming here is the request: start once, not again when the screen is redrawn.
     // A new session means the computer restarted and lost the job, so ask again.
     var asked by rememberSaveable(v.id, session) { mutableStateOf(false) }
+    // Not once it has worked: a restart after that is no reason to sign in a third time.
+    var renewed by rememberSaveable(v.id) { mutableStateOf(false) }
+    // An earlier link may still be reported as done.
+    var began by rememberSaveable(v.id) { mutableStateOf(false) }
+    val start = { if (onAgain != null) hub.computer.signInAgain(v.id) else hub.computer.link(v.id) }
     val running = job != null && job.step in RUNNING
     val mine = job?.takeIf { it.vendor == v.id && asked } ?: SetupJob(v.id, "checking")
     LaunchedEffect(asked, running) {
+        if (renewed) return@LaunchedEffect
         if (!asked && !running) {
-            hub.computer.link(v.id)
+            start()
             asked = true
         } else if (job?.vendor == v.id) {
             asked = true
@@ -134,6 +143,15 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
             switching = true
             ask = false
         }
+        return
+    }
+    LaunchedEffect(asked, mine.step) {
+        if (onAgain == null || !asked) return@LaunchedEffect
+        if (job?.vendor == v.id && running) began = true else if (began && mine.step == "done") renewed = true
+    }
+    if (onAgain != null && renewed) {
+        val ends = AgentNews.signIn(hub.computer.state.collectAsStateWithLifecycle().value, v.id)?.endsAt
+        Step(v, Scene.DONE, 3, STEPS, "${v.name} is signed in", listOfNotNull(who, ends?.let { "Until around ${AgentNews.day(it)}" }).joinToString("\n").ifEmpty { null }, onAgain, bottom = { BigButton("Done", onClick = onAgain) })
         return
     }
     if (running && job?.vendor != v.id) {
@@ -163,12 +181,16 @@ private fun LinkProgress(hub: Hub, v: Vendor, session: String, job: SetupJob?, c
                     QuietButton("Cancel", onClick = cancel)
                 })
             } else {
-                SignInPage(v, "Sign in on $computer", "${v.name}'s page is open in its browser", null, onBack, bottom = { QuietButton("Cancel", onClick = cancel) })
+                val screen = screenUrl(hub.computer.state.collectAsStateWithLifecycle().value)
+                SignInPage(v, "Sign in on $computer", "${v.name}'s page is open in its browser" + if (screen != null) ".\nFinish it there, then come back here" else "", null, onBack, bottom = {
+                    if (screen != null) BigButton("Open $computer's screen") { openUrl(context, screen) }
+                    QuietButton("Cancel", onClick = cancel)
+                })
             }
         }
         "testing", "done" -> Step(v, Scene.DONE, 2, STEPS, "Saying hello to ${v.name}…", who, onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
         "failed", "cancelled" -> {
-            val again = { hub.computer.link(v.id) }
+            val again = { start() }
             val page = blockedPage(v.id, mine.note)
             val asWho = who?.let { "Signed in as $it." }
             val switch: @Composable ColumnScope.() -> Unit = { if (hub.computer.canSwitch(v.id)) QuietButton("Use another account") { ask = true } }
