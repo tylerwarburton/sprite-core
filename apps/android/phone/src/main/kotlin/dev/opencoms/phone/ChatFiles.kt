@@ -91,6 +91,11 @@ class ChatFiles(private val context: Context, private val scope: CoroutineScope,
     fun take(contactId: String): List<Attachment> =
         _drafts.getAndUpdate { it - contactId }[contactId].orEmpty().flatMap { it.files.orEmpty() }
 
+    /** They weren't sent after all. */
+    fun giveBack(contactId: String, files: List<Attachment>) {
+        if (files.isNotEmpty()) _drafts.update { it + (contactId to it[contactId].orEmpty() + files.map { f -> Draft(Ulid.next(), listOf(f)) }) }
+    }
+
     private fun prepare(uri: Uri, takes: List<String>): List<Attachment> {
         val (name, size) = describe(uri)
         val mime = context.contentResolver.getType(uri) ?: mimeOf(name)

@@ -211,7 +211,9 @@ class UrgentActivity : ComponentActivity() {
     }
 
     private fun talk() {
-        startActivity(Intent(this, TalkActivity::class.java).putExtra(TalkActivity.EXTRA_CONTACT, contactId.value).putExtra(TalkActivity.EXTRA_SHOW_REPLY, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Picking up is a reply to whoever rang, also when that was from outside this chat.
+        val rang = hub.items.value.lastOrNull { it.agent == contactId.value && it.reply?.urgent != null }?.takeIf { it.via != null }?.id
+        startActivity(Intent(this, TalkActivity::class.java).putExtra(TalkActivity.EXTRA_CONTACT, contactId.value).putExtra(TalkActivity.EXTRA_SHOW_REPLY, true).putExtra(TalkActivity.EXTRA_REPLY_TO, rang).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
 

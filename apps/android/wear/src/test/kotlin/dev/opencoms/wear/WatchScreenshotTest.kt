@@ -485,6 +485,24 @@ class WatchScreenshotTest {
         rule.onNodeWithContentDescription("Open on phone").assertIsDisplayed()
     }
 
+    /** From outside this chat: what you say goes to the computer's agent, unless you tap Reply first. */
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun replyToAMessageFromOutside() {
+        var replying by androidx.compose.runtime.mutableStateOf(false)
+        val body = Emotions.reply("Two of your meetings on Friday clash. Shall I move one?").copy(via = "outside this chat")
+        rule.setContent {
+            MaterialTheme {
+                TalkPage(
+                    Contact("pc:claude", "Claude", "claude"), AgentState(last = body), "idle", Speaker.Playing("pc:claude", "talking", 0),
+                    false, null, 0f, false, emptyList(), {}, {}, {}, onPhone = {}, replying = replying, onReply = { replying = !replying },
+                )
+            }
+        }
+        settle(); sees("Outside this chat"); shot("small-28-outside")
+        rule.onNodeWithText("Reply").performClick(); settle(); sees("Hold to reply"); shot("small-29-replying")
+        rule.onNodeWithContentDescription("Don't reply to it").performClick(); settle(); sees("Reply")
+    }
+
     /** The message comes first and its picture right after. */
     @Test fun pictureReply() {
         show()

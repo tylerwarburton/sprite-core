@@ -1,7 +1,7 @@
 package dev.opencoms.phone
 
 import android.Manifest
-import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.AgentModes
@@ -114,7 +117,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         }
     }
     val contact = contacts.firstOrNull { it.id == selected } ?: contacts.first()
-    /** the message chosen in the inbox to answer */
+    /** the message the person tapped Reply on. Everything else goes to the agent on the computer. */
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(replyTo) {
         if (replyTo != null) {
@@ -122,8 +125,6 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             onReplying()
         }
     }
-    /** the message from elsewhere that the person doesn't want to answer now */
-    var notTo by rememberSaveable { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(contact.id) {
         hub.onShown(contact.id)
         onPauseOrDispose { hub.onHidden(contact.id) }
@@ -185,13 +186,29 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         CallsQuestion(hub, onCalls)
 
         val thread = items.filter { it.agent == contact.id }
-        val last = Hub.fromElsewhere(thread)
-        // The same AI, but not the one on the computer: a reply goes to where the message came from.
-        val to = (thread.firstOrNull { it.id == chosen && it.via != null } ?: last?.takeIf { it.id != notTo })?.takeUnless { Hub.isConnector(contact.id.removePrefix(Hub.PC)) }
-        val say = { text: String, files: List<Attachment> ->
-            hub.sendFromPhone(contact.id, text, files, replyTo = to?.id)
+        // An AI that is only outside this chat gets everything anyway, so there is nothing to choose.
+        val split = !Hub.isConnector(contact.id.removePrefix(Hub.PC))
+        val to = thread.firstOrNull { it.id == chosen && it.via != null }?.takeIf { split }
+        val said = {
             chosen = null
             if (Build.VERSION.SDK_INT >= 33 && !hub.notifier.allowed) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val say = { text: String, files: List<Attachment> ->
+            hub.sendFromPhone(contact.id, text, files, replyTo = to?.id)
+            said()
+        }
+        // The last words can take a moment. They go where the person was when they tapped Send.
+        val sayWhenWritten = { typed: String, files: List<Attachment> ->
+            val id = contact.id
+            val about = to?.id
+            hub.dictation.send(
+                nothing = {
+                    if (typed.isNotBlank()) hub.dictation.write(typed)
+                    hub.files.giveBack(id, files)
+                    chosen = about
+                },
+            ) { words -> hub.sendFromPhone(id, Dictation.join(typed, words), files, replyTo = about) }
+            said()
         }
         // the reply shows itself growing, so dots only until its first words arrive
         val doing by hub.doing.collectAsStateWithLifecycle()
@@ -235,7 +252,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     CompositionLocalProvider(LocalReply provides { hub.sendFromPhone(contact.id, it, replyTo = item.id.takeIf { item.via != null }) }) {
-                        Bubble(item, accent, hub.files, onView, onReport = { reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                        Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { hub.dictation.stop(); reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                     }
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
@@ -245,18 +262,17 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
         val context = LocalContext.current
+        val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) hub.dictation.start(contact.id) else hub.dictation.noMicrophone() }
         val talk = {
             hub.tts.stop()
-            context.startActivity(Intent(context, TalkActivity::class.java).putExtra(TalkActivity.EXTRA_CONTACT, contact.id).putExtra(TalkActivity.EXTRA_REPLY_TO, to?.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) hub.dictation.start(contact.id)
+            else askMic.launch(Manifest.permission.RECORD_AUDIO)
         }
         // Only words get there.
         Composer(
-            if (to != null) contact.copy(takes = emptyList()) else contact, accent, hub.files, to = to?.via,
-            onNotTo = if (to?.isOpenQuestion() == true) null else ({
-                notTo = last?.id
-                chosen = null
-            }),
-            onTalk = talk.takeIf { contact.id != Hub.DEMO }, onSend = say,
+            if (to != null) contact.copy(takes = emptyList()) else contact, accent, hub.files, to = to,
+            onNotTo = { chosen = null },
+            dictation = hub.dictation, onTalk = talk.takeIf { contact.id != Hub.DEMO }, onVoice = onVoice, onSendSpoken = sayWhenWritten, onSend = say,
         )
     }
     reporting?.let { ReportPage(it, contact.kind, contact.name, onBack = { reporting = null }) }
@@ -292,7 +308,7 @@ private fun BuiltInVoiceNotice(contactId: String, conns: List<Connection>, onFix
 }
 
 @Composable
-private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: String?, onNotTo: (() -> Unit)?, onTalk: (() -> Unit)?, onSend: (String, List<Attachment>) -> Unit) {
+private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: ChatItem?, onNotTo: () -> Unit, dictation: Dictation, onTalk: (() -> Unit)?, onVoice: () -> Unit, onSendSpoken: (String, List<Attachment>) -> Unit, onSend: (String, List<Attachment>) -> Unit) {
     val name = contact.name
     var draft by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -304,18 +320,29 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: 
             onSend(draft.trim(), files.take(contact.id))
             draft = ""
             adding = false
+            dictation.clearNote()
+        }
+    }
+    val now by dictation.now.collectAsStateWithLifecycle()
+    val note by dictation.note.collectAsStateWithLifecycle()
+    val written by dictation.written.collectAsStateWithLifecycle()
+    LaunchedEffect(written) {
+        written?.let {
+            draft = Dictation.join(draft, it)
+            dictation.taken()
         }
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp).clip(RoundedCornerShape(28.dp)).background(Card)) {
         if (to != null) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 20.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("To $to", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (onNotTo != null) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Don't answer it", onClick = onNotTo).semantics { contentDescription = "Don't answer $to" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Glyph.CLOSE, Muted, 14.dp) }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reply to ${Hub.writer(name, to.via.orEmpty())}", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(preview(to.text), color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Don't reply to it", onClick = onNotTo).semantics { contentDescription = "Don't reply to it" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Glyph.CLOSE, Muted, 14.dp) }
             }
         }
         if (picked.isNotEmpty()) {
@@ -329,6 +356,15 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: 
                 files.add(contact.id, uris, contact.takes)
             }
         }
+        now?.let { n ->
+            Talking(dictation, n, draft, accent, canSend = picked.all { it.files != null }) {
+                onSendSpoken(draft.trim(), files.take(contact.id))
+                draft = ""
+                adding = false
+            }
+            return@Column
+        }
+        note?.let { DictationNote(it, onAgain = dictation::again, onVoice = onVoice, onRead = dictation::clearNote) }
         Row(Modifier.fillMaxWidth().padding(start = if (takesFiles) 6.dp else 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
             if (takesFiles) {
                 Box(
@@ -344,27 +380,59 @@ private fun Composer(contact: Hub.Contact, accent: Color, files: ChatFiles, to: 
                 modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = "Message $name" },
                 decorationBox = { field ->
                     Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                        if (draft.isEmpty()) Text("Message ${to ?: name}", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (draft.isEmpty()) Text(if (to != null) "Reply" else "Message $name", color = Muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                 },
             )
             Spacer(Modifier.width(8.dp))
-            if (onTalk != null && draft.isBlank() && picked.isEmpty()) {
-                // Nothing to send yet, so the same spot offers to talk instead.
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Hairline).clickable(onClickLabel = "Talk", onClick = onTalk).semantics { contentDescription = "Talk to $name" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Glyph.MIC, Ink, 22.dp) }
-            } else {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(if (ready) accent else Hairline).clickable(enabled = ready, onClickLabel = "Send", onClick = send)
-                        .semantics { contentDescription = "Send" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Glyph.SEND, if (ready) Bg else Muted, 20.dp) }
-            }
+            val empty = draft.isBlank() && picked.isEmpty()
+            if (onTalk != null) RoundButton(Glyph.MIC, "Talk to $name", if (empty) Hairline else Color.Transparent, Ink, onClick = onTalk)
+            if (onTalk == null || !empty) RoundButton(Glyph.SEND, "Send", if (ready) accent else Hairline, if (ready) Bg else Muted, enabled = ready, onClick = send)
         }
     }
+}
+
+/** Takes the place of the message field while the person talks: the words as they come, and below them the voice. */
+@Composable
+private fun Talking(dictation: Dictation, now: Dictation.Now, typed: String, accent: Color, canSend: Boolean, onSend: () -> Unit) {
+    // Leaving in the middle of a message loses nothing: the words wait in the field.
+    val screen = LocalContext.current
+    val leave = { if (!screen.isTurning()) dictation.stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
+    DisposableEffect(Unit) { onDispose { leave() } }
+    val words = Dictation.join(typed, now.words)
+    val scroll = rememberScrollState()
+    LaunchedEffect(words, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Text(
+        words.ifEmpty { "Listening…" }, color = if (words.isEmpty()) Muted else Ink, fontSize = 16.sp, lineHeight = 22.sp,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp).heightIn(max = 132.dp).verticalScroll(scroll),
+    )
+    Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (now.writing) {
+            Text("Writing it down…", color = Muted, fontSize = 16.sp, modifier = Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 11.dp))
+        } else {
+            RoundButton(Glyph.STOP, "Stop", Hairline, Ink, onClick = dictation::stop)
+            VoiceWave(dictation, accent, Modifier.weight(1f).height(36.dp).padding(horizontal = 12.dp))
+        }
+        RoundButton(Glyph.SEND, "Send", if (canSend) accent else Hairline, if (canSend) Bg else Muted, enabled = canSend, onClick = onSend)
+    }
+}
+
+@Composable
+private fun DictationNote(note: Dictation.Note, onAgain: () -> Unit, onVoice: () -> Unit, onRead: () -> Unit) {
+    val waiting = note.fix == Dictation.Fix.WAIT
+    Text(
+        if (note.fix == Dictation.Fix.LINK) "${note.text} Tap to set it up." else note.text,
+        color = if (waiting) Muted else Warn, fontSize = 14.sp, lineHeight = 20.sp,
+        modifier = Modifier.fillMaxWidth().clickable(enabled = !waiting) {
+            when (note.fix) {
+                Dictation.Fix.SEND_AGAIN -> onAgain()
+                Dictation.Fix.LINK -> { onRead(); onVoice() }
+                else -> onRead()
+            }
+        }.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+    )
 }
 
 /** Where a picture or file can come from. None of these needs a permission: Android's own screens do the picking. */
@@ -398,7 +466,7 @@ private fun AddRow(files: ChatFiles, takesAny: Boolean, onPicked: (List<Uri>) ->
 }
 
 @Composable
-private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReport: (() -> Unit)?, onPlay: () -> Unit) {
+private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReply: (() -> Unit)?, onReport: (() -> Unit)?, onPlay: () -> Unit) {
     val mine = item.fromUser
     val speaks = item.reply != null && item.reply.spoken.isNotBlank()
     val report = onReport.takeIf { !mine && !item.isPart && item.problem == null }
@@ -414,13 +482,16 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             ) {
                 if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
                 item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
-                if (speaks || report != null) {
+                if (speaks || report != null || onReply != null) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (speaks) {
                             Icon(Glyph.PLAY, accent, 12.dp)
                             Spacer(Modifier.width(6.dp))
                             Text("Play", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.width(12.dp))
+                        }
+                        if (!mine && onReply != null) {
+                            Text("Reply", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Reply to this message", onClick = onReply).padding(horizontal = 10.dp, vertical = 8.dp))
                         }
                         report?.let { ReportLink(it) }
                     }
@@ -437,7 +508,7 @@ private fun Bubble(item: ChatItem, accent: Color, files: ChatFiles, onView: (Att
             }
         }
         // Nobody is told when it's read there, and that can take hours.
-        item.via?.let { Text(if (mine) "To $it, for when it looks" else "From $it", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
+        item.via?.let { Text(if (mine) "Reply to ${Hub.writer(name, it)}. An answer can take a while." else "From ${Hub.writer(name, it)}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
     }
 }
 
