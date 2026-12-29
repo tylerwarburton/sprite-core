@@ -112,6 +112,14 @@ class ProtocolTest {
     }
 
     @Test
+    fun aMessageSaysWhereItComesFromAndHowToAnswer() {
+        val said = Envelope.decode(File(fixtures, "valid/msg-user-watch.json").readText()).bodyAs<MsgUserBody>()
+        assertEquals("watch", said.device)
+        assertEquals("Call me Sam. Metric units.", said.wishes)
+        assertEquals(null, Envelope.decode(File(fixtures, "valid/note-state-none.json").readText()).bodyAs<NoteStateBody>().note)
+    }
+
+    @Test
     fun makeOmitsNullsAndKeepsVersion() {
         val env = Envelope.make(Types.MSG_USER, MsgUserBody(text = "hi"), from = Senders.WATCH, agent = "echo")
         val s = env.encode()

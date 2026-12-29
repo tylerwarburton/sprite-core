@@ -13,7 +13,7 @@ export interface AgentTurn {
   thread: string;
   /** previous turns in this thread (oldest first), for stateless HTTP agents */
   history: ChatMsg[];
-  /** character + watch style instructions */
+  /** what it is told about OpenComs, with the person's own words (note.ts) */
   system: string;
   signal?: AbortSignal;
   /** called with raw text as the agent writes it (may contain emotion markers); agents that can't stream never call it */
@@ -77,6 +77,10 @@ export interface Adapter {
   models?(): Promise<ModelInfo[]>;
   /** its model is set in its own app, so there is nothing to choose and it can change there at any time */
   showsModel?: true;
+  /** the model that answers the next message, for an agent that can't know it by itself */
+  runs?(): Promise<string | undefined>;
+  /** its maker gave it instructions: it gets the person's words and nothing from OpenComs */
+  ownNote?: true;
   /** set by the bridge: the model and thinking to use right now */
   choice?: () => Choice;
   /** the person chose another one: use it for what is kept ready, too */

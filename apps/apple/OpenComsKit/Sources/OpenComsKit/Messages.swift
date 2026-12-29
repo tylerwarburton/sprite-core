@@ -59,11 +59,17 @@ public struct MsgUserBody: Codable, Equatable, Sendable {
     public var shows: [String]?
     /// the msg.agent this answers; the phone sends it to whoever wrote that one
     public var replyTo: String?
+    /// where the person is, "watch" or "phone"
+    public var device: String?
+    /// the person's own words on how this agent should answer; empty means none
+    public var wishes: String?
 
     public init(
         text: String? = nil, audio: AudioRef? = nil, attachments: [Attachment]? = nil, shows: [String]? = nil,
-        replyTo: String? = nil
+        replyTo: String? = nil, device: String? = nil, wishes: String? = nil
     ) {
+        self.device = device
+        self.wishes = wishes
         self.text = text
         self.audio = audio
         self.attachments = attachments
@@ -543,6 +549,25 @@ public struct ModelsSetBody: Codable, Equatable, Sendable {
 public struct ModelsStateBody: Codable, Equatable, Sendable {
     public var session: String
     @EmptyIfMissing public var agents: [AgentModels]
+}
+
+public struct NoteGetBody: Codable, Equatable, Sendable {
+    public var agent: String
+
+    public init(agent: String) {
+        self.agent = agent
+    }
+}
+
+/// `note` is what OpenComs tells this agent by itself, word for word. Without it the agent takes no instructions.
+public struct NoteStateBody: Codable, Equatable, Sendable {
+    public var agent: String
+    public var note: String?
+
+    public init(agent: String, note: String? = nil) {
+        self.agent = agent
+        self.note = note
+    }
 }
 
 /// The messages the person read, by the id of their envelopes, `most` at a time.

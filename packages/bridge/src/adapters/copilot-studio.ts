@@ -34,6 +34,7 @@ export class CopilotStudioAdapter implements Adapter {
   characterId = "agent";
   vendor = "copilot-studio";
   auth = "subscription" as const;
+  readonly ownNote = true;
   /** Microsoft's conversation for each of ours */
   sessions = new Map<string, string>();
   constructor(private o: CopilotStudioOptions = {}) {}

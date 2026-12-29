@@ -8,7 +8,8 @@ import { crc32, deflateSync } from "node:zlib";
 import { allAdapters } from "../src/adapters/index.js";
 import { loadConfig } from "../src/config.js";
 import { FileBox, type ChatFile } from "../src/files.js";
-import { richPrompt, toRichMsg } from "../src/rich.js";
+import { builtInNote } from "../src/note.js";
+import { toRichMsg } from "../src/rich.js";
 
 /** 200 x 100, red on the left and blue on the right. */
 function picture(): Buffer {
@@ -53,7 +54,7 @@ const box = new FileBox(store, { request: async () => {} });
 let failed = 0;
 
 for (const a of adapters) {
-  const system = richPrompt(["markdown", "image", "video", "audio", "file"], !!a.localFiles);
+  const system = builtInNote(a, ["markdown", "image", "video", "audio", "file"]);
   const ask = async (name: string, text: string, sent: ChatFile[], good: (m: ReturnType<typeof toRichMsg>) => boolean) => {
     const at = Date.now();
     try {

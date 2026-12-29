@@ -3,14 +3,13 @@
   "$id": "https://opencoms.dev/schema/character.schema.json",
   "title": "OpenComs character",
   "type": "object",
-  "required": ["id", "name", "version", "fronts", "bio", "behavior", "emotions", "accent"],
+  "required": ["id", "name", "version", "fronts", "bio", "emotions", "accent"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
     "name": { "type": "string", "minLength": 1, "maxLength": 24 },
     "version": { "type": "integer", "minimum": 1 },
     "fronts": { "type": "string", "description": "Default agent kind: any|claude|openai|grok|openrouter|openclaw|<custom>" },
     "bio": { "type": "string", "maxLength": 200 },
-    "behavior": { "type": "string", "description": "System-prompt addendum sent to the agent" },
     "emotions": {
       "type": "array",
       "items": { "type": "string" },

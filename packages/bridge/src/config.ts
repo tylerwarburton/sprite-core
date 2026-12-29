@@ -38,6 +38,8 @@ export interface BridgeConfig {
   acts?: string[];
   /** the model and thinking chosen on the phone for each agent. Left out: as `quick` says */
   models?: Record<string, Choice>;
+  /** the person's own words on how each agent should answer, as last sent by the phone */
+  wishes?: Record<string, string>;
   /** set up with a version that starts out fast: until the person chooses, agents use the recommended model and little thinking */
   quick?: true;
   /** the tools whose other chats may message the phone, by name (reach.ts), and the pairing whose address they have. Left out: that's off */

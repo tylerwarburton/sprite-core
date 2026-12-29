@@ -37,6 +37,8 @@ export const MESSAGE_TYPES = [
   "models.get",
   "models.set",
   "models.state",
+  "note.get",
+  "note.state",
   "file.get",
   "file.part",
   "about",
@@ -92,6 +94,10 @@ export interface MsgUserBody {
   shows?: string[];
   /** the msg.agent this answers. The phone sends it to whoever wrote that one */
   replyTo?: string;
+  /** where the person is. The phone fills it in. Absent: an older app, which doesn't say */
+  device?: "watch" | "phone";
+  /** the person's own words on how this agent should answer, at most 4000 characters. Empty: none. Absent: an older app, which doesn't say */
+  wishes?: string;
 }
 
 export interface StatusBody {
@@ -511,6 +517,17 @@ export interface ModelsSetBody {
   effort?: string;
 }
 
+export interface NoteGetBody {
+  agent: string;
+}
+
+/** Answer to note.get. */
+export interface NoteStateBody {
+  agent: string;
+  /** what OpenComs tells this agent by itself, word for word. Absent: it can't be told anything, or isn't there */
+  note?: string;
+}
+
 /** Answer to models.get and models.set, and sent again whenever something changes. */
 export interface ModelsStateBody {
   /** random, new each time the bridge starts */
@@ -633,6 +650,8 @@ export interface BodyByType {
   "models.get": Record<string, never>;
   "models.set": ModelsSetBody;
   "models.state": ModelsStateBody;
+  "note.get": NoteGetBody;
+  "note.state": NoteStateBody;
   "file.get": FileGetBody;
   "file.part": FilePartBody;
   about: AboutBody;

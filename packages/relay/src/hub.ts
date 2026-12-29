@@ -10,7 +10,7 @@ import type { PairRecord, Side, Store } from "./store.js";
  */
 const PASSING = new Set([
   "status", "msg.agent.part", "agents.list", "agents.list.result", "setup.get", "setup.state", "voice.get", "voice.state",
-  "approvals.get", "approvals.state", "models.get", "models.state", "file.get", "file.part", "ping", "pong", "about", "unsupported",
+  "approvals.get", "approvals.state", "models.get", "models.state", "note.get", "note.state", "file.get", "file.part", "ping", "pong", "about", "unsupported",
 ]);
 const isPassing = (env: Envelope) => PASSING.has(env.type) && !env.wake;
 

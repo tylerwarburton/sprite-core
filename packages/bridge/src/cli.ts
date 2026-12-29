@@ -606,7 +606,10 @@ async function start(cfg: BridgeConfig) {
     crypto,
     adapters,
     defaultAgent: flags.agent ?? cfg.defaultAgent,
-    characterPrompt: (id) => chars.get(id)?.behavior,
+    wishes: {
+      get: (agent) => loadConfig().wishes?.[agent],
+      set: (agent, words) => void updateConfig((c) => (c.wishes = { ...c.wishes, [agent]: words })),
+    },
     log,
     setup,
     approvals,
