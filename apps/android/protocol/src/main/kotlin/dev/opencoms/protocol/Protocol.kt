@@ -63,6 +63,8 @@ object Types {
     const val MODELS_GET = "models.get"
     const val MODELS_SET = "models.set"
     const val MODELS_STATE = "models.state"
+    const val NOTE_GET = "note.get"
+    const val NOTE_STATE = "note.state"
     const val VOICE_GET = "voice.get"
     const val VOICE_STATE = "voice.state"
     const val APPROVALS_GET = "approvals.get"
@@ -151,6 +153,10 @@ data class MsgUserBody(
     val attachments: List<Attachment>? = null,
     /** what this device can show in a reply: "markdown" and attachment kinds; null = plain text only */
     val shows: List<String>? = null,
+    /** where the person is, "watch" or "phone"; the phone fills it in */
+    val device: String? = null,
+    /** the person's own words on how this agent should answer, at most 4000 characters; "" = none */
+    val wishes: String? = null,
 )
 
 @Serializable
@@ -377,6 +383,13 @@ data class ModelsSetBody(val session: String, val agent: String, val model: Stri
 
 @Serializable
 data class ModelsStateBody(val session: String, val agents: List<AgentModels> = emptyList())
+
+@Serializable
+data class NoteGetBody(val agent: String)
+
+/** [note]: what OpenComs tells this agent by itself, word for word; null = it can't be told anything, or isn't there */
+@Serializable
+data class NoteStateBody(val agent: String, val note: String? = null)
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

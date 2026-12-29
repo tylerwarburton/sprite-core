@@ -43,6 +43,8 @@ final class ProtocolTests: XCTestCase {
         MessageType.modelsGet: EmptyBody.self,
         MessageType.modelsSet: ModelsSetBody.self,
         MessageType.modelsState: ModelsStateBody.self,
+        MessageType.noteGet: NoteGetBody.self,
+        MessageType.noteState: NoteStateBody.self,
         MessageType.fileGet: FileGetBody.self,
         MessageType.filePart: FilePartBody.self,
         MessageType.about: AboutBody.self,

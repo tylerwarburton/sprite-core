@@ -73,6 +73,8 @@
         "models.get",
         "models.set",
         "models.state",
+        "note.get",
+        "note.state",
         "file.get",
         "file.part",
         "about",
@@ -496,6 +498,38 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "note.get"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/NoteGet"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "note.state"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/NoteState"
+                }
+              }
+            }
           }
         ]
       }
@@ -607,6 +641,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "device": {
+          "enum": [
+            "watch",
+            "phone"
+          ]
+        },
+        "wishes": {
+          "type": "string",
+          "maxLength": 4000
         }
       },
       "anyOf": [
@@ -2176,6 +2220,38 @@
               }
             }
           }
+        }
+      }
+    },
+    "NoteGet": {
+      "type": "object",
+      "required": [
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "NoteState": {
+      "type": "object",
+      "required": [
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }
