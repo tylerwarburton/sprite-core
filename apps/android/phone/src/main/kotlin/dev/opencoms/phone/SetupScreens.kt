@@ -210,12 +210,12 @@ internal fun FamilyScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onPick: (Stri
 // ---------------------------------------------------------------- setting up one AI
 
 /** While nothing is chosen, the computer's own settings count. */
-private const val USUAL = "Same as on your computer"
+internal const val USUAL = "Same as on your computer"
 
 @Composable
-internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Boolean = false, again: Boolean = false, onSkip: (() -> Unit)? = null, onDone: () -> Unit) {
+internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Boolean = false, again: Boolean = false, onSkip: (() -> Unit)? = null, onReach: ((String) -> Unit)? = null, onDone: () -> Unit) {
     if (v.id == Vendors.computer.id) return ComputerSetup(hub, v, onBack, onDone)
-    if (v.style == ApiStyle.COMPUTER) return LocalAgentScreen(hub, v, onBack, onDone)
+    if (v.style == ApiStyle.COMPUTER) return LocalAgentScreen(hub, v, onBack, onReach, onDone)
     if (v.style == ApiStyle.SOON) return NotAvailable(v, onBack)
     // Pairing or updating a computer isn't enough for this one, so don't start what can't be finished.
     val reported by hub.computer.state.collectAsStateWithLifecycle()
@@ -263,7 +263,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             if (mode == "tools" && tools != null) return ToolsScreen(hub, tools, v.name) { mode = "sub" }
             // Just linked: how much it may do by itself is the last step.
             val fresh = mode == "sub" && first != null
-            Connected(v, who ?: "Your ${v.name} plan", if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
+            Connected(v, who ?: "Your ${v.name} plan", if (one) "Remove ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
                 if (!fresh) {
                     if (models != null) mine.forEach { (name, id) ->
                         val info = modelsOf(id)
@@ -274,6 +274,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                     else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
+                if (!fresh && onReach != null) ReachCard(hub, v, onReach)
                 // An older computer doesn't say, and couldn't do it.
                 val signIn = AgentNews.signIn(setup, v.id).takeIf { one && !fresh }
                 if (signIn != null) {
@@ -299,9 +300,10 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                 hub.tune(v.id, model ?: keyConn.model, effort)
                 tuning = null
             }
-            Connected(v, "API key", "Disconnect", onBack, onDone, extra = {
+            Connected(v, "API key", "Remove ${v.name}", onBack, onDone, extra = {
                 ModelCard(v.name, info, "Standard") { tuning = v.id to it }
                 NoModeCard(v.name, ONLY_CHATS)
+                if (onReach != null) ReachCard(hub, v, onReach)
             }) { hub.disconnect(v.id) }
         }
         mode == "choose" -> Page(onBack, centered = true, bottom = { QuietButton("Skip for now", onClick = onSkip ?: onDone) }) {

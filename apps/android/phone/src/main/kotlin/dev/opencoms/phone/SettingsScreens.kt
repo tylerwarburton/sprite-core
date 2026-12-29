@@ -204,7 +204,7 @@ internal fun DeveloperScreen(hub: Hub, onBack: () -> Unit, onOpen: (SettingsPage
 internal fun OtherChatsScreen(hub: Hub, onBack: () -> Unit, onReach: (String) -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
-    val chats by hub.inbox.chats.collectAsStateWithLifecycle()
+    val heardAt by hub.connectors.heard.collectAsStateWithLifecycle()
     KeepAsking(hub, relay)
     Page(onBack, title = "Other chats") {
         Lead("They can message you too")
@@ -215,7 +215,7 @@ internal fun OtherChatsScreen(hub: Hub, onBack: () -> Unit, onReach: (String) ->
             CardGroup {
                 Reach.all.forEachIndexed { i, r ->
                     if (i > 0) RowDivider()
-                    val heard = chats.any { it.askedBy == "mcp:${r.brand}" }
+                    val heard = r.brand in heardAt
                     ListRow(r.name, if (heard) "Connected" else null, onClick = { onReach(r.id) }, leading = { AiBadge(Brands.of(r.brand), "idle", Modifier.size(44.dp)) }) { RowStatus(heard) }
                 }
             }

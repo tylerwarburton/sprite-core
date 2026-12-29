@@ -14,10 +14,11 @@ import { ApprovalDesk } from "./approvals.js";
 import { SimulatedApprovals } from "./simulate-approvals.js";
 import { OpenClawApprovals, type ApprovalsState } from "./openclaw-approvals.js";
 import { Bridge, type BridgeOptions } from "./bridge.js";
-import { addInstallDirs, SetupHost } from "./setup.js";
-import { openPage, setReach } from "./reach.js";
+import { addInstallDirs, SetupHost, type SetupVendor } from "./setup.js";
+import { openPage, reachTools, setReach } from "./reach.js";
 import { keepLine, logPath, readLog } from "./log-file.js";
 import { isRunning, takeOver } from "./single.js";
+import { answers } from "./port.js";
 import { findStartup } from "./startup.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, keepActing, workDir, type BridgeConfig, type PairState } from "./config.js";
@@ -346,11 +347,12 @@ function startArgs(): string[] {
 }
 
 /** Connects the person's other chats on this computer, or takes that back, and remembers which. */
-async function connectChats(on: boolean) {
+async function connectChats(on: boolean, only?: SetupVendor) {
   const p = loadConfig().pairing;
-  const lines = await setReach(on && p ? await agentAddress(p) : undefined);
-  // Connected now, or not taken out.
-  const agents = lines.filter((l) => l.ok === on).map((l) => l.name);
+  const lines = await setReach(on && p ? await agentAddress(p) : undefined, undefined, only);
+  // Connected now, or not taken out. The ones that weren't asked stay as they are.
+  const others = only ? (connectedChats() ?? []).filter((n) => !lines.some((l) => l.name === n)) : [];
+  const agents = [...others, ...lines.filter((l) => l.ok === on).map((l) => l.name)];
   updateConfig((c) => (p && agents.length ? (c.reach = { pair: p.pair, agents }) : delete c.reach));
   return lines;
 }
@@ -407,6 +409,8 @@ async function startLocalRelay(host: string) {
   const first = Number(flags.port ?? 8787);
   for (let port = first; port < first + (fixed ? 1 : 10); port++) {
     try {
+      // A Mac lets us listen here beside a program that has only part of the port, and phones may then reach that one.
+      if (await answers(port, ["127.0.0.1", "::1", host])) throw Object.assign(new Error(), { code: "EADDRINUSE" });
       return await startRelay({ port, host: "0.0.0.0", publicUrl: `http://${host}:${port}`, dataFile: join(configDir(), "local-relay.json"), allowInsecure: true, log: () => {} });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
@@ -541,9 +545,10 @@ async function start(cfg: BridgeConfig) {
     updater,
     reach: {
       agents: connectedChats,
-      set: async (on) => {
+      tools: reachTools,
+      set: async (on, only) => {
         await addInstallDirs();
-        const failed = (await connectChats(on)).filter((l) => !l.ok).map((l) => l.line);
+        const failed = (await connectChats(on, only)).filter((l) => !l.ok).map((l) => l.line);
         if (failed.length) return failed.join(". ");
         return on && !connectedChats() ? "Found no agents there that can do this." : undefined;
       },

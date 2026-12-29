@@ -11,8 +11,8 @@ import type { UpdateState } from "./update/updater.js";
 import { LOCAL_AGENTS } from "./accounts/local.js";
 import type { Place } from "./accounts/place.js";
 import { COPILOT_BLOCKED } from "./adapters/cli-agents.js";
-import { onPath, resolveLaunch, run } from "./adapters/spawn.js";
-import { alertText, saysSignedOut, SignIns, SURE_MS, type SignIn } from "./sign-ins.js";
+import { noDesktop, onPath, resolveLaunch, run } from "./adapters/spawn.js";
+import { alertText, saysNoPlan, saysSignedOut, SignIns, SURE_MS, type SignIn } from "./sign-ins.js";
 import { PAGE_VENDORS, type PageVendor } from "./reach.js";
 
 /**
@@ -35,8 +35,10 @@ export interface SetupStartup { isOn(): Promise<boolean>; set(on: boolean): Prom
 export interface SetupReach {
   /** the connected tools, by name; undefined when it's off */
   agents(): string[] | undefined;
-  /** what didn't work, in plain words */
-  set(on: boolean): Promise<string | undefined>;
+  /** every one that is on this computer, by the same names */
+  tools(): Promise<{ vendor: SetupVendor; name: string }[]>;
+  /** what didn't work, in plain words. [only]: just this agent's */
+  set(on: boolean, only?: SetupVendor): Promise<string | undefined>;
   page(vendor: PageVendor): Promise<string | undefined>;
 }
 
@@ -50,7 +52,7 @@ export interface SetupState {
   jobs?: SetupJob[];
   update?: UpdateState;
   startup?: { on: boolean; note?: string };
-  reach?: { on: boolean; agents?: string[]; note?: string };
+  reach?: { on: boolean; agents?: string[]; tools?: { vendor: SetupVendor; on: boolean }[]; note?: string };
   looking?: true;
   screen?: string;
 }
@@ -67,7 +69,7 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   if (typeof b.session !== "string") return null;
   if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup" && b.action !== "look" && b.action !== "reach" && b.action !== "page") return null;
   if (b.again !== undefined && (b.again !== true || b.action !== "link" || b.switch !== undefined)) return null;
-  if (b.action === "startup" || b.action === "reach") return typeof b.on === "boolean" && b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
+  if (b.action === "startup" || b.action === "reach") return typeof b.on === "boolean" && (b.vendor === undefined || (b.action === "reach" && SETUP_VENDORS.includes(b.vendor as SetupVendor))) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.on !== undefined) return null;
   if (b.action === "update" || b.action === "look") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.action === "page") return PAGE_VENDORS.includes(b.vendor as PageVendor) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
@@ -134,7 +136,6 @@ class Stop extends Error {
     super(step);
   }
 }
-const reachState = (agents: string[] | undefined, note?: string, to = !!agents) => ({ on: to, ...(to && agents ? { agents } : {}), ...(note ? { note } : {}) });
 const failed = (note: string) => new Stop("failed", { note: note.slice(0, 200) });
 
 export class SetupHost {
@@ -152,8 +153,9 @@ export class SetupHost {
   private vendors: SetupVendorInfo[] = [];
   private startup?: { on: boolean; note?: string };
   private reachNote?: string;
-  /** what the phone chose, while that is being done */
-  private reachTo?: boolean;
+  /** what the phone chose, while that is being done: for one agent, or under "all" */
+  private reachTo = new Map<SetupVendor | "all", boolean>();
+  private reachTools: { vendor: SetupVendor; name: string }[] = [];
   /** one after the other: each runs the tools' own commands */
   private reaching: Promise<void> = Promise.resolve();
   private looks = 0;
@@ -184,7 +186,7 @@ export class SetupHost {
   }
 
   private async lookAgain() {
-    const seen = () => JSON.stringify([this.vendors, this.startup]);
+    const seen = () => JSON.stringify([this.vendors, this.startup, this.reachTools]);
     const before = seen();
     await this.findTools(5 * MINUTES);
     await this.look().catch(() => {});
@@ -295,16 +297,18 @@ export class SetupHost {
     if ((r.action === "reach" || r.action === "page") && this.o.reach) {
       const reach = this.o.reach;
       const page = r.vendor as PageVendor;
-      this.log(r.action === "page" ? `the phone opened the page of ${this.account(page).name} here` : `the phone turned messages from other chats here ${r.on ? "on" : "off"}`);
-      if (r.action === "reach") this.reachTo = r.on!;
+      const which = r.vendor ?? "all";
+      if (r.action === "reach" && r.vendor && !this.reachTools.some((t) => t.vendor === r.vendor)) return this.snapshot();
+      this.log(r.action === "page" ? `the phone opened the page of ${this.account(page).name} here` : `the phone turned messages from ${r.vendor ? `other chats with ${this.account(r.vendor).name}` : "other chats"} here ${r.on ? "on" : "off"}`);
+      if (r.action === "reach") this.reachTo.set(which, r.on!);
       this.reachNote = undefined;
       // Behind the answer: asking every tool takes longer than the phone waits.
       this.reaching = this.reaching
-        .then(() => (r.action === "page" ? reach.page(page) : reach.set(r.on!)))
+        .then(() => (r.action === "page" ? reach.page(page) : reach.set(r.on!, r.vendor)))
         .catch((e) => (e as Error).message)
         .then((note) => {
           this.reachNote = note?.slice(0, 200);
-          if (r.action === "reach" && this.reachTo === r.on) this.reachTo = undefined;
+          if (r.action === "reach" && this.reachTo.get(which) === r.on) this.reachTo.delete(which);
           this.onChange(this.snapshot());
         });
       return this.snapshot();
@@ -399,9 +403,16 @@ export class SetupHost {
       ...(ok ? { jobs: [...this.jobs.values()] } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
       ...(ok && this.startup ? { startup: this.startup } : {}),
-      ...(ok && this.o.reach ? { reach: reachState(this.o.reach.agents(), this.reachNote, this.reachTo) } : {}),
+      ...(ok && this.o.reach ? { reach: this.reachState(this.o.reach.agents()) } : {}),
       ...(ok && this.looking ? { looking: true as const } : {}),
     };
+  }
+
+  private reachState(agents: string[] | undefined): SetupState["reach"] {
+    const all = this.reachTo.get("all");
+    const on = all ?? !!agents;
+    const tools = this.reachTools.map(({ vendor, name }) => ({ vendor, on: this.reachTo.get(vendor) ?? all ?? !!agents?.includes(name) }));
+    return { on, ...(on && agents ? { agents } : {}), tools, ...(this.reachNote ? { note: this.reachNote } : {}) };
   }
 
   private get job(): SetupJob | undefined {
@@ -450,15 +461,18 @@ export class SetupHost {
           ...(s.account ? { account: s.account.slice(0, 200) } : {}),
           ...(s.runs ? { runs: s.runs } : {}),
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
-          ...(s.signedIn && a.deviceLogin ? { canSwitch: true as const } : {}),
+          // One whose plan was refused is signed in, too, though its tool can't say so.
+          ...((s.signedIn || (s.unchecked && saysNoPlan(this.jobs.get(id)?.note ?? ""))) && a.deviceLogin ? { canSwitch: true as const } : {}),
         };
         const usage = v.state === "linked" ? await this.o.usage?.(id).catch(() => undefined) : undefined;
         return usage ? { ...v, usage } : v;
       }),
     );
     const on = await this.o.startup?.isOn().catch(() => undefined);
+    const reach = await this.o.reach?.tools().catch(() => undefined);
     if (mine !== this.looks) return; // a later look knows more
     this.vendors = found;
+    if (reach) this.reachTools = reach;
     if (on !== undefined && on !== this.startup?.on) this.startup = { on };
   }
 
@@ -494,7 +508,8 @@ export class SetupHost {
     }
 
     const s = await a.status();
-    if (other && s.signedIn && a.deviceLogin) {
+    // Some can't say who is signed in, but the person knows.
+    if (other && (s.signedIn || s.unchecked) && a.deviceLogin) {
       // Whatever worked before was the other account.
       this.o.choose(vendor, "off");
       if (a.logout) await this.run(a.logout, signal, MINUTES);
@@ -506,7 +521,7 @@ export class SetupHost {
       const problem = maybe ? await this.o.test(vendor, signal) : "";
       signal.throwIfAborted();
       if (problem === null) return this.finish(vendor);
-      if (problem && (problem === COPILOT_BLOCKED || a.signInThere)) throw failed(problem); // signed in already, or only possible there
+      if (problem && (problem === COPILOT_BLOCKED || saysNoPlan(problem) || a.signInThere)) throw failed(problem); // signed in already, or only possible there
       await this.signIn(a, vendor, signal);
     }
     signal.throwIfAborted();
@@ -547,7 +562,9 @@ export class SetupHost {
     }
     const microsoft = (this.o.microsoft ?? MICROSOFT)[vendor];
     if (microsoft) return microsoft.signIn({ log: this.log, signal });
-    const step = a.deviceLogin ?? a.login!;
+    const more = (await a.loginArgs?.()) ?? [];
+    const login = a.deviceLogin ?? a.login!;
+    const step = { ...login, args: [...login.args, ...more] };
     let shown = ""; // what the person was given to sign in with
     const limit = 15 * MINUTES;
     const from = Date.now();
@@ -575,8 +592,6 @@ export class SetupHost {
     return (this.o.installed ?? onPath)(bin);
   }
 }
-
-const noDesktop = () => process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
 
 const gone = (v: { state: SetupVendorInfo["state"] }) => v.state === "off" || v.state === "not_installed";
 

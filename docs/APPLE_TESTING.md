@@ -28,7 +28,7 @@ Start Claude Code in that folder and say:
 
 > Read apps/apple/README.md. Build OpenComs and start it on the iPad connected to this Mac. Tell me when I have to do something myself.
 
-Or do it yourself: `apps/apple/run.sh`. It builds the app and opens it on your device, or says what is missing. The first time, your device asks you to trust yourself: **Settings > General > VPN & Device Management**, tap your account, **Trust**.
+Or do it yourself: `apps/apple/run.sh`. It builds the app and opens it on your device, or says what is missing. Two devices? Name one: `apps/apple/run.sh iPad`. The first time, your device asks you to trust yourself: **Settings > General > VPN & Device Management**, tap your account, **Trust**.
 
 ## 3. Connect it to your computer
 
@@ -45,6 +45,7 @@ No AI in the list? Stop it with Ctrl+C, run `npx opencoms link claude` (your bro
 - Leave the app while an answer is being written, and come back.
 - Turn Wi-Fi off and on.
 - On an iPad: turn it, and put OpenComs beside another app.
+- Add the widgets: hold a free spot on the Home Screen, tap **Edit > Add Widget**, look for OpenComs. Three kinds, and two of them also fit the Lock Screen. Do they show your AIs and the last message? They change only while the app is open.
 - Close the app and open it again. Your chats should still be there.
 
 Not in this version: voice, pictures and files, notifications (answers wait up to a day until you open the app), and the Apple Watch.

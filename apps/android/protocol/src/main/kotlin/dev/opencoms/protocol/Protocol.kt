@@ -208,9 +208,30 @@ data class MsgAgentBody(
     val urgent: String? = null,
     /** Where the agent wrote from, when that isn't the paired computer: "Duet". A label, never proof of who it is. */
     val via: String? = null,
+    /** From the phone to the watch only: this isn't an answer, something went wrong. [summary] says what, and nothing is read aloud. */
+    val problem: ProblemBody? = null,
 ) {
     /** What is said out loud. [text] can hold more: formatting, tables, code. */
     val spoken: String get() = segments.joinToString(" ") { it.text }
+}
+
+/** What to do about an error, for its card. */
+@Serializable
+data class ProblemBody(
+    /** whole sentences, in this order */
+    val steps: List<String>,
+    /** the web page where that is done, and what opens it: "Open Copilot settings" */
+    val url: String? = null,
+    val label: String? = null,
+    /** what one tap can do, see [Fixes] */
+    val fix: String? = null,
+)
+
+object Fixes {
+    /** opens this agent's page in the phone app */
+    const val AGENT = "agent"
+    /** sends the question again */
+    const val RETRY = "retry"
 }
 
 /** Streaming piece of an agent reply: whole sentences, no markers. The final msg.agent always wins. */
@@ -597,9 +618,15 @@ data class UnsupportedBody(val type: String, val ref: String? = null)
 @Serializable
 data class SetupStartup(val on: Boolean, val note: String? = null)
 
-/** May the person's other chats on that computer message the phone? [agents]: the connected tools, by name. [note]: what didn't work last time. */
+/**
+ * May the person's other chats on that computer message the phone? [agents]: the connected tools, by name. [note]: what didn't work last time.
+ * [tools]: every one found there; null from a computer that only does all of them at once.
+ */
 @Serializable
-data class SetupReach(val on: Boolean, val agents: List<String> = emptyList(), val note: String? = null)
+data class SetupReach(val on: Boolean, val agents: List<String> = emptyList(), val note: String? = null, val tools: List<ReachTool>? = null)
+
+@Serializable
+data class ReachTool(val vendor: String, val on: Boolean)
 
 @Serializable
 data class SetupStateBody(

@@ -97,6 +97,9 @@ class Hub(private val context: Context) {
 
     val notifier = Notifier(context)
 
+    /** Agents elsewhere that have the relay's address. */
+    val connectors = Connectors(context)
+
     /** Messages that ring like a call. */
     val urgent = Urgent(context, notifier) {
         scope.launch { watchSender.send(Envelope.make(Types.URGENT_STOP, EmptyBody(), from = Senders.PHONE), null) }
@@ -247,6 +250,14 @@ class Hub(private val context: Context) {
      */
     data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false, val takes: List<String> = emptyList())
 
+    /** An agent used the relay's address. One on the computer has it too, so what doesn't say where it ran is taken for that one. */
+    private fun heardFrom(agentId: String?, via: String?, at: Long) {
+        if (!isConnector(agentId)) return
+        val who = agentId!!.substringAfter(':', "").ifEmpty { return }
+        if (via.isNullOrBlank() && computer.state.value?.reach?.tools?.any { it.vendor == who && it.on } == true) return
+        connectors.wrote(who, at)
+    }
+
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
         val relayAgents = if (relay.state.value != RelayState.UNPAIRED) _agents.value.filter { it.online && it.kind != "mock" } else emptyList()
@@ -288,6 +299,16 @@ class Hub(private val context: Context) {
     fun talkers(): List<Contact> = contacts().filter { mayGetRecordings(it.id) }
 
     val tts = Speaker(context)
+
+    val dictation = Dictation(
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        open = { contact, onWords ->
+            val center = VoiceCenter.get(context)
+            if (center.listenerFor(center.aiFor(contact)) == null) null
+            else SpeechPress(open = { part, end, fail -> center.listen(contact, part, end, fail) }, onPartial = onWords, whole = center.whole(contact))
+        },
+        why = { VoiceCenter.get(context).problem.value ?: Problems.voice(it.message) },
+    )
 
     /** Agents the paired bridge reported (agents.list.result). */
     private val _agents = MutableStateFlow(
@@ -350,6 +371,7 @@ class Hub(private val context: Context) {
     init {
         inbox.onDropped = { old -> files.shelf.delete(old.flatMap { it.attachments }.mapNotNull { it.id }) }
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
+        connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
         inbox.onRead = { ids -> scope.launch { watchSender.send(readForWatch(ids), null) } }
         relay.start()
         scope.launch { computer.state.collect { s -> s?.computer?.let(away::named) } }
@@ -396,6 +418,7 @@ class Hub(private val context: Context) {
 
     private fun forgetComputer() {
         relay.unpair()
+        connectors.clear()
         away.set(false)
         computer.clear()
         approvals.clear()
@@ -506,6 +529,7 @@ class Hub(private val context: Context) {
             }
             Types.MSG_AGENT -> {
                 val answer = env.bodyAs<MsgAgentBody>()
+                heardFrom(env.agent, answer.via, env.ts)
                 val problem = answer.replyTo?.let { failed.remove(it) }
                 val body = if (problem == null) answer else explain(pending[answer.replyTo]?.character ?: characterForAgent(env.agent), problem).reply(answer.replyTo)
                 val content = if (problem == null) env.body else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
@@ -551,6 +575,7 @@ class Hub(private val context: Context) {
             }
             Types.ASK -> {
                 val a = env.bodyAs<AskBody>()
+                heardFrom(env.agent, a.via, env.ts)
                 val character = characterForAgent(env.agent)
                 val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
                 val via = viaOf(env.agent, a.via, character)
@@ -573,9 +598,9 @@ class Hub(private val context: Context) {
     /** The answer took so long that the person has moved on. */
     private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
 
-    /** Looking at something else on this phone. A phone that was put down, with its screen off, still reads the answer out. */
+    /** Talking, or looking at something else on this phone. A phone that was put down, with its screen off, still reads the answer out. */
     internal fun elsewhere(contactId: String) =
-        showing.value.let { it != contactId && (it != null || context.getSystemService(android.os.PowerManager::class.java).isInteractive) }
+        dictation.listening || showing.value.let { it != contactId && (it != null || context.getSystemService(android.os.PowerManager::class.java).isInteractive) }
 
     private fun readForWatch(ids: List<String>) = Envelope.make(Types.MSG_READ, MsgReadBody(ids), from = Senders.PHONE)
 
@@ -712,9 +737,11 @@ class Hub(private val context: Context) {
         val said = env.bodyAs<MsgUserBody>()
         val text = said.text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
-        // The agent waits for an answer to its question, so that is what the next words are.
+        // The agent waits for an answer to its question, so that is what the next words are. Not for one from outside this
+        // chat: that would take over what is meant for the agent on the computer, so there the person picks Reply.
         val about = said.replyTo?.let { id -> items.value.lastOrNull { it.id == id && it.agent == agentId && !it.fromUser } }
-        val question = (about ?: items.value.lastOrNull { it.agent == agentId && !it.fromUser && !it.isPart && it.problem == null })?.takeIf { it.isOpenQuestion() }
+        val question = (about ?: items.value.lastOrNull { it.agent == agentId && !it.fromUser && !it.isPart && it.problem == null }?.takeIf { it.via == null || isConnector(agentId.removePrefix(PC)) })
+            ?.takeIf { it.isOpenQuestion() }
         if (question != null && text.isNotBlank() && said.attachments.isNullOrEmpty()) {
             _busy.update { it + agentId }
             scope.launch {
@@ -744,7 +771,7 @@ class Hub(private val context: Context) {
             // It reads this whenever it runs next, so nobody waits for the answer here.
             if (relayPair != null && connector != null && relay.send(env.copy(pair = relayPair, from = Senders.PHONE, agent = connector))) {
                 _busy.update { it - agentId }
-                if (fromWatch) watchSender.send(status(agentId, StatusStates.DONE, env.id, away?.via?.let { "Sent to $it" }), sourceNode)
+                if (fromWatch) watchSender.send(status(agentId, StatusStates.DONE, env.id, away?.let { SENT_OUTSIDE }), sourceNode)
                 return@launch
             }
             if (relayAgent != null && relayPair != null) {
@@ -834,19 +861,20 @@ class Hub(private val context: Context) {
         /** "mcp" or "mcp:<name>": an agent that uses the relay's own address for agents. */
         fun isConnector(agentId: String?) = agentId == "mcp" || agentId?.startsWith("mcp:") == true
 
-        /** Another chat of the same AI, when it didn't say which. */
-        internal const val ELSEWHERE = "another chat"
+        /** What is shown when an AI wrote from somewhere else and didn't say where. */
+        internal const val ELSEWHERE = "outside this chat"
+        /** The same, in messages saved by apps up to 0.1.1027. */
+        private const val ELSEWHERE_BEFORE = "another chat"
+        /** Nobody hears when it's read there, and that can take hours. */
+        internal const val SENT_OUTSIDE = "Sent. An answer can take a while."
         private const val VIA_LENGTH = 24
         internal const val TRY_CALL_MS = 5_000L
         private const val PATIENT_MS = 30_000L
 
-        internal fun named(name: String, via: String?) = if (via == null) name else "$name · $via"
+        internal fun named(name: String, via: String?) = if (via == null) name else "$name · ${if (via == ELSEWHERE_BEFORE) ELSEWHERE else via}"
 
-        /** The message a reply answers when the last words in this chat were with the AI somewhere else. Null: the computer's agent is next. */
-        internal fun fromElsewhere(thread: List<ChatItem>): ChatItem? {
-            val last = thread.lastOrNull { !it.isPart && it.problem == null }?.takeIf { it.via != null } ?: return null
-            return if (!last.fromUser) last else thread.lastOrNull { !it.fromUser && it.via != null && it.askedBy == last.askedBy }
-        }
+        /** Who wrote a message with this [via]: "Duet", or "Claude outside this chat". */
+        internal fun writer(name: String, via: String) = if (via == ELSEWHERE || via == ELSEWHERE_BEFORE) "$name $ELSEWHERE" else via
 
         /** Where the message was said or typed, and the person's own words on how to answer. The watch doesn't know the latter. */
         internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String): JsonObject =

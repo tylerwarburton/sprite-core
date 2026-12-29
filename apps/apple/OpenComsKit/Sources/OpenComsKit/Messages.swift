@@ -112,10 +112,12 @@ public struct MsgAgentBody: Codable, Equatable, Sendable {
     public var urgent: String?
     /// where the agent wrote from, when that isn't the paired computer: "Duet". A label, never proof of who it is
     public var via: String?
+    /// from the phone to the watch only: this isn't an answer, something went wrong
+    public var problem: ProblemBody?
 
     public init(
         text: String, segments: [Segment], attachments: [Attachment]? = nil, summary: String, replyTo: String? = nil,
-        urgent: String? = nil, via: String? = nil
+        urgent: String? = nil, via: String? = nil, problem: ProblemBody? = nil
     ) {
         self.text = text
         self.segments = segments
@@ -124,10 +126,22 @@ public struct MsgAgentBody: Codable, Equatable, Sendable {
         self.replyTo = replyTo
         self.urgent = urgent
         self.via = via
+        self.problem = problem
     }
 
     /// What is said out loud. `text` can hold more: formatting, tables, code.
     public var spoken: String { segments.map(\.text).joined(separator: " ") }
+}
+
+/// What to do about an error. What happened is the message's summary, and nothing is read aloud.
+public struct ProblemBody: Codable, Equatable, Sendable {
+    /// whole sentences, in this order
+    public var steps: [String]
+    /// the web page where that is done, and what opens it
+    public var url: String?
+    public var label: String?
+    /// what one tap can do: "agent" opens this agent's page in the phone app, "retry" sends the question again
+    public var fix: String?
 }
 
 /// A piece of a reply that is still being written. The complete msg.agent always follows and wins.
@@ -367,8 +381,15 @@ public struct SetupReach: Codable, Equatable, Sendable {
     public var on: Bool
     /// the connected tools, by name
     public var agents: [String]?
+    /// every one found there; nil from a computer that only does all of them at once
+    public var tools: [ReachTool]?
     /// what didn't work last time
     public var note: String?
+}
+
+public struct ReachTool: Codable, Equatable, Sendable {
+    public var vendor: String
+    public var on: Bool
 }
 
 // MARK: Approvals

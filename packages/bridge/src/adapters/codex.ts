@@ -41,7 +41,7 @@ const ASK_WORK = [
 ].join(" ");
 const GO = `Go ahead and do the whole job now. Don't reply ${WORK} again.`;
 
-const LATER = "The person can't answer in the middle of this. Go on with the most sensible choice and say which one you made, or if you can't go on without the answer, ask in your final reply.";
+export const LATER = "The person can't answer in the middle of this. Go on with the most sensible choice and say which one you made, or if you can't go on without the answer, ask in your final reply.";
 
 /** A rule on the computer forbids Codex to ask. It should say so, not leave the person waiting for a question. */
 const CANT_ASK = "A Codex rule on this computer (requirements.toml) keeps you from asking the person for permission. When something you tried is refused, don't look for a way around it: say what was refused, and that this rule is why you couldn't ask.";
@@ -498,12 +498,18 @@ export class CodexAdapter implements Adapter {
     const model = await this.modelFor(s, thread).catch(() => undefined);
     if (turn.signal?.aborted) throw new Error("cancelled");
     return new Promise<string>((resolve, reject) => {
-      const interrupt = () => r.turnId && this.interrupt(s, thread, r.turnId);
+      // Stopping before Codex named its turn waits for that name, which can come in two ways at once.
+      let told = false;
+      const interrupt = () => {
+        if (!r.turnId || told) return;
+        told = true;
+        this.interrupt(s, thread, r.turnId);
+      };
       const stop = (why: string) => {
         if (r.stopped) return;
         r.stopped = why;
         // The next message waits until Codex has really stopped, but not forever.
-        if (r.turnId) interrupt();
+        interrupt();
         setTimeout(() => r.reject(new Error(why)), 3000).unref();
       };
       const ms = this.o.timeoutMs ?? 3_600_000;
@@ -536,9 +542,8 @@ export class CodexAdapter implements Adapter {
       };
       begin(this.mode?.()).then(
         (x) => {
-          const early = !!r.stopped && !r.turnId;
           r.turnId ??= x?.turn?.id;
-          if (early) interrupt();
+          if (r.stopped) interrupt();
         },
         (e: Error) => r.reject(e instanceof ServerLost ? e : new Error(`Codex failed: ${e.message.slice(0, 300)}`)),
       );
@@ -587,7 +592,7 @@ export class CodexAdapter implements Adapter {
         if (r.mute) return;
         if (r.spoke) r.turn.onText?.("\n");
         r.held = "";
-      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });
+      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: item.type === "mcpToolCall" && item.server ? `using ${String(item.server).slice(0, 30)}` : DOING[item.type] });
     } else if (method === "item/completed") {
       if (item?.type === "agentMessage" && !item.text?.includes(WORK)) this.release(r);
       if (item?.type === "agentMessage" && item.text && (!r.final || item.phase === "final_answer")) {

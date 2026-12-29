@@ -8,21 +8,24 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
-import dev.opencoms.ui.Log
+import android.os.Bundle
+import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.widget.RemoteViewsCompat
 import dev.opencoms.protocol.AiBrand
+import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.Brands
+import dev.opencoms.ui.Log
+import dev.opencoms.ui.faceRes
 import dev.opencoms.ui.logoRes
 import dev.opencoms.ui.tagColors
 import kotlinx.coroutines.CoroutineScope
@@ -33,39 +36,54 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
-/** One AI in the widget. [reply] = its latest complete answer, unless you wrote something after it. [news] = the latest one you haven't seen. */
-internal data class WidgetCard(val contact: Hub.Contact, val state: State, val reply: String? = null, val unread: Int = 0, val news: String? = null) {
-    enum class State { IDLE, THINKING, TALKING, NEW, SETUP }
+/** One AI in a widget. [text] = the message to show: its news, else its latest answer, unless you wrote something after it. */
+internal data class WidgetCard(val contact: Hub.Contact, val state: State, val text: String? = null, val at: Long? = null, val isReply: Boolean = false) {
+    /** OFF: the computer it runs on doesn't answer. */
+    enum class State { IDLE, THINKING, TALKING, NEW, SETUP, OFF }
+
+    val brand: AiBrand get() = Brands.of(contact.kind, contact.name)
 }
 
-/** Everything the widget shows, in the order you swipe through it. Pure, so the rules can be tested. */
-internal data class WidgetDeck(val cards: List<WidgetCard>) {
-    /** AIs that left something you haven't seen, newest first. They get a card of their own, before the others. */
-    val inbox: List<WidgetCard> get() = cards.filter { it.unread > 0 }
+/** Something an AI wants to do that needs an OK. [kind] = the AI's brand. */
+internal data class WidgetAsk(val request: Approval, val kind: String?, val sending: Boolean)
 
-    /** What is on top. When this changes, the widget goes back to its first card. */
-    val top: String get() = inbox.joinToString { "${it.contact.id}:${it.unread}" } + "|" + cards.first().contact.id
+/** Everything the widgets show. Pure, so the rules can be tested. */
+internal data class WidgetDeck(val cards: List<WidgetCard>, val ask: WidgetAsk? = null) {
+    /** What is on top. When this changes, the list goes back to its start. */
+    val top: String get() = latest.first().let { "${it.contact.id}:${it.at}" }
+
+    /** News first, then who spoke last. AIs you haven't talked to keep their usual order, after the others. */
+    val latest: List<WidgetCard> get() = cards.sortedWith(compareByDescending<WidgetCard> { it.state == WidgetCard.State.NEW }.thenByDescending { it.at ?: 0L })
+
+    /** The same places every day, so a finger finds them. An AI that works behind another one comes last. */
+    val row: List<WidgetCard> get() = cards.sortedBy { it.contact.helper }
 
     companion object {
-        /** [items] and [unread] are the saved ones, from [Inbox.chats] and [Inbox.unread]. */
-        fun of(contacts: List<Hub.Contact>, items: List<ChatItem>, busy: Set<String>, playing: String?, unread: Set<String>): WidgetDeck {
+        /** [items] and [unread] are the saved ones, from [Inbox.chats] and [Inbox.unread]. [off]: the computer doesn't answer. */
+        fun of(
+            contacts: List<Hub.Contact>, items: List<ChatItem>, busy: Set<String>, playing: String?, unread: Set<String>,
+            asks: List<Approval> = emptyList(), sending: Set<String> = emptySet(), off: Boolean = false, now: Long = System.currentTimeMillis(),
+        ): WidgetDeck {
             val threads = items.groupBy { it.agent }
             val cards = contacts.map { c ->
                 val thread = threads[c.id].orEmpty()
                 // While an answer is still being written it only counts as thinking (or talking).
                 val last = thread.lastOrNull()?.takeIf { !it.fromUser && !it.isPart }
-                val new = thread.filter { it.id in unread }
+                val new = thread.lastOrNull { it.id in unread }
                 val state = when {
                     c.id == Hub.DEMO -> WidgetCard.State.SETUP
                     playing == c.id -> WidgetCard.State.TALKING
                     c.id in busy -> WidgetCard.State.THINKING
-                    new.isNotEmpty() -> WidgetCard.State.NEW
+                    new != null -> WidgetCard.State.NEW
+                    off && c.id.startsWith(Hub.PC) && !Hub.isConnector(c.id.removePrefix(Hub.PC)) -> WidgetCard.State.OFF
                     else -> WidgetCard.State.IDLE
                 }
-                WidgetCard(c, state, last?.let(::short), new.size, new.lastOrNull()?.let(::short))
+                WidgetCard(c, state, (new ?: last)?.let(::short), (new ?: last ?: thread.lastOrNull())?.ts, isReply = last != null && (new == null || new == last))
             }
-            // Stable: AIs you haven't talked to keep their usual order, after the others.
-            return WidgetDeck(cards.sortedByDescending { threads[it.contact.id]?.last()?.ts ?: 0 })
+            val ask = asks.filter { it.isOpen && it.expiresAt > now }.minByOrNull { it.expiresAt }?.let { a ->
+                WidgetAsk(a, contacts.firstOrNull { it.id == Hub.PC + a.agent }?.kind ?: a.agent, a.id in sending)
+            }
+            return WidgetDeck(cards, ask)
         }
 
         /** The words that are said: the text itself can hold markdown, or be empty next to a picture. */
@@ -73,27 +91,69 @@ internal data class WidgetDeck(val cards: List<WidgetCard>) {
     }
 }
 
-/** Home screen widget: swipe through your AIs, tap one to open [TalkActivity]. */
+/** How much room a widget has, in dp. [scale] = the person's letter size. */
+internal data class Room(val width: Int, val height: Int, val scale: Float = 1f) {
+    val narrow: Boolean get() = width < 220
+
+    /** Lines of [sp] letters that fit in what [taken] dp leave free. */
+    fun lines(sp: Float, taken: Int): Int = ((height - taken) / (sp * scale * 1.36f)).toInt().coerceAtLeast(1)
+
+    /** Can [text] be read here to its last letter? Counts wide letters, so that it's rather "no" than "yes". */
+    fun holds(text: String, sp: Float, taken: Int): Boolean {
+        val perLine = ((width - 40) / (sp * scale * 0.62f)).toInt().coerceAtLeast(1)
+        return text.lines().sumOf { (it.length + perLine - 1) / perLine.coerceAtLeast(1) } <= ((height - taken) / (sp * scale * 1.36f)).toInt()
+    }
+}
+
+/** What needs to be read before someone says yes: to whom, what for, and the thing itself. */
+internal fun wordsToAllow(a: Approval): String =
+    listOfNotNull(a.title, recipients(a)?.let { "To $it" }, a.summary.takeIf { a.text?.contains(it) == false }, a.text ?: a.summary).distinct().joinToString("\n")
+
+/** Home screen: the latest message, or what needs your OK. */
 open class AiWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.draw(context, ids.toSet())
 
-    override fun onDeleted(context: Context, ids: IntArray) = Widgets.forget(ids)
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle?) = Widgets.draw(context, setOf(id))
+
+    override fun onDeleted(context: Context, ids: IntArray) = Widgets.forget(context, ids)
 }
 
-/** The same widget on the Galaxy Z Flip's cover screen. */
+/** The same on the Galaxy Z Flip's cover screen, with a few logos next to the cameras. */
 class AiCoverWidget : AiWidget()
+
+/** Your AIs side by side. One tap to talk. */
+class AgentsWidget : AiWidget()
+
+/** One AI's logo, as big as the widget. [OneWidgetActivity] asks which. */
+class OneWidget : AiWidget()
 
 /** Keeps the widgets in step with the [Hub] for as long as the app's process runs. */
 internal object Widgets {
     /** Samsung's number for the cover screen; the main screen is 0. */
     private const val COVER_DISPLAY = 1
+    /** News, in the apps' own blue. */
+    private const val NEWS = 0xFF7DD3FC.toInt()
+    /** What a card needs around its text, and a request with its buttons. */
+    private const val CARD_REST = 80
+    private const val ASK_REST = 126
+    private const val CARD_MIN = 150
+
+    enum class Type(val provider: Class<out AiWidget>, val width: Int, val height: Int) {
+        LATEST(AiWidget::class.java, 320, 150),
+        COVER(AiCoverWidget::class.java, 352, 339),
+        AGENTS(AgentsWidget::class.java, 320, 74),
+        ONE(OneWidget::class.java, 150, 150),
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val drawn = HashMap<Int, WidgetDeck>()
 
     fun start(app: Application, hub: Hub) {
         scope.launch {
-            merge(hub.inbox.chats, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, hub.inbox.unread).conflate().collect {
+            merge(
+                hub.inbox.chats, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, hub.inbox.unread,
+                hub.approvals.state, hub.approvals.sending, hub.computer.reach,
+            ).conflate().collect {
                 // Drawing goes through Android's widget service. If that fails, a widget is stale; the app must not stop for it.
                 try {
                     draw(app)
@@ -111,94 +171,218 @@ internal object Widgets {
     fun draw(context: Context, force: Set<Int> = emptySet()) {
         val manager = AppWidgetManager.getInstance(context) ?: return
         val hub = OpenComsApp.instance.hub
-        val deck by lazy { WidgetDeck.of(hub.contacts(), hub.inbox.chats.value, hub.busy.value, hub.tts.playing.value?.agent, hub.inbox.unread.value) }
-        for ((type, cover) in listOf(AiWidget::class.java to false, AiCoverWidget::class.java to true)) {
-            for (id in manager.getAppWidgetIds(ComponentName(context, type))) {
+        val deck by lazy {
+            WidgetDeck.of(
+                hub.contacts(), hub.inbox.chats.value, hub.busy.value, hub.tts.playing.value?.agent, hub.inbox.unread.value,
+                hub.approvals.state.value?.open.orEmpty(), hub.approvals.sending.value.keys, hub.computer.reach.value == ComputerReach.SILENT,
+            )
+        }
+        for (type in Type.entries) {
+            for (id in manager.getAppWidgetIds(ComponentName(context, type.provider))) {
                 val before = drawn[id]
                 if (id !in force && before == deck) continue
-                val views = deckViews(context, id, deck, cover)
-                // Something new came in: back to the first card. Otherwise it stays where you swiped to.
-                if (before?.top != deck.top) views.setDisplayedChild(R.id.widget_cards, 0)
+                val views = views(context, type, id, deck, room(context, type, manager.getAppWidgetOptions(id)))
+                // Something new came in: back to the first card. Otherwise it stays where you scrolled to.
+                if (before?.top != deck.top && (type == Type.LATEST || type == Type.COVER)) views.setScrollPosition(R.id.widget_cards, 0)
                 manager.updateAppWidget(id, views)
                 drawn[id] = deck
             }
         }
     }
 
-    @Synchronized
-    fun forget(ids: IntArray) = ids.forEach { drawn.remove(it) }
-
-    fun deckViews(context: Context, id: Int, deck: WidgetDeck, cover: Boolean): RemoteViews {
-        val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(3)
-        if (deck.inbox.isNotEmpty()) items.addItem(0, inboxViews(context, deck.inbox, cover))
-        for (card in deck.cards) items.addItem(card.contact.id.hashCode().toLong() or (1L shl 40), cardViews(context, card, cover))
-        return RemoteViews(context.packageName, if (cover) R.layout.widget_deck_cover else R.layout.widget_deck).apply {
-            setPendingIntentTemplate(R.id.widget_cards, open(context, id, cover))
-            RemoteViewsCompat.setRemoteAdapter(context, this, id, R.id.widget_cards, items.build())
-        }
+    /** Android gives the size upright and lying down. Phones hold still upright, so that one counts. */
+    private fun room(context: Context, type: Type, options: Bundle?): Room {
+        fun of(key: String, usual: Int) = options?.getInt(key)?.takeIf { it > 0 } ?: usual
+        return Room(of(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, type.width), of(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, type.height), context.resources.configuration.fontScale)
     }
 
-    fun cardViews(context: Context, card: WidgetCard, cover: Boolean): RemoteViews {
-        val brand = Brands.of(card.contact.kind, card.contact.name)
-        val accent = brand.accent.toInt()
-        // An answer steps aside for the big logo while the next one is on its way.
-        val reply = card.reply?.takeIf { card.state != WidgetCard.State.THINKING }
-        // The logo and its ring say it all. The words are for screen readers, except when there is something to set up.
-        val line = when (card.state) {
-            WidgetCard.State.IDLE -> if (reply == null) context.getString(R.string.widget_idle) else ""
-            WidgetCard.State.THINKING -> context.getString(R.string.widget_thinking)
-            WidgetCard.State.TALKING -> context.getString(R.string.widget_talking)
-            WidgetCard.State.NEW -> context.getString(R.string.widget_new)
-            WidgetCard.State.SETUP -> context.getString(R.string.widget_setup)
+    fun views(context: Context, type: Type, id: Int, deck: WidgetDeck, room: Room): RemoteViews = when (type) {
+        Type.LATEST -> latestViews(context, id, deck, room, cover = false)
+        Type.COVER -> latestViews(context, id, deck, room, cover = true)
+        Type.AGENTS -> agentsViews(context, id, deck, room)
+        Type.ONE -> oneViews(context, id, deck.cards.firstOrNull { it.contact.id == chosen(context, id) } ?: deck.row.first(), room)
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
+
+    /** The AI a [OneWidget] is for. */
+    fun chosen(context: Context, id: Int): String? = prefs(context).getString("$id", null)
+
+    fun choose(context: Context, id: Int, contact: String) {
+        prefs(context).edit().putString("$id", contact).apply()
+        draw(context, setOf(id))
+    }
+
+    @Synchronized
+    fun forget(context: Context, ids: IntArray) {
+        val saved = prefs(context).edit()
+        ids.forEach {
+            drawn.remove(it)
+            saved.remove("$it")
         }
-        return RemoteViews(context.packageName, if (reply == null) R.layout.widget_card_logo else R.layout.widget_card_reply).apply {
-            logo(context, R.id.widget_logo, brand)
-            text(R.id.widget_name, brand.name, if (cover) 20f else 14f)
-            if (reply == null) {
-                text(R.id.widget_line, line, if (cover) 15f else 12f)
-                setViewVisibility(R.id.widget_line, if (card.state == WidgetCard.State.SETUP) View.VISIBLE else View.GONE)
-            }
-            val solid = card.state == WidgetCard.State.TALKING || card.state == WidgetCard.State.NEW
-            setViewVisibility(R.id.widget_moving, if (card.state == WidgetCard.State.THINKING) View.VISIBLE else View.INVISIBLE)
-            setViewVisibility(R.id.widget_ring, if (solid) View.VISIBLE else View.INVISIBLE)
-            setInt(R.id.widget_ring, "setColorFilter", accent)
-            if (Build.VERSION.SDK_INT >= 31) setColorStateList(R.id.widget_moving, "setIndeterminateTintList", ColorStateList.valueOf(accent))
-            if (reply != null) {
-                text(R.id.widget_text, reply, if (cover) 19f else 13f)
-                setInt(R.id.widget_text, "setMaxLines", if (cover) 6 else 5)
-            }
-            setContentDescription(R.id.widget_card, listOfNotNull(brand.name, line.ifEmpty { null }, reply).joinToString(". "))
+        saved.apply()
+    }
+
+    private fun latestViews(context: Context, id: Int, deck: WidgetDeck, room: Room, cover: Boolean): RemoteViews {
+        // The strip with the cameras, and the edge.
+        val inner = if (cover) room.copy(width = room.width - 12, height = room.height - 72) else room
+        val views = RemoteViews(context.packageName, if (cover) R.layout.widget_latest_cover else R.layout.widget_latest)
+        views.setViewVisibility(R.id.widget_cards, if (deck.ask == null) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_ask_place, if (deck.ask == null) View.GONE else View.VISIBLE)
+        views.removeAllViews(R.id.widget_ask_place)
+        deck.ask?.let { views.addView(R.id.widget_ask_place, askViews(context, it, inner, cover)) }
+        val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
+        // A tall widget shows several. Otherwise each card fills it, and the next one is a swipe away.
+        val each = if (!cover && inner.height >= 2 * CARD_MIN) inner.copy(height = CARD_MIN) else inner
+        for (card in deck.latest) items.addItem(card.contact.id.hashCode().toLong(), cardViews(context, card, each, cover))
+        views.setPendingIntentTemplate(R.id.widget_cards, talkTemplate(context, id, cover))
+        RemoteViewsCompat.setRemoteAdapter(context, views, id, R.id.widget_cards, items.build())
+        if (cover) {
+            views.removeAllViews(R.id.widget_row)
+            deck.row.take(3).forEach { views.addView(R.id.widget_row, logoViews(context, id, it, cover = true)) }
+        }
+        return views
+    }
+
+    fun cardViews(context: Context, card: WidgetCard, room: Room, cover: Boolean): RemoteViews {
+        val look = card.brand.look
+        val sp = if (cover) 20f else if (room.narrow) 14f else 16f
+        return RemoteViews(context.packageName, R.layout.widget_card).apply {
+            // Older Android keeps the layout's own height, which suits the usual size.
+            if (Build.VERSION.SDK_INT >= 31) setViewLayoutHeight(R.id.widget_body, room.height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+            tint(R.id.widget_back, look.back)
+            badge(context, card, look.accent)
+            text(R.id.widget_name, card.brand.name, if (cover) 17f else 15f, look.ink)
+            val time = card.at.takeIf { card.text != null && !room.narrow }?.let { clock(context, it) }.orEmpty()
+            text(R.id.widget_time, time, 13f, look.muted)
+            setViewVisibility(R.id.widget_talk, if (room.narrow) View.GONE else View.VISIBLE)
+            tint(R.id.widget_talk_back, look.accent)
+            tint(R.id.widget_mic, look.onAccent)
+            val doing = doing(context, card)
+            // An answer steps aside while the next one is on its way.
+            val message = card.text?.takeIf { card.state != WidgetCard.State.THINKING }
+            text(R.id.widget_text, message ?: doing, sp, if (message == null) look.muted else look.ink)
+            setInt(R.id.widget_text, "setMaxLines", room.lines(sp, CARD_REST))
+            setContentDescription(R.id.widget_card, listOfNotNull(card.brand.name, doing.takeIf { message == null || card.state == WidgetCard.State.NEW }, message, time.ifEmpty { null }).joinToString(". "))
             setOnClickFillInIntent(R.id.widget_card, talkTo(card))
         }
     }
 
-    fun inboxViews(context: Context, inbox: List<WidgetCard>, cover: Boolean): RemoteViews =
-        RemoteViews(context.packageName, R.layout.widget_card_inbox).apply {
-            val n = inbox.sumOf { it.unread }
-            text(R.id.widget_name, context.resources.getQuantityString(R.plurals.widget_inbox, n, n), if (cover) 17f else 13f)
-            val rows = listOf(
-                listOf(R.id.widget_row1, R.id.widget_logo1, R.id.widget_name1, R.id.widget_text1),
-                listOf(R.id.widget_row2, R.id.widget_logo2, R.id.widget_name2, R.id.widget_text2),
-                listOf(R.id.widget_row3, R.id.widget_logo3, R.id.widget_name3, R.id.widget_text3),
-            )
-            for (i in rows.indices) {
-                val (row, logo, name, text) = rows[i]
-                val card = inbox.getOrNull(i)?.takeIf { cover || i < 2 } // the home screen has room for two
-                setViewVisibility(row, if (card == null) View.GONE else View.VISIBLE)
-                if (card == null) continue
-                val brand = Brands.of(card.contact.kind, card.contact.name)
-                logo(context, logo, brand)
-                text(name, if (card.unread > 1) "${brand.name} (${card.unread})" else brand.name, if (cover) 17f else 13f)
-                text(text, (card.news ?: card.reply).orEmpty(), if (cover) 15f else 12f)
-                setOnClickFillInIntent(row, talkTo(card))
+    /** Yes or no right here, but only to something that can be read here whole. */
+    fun askViews(context: Context, ask: WidgetAsk, room: Room, cover: Boolean): RemoteViews {
+        val a = ask.request
+        val brand = Brands.of(ask.kind, a.agentName)
+        val look = brand.look
+        val words = wordsToAllow(a)
+        val sp = if (cover) 18f else if (room.narrow) 14f else 16f
+        val whole = a.canAllow && fitsOnCard(a) && !room.narrow && room.holds(words, sp, ASK_REST)
+        return RemoteViews(context.packageName, R.layout.widget_ask).apply {
+            tint(R.id.widget_back, look.back)
+            logo(context, R.id.widget_logo, brand)
+            // Little room: the logo already says who.
+            val who = context.getString(R.string.widget_needs_ok, a.agentName)
+            setContentDescription(R.id.widget_name, who)
+            text(R.id.widget_name, if (room.narrow) context.getString(R.string.widget_needs_ok_short) else who, if (cover) 17f else 15f, look.ink)
+            text(R.id.widget_text, words, sp, look.ink)
+            setInt(R.id.widget_text, "setMaxLines", room.lines(sp, ASK_REST))
+            tint(R.id.widget_deny_back, look.ink)
+            setInt(R.id.widget_deny_back, "setImageAlpha", 34)
+            setTextColor(R.id.widget_deny_text, look.ink.toInt())
+            for ((back, label) in listOf(R.id.widget_allow_back to R.id.widget_allow_text, R.id.widget_read_back to R.id.widget_read_text)) {
+                tint(back, look.accent)
+                setTextColor(label, look.onAccent.toInt())
             }
-            // Between the rows a tap opens the newest.
-            setOnClickFillInIntent(R.id.widget_card, talkTo(inbox.first()))
+            setTextColor(R.id.widget_sending, look.muted.toInt())
+            show(R.id.widget_deny, whole && !ask.sending)
+            show(R.id.widget_allow, whole && !ask.sending)
+            show(R.id.widget_read, !whole && !ask.sending)
+            show(R.id.widget_sending, ask.sending)
+            val read = PendingIntent.getActivity(context, 0, Notifier.openAsk(context, a.id).setData(link("read", a.id)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            setOnClickPendingIntent(R.id.widget_ask, read)
+            setOnClickPendingIntent(R.id.widget_read, read)
+            setOnClickPendingIntent(R.id.widget_deny, WidgetAnswer.intent(context, a, allow = false))
+            setOnClickPendingIntent(R.id.widget_allow, WidgetAnswer.intent(context, a, allow = true))
         }
+    }
 
-    private fun RemoteViews.text(id: Int, text: String, size: Float) {
+    private fun agentsViews(context: Context, id: Int, deck: WidgetDeck, room: Room): RemoteViews {
+        val perRow = ((room.width - 12) / 62).coerceAtLeast(1)
+        val rows = ((room.height - 12) / 62).coerceAtLeast(1)
+        val shown = deck.row.take(perRow * rows)
+        return RemoteViews(context.packageName, R.layout.widget_agents).apply {
+            tint(R.id.widget_back, 0xFF11151C)
+            removeAllViews(R.id.widget_rows)
+            // Two even rows look better than a full one and a rest.
+            val used = ((shown.size + perRow - 1) / perRow).coerceAtLeast(1)
+            for (line in shown.chunked((shown.size + used - 1) / used)) {
+                val row = RemoteViews(context.packageName, R.layout.widget_agents_row)
+                line.forEach { row.addView(R.id.widget_row, logoViews(context, id, it, cover = false)) }
+                addView(R.id.widget_rows, row)
+            }
+        }
+    }
+
+    private fun logoViews(context: Context, id: Int, card: WidgetCard, cover: Boolean) = RemoteViews(context.packageName, R.layout.widget_agent).apply {
+        badge(context, card, NEWS.toLong())
+        setContentDescription(R.id.widget_card, "${card.brand.name}. ${doing(context, card)}")
+        setOnClickPendingIntent(R.id.widget_card, talk(context, id, card, cover))
+    }
+
+    fun oneViews(context: Context, id: Int, card: WidgetCard, room: Room) = RemoteViews(context.packageName, R.layout.widget_one).apply {
+        val brand = card.brand
+        val look = brand.look
+        val face = brand.mark?.let { faceRes(it.id) }
+        tint(R.id.widget_back, look.back)
+        if (face != null) setImageViewResource(R.id.widget_face, face) else logo(context, R.id.widget_face, brand)
+        val pad = if (face == null) (room.width * 0.16f * context.resources.displayMetrics.density).toInt() else 0
+        setViewPadding(R.id.widget_face, pad, pad / 2, pad, pad * 3 / 2)
+        setInt(R.id.widget_face, "setImageAlpha", if (card.state == WidgetCard.State.OFF) FADED else 255)
+        // In a small square the logo is enough.
+        show(R.id.widget_name, room.width >= 100 && room.height >= 100)
+        show(R.id.widget_mic, room.width >= 100 && room.height >= 100)
+        text(R.id.widget_name, brand.name, 14f, look.ink)
+        tint(R.id.widget_mic, look.accent)
+        tint(R.id.widget_dot, look.accent)
+        show(R.id.widget_dot, card.state == WidgetCard.State.NEW)
+        setContentDescription(android.R.id.background, "${brand.name}. ${doing(context, card)}")
+        setOnClickPendingIntent(android.R.id.background, talk(context, id, card, cover = false))
+    }
+
+    private const val FADED = 90
+
+    private fun doing(context: Context, card: WidgetCard) = context.getString(
+        when (card.state) {
+            WidgetCard.State.IDLE -> R.string.widget_idle
+            WidgetCard.State.THINKING -> R.string.widget_thinking
+            WidgetCard.State.TALKING -> R.string.widget_talking
+            WidgetCard.State.NEW -> R.string.widget_new
+            WidgetCard.State.SETUP -> R.string.widget_setup
+            WidgetCard.State.OFF -> R.string.widget_off
+        },
+    )
+
+    /** The time of day, or the day once that is over. "2 min ago" would be wrong soon: widgets stand still while the app sleeps. */
+    private fun clock(context: Context, at: Long): String =
+        DateUtils.formatDateTime(context, at, if (DateUtils.isToday(at)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR)
+
+    /** The logo with what the AI is doing: a turning ring, a dot for news, faded when it's out of reach. */
+    private fun RemoteViews.badge(context: Context, card: WidgetCard, dot: Long) {
+        logo(context, R.id.widget_logo, card.brand)
+        setInt(R.id.widget_logo, "setImageAlpha", if (card.state == WidgetCard.State.OFF) FADED else 255)
+        show(R.id.widget_moving, card.state == WidgetCard.State.THINKING || card.state == WidgetCard.State.TALKING)
+        if (Build.VERSION.SDK_INT >= 31) setColorStateList(R.id.widget_moving, "setIndeterminateTintList", android.content.res.ColorStateList.valueOf(dot.toInt()))
+        show(R.id.widget_dot, card.state == WidgetCard.State.NEW)
+        tint(R.id.widget_dot, dot)
+    }
+
+    private fun RemoteViews.tint(id: Int, color: Long) = setInt(id, "setColorFilter", color.toInt())
+
+    private fun RemoteViews.show(id: Int, on: Boolean) = setViewVisibility(id, if (on) View.VISIBLE else View.GONE)
+
+    private fun RemoteViews.text(id: Int, text: String, size: Float, color: Long) {
         setTextViewText(id, text)
         setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size)
+        setTextColor(id, color.toInt())
     }
 
     private fun RemoteViews.logo(context: Context, id: Int, brand: AiBrand) {
@@ -227,16 +411,27 @@ internal object Widgets {
         return bitmap
     }
 
-    /** The part of the tap that differs per card; [open] is the rest. */
-    private fun talkTo(card: WidgetCard) = Intent().putExtra(TalkActivity.EXTRA_CONTACT, card.contact.id)
-        .putExtra(TalkActivity.EXTRA_SHOW_REPLY, card.reply != null)
+    private fun link(what: String, id: String): Uri = Uri.Builder().scheme("opencoms-widget").authority(what).appendPath(id).build()
 
-    private fun open(context: Context, id: Int, cover: Boolean): PendingIntent {
-        val intent = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse("opencoms-widget://$id/talk"))
-        val options = if (cover) ActivityOptions.makeBasic().setLaunchDisplayId(COVER_DISPLAY).toBundle() else null
+    /** The part of a tap that differs per card; [talkTemplate] is the rest. */
+    private fun talkTo(card: WidgetCard) = Intent().putExtra(TalkActivity.EXTRA_CONTACT, card.contact.id)
+        .putExtra(TalkActivity.EXTRA_SHOW_REPLY, card.isReply)
+
+    private fun screen(cover: Boolean) = if (cover) ActivityOptions.makeBasic().setLaunchDisplayId(COVER_DISPLAY).toBundle() else null
+
+    private fun talkIntent(context: Context, id: Int) = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(link("talk", "$id"))
+
+    private fun talkTemplate(context: Context, id: Int, cover: Boolean): PendingIntent {
         // Mutable, because the tapped card fills in which AI it is.
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable, options)
+        return PendingIntent.getActivity(context, id, talkIntent(context, id), PendingIntent.FLAG_UPDATE_CURRENT or mutable, screen(cover))
+    }
+
+    private fun talk(context: Context, id: Int, card: WidgetCard, cover: Boolean): PendingIntent {
+        // News shows itself. Otherwise the logo waits for your words.
+        val intent = talkIntent(context, id).putExtras(talkTo(card)).putExtra(TalkActivity.EXTRA_SHOW_REPLY, card.isReply && card.state == WidgetCard.State.NEW)
+            .setData(link("talk", "$id").buildUpon().appendPath(card.contact.id).build())
+        return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE, screen(cover))
     }
 
     /** For an AI without an official logo: its initials on its colour, like [AiBadge]. */

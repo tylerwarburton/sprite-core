@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.ui.NameTag
+import dev.opencoms.ui.faceRes
 
 /** The colour for text and dots on top of [LogoFace]. */
 internal fun faceInk(brand: AiBrand): Color = brand.mark?.face?.let { Color(it.ink) }

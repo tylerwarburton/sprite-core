@@ -277,6 +277,6 @@ describe("signing in again from the phone", () => {
 
 it("knows the vendors' words for signed out, and what isn't that", () => {
   for (const yes of ["claude failed: this login reached its time limit and cannot be renewed", "Login expired · Please run /login", "Not logged in", "ChatGPT returned 401: {}", "ChatGPT link expired (invalid_grant). Link ChatGPT again in the phone app.", "refresh token was revoked", "No authentication information found."]) expect(saysSignedOut(yes), yes).toBe(true);
-  for (const no of ["You've hit your usage limit", "fetch failed", "ChatGPT returned 500", "ChatGPT is having trouble right now (error 503). Try again in a minute.", "claude took longer than 401 seconds", "permission denied"]) expect(saysSignedOut(no), no).toBe(false);
+  for (const no of ["You've hit your usage limit", "fetch failed", "ChatGPT returned 500", "ChatGPT is having trouble right now (error 503). Try again in a minute.", "claude took longer than 401 seconds", "permission denied", "Authentication required: Your current subscription does not have access to Kimi Code right now. Upgrade your plan", "401: your plan doesn't include Codex", "Unauthorized: this requires an active subscription"]) expect(saysSignedOut(no), no).toBe(false);
   expect(alertText({ vendor: "claude", kind: "ended" }, "Claude", "pc")).not.toMatch(/https?:/);
 });

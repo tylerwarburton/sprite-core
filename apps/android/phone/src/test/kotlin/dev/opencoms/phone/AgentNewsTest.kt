@@ -2,7 +2,6 @@ package dev.opencoms.phone
 
 import dev.opencoms.phone.AgentChange.CONNECTED
 import dev.opencoms.phone.AgentChange.ENDING
-import dev.opencoms.phone.AgentChange.FOUND
 import dev.opencoms.phone.AgentChange.LOST
 import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.SetupJob
@@ -25,13 +24,12 @@ class AgentNewsTest {
         assertEquals(emptyMap<String, AgentChange>(), news.news.value)
     }
 
-    @Test fun saysWhenOneCameLater() {
+    /** One found on the computer waits on "Add an agent". Nobody asked for it, so it's no news. */
+    @Test fun oneThatCameLaterIsNoNews() {
         hear("grok" to "not_installed")
-        hear("grok" to "unknown", looking = true)
-        assertEquals(emptyMap<String, AgentChange>(), news.news.value) // not done looking
         hear("grok" to "unknown")
-        assertEquals(mapOf("grok" to FOUND), news.news.value)
-        // Adding it here answers that, and is no news by itself.
+        assertEquals(emptyMap<String, AgentChange>(), news.news.value)
+        // Neither is adding it here.
         hear("grok" to "unknown", job = SetupJob("grok", "testing"))
         hear("grok" to "linked", job = SetupJob("grok", "done"))
         assertEquals(emptyMap<String, AgentChange>(), news.news.value)
@@ -73,7 +71,6 @@ class AgentNewsTest {
     @Test fun startingALocalAgentAgainIsNoNews() {
         hear("ollama" to "not_installed")
         hear("ollama" to "off")
-        assertEquals(mapOf("ollama" to FOUND), news.news.value)
         hear("ollama" to "not_installed")
         hear("ollama" to "off")
         assertEquals(emptyMap<String, AgentChange>(), news.news.value)
@@ -85,7 +82,7 @@ class AgentNewsTest {
         val later = AgentNews(saved)
         assertEquals(mapOf("claude" to LOST), later.news.value)
         later.onState(SetupStateBody("s", "ok", vendors = listOf(SetupVendorInfo("claude", "not_installed"), SetupVendorInfo("grok", "unknown"))))
-        assertEquals(mapOf("claude" to LOST, "grok" to FOUND), later.news.value)
+        assertEquals(mapOf("claude" to LOST), later.news.value)
         later.clear()
         assertEquals(emptyMap<String, AgentChange>(), later.news.value)
         assertEquals(emptyMap<String, AgentChange>(), AgentNews("not json").news.value)

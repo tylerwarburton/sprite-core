@@ -14,7 +14,11 @@ export const SURE_MS = 5 * 60_000;
  */
 const SIGNED_OUT =
   /not (?:logged|signed) in|link expired|unauthori[sz]ed|unauthenticated|authentication[ _](?:error|failed|required)|failed to authenticate|run \/login|log ?in again|sign in again|login (?:has )?(?:expired|reached its time limit)|(?:token|session|credentials?) (?:has |have |is |was )?(?:expired|revoked|invalid)|(?:invalid|incorrect|expired|missing) (?:x-)?(?:api[ -]key|bearer|token|credentials)|no authentication information|\breturned 401\b/i;
-export const saysSignedOut = (note: string) => SIGNED_OUT.test(note);
+/** The sign-in works, but the plan behind it doesn't include this agent. Some tools call that an authentication error, and signing in again doesn't help. */
+const NO_PLAN =
+  /\b(?:subscription|plan|membership) (?:does(?:n't| not) (?:have access|include|cover|support)|(?:is not|isn't) (?:eligible|supported))|(?:no|requires?|needs?) (?:a |an )?(?:active |paid )+(?:subscription|plan|membership)\b/i;
+export const saysNoPlan = (note: string) => NO_PLAN.test(note);
+export const saysSignedOut = (note: string) => SIGNED_OUT.test(note) && !saysNoPlan(note);
 
 export interface SignIn { state: "ok" | "ending" | "ended"; endsAt?: number }
 interface Known extends SignIn {

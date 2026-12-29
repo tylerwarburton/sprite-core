@@ -1,28 +1,21 @@
 package dev.opencoms.phone
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -33,70 +26,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Markdown
 import dev.opencoms.protocol.MdBlock
-import dev.opencoms.protocol.Problems
-import dev.opencoms.protocol.VoiceWire
 import dev.opencoms.ui.AiBadge
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * One AI, hold to talk, like on the watch. The widgets open it, also on the
+ * One AI on the whole screen: tap to talk, tap to send. The widgets open it, also on the
  * Z Flip's cover screen, so it has to work in a small square.
  */
 class TalkActivity : ComponentActivity() {
     private val hub get() = (application as OpenComsApp).hub
     private val contactId = mutableStateOf("")
-    private val listening = mutableStateOf(false)
-    private val heard = mutableStateOf("")
-    private val problem = mutableStateOf<String?>(null)
     /** The reply that was put away or was already there when the screen opened. */
     private val hidden = mutableStateOf<String?>(null)
-    /** The message from elsewhere that is answered here (ChatItem.via). */
+    /** The message from outside this chat that the person chose to answer (ChatItem.via). */
     private val replyTo = mutableStateOf<String?>(null)
-    private var job: Job? = null
-    /** Let go, and the words aren't in yet. */
-    private val sending = mutableStateOf(false)
-    /** Messages that found no signal, oldest first. A tap sends them again. */
-    private val kept = ArrayDeque<Kept>()
-    private class Kept(val contact: String, val press: SpeechPress, val replyTo: String?)
-    private var released = CompletableDeferred<Unit>()
+
+    /** Requests the person put off here. They stay in the chat and in the notifications. */
+    private val later = mutableStateListOf<String>()
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        problem.value = if (ok) null else "OpenComs needs the microphone to hear you"
+        if (ok) start() else hub.dictation.noMicrophone()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,11 +75,11 @@ class TalkActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        hub.dictation.drop()
         open(intent)
     }
 
     private fun open(intent: Intent) {
-        stopListening()
         val before = contactId.value
         contactId.value = intent.getStringExtra(EXTRA_CONTACT).orEmpty()
         if (contactId.value == Hub.DEMO) {
@@ -125,11 +92,9 @@ class TalkActivity : ComponentActivity() {
             hub.onHidden(before)
             hub.onShown(contactId.value)
         }
-        problem.value = null
         // The widget's card showed this reply, so the screen goes on with it.
         hidden.value = if (intent.getBooleanExtra(EXTRA_SHOW_REPLY, false)) null else hub.items.value.lastOrNull { it.agent == contactId.value }?.id
         replyTo.value = intent.getStringExtra(EXTRA_REPLY_TO)
-            ?: Hub.fromElsewhere(hub.items.value.filter { it.agent == contactId.value })?.id?.takeIf { intent.getBooleanExtra(EXTRA_SHOW_REPLY, false) }
         hub.relay.nudge()
     }
 
@@ -146,41 +111,63 @@ class TalkActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // A message that was already let go still gets sent.
-        if (!released.isCompleted) stopListening()
+        // One that was sent isn't its business any more. Unfolding the phone isn't leaving.
+        if (!isChangingConfigurations) hub.dictation.drop()
     }
 
     @Composable
     private fun Screen() {
         val items by hub.items.collectAsStateWithLifecycle()
         val busy by hub.busy.collectAsStateWithLifecycle()
+        val now by hub.dictation.now.collectAsStateWithLifecycle()
+        val note by hub.dictation.note.collectAsStateWithLifecycle()
         val playing by hub.tts.playing.collectAsStateWithLifecycle()
         val contact = hub.contacts().let { all -> all.firstOrNull { it.id == contactId.value } ?: all.first() }
         val last = items.lastOrNull { it.agent == contact.id }
         val reply = last?.takeIf { !it.fromUser && it.id != hidden.value }
+        val doing by hub.doing.collectAsStateWithLifecycle()
+        val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+        val answering by hub.approvals.sending.collectAsStateWithLifecycle()
+        // Its agent stands still until the answer, so a request comes before everything here.
+        val ask = approvals?.open.orEmpty().firstOrNull { it.id !in later }
+        if (ask != null && now == null) {
+            LifecycleResumeEffect(ask.id) {
+                hub.approvalAlerts.onShown(ask.id)
+                onPauseOrDispose { hub.approvalAlerts.onHidden() }
+            }
+            return Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = PageEdge)) {
+                ApprovalPage(ask, answering[ask.id], onBack = { later += ask.id }) { hub.approvals.answer(ask, it) }
+            }
+        }
         TalkScreen(
             contact,
             mood = when {
-                listening.value -> "listening"
+                now != null -> "listening"
                 playing?.agent == contact.id -> "talking"
                 contact.id in busy -> "thinking"
                 else -> "idle"
             },
             words = when {
-                listening.value -> heard.value
+                now != null -> now?.words.orEmpty()
                 // Next to a picture there may be no text: then what was said about it.
                 reply != null -> reply.text.ifBlank { reply.reply?.spoken.orEmpty() }
-                else -> last?.takeIf { it.fromUser }?.via?.let { "Sent to $it" }.orEmpty()
+                else -> last?.takeIf { it.fromUser }?.via?.let { Hub.SENT_OUTSIDE }.orEmpty()
             },
-            problem = problem.value,
-            onStart = { start(contact.id) },
-            onEnd = {
-                if (listening.value) sending.value = true
-                released.complete(Unit)
+            problem = note?.let { if (it.fix == Dictation.Fix.LINK) "${it.text} Open OpenComs, Settings, Voice." else it.text } ?: doingWords(doing[contact.id]),
+            waiting = note == null || note?.fix == Dictation.Fix.WAIT,
+            dictation = hub.dictation,
+            onStart = ::start,
+            onSend = {
+                val about = replyTo.value
+                hub.dictation.send(nothing = { replyTo.value = about }) { words -> hub.sendFromPhone(contact.id, words, replyTo = about) }
+                // Only one message answers the sender. The next one goes to the computer.
+                replyTo.value = null
             },
+            onCancel = hub.dictation::drop,
             onTap = tap@{
-                if (kept.isNotEmpty()) {
-                    sendKept()
+                if (now != null) return@tap
+                if (note?.fix == Dictation.Fix.SEND_AGAIN) {
+                    hub.dictation.again()
                     return@tap
                 }
                 val lastReply = items.lastOrNull { it.agent == contact.id && !it.fromUser }
@@ -193,142 +180,36 @@ class TalkActivity : ComponentActivity() {
                 }
             },
             onReply = { hub.tts.stop(); hub.sendFromPhone(contact.id, it, replyTo = reply?.takeIf { r -> r.via != null }?.id) },
-            to = items.firstOrNull { it.id == replyTo.value }?.via,
-            sending = sending.value,
+            to = items.firstOrNull { it.id == replyTo.value }?.via?.let { Hub.writer(contact.name, it) },
         )
+        // It comes while the person talks. What was said waits in the chat.
+        if (ask != null) Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(listOf(ask)) { hub.dictation.stop() } }
     }
 
-    private fun start(contact: String) {
+    private fun start() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        // One that was let go still gets sent, also while the next one is spoken.
-        if (!released.isCompleted) stopListening()
         hub.tts.stop()
-        problem.value = null
-        heard.value = ""
-        sending.value = false
-        val about = replyTo.value
-        val done = CompletableDeferred<Unit>()
-        released = done
-        val center = VoiceCenter.get(this)
-        if (center.listenerFor(center.aiFor(contact)) == null) {
-            problem.value = "Speech to text isn't set up yet. Open OpenComs, Settings, Voice."
-            return
-        }
-        listening.value = true
-        job = lifecycleScope.launch {
-            var press: SpeechPress? = null
-            // The next message may already be on screen.
-            fun say(why: String) { if (released === done) problem.value = why }
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val p = SpeechPress(open = { part, end, fail -> center.listen(contact, part, end, fail) }, onPartial = { t -> runOnUiThread { if (released === done) heard.value = t } }, whole = center.whole(contact))
-                    press = p
-                    if (record(done, p::audio)) p.finish() else Result.failure(IllegalStateException("The microphone is busy"))
-                }
-                result.onSuccess {
-                    if (it.isBlank()) say("I didn't catch that") else hub.sendFromPhone(contact, it.trim(), replyTo = about)
-                    // There is a signal again.
-                    if (kept.isNotEmpty()) sendKept()
-                }.onFailure {
-                    if (it is SpeechPress.NoSignal) {
-                        kept += Kept(contact, press!!, about)
-                        press = null
-                    }
-                    say(
-                        when (it) {
-                            is SpeechPress.NoSignal -> NO_SIGNAL
-                            is IllegalStateException -> "The microphone is busy. Close other apps that use it."
-                            else -> "Couldn't hear you. ${center.problem.value ?: Problems.voice(it.message)}"
-                        },
-                    )
-                }
-            } finally {
-                press?.cancel()
-                if (released === done) {
-                    listening.value = false
-                    sending.value = false
-                }
-            }
-        }
-    }
-
-    /** The oldest one, and the others after it as long as there is a signal. */
-    private fun sendKept() {
-        val k = kept.removeFirstOrNull() ?: return
-        if (!listening.value) problem.value = "Sending…"
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { k.press.finish() }
-            val why = result.exceptionOrNull()
-            if (why is SpeechPress.NoSignal) kept.addFirst(k) else k.press.cancel()
-            result.getOrNull()?.takeIf { it.isNotBlank() }?.let { hub.sendFromPhone(k.contact, it.trim(), replyTo = k.replyTo) }
-            if (!listening.value) {
-                problem.value = when {
-                    why is SpeechPress.NoSignal -> NO_SIGNAL
-                    why != null -> "Couldn't hear you. ${Problems.voice(why.message)}"
-                    result.getOrNull().isNullOrBlank() -> "I didn't catch that"
-                    else -> null
-                }
-            }
-            if (why !is SpeechPress.NoSignal && kept.isNotEmpty()) sendKept()
-        }
-    }
-
-    private fun stopListening() {
-        job?.cancel()
-        job = null
-        listening.value = false
-        sending.value = false
-    }
-
-    /** Records until [done], plus a moment, because people let go during the last word. False when the microphone didn't open. */
-    @SuppressLint("MissingPermission") // start() asks first
-    private suspend fun record(done: CompletableDeferred<Unit>, onSound: (ByteArray) -> Unit): Boolean {
-        val min = AudioRecord.getMinBufferSize(VoiceWire.MIC_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val mic = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, VoiceWire.MIC_RATE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(min, VoiceWire.MIC_RATE),
-        )
-        try {
-            if (mic.state != AudioRecord.STATE_INITIALIZED) return false
-            mic.startRecording()
-            val buf = ByteArray(VoiceWire.MIC_RATE) // room for 0.5 s, so a late read catches up
-            var tail = 3
-            while (tail > 0) {
-                if (done.isCompleted) tail--
-                val n = mic.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
-                if (n < 0) return false
-                if (n > 0) onSound(buf.copyOf(n))
-                delay(100) // also where a cancelled press stops
-            }
-            return true
-        } finally {
-            mic.release()
-        }
+        hub.dictation.start(contactId.value, onPage = true)
     }
 
     companion object {
         const val EXTRA_CONTACT = "contact"
         const val EXTRA_SHOW_REPLY = "show_reply"
         const val EXTRA_REPLY_TO = "reply_to"
-        private const val NO_SIGNAL = "No signal. Your message is kept: tap to send it."
     }
 }
 
 @Composable
-internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, onStart: () -> Unit, onEnd: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, sending: Boolean = false) {
+internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, dictation: Dictation, onStart: () -> Unit, onSend: () -> Unit, onCancel: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, waiting: Boolean = false) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
     val listening = mood == "listening"
     BoxWithConstraints(
-        Modifier.fillMaxSize().holdToTalk(onStart, onEnd, onTap).semantics {
-            contentDescription = "${brand.name}. Press and hold to talk"
-            onClick("Play the last answer") { onTap(); true }
-            // Screen readers can't hold: one long press starts, the next one sends.
-            onLongClick(if (listening) "Send" else "Talk") { if (listening) onEnd() else onStart(); true }
-        }.safeDrawingPadding().padding(16.dp),
+        Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, enabled = !listening, onClickLabel = "Play the last answer", onClick = onTap)
+            .safeDrawingPadding().padding(16.dp),
     ) {
         val d = minOf(maxWidth, maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -356,59 +237,16 @@ internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, probl
                     }
                 }
             }
-            // One short line: the cameras of a Z Flip are at the bottom right.
-            Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (problem == null && !listening) {
-                    Mic(accent, 20.dp)
-                    Spacer(Modifier.width(8.dp))
+            // Short and in the middle: the cameras of a Z Flip are at the bottom right.
+            if (listening) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton(Glyph.CLOSE, "Cancel", Card, Ink, 52.dp, onClick = onCancel)
+                    VoiceWave(dictation, accent, Modifier.padding(horizontal = 14.dp).width(104.dp).height(40.dp))
+                    RoundButton(Glyph.SEND, "Send", accent, Bg, 52.dp, onClick = onSend)
                 }
-                Text(
-                    problem ?: if (sending) "Sending…" else (if (listening) "Let go to send" else "Hold to talk") + if (to == null) "" else " to $to",
-                    color = if (problem != null) Warn else if (listening) accent else Muted, fontSize = 16.sp, textAlign = TextAlign.Center,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Mic(color: Color, size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val line = w * 0.1f
-        drawRoundRect(color, Offset(w * 0.33f, 0f), Size(w * 0.34f, w * 0.58f), CornerRadius(w * 0.17f))
-        drawArc(color, 0f, 180f, false, Offset(w * 0.18f, w * 0.14f), Size(w * 0.64f, w * 0.62f), style = Stroke(line, cap = StrokeCap.Round))
-        drawLine(color, Offset(w * 0.5f, w * 0.78f), Offset(w * 0.5f, w * 0.94f), line, StrokeCap.Round)
-    }
-}
-
-/** Hold = talk until released, quick tap = [onTap]. Moving before the hold starts is a swipe, so it's left alone. */
-@Composable
-private fun Modifier.holdToTalk(onStart: () -> Unit, onEnd: () -> Unit, onTap: () -> Unit): Modifier {
-    val start by rememberUpdatedState(onStart)
-    val end by rememberUpdatedState(onEnd)
-    val tap by rememberUpdatedState(onTap)
-    return pointerInput(Unit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            var up: PointerInputChange? = null
-            var over = false
-            withTimeoutOrNull(180L) {
-                up = waitForUpOrCancellation()
-                over = true
-            }
-            if (over) {
-                if (up != null) tap()
-                return@awaitEachGesture
-            }
-            start()
-            try {
-                do {
-                    val e = awaitPointerEvent()
-                    e.changes.forEach { it.consume() }
-                } while (e.changes.any { it.pressed })
-            } finally {
-                end()
+            } else {
+                if (problem != null) Text(problem, color = if (waiting) Muted else Warn, fontSize = 16.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
+                SoftButton("Tap to talk" + if (to == null) "" else " to $to", glyph = Glyph.MIC, onClick = onStart)
             }
         }
     }

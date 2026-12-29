@@ -4,6 +4,7 @@ import { join } from "node:path";
 import JSON5 from "json5";
 import { AcpTalker, type AcpAgent } from "./acp.js";
 import type { CliOptions } from "./claude-code.js";
+import { saysNoPlan } from "../sign-ins.js";
 import { onPath } from "./spawn.js";
 import type { Adapter, AgentMode, AgentTurn } from "./types.js";
 
@@ -68,7 +69,7 @@ class AcpAdapter implements Adapter {
     const said = await this.talker.send(turn, turn.system, onStatus);
     if (said !== undefined) return said;
     const why = this.talker.why ?? "no reason given";
-    if (/auth(entication)?[ _]required|not (logged|signed) in/i.test(why)) throw new Error(`${spec.name} is not signed in. On the computer, run: ${spec.signIn}`);
+    if (!saysNoPlan(why) && /auth(entication)?[ _]required|not (logged|signed) in/i.test(why)) throw new Error(`${spec.name} is not signed in. On the computer, run: ${spec.signIn}`);
     throw new Error(`${spec.name} failed: ${why.slice(0, 300)}`);
   }
 }

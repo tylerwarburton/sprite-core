@@ -53,6 +53,8 @@ public final class Companion {
     public private(set) var unread: Set<String> = []
     /// the chat on the screen
     public var showing: String? { didSet { markRead() } }
+    /// a chat that a widget opened to write in, until its keyboard is up
+    public var writeTo: String?
     private var agents: [AgentInfo] = []
 
     private struct Kept: Codable {
@@ -106,6 +108,31 @@ public final class Companion {
         // An agent that was unlinked, or wrote from elsewhere: what it said is still there.
         let others = Set(items.map(\.agent)).subtracting(agents.map(\.id)).sorted()
         return known + others.map { Contact(id: $0, name: name(of: $0), online: Agents.isConnector($0)) }
+    }
+
+    /// For the widgets. Without a computer there is nothing to show.
+    public var glance: Glance {
+        if link == .unpaired { return Glance() }
+        let kinds = Dictionary(agents.map { ($0.id, $0.vendor ?? $0.kind) }) { a, _ in a }
+        let last = items.last { !$0.mine }
+        return Glance(
+            agents: contacts.map { c in
+                let kind = kinds[c.id] ?? (c.id.hasPrefix("mcp:") ? String(c.id.dropFirst(4)) : nil)
+                return Glance.Agent(id: c.id, name: c.name, kind: kind, online: c.online, isNew: unread.contains(c.id))
+            },
+            latest: last.map { Glance.Message(agent: $0.agent, text: Glance.words($0.text), at: $0.at) },
+            requests: requests.sorted { $0.expiresAt < $1.expiresAt }
+                .map { Glance.Request(agent: $0.agent, name: $0.agentName, title: $0.title, expiresAt: $0.expiresAt) })
+    }
+
+    /// Opens the chat a widget names, if there is one.
+    public func open(_ url: URL) -> Bool {
+        guard let (agent, writing) = Glance.opened(by: url) else { return false }
+        if contacts.contains(where: { $0.id == agent }) {
+            showing = agent
+            if writing { writeTo = agent }
+        }
+        return true
     }
 
     public func name(of contact: String) -> String {

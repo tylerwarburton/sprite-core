@@ -159,4 +159,10 @@ class ApprovalsTest {
     @Test fun saysHowMuchTimeIsLeft() {
         assertEquals(listOf("1 min", "59 s", "0 s"), listOf(0L, 1_000L, 90_000L).map { timeLeft(ask(), it) })
     }
+
+    @Test fun `says that Hermes asks only about risky things`() {
+        fun ask(agent: String) = modeLine(AgentModeInfo(agent, AgentModes.ASK, listOf(AgentModes.ASK, AgentModes.FULL)), agent, AgentModes.ASK)
+        assertTrue(ask("hermes").contains("risky"))
+        assertEquals("You decide each time", ask("copilot"))
+    }
 }

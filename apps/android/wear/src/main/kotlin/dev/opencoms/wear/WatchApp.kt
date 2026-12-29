@@ -101,6 +101,7 @@ class WatchApp : Application() {
         DebugLog.start(this)
         hub = WatchHub(this)
         hub.unsent.start()
+        keepGlances(this, hub.scope, hub)
         buttons = SideButtons(this)
         buttons.recover()
         // Left over if Android ended the app while it was open.
@@ -119,7 +120,7 @@ class WatchApp : Application() {
  * answers.
  */
 class WatchHub(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val timeouts = ConcurrentHashMap<String, Job>()
 
     private val _states = MutableStateFlow(Cast.all.associate { it.id to AgentState() })
@@ -288,6 +289,10 @@ class WatchHub(private val context: Context) {
             .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
     }
 
+    /** Whom the person talked to last, for the tile and the watch face. */
+    private val _recent = MutableStateFlow(prefs.getString("recent", null))
+    val recent: StateFlow<String?> = _recent.asStateFlow()
+
     val speaker = Speaker(context)
 
     /** Body, contact id, append, how many segments came before. Tests listen in here. */
@@ -422,18 +427,26 @@ class WatchHub(private val context: Context) {
     /** Where to reach the phone right now, or null. */
     suspend fun phoneNode(): String? = finder.node()
 
-    /** The agent whose answer is on screen now, so that the next words are about it. */
+    /** The agent whose answer is on screen now, so that Reply can be about it. */
     @Volatile var reading: String? = null
 
-    /** What the next words answer: a message the same AI wrote somewhere else, on screen when the person began to talk. */
+    /** What the next words answer: a message the same AI wrote outside this chat, after a tap on Reply. Otherwise they go to the agent on the computer. */
     data class ReplyTo(val agent: String, val id: String, val via: String)
     private val _replying = MutableStateFlow<ReplyTo?>(null)
     val replying: StateFlow<ReplyTo?> = _replying.asStateFlow()
 
-    fun startReply(agent: String) {
-        val st = _states.value[agent]?.takeIf { reading == agent }
+    /** A tap on Reply, or on a button in the message. A second tap on Reply takes it back. */
+    fun replyToThis(agent: String, toggle: Boolean = false) {
+        val st = _states.value[agent]
         val via = st?.last?.via
-        _replying.value = if (via != null && st.lastId != null) ReplyTo(agent, st.lastId, via) else null
+        val to = if (via != null && st.lastId != null) ReplyTo(agent, st.lastId, via) else null
+        _replying.value = to.takeUnless { toggle && it == _replying.value }
+    }
+
+    /** The person begins to talk: a reply only if that message is still the one on screen. */
+    fun startTalking(agent: String) {
+        val id = _states.value[agent]?.takeIf { reading == agent }?.lastId
+        _replying.update { it?.takeIf { r -> r.agent == agent && r.id == id } }
     }
 
     fun hint(agentId: String, text: String) {
@@ -452,7 +465,7 @@ class WatchHub(private val context: Context) {
         speaker.stop()
         when {
             b is AnswerButton.Reply -> {
-                startReply(agentId)
+                replyToThis(agentId)
                 sendText(agentId, b.label)
             }
             b.open(context) -> Unit
@@ -486,8 +499,12 @@ class WatchHub(private val context: Context) {
     private fun question(agentId: String, text: String, replyTo: String?) =
         Envelope.make(Types.MSG_USER, MsgUserBody(text = text, replyTo = replyTo, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
 
-    private fun asking(agentId: String, text: String) =
+    private fun asking(agentId: String, text: String) {
         setState(agentId) { it.copy(status = "“${text.take(60)}”", thinking = true, asked = SystemClock.elapsedRealtime()) }
+        if (_recent.value == agentId) return
+        _recent.value = agentId
+        prefs.edit().putString("recent", agentId).apply()
+    }
 
     /** Off to the phone. False when it certainly didn't get there. */
     private suspend fun post(env: Envelope, agentId: String, text: String, node: String): Boolean {
@@ -540,7 +557,7 @@ class WatchHub(private val context: Context) {
                     StatusStates.RECEIVED -> "Got it"
                     StatusStates.THINKING -> "Thinking…"
                     StatusStates.WORKING -> s.note ?: "Working…"
-                    // "Sent to Duet": no answer follows, for now
+                    // "Sent. An answer can take a while."
                     StatusStates.DONE -> s.note
                     else -> s.note ?: "Something went wrong"
                 }

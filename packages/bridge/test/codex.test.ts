@@ -55,6 +55,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method !== "turn/start") return;
   if (p.approvalsReviewer === "auto_review" && fs.existsSync(__dirname + "/old")) return out({ id: m.id, error: { code: -32600, message: "unknown variant \`auto_review\`" } });
   const said = p.input[0].text;
+  if (said === "slow to start") return setTimeout(() => process.stdout.write([{ id: m.id, result: { turn: { id: turnId } } }, { method: "turn/started", params: { threadId, turnId, turn: { id: turnId } } }].map((x) => JSON.stringify(x) + "\\n").join("")), 200);
   ok({ turn: { id: turnId } });
   ev("turn/started", { turn: { id: turnId } });
   if (said.startsWith("big")) ev("thread/tokenUsage/updated", { tokenUsage: { last: { totalTokens: 195000 }, total: { totalTokens: 900000 } } });
@@ -295,6 +296,17 @@ describe("Codex, kept open", () => {
     await expect(a.send(turn({ text: "crash" }), quiet)).rejects.toThrow("boom");
     expect(await a.send(turn(), quiet)).toBe("Answer u1.");
     expect(calls("turn/start").map((p) => p.input[0].text)).toEqual(["crash", "hi"]);
+  });
+
+  it("can be stopped before Codex says that it started", async () => {
+    const { a, calls } = setup();
+    const stop = new AbortController();
+    const one = a.send(turn({ text: "slow to start", signal: stop.signal }), quiet);
+    one.catch(quiet);
+    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(1));
+    stop.abort();
+    await expect(one).rejects.toThrow("cancelled");
+    expect(calls("turn/interrupt").map((p) => p.turnId)).toEqual(["u1"]);
   });
 
   it("can be stopped, by the person or by the time limit", async () => {

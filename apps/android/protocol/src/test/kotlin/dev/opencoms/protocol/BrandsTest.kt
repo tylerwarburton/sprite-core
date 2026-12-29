@@ -1,5 +1,6 @@
 package dev.opencoms.protocol
 
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -52,6 +53,26 @@ class BrandsTest {
         for (k in listOf("claude", "chatgpt", "copilots", "copilot-studio", "kimi")) assertNull(Brands.of(k).shownTag, k)
         Brands.lettersOnly = true
         try { assertNull(Brands.of("copilot").shownTag) } finally { Brands.lettersOnly = false }
+    }
+
+    /** 4.5:1 is what text needs to be read by almost everyone (WCAG). */
+    @Test
+    fun everyCardInAnAisOwnColoursCanBeRead() {
+        fun light(c: Long): Double {
+            val (r, g, b) = listOf(16, 8, 0).map { shift ->
+                val v = (c shr shift and 0xFF) / 255.0
+                if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        fun contrast(a: Long, b: Long) = (maxOf(light(a), light(b)) + 0.05) / (minOf(light(a), light(b)) + 0.05)
+        for (kind in BrandMarks.byBrand.keys + "someone") {
+            val look = Brands.of(kind).look
+            for ((what, pair) in listOf("text" to (look.ink to look.back), "small text" to (look.muted to look.back), "button" to (look.onAccent to look.accent))) {
+                val c = contrast(pair.first, pair.second)
+                assertTrue(c >= 4.5, "$what of $kind: $c")
+            }
+        }
     }
 
     @Test

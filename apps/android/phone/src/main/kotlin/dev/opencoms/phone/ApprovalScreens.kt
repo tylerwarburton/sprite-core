@@ -161,7 +161,7 @@ private fun Answers(a: Approval, sending: String?, onAnswer: (Boolean) -> Unit) 
 }
 
 @Composable
-private fun PlainButton(text: String, ink: Color, fill: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun PlainButton(text: String, ink: Color, fill: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 50.dp).clip(CircleShape).background(if (enabled) fill else fill.copy(alpha = 0.3f))
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -208,7 +208,7 @@ internal fun ModeCard(hub: Hub, agent: String, name: String) {
     BeforeCard(name) {
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clip(CircleShape).background(Hairline).padding(4.dp).selectableGroup()) {
-            for ((id, label) in labels(info)) {
+            for ((id, label) in modeLabels(info)) {
                 val on = id == mode
                 Box(
                     Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(if (on) Brand else Color.Transparent)
@@ -285,21 +285,21 @@ private const val ACTS = "Change things on my computer"
 internal fun modeLine(info: AgentModeInfo, name: String, mode: String) = when (mode) {
     AgentModes.AUTO -> if (info.cantAsk) "It changes files in its own folder. Anything more is refused" else if (info.agent == "codex") "Its safety check decides risky steps" else "You decide only what its safety check stops"
     AgentModes.FULL -> "Nothing is checked. A bad email or web page could make $name delete or send your files."
-    else -> if (info.cantAsk) "It looks around and answers. Changes are refused" else "You decide each time"
+    else -> if (info.cantAsk) "It looks around and answers. Changes are refused" else if (info.agent == "hermes") "You decide on what Hermes finds risky. The rest it just does" else "You decide each time"
 }
 
 /** Why there is no question in any mode. */
 private const val CANT_ASK = "A rule on your computer keeps it from asking you"
 
 /** Those it offers, by name. Where it can't ask, "Ask" would promise a question that never comes. */
-private fun labels(info: AgentModeInfo) =
+internal fun modeLabels(info: AgentModeInfo) =
     MODES.filter { it.first in info.offers }.map { (id, label) -> id to if (id == AgentModes.ASK && info.cantAsk) "Look only" else label }
 
 /** The last step of linking an agent. Nothing changes until the person continues. */
 @Composable
 internal fun ModeStep(hub: Hub, v: Vendor, info: AgentModeInfo, name: String, onBack: () -> Unit, onDone: () -> Unit) {
     BackHandler(onBack = onBack)
-    val offers = listOf(AgentModes.AUTO, AgentModes.ASK, AgentModes.FULL).mapNotNull { id -> labels(info).firstOrNull { it.first == id } }
+    val offers = listOf(AgentModes.AUTO, AgentModes.ASK, AgentModes.FULL).mapNotNull { id -> modeLabels(info).firstOrNull { it.first == id } }
     var pick by rememberSaveable(info.agent) { mutableStateOf(if (info.mode == AgentModes.ASK) offers.first().first else info.mode) }
     Page(onBack, bottom = {
         BigButton("Use ${offers.first { it.first == pick }.second}") {

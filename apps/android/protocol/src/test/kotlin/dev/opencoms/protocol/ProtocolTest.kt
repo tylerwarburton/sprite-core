@@ -23,7 +23,8 @@ class ProtocolTest {
             when (env.type) {
                 Types.MSG_USER -> env.bodyAs<MsgUserBody>()
                 Types.STATUS -> env.bodyAs<StatusBody>()
-                Types.MSG_AGENT -> assertTrue(env.bodyAs<MsgAgentBody>().segments.isNotEmpty())
+                // Only an error has nothing to say.
+                Types.MSG_AGENT -> env.bodyAs<MsgAgentBody>().let { assertEquals(it.problem != null, it.segments.isEmpty(), f.name) }
                 Types.ASK -> env.bodyAs<AskBody>()
                 Types.ANSWER -> env.bodyAs<AnswerBody>()
                 Types.AGENTS_LIST_RESULT -> assertTrue(env.bodyAs<AgentsListResultBody>().agents.isNotEmpty())
@@ -67,6 +68,10 @@ class ProtocolTest {
                         assertEquals("https://home-server.example.ts.net:8443/", s.screen)
                         continue
                     }
+                    if (f.name == "setup-state-reach-tools.json") {
+                        assertEquals(listOf(ReachTool("claude", false), ReachTool("hermes", true)), s.reach?.tools)
+                        continue
+                    }
                     assertEquals(null, s.looking)
                     assertEquals(null, s.jobs)
                     assertEquals(null, s.vendors[0].signIn)
@@ -98,6 +103,11 @@ class ProtocolTest {
         assertNull(env.bodyAs<MsgAgentBody>().via)
         assertEquals("Duet", Envelope.decode(File(fixtures, "valid/msg-agent-via.json").readText()).bodyAs<MsgAgentBody>().via)
         assertEquals("Duet", Envelope.decode(File(fixtures, "valid/ask-via.json").readText()).bodyAs<AskBody>().via)
+        assertNull(env.bodyAs<MsgAgentBody>().problem)
+        val problem = Envelope.decode(File(fixtures, "valid/msg-agent-problem.json").readText()).bodyAs<MsgAgentBody>()
+        assertEquals("https://github.com/settings/copilot", problem.problem?.url)
+        assertEquals(2, problem.problem?.steps?.size)
+        assertEquals("", problem.spoken)
         assertEquals("01JFAAAAAAAAAAAAAAAAAAAAAC", Envelope.decode(File(fixtures, "valid/msg-user-reply.json").readText()).bodyAs<MsgUserBody>().replyTo)
     }
 

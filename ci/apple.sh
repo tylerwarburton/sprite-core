@@ -18,6 +18,9 @@ if [ "${1:-}" = app ]; then
   xcrun simctl launch "$id" "$bundle"
   sleep 8
   picture "$shot-connect"
+  SIMCTL_CHILD_OPENCOMS_WIDGETS=1 xcrun simctl launch --terminate-running-process "$id" "$bundle"
+  sleep 4
+  picture "$shot-widgets"
   said=$'Hello from '$shot$'\n\n## A list\n- **bold** and `code`\n- [a link](https://example.com)\n\n```\nlet answer = 42\n```'
   export SIMCTL_CHILD_OPENCOMS_LINK=$OPENCOMS_LINK SIMCTL_CHILD_OPENCOMS_SAY=$said
   SIMCTL_CHILD_OPENCOMS_REQUEST=$(python3 -c '
@@ -40,6 +43,10 @@ sys.exit(not any(not i["mine"] and sys.argv[2] in i["text"] for i in items))' "$
   done
   sleep 3
   picture "$shot-chat"
+  # What the widgets read, in the folder both may open.
+  group=$(xcrun simctl get_app_container "$id" "$bundle" groups | awk '{print $2; exit}')
+  grep -q "Hello from $shot" "$group/glance.json" || { echo "::error title=Widgets::The app on $shot left nothing for its widgets"; ok=1; }
+  [ -d "$app/PlugIns/OpenComsWidgets.appex" ] || { echo "::error title=Widgets::They are missing from the app"; ok=1; }
   xcrun simctl shutdown "$id"
   [ $ok = 0 ] || echo "::error title=No answer::The app on $shot paired or talked without an answer from the computer program"
   exit $ok
@@ -51,9 +58,17 @@ xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS Simul
 xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS" -configuration Release CODE_SIGNING_ALLOWED=NO
 echo "::endgroup::"
 
+echo "::group::Tests of run.sh"
+apps/apple/run.test.sh
+echo "::endgroup::"
+
 kit=apps/apple/OpenComsKit
 echo "::group::Tests on the Mac, one of them with the real relay and computer program"
 ci/apple-e2e.sh swift test --package-path "$kit"
+echo "::endgroup::"
+
+echo "::group::What the computer program does differently on a Mac"
+npx -y pnpm@9.15.0 --filter opencoms exec vitest run test/port.test.ts test/startup.test.ts test/cli.test.ts
 echo "::endgroup::"
 
 # The newest simulators this Mac has.

@@ -9,13 +9,13 @@ byte-for-byte as downloaded), the brands that use it, the disc colour it sits on
 and how it fits the disc. The vendor file is rendered as-is by Chromium (no
 redrawing or recolouring) onto a round badge face, 256 px, which the phone and
 watch apps draw with the state rings around it. Marks with a "face" also get a
-full-screen version for the watch's start screen, on the same colour edge to edge.
+full-screen version for the watch's start screen and the widgets, on the same colour edge to edge.
 
 Writes:
     apps/android/ui/src/main/res/drawable-nodpi/logo_<id>.png        (phone and watch)
     apps/android/ui/src/main/kotlin/dev/opencoms/ui/LogoRes.kt
-    apps/android/wear/src/main/res/drawable-nodpi/face_<id>.png      (watch only)
-    apps/android/wear/src/main/kotlin/dev/opencoms/wear/FaceRes.kt
+    apps/android/ui/src/main/res/drawable-nodpi/face_<id>.png
+    apps/android/ui/src/main/kotlin/dev/opencoms/ui/FaceRes.kt
     apps/android/protocol/src/main/kotlin/dev/opencoms/protocol/BrandMarks.kt
     characters/logos/rendered.json   (source hashes, used by --check)
 """
@@ -35,7 +35,7 @@ ROOT = os.path.dirname(HERE)
 LOGOS = os.path.join(ROOT, "logos")
 ANDROID = os.path.normpath(os.path.join(ROOT, "..", "apps", "android"))
 LOGO_KT = os.path.join(ANDROID, "ui", "src", "main", "kotlin", "dev", "opencoms", "ui", "LogoRes.kt")
-FACE_KT = os.path.join(ANDROID, "wear", "src", "main", "kotlin", "dev", "opencoms", "wear", "FaceRes.kt")
+FACE_KT = os.path.join(ANDROID, "ui", "src", "main", "kotlin", "dev", "opencoms", "ui", "FaceRes.kt")
 PROTOCOL_KT = os.path.join(ANDROID, "protocol", "src", "main", "kotlin", "dev", "opencoms", "protocol", "BrandMarks.kt")
 MANIFEST = os.path.join(LOGOS, "rendered.json")
 SIZE = 256
@@ -103,7 +103,7 @@ def png_path(key: str) -> str:
 
 
 def face_path(key: str) -> str:
-    return os.path.join(ANDROID, "wear", "src", "main", "res", "drawable-nodpi", f"face_{kt_name(key)}.png")
+    return os.path.join(ANDROID, "ui", "src", "main", "res", "drawable-nodpi", f"face_{kt_name(key)}.png")
 
 
 def face_kt(m: dict) -> str:
@@ -147,7 +147,7 @@ def outputs(spec: dict) -> dict[str, str]:
     out = {
         PROTOCOL_KT: protocol_kt(spec),
         LOGO_KT: res_kt("dev.opencoms.ui", "Badge-face drawable (official mark on its disc) for a BrandMark id, or null.", "fun logoRes", "logo", list(marks)),
-        FACE_KT: res_kt("dev.opencoms.wear", "The same mark filling the whole screen, or null.", "internal fun faceRes", "face", [k for k, m in marks.items() if "face" in m]),
+        FACE_KT: res_kt("dev.opencoms.ui", "The same mark filling a whole watch screen or widget, or null.", "fun faceRes", "face", [k for k, m in marks.items() if "face" in m]),
     }
     manifest = {k: fingerprint(m) for k, m in sorted(spec["marks"].items())}
     out[MANIFEST] = json.dumps(manifest, indent=2) + "\n"

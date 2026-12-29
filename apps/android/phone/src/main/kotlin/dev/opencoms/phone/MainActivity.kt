@@ -12,7 +12,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -26,8 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.OpenRequest
 
@@ -213,6 +216,16 @@ fun PhoneRoot(
     /** a picture, video or text opened from a chat */
     var viewing by remember { mutableStateOf<Attachment?>(null) }
 
+    /** the request tapped above another screen */
+    var asked by remember { mutableStateOf<String?>(null) }
+    val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+    val waiting = approvals?.open.orEmpty().takeIf { onboarded }.orEmpty()
+    val onAsk = { a: Approval ->
+        asked = a.id
+        viewing = null
+        screen = Screen.Home
+    }
+
     AnimatedContent(
         screen, label = "screen",
         transitionSpec = {
@@ -222,7 +235,8 @@ fun PhoneRoot(
     ) { s ->
         val back: () -> Unit = { backFrom(s)?.let { screen = it } }
         // The edge is in here and not on the AnimatedContent, which would cut off the back button that reaches into it.
-        Box(Modifier.fillMaxSize().padding(horizontal = PageEdge)) {
+        // The chat shows requests itself.
+        BelowRequests(if (s == Screen.Home) emptyList() else waiting, onAsk) {
             when (s) {
                 Screen.Welcome -> WelcomeScreen { screen = Screen.Pick }
                 Screen.Pick -> PickScreen(hub, back) { screen = Screen.Link }
@@ -237,27 +251,39 @@ fun PhoneRoot(
                             if (hub.computer.state.value?.jobOf(v.id)?.step in RUNNING) hub.computer.cancel(v.id)
                             hub.setPicked(hub.picked.value - v.id - Vendors.familyOf(v.id)?.id.orEmpty())
                             screen = if (hub.picked.value.isEmpty()) Screen.Pick else Screen.Link
-                        }), onDone = { screen = nextAfterSetup(s) })
+                        }), onReach = { id: String -> screen = Screen.Reach(id, s) }.takeIf { onboarded }, onDone = { screen = nextAfterSetup(s) })
                     }
                 }
-                is Screen.Add -> AddAgentScreen(hub, back, onReach = { screen = Screen.Reach(it, s) }) { screen = Screen.Setup(it, s) }
+                is Screen.Add -> AddAgentScreen(hub, back) { screen = Screen.Setup(it, s) }
                 is Screen.Reach -> {
                     val setup by hub.computer.state.collectAsStateWithLifecycle()
                     val health by hub.computer.reach.collectAsStateWithLifecycle()
                     // One that isn't answering, or is too old for this, isn't offered.
                     val there = setup?.takeIf { it.control == "ok" && health == ComputerReach.READY }
+                    val r = Reach.byId(s.agent)
+                    val heard by hub.connectors.heard.collectAsStateWithLifecycle()
+                    val tried by hub.connectors.tried.collectAsStateWithLifecycle()
                     ReachScreen(
-                        Reach.byId(s.agent),
-                        { renew -> hub.relay.agentAddress(renew).onSuccess { if (renew) hub.computer.addressReplaced() } },
+                        r,
+                        { renew ->
+                            hub.relay.agentAddress(renew).onSuccess {
+                                if (renew) {
+                                    hub.connectors.clear()
+                                    hub.computer.addressReplaced()
+                                }
+                            }
+                        },
                         back,
-                        onComputer = there?.reach?.let { r -> OnComputer(there.computer ?: "your computer", r.note, hub.computer::openPage) },
+                        onComputer = there?.reach?.let { OnComputer(there.computer ?: "your computer", it.note, screenUrl(there), hub.computer::openPage) },
+                        heard = heard[r.brand], tried = r.id in tried, onTried = { hub.connectors.tried(r.id) },
+                        plan = there?.vendors?.firstOrNull { it.id == r.brand }?.plan,
                     )
                 }
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.Link) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk, onAskOpened = { viewing = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it, Screen.Home) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk ?: asked, onAskOpened = { viewing = null; asked = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) { id, message ->
                     picked = id
                     replyTo = message
@@ -287,7 +313,19 @@ fun PhoneRoot(
             }
         }
     }
-    viewing?.let { a -> Viewer(hub.files, a) { viewing = null } }
+    viewing?.let { a ->
+        Viewer(hub.files, a) { viewing = null }
+        Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(waiting, onAsk) }
+    }
+}
+
+/** An agent stands still until its request is answered, so requests come on top of whatever is open. */
+@Composable
+private fun BelowRequests(open: List<Approval>, onAsk: (Approval) -> Unit, content: @Composable BoxScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = PageEdge)) {
+        ApprovalBanner(open, onAsk)
+        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
+    }
 }
 
 /** In the first run, an agent's own page closes once it's linked: the list goes on from there. */

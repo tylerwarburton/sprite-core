@@ -7,6 +7,8 @@ OpenComs for iPhone and iPad: pair with your computer, pick an AI, write with it
 | | |
 |---|---|
 | `OpenComs/` | The screens (SwiftUI). A new file in this folder is part of the app by itself |
+| `Widgets/` | The Home Screen and Lock Screen widgets. What they show is `Glance.swift` in the kit |
+| `Shared/` | What the app and the widgets both draw with |
 | `OpenComsKit/` | Everything else: the messages, pairing and encryption (SPEC.md §3 and §6), the connection, the chats. `Companion.swift` is the core. Nothing but Apple's own frameworks |
 | `OpenComs.xcodeproj` | The project. Its settings don't name anyone's team |
 | `Config.xcconfig` | The team and the app ID, the only place for both |
@@ -32,7 +34,7 @@ It finds the Apple team in Xcode's settings, writes it to `Local.xcconfig` (git 
 3. On the device: **Settings > Privacy & Security > Developer Mode**. It restarts.
 4. After the first install: **Settings > General > VPN & Device Management**, their account, **Trust**.
 
-Several teams: `run.sh ABCDE12345` picks one, and it is remembered. Don't write a team into the project or into `Config.xcconfig`. The computer part is `npx opencoms`; it shows the code to scan. Don't put that code into a log or an issue.
+Several devices: `run.sh iPad`, `run.sh iPhone` or a part of the name picks one. One that was connected before can still show up over Wi-Fi. Several teams: `run.sh ABCDE12345` picks one, and it is remembered. Don't write a team into the project or into `Config.xcconfig`. The computer part is `npx opencoms`; it shows the code to scan. Don't put that code into a log or an issue.
 
 **In Xcode instead:** open `OpenComs.xcodeproj`, choose your team under **Signing & Capabilities**, pick your device and press Run. That writes your team into the project file: don't commit it.
 
@@ -55,7 +57,13 @@ docker run --rm -v "$PWD":/w -w /w/apps/apple/OpenComsKit swift:6.2-noble swift 
 
 Linux can't build the screens, and its tests use the slower way to connect, because Swift has no WebSockets there.
 
+`apps/apple/run.test.sh` tests `run.sh` with stand-ins for Apple's tools, also on Linux.
+
 `ci/apple.sh` does everything on a Mac: these tests, also in an iPhone and an Apple Watch simulator, then the app itself in an iPhone and an iPad simulator, where it pairs, says something and waits for the answer.
+
+## Widgets
+
+A widget only shows what the app wrote down while it was open (`Glance`): it must never ask the relay itself, because a message it fetched would be gone for the app. The two share a folder, an "app group". If Apple refuses that for a free account, `run.sh` builds without it and the widgets only open the app. `OPENCOMS_ENTITLEMENTS` in `Config.xcconfig` is the switch.
 
 ## Rules for the apps
 
