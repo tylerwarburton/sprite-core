@@ -43,6 +43,11 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) { bar }
         .navigationTitle(companion.name(of: contact))
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: companion.writeTo, initial: true) {
+            guard companion.writeTo == contact else { return }
+            typing = true
+            companion.writeTo = nil
+        }
     }
 
     private var bar: some View {

@@ -1,6 +1,7 @@
 import Network
 @_spi(Tests) import OpenComsKit
 import SwiftUI
+import WidgetKit
 
 @main
 struct OpenComsApp: App {
@@ -13,12 +14,17 @@ struct OpenComsApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if companion.link == .unpaired { ConnectView(companion: companion) } else { HomeView(companion: companion) }
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.environment["OPENCOMS_WIDGETS"] != nil { WidgetSamples() } else { start }
+                #else
+                start
+                #endif
             }
             .tint(.brand)
             .preferredColorScheme(.dark)
             .environment(\.openURL, OpenURLAction { RichBlock.opens($0) ? .systemAction : .discarded })
             .onOpenURL { url in
+                if companion.open(url) { return }
                 do throws(Trouble) { offered = try companion.check(url.absoluteString) } catch { refused = error.text }
             }
             .alert("Connect to this computer?", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }), presenting: offered) { link in
@@ -33,6 +39,11 @@ struct OpenComsApp: App {
                 Text(why)
             }
             .task { await watchNetwork() }
+            .onChange(of: companion.glance, initial: true) { _, glance in
+                guard let shared = Glance.shared else { return }
+                glance.keep(in: shared)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             #if DEBUG && targetEnvironment(simulator)
             .task { await followScript() }
             #endif
@@ -44,6 +55,10 @@ struct OpenComsApp: App {
             default: break
             }
         }
+    }
+
+    @ViewBuilder private var start: some View {
+        if companion.link == .unpaired { ConnectView(companion: companion) } else { HomeView(companion: companion) }
     }
 
     private func pair(_ link: PairingLink) {

@@ -16,6 +16,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
 | Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `WatchSender.kt` reaches the watches, `Voice*.kt`, `Speech*.kt` and `*Speech.kt` the voices |
 | Watch app | `apps/android/wear/src/main/kotlin/dev/opencoms/wear/`: `WatchActivity.kt`, `WatchApp.kt`, `TalkPage.kt`, `ReplyView.kt`, `Viewer.kt` |
+| Widgets | phone `AiWidget.kt`, `WidgetAnswer.kt`; watch tiles `WatchTiles.kt` and watch face parts `Complications.kt`; iPhone and iPad `apps/apple/Widgets/` |
 | iPhone and iPad app | `apps/apple/`: screens in `OpenComs/`, the rest in `OpenComsKit/` (`Companion.swift` is the core) |
 | The recorder (experimental) | `RecorderCore.kt` in `apps/android/ui/`; watch `Recorder*.kt`; phone `PhoneRecorder.kt`, `Recordings.kt`, `RecorderScreens.kt`, `ElevenTranscriber.kt`; between them `RecorderWire.kt` in `apps/android/protocol/` |
 | The same on phone and watch: the badge (`AiBadge.kt`), playing replies (`VoiceAudio.kt`) | `apps/android/ui/` |

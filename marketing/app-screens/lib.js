@@ -37,7 +37,7 @@ export async function loadScreens({ root = '/' } = {}) {
   });
   const marks = [...new Set(Object.values(AGENTS).map((a) => a.mark).filter(Boolean))];
   await Promise.all([
-    ...marks.map((m) => get(`face_${m}`, `${res}wear/src/main/res/drawable-nodpi/face_${m}.png`)),
+    ...marks.map((m) => get(`face_${m}`, `${res}ui/src/main/res/drawable-nodpi/face_${m}.png`)),
     ...marks.map((m) => get(`logo_${m}`, `${res}ui/src/main/res/drawable-nodpi/logo_${m}.png`)),
     ...[300, 400, 500, 600, 700].map((w) => document.fonts.load(`${w} 20px "Roboto Variable"`)),
     document.fonts.load('400 20px "Roboto Mono"'),

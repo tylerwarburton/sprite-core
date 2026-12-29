@@ -101,6 +101,7 @@ class WatchApp : Application() {
         DebugLog.start(this)
         hub = WatchHub(this)
         hub.unsent.start()
+        keepGlances(this, hub.scope, hub)
         buttons = SideButtons(this)
         buttons.recover()
         // Left over if Android ended the app while it was open.
@@ -119,7 +120,7 @@ class WatchApp : Application() {
  * answers.
  */
 class WatchHub(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val timeouts = ConcurrentHashMap<String, Job>()
 
     private val _states = MutableStateFlow(Cast.all.associate { it.id to AgentState() })
@@ -287,6 +288,10 @@ class WatchHub(private val context: Context) {
         return cached.map { Contact(it.characterId, it.name, it.kind) }
             .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
     }
+
+    /** Whom the person talked to last, for the tile and the watch face. */
+    private val _recent = MutableStateFlow(prefs.getString("recent", null))
+    val recent: StateFlow<String?> = _recent.asStateFlow()
 
     val speaker = Speaker(context)
 
@@ -494,8 +499,12 @@ class WatchHub(private val context: Context) {
     private fun question(agentId: String, text: String, replyTo: String?) =
         Envelope.make(Types.MSG_USER, MsgUserBody(text = text, replyTo = replyTo, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
 
-    private fun asking(agentId: String, text: String) =
+    private fun asking(agentId: String, text: String) {
         setState(agentId) { it.copy(status = "“${text.take(60)}”", thinking = true, asked = SystemClock.elapsedRealtime()) }
+        if (_recent.value == agentId) return
+        _recent.value = agentId
+        prefs.edit().putString("recent", agentId).apply()
+    }
 
     /** Off to the phone. False when it certainly didn't get there. */
     private suspend fun post(env: Envelope, agentId: String, text: String, node: String): Boolean {
