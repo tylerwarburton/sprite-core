@@ -852,7 +852,7 @@ class Hub(private val context: Context) {
 
         /** What is shown when an AI wrote from somewhere else and didn't say where. */
         internal const val ELSEWHERE = "outside this chat"
-        /** The same, in messages saved by apps up to 0.1.25. */
+        /** The same, in messages saved by apps up to 0.1.1027. */
         private const val ELSEWHERE_BEFORE = "another chat"
         /** Nobody hears when it's read there, and that can take hours. */
         internal const val SENT_OUTSIDE = "Sent. An answer can take a while."
