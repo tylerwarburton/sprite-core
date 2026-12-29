@@ -110,15 +110,22 @@ class ComputerLink(
         _state.update { s -> s?.copy(startup = s.startup?.copy(on = on, note = null)) }
     }
 
-    /** May the person's other chats on that computer message this phone? */
-    fun reachFromChats(on: Boolean) {
-        act(SetupActions.REACH, null, on = on)
-        _state.update { s -> s?.copy(reach = s.reach?.copy(on = on, note = null)) }
+    /** May the person's other chats on that computer message this phone? [vendor]: only that agent's, one of [dev.opencoms.protocol.SetupReach.tools]. */
+    fun reachFromChats(on: Boolean, vendor: String? = null) {
+        act(SetupActions.REACH, vendor, on = on)
+        _state.update { s ->
+            s?.copy(reach = s.reach?.let { r ->
+                val tools = r.tools?.map { if (vendor == null || it.vendor == vendor) it.copy(on = on) else it }
+                r.copy(on = if (vendor == null) on else tools.orEmpty().any { it.on }, note = null, tools = tools)
+            })
+        }
     }
 
     /** The other chats there still have the old address. */
     fun addressReplaced() {
-        if (_state.value?.reach?.on == true) reachFromChats(true)
+        val r = _state.value?.reach?.takeIf { it.on } ?: return
+        // Only the ones that had it.
+        r.tools?.filter { it.on }?.forEach { reachFromChats(true, it.vendor) } ?: reachFromChats(true)
     }
 
     /** Copies the address there and opens [vendor]'s own page to paste it. */
