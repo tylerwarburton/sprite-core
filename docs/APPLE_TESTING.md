@@ -28,7 +28,7 @@ Start Claude Code in that folder and say:
 
 > Read apps/apple/README.md. Build OpenComs and start it on the iPad connected to this Mac. Tell me when I have to do something myself.
 
-Or do it yourself: `apps/apple/run.sh`. It builds the app and opens it on your device, or says what is missing. The first time, your device asks you to trust yourself: **Settings > General > VPN & Device Management**, tap your account, **Trust**.
+Or do it yourself: `apps/apple/run.sh`. It builds the app and opens it on your device, or says what is missing. Two devices? Name one: `apps/apple/run.sh iPad`. The first time, your device asks you to trust yourself: **Settings > General > VPN & Device Management**, tap your account, **Trust**.
 
 ## 3. Connect it to your computer
 

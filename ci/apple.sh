@@ -58,9 +58,17 @@ xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS Simul
 xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS" -configuration Release CODE_SIGNING_ALLOWED=NO
 echo "::endgroup::"
 
+echo "::group::Tests of run.sh"
+apps/apple/run.test.sh
+echo "::endgroup::"
+
 kit=apps/apple/OpenComsKit
 echo "::group::Tests on the Mac, one of them with the real relay and computer program"
 ci/apple-e2e.sh swift test --package-path "$kit"
+echo "::endgroup::"
+
+echo "::group::What the computer program does differently on a Mac"
+npx -y pnpm@9.15.0 --filter opencoms exec vitest run test/port.test.ts test/startup.test.ts test/cli.test.ts
 echo "::endgroup::"
 
 # The newest simulators this Mac has.
