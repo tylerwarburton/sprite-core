@@ -149,13 +149,22 @@ class InboxTest {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
         val hub = app.hub
         var state: kotlinx.coroutines.flow.MutableStateFlow<RelayState>? = null
-        val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        val server = okhttp3.mockwebserver.MockWebServer().apply {
+            dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().setBody("{}")
+            }
+            start()
+        }
         val prefs = app.getSharedPreferences("opencoms_relay", android.content.Context.MODE_PRIVATE)
         try {
             prefs.edit().putString("url", server.url("/").toString().trimEnd('/')).putString("pair", "p_1").putString("token", "d_p_1.x").commit()
+            /** What was said next. Once it's connected the phone also asks for things by itself. */
             suspend fun sent(): Envelope {
-                val r = kotlinx.coroutines.withContext(Dispatchers.IO) { server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) }!!
-                return Envelope.decode(r.body.readByteArray())
+                while (true) {
+                    val r = kotlinx.coroutines.withContext(Dispatchers.IO) { server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS) }!!
+                    val env = runCatching { Envelope.decode(r.body.readByteArray()) }.getOrNull()
+                    if (env != null && (env.type == Types.MSG_USER || env.type == Types.ANSWER)) return env
+                }
             }
             fun agent(id: String, vendor: String) = dev.opencoms.protocol.AgentInfo(id, id, vendor, id, true, vendor = vendor)
             hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, dev.opencoms.protocol.AgentsListResultBody(listOf(agent("claude-code", "claude"), agent("openclaw", "openclaw"))), from = "bridge"))
@@ -169,7 +178,6 @@ class InboxTest {
             assertNull("the OpenClaw that writes is the one on the computer", wrote("mcp:openclaw", "Disk is full.").via)
             assertEquals("nobody else has this one", "pc:mcp:grok", wrote("mcp:grok", "Hi.").agent)
 
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "Move the first", replyTo = duet.id)
             val out = sent()
             assertEquals(Types.MSG_USER to "mcp:claude", out.type to out.agent)
@@ -180,15 +188,12 @@ class InboxTest {
             @Suppress("UNCHECKED_CAST")
             state = hub.relay.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(hub.relay) as kotlinx.coroutines.flow.MutableStateFlow<RelayState>
             state.value = RelayState.ONLINE
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "Which agent are you?")
             assertEquals("claude-code", sent().agent)
             val question = ChatItem("ask", "pc:claude-code", false, "Book it?", "computer", kind = InboxKind.QUESTION, askedBy = "mcp:claude", via = "Duet", ask = AskBody("q_ask", "Book it?", listOf("Yes", "No"), true, System.currentTimeMillis() + 60_000))
             hub.inbox.add(question, unread = true)
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "What's the weather?")
             assertEquals(Types.MSG_USER to "claude-code", sent().let { it.type to it.agent })
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
             hub.sendFromPhone("pc:claude-code", "Yes", replyTo = "ask")
             assertEquals(Types.ANSWER to "mcp:claude", sent().let { it.type to it.agent })
 
