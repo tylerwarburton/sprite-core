@@ -36,6 +36,8 @@ Manual steps:
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
+- Phone: **tap the microphone and talk**. The arrow sends it. The square stops and puts your words in the message field, so you can
+  change them first.
 - Watch: OpenComs stays open when your wrist turns away, until you leave it (home button or swipe it away). The answer
   to what you just asked is read out if you're still on that agent. Any other message buzzes three times first. What
   comes then is your choice in the phone app, under **Settings > Calls and messages**: it's read out if you look at the watch
