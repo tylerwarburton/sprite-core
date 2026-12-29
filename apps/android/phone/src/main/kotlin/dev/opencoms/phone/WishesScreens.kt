@@ -45,7 +45,7 @@ internal fun WishesScreen(hub: Hub, onBack: () -> Unit, onAgent: (String) -> Uni
         Words(words.all, "Keep it friendly. Use metric. Answer in Spanish.", "How your agents should answer") { hub.wishes.write(null, it) }
         if (tooOld) Note(UPDATE)
         if (all.isNotEmpty()) {
-            SectionLabel("Just for one")
+            SectionLabel("Each agent, and what it's told")
             CardGroup {
                 all.forEachIndexed { i, c ->
                     if (i > 0) RowDivider()
@@ -79,7 +79,7 @@ internal fun AgentWishesScreen(hub: Hub, contactId: String, onBack: () -> Unit) 
             return@Page
         }
         Lead("Only for $name, on top of what you tell all")
-        Words(words.each[contactId].orEmpty(), "Show me the code first.", "How $name should answer") { hub.wishes.write(contactId, it) }
+        Words(words.each[contactId].orEmpty(), "Explain it like I'm new to this.", "How $name should answer") { hub.wishes.write(contactId, it) }
         SectionLabel("What OpenComs tells it already")
         if (note != null) SelectionContainer {
             Text(note.replace("\n", "\n\n"), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp))
