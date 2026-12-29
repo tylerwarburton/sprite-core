@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.protocol.ReachTool
 import dev.opencoms.protocol.SetupDoBody
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupReach
@@ -120,6 +121,21 @@ class ComputerLinkTest {
         assertEquals(SetupDoBody("s_1", "page", "chatgpt"), asked(2))
         assertNull(c.state.value?.reach?.note)
         assertEquals(SetupDoBody("s_1", "reach", on = false), Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), c.stopAll().single()))
+    }
+
+    @Test fun oneAgentThereMayMessage() {
+        val c = link()
+        c.onState(state("s_1").copy(reach = SetupReach(false, tools = listOf(ReachTool("claude", false), ReachTool("hermes", true), ReachTool("grok", true)))))
+        c.reachFromChats(true, "claude")
+        assertEquals(SetupDoBody("s_1", "reach", "claude", on = true), asked(0))
+        assertEquals(listOf(true, true, true), c.state.value?.reach?.tools?.map { it.on })
+        c.reachFromChats(false, "hermes")
+        assertEquals(true, c.state.value?.reach?.on)
+        // Only the ones that have the old address get the new one.
+        c.addressReplaced()
+        assertEquals(SetupDoBody("s_1", "reach", "claude", on = true), asked(2))
+        assertEquals(SetupDoBody("s_1", "reach", "grok", on = true), asked(3))
+        assertEquals(4, sent.size)
     }
 
     @Test fun looksAgainUntilTheComputerIsDone() {

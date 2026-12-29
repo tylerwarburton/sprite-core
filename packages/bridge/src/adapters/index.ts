@@ -6,6 +6,7 @@ import { FakeAdapter } from "./fake.js";
 import { ChatGptAdapter } from "./chatgpt.js";
 import { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
 import { GeminiAdapter, KimiCodeAdapter, OpenCodeAdapter } from "./acp-agents.js";
+import { HermesAdapter } from "./hermes.js";
 import { Microsoft365Adapter } from "./microsoft365.js";
 import { CopilotStudioAdapter } from "./copilot-studio.js";
 import { ACCOUNTS } from "../accounts/index.js";
@@ -17,6 +18,7 @@ export { ClaudeCodeAdapter } from "./claude-code.js";
 export { CodexAdapter } from "./codex.js";
 export { FakeAdapter } from "./fake.js";
 export { ChatGptAdapter, readResponseStream } from "./chatgpt.js";
+export { HermesAdapter } from "./hermes.js";
 export { Microsoft365Adapter } from "./microsoft365.js";
 export { CopilotStudioAdapter } from "./copilot-studio.js";
 export { CopilotAdapter, GrokBuildAdapter } from "./cli-agents.js";
@@ -78,7 +80,7 @@ function localAdapter(id: LocalAgent, cfg: AgentConfig): Adapter {
   const a: Adapter =
     id === "openclaw" ? openClaw({ ...cfg.openclaw, ...(at.optIn ? { url: at.url, token: at.key } : {}) })
     // A task answers only when it's done, as with OpenClaw.
-    : id === "hermes" ? new OpenAICompatAdapter({ ...common, name: "Hermes", takes: ["image"], timeoutMs: 59 * 60_000 })
+    : id === "hermes" ? new HermesAdapter({ ...common, name: "Hermes", takes: ["image"], timeoutMs: 59 * 60_000 })
     // The first answer waits until the model is loaded.
     : new OpenAICompatAdapter({ ...common, name: id === "ollama" ? "Ollama" : "LM Studio", choose: CHAT_MODELS, timeoutMs: 10 * 60_000 });
   if (at.optIn) a.optIn = true;

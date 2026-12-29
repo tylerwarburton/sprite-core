@@ -97,6 +97,9 @@ class Hub(private val context: Context) {
 
     val notifier = Notifier(context)
 
+    /** Agents elsewhere that have the relay's address. */
+    val connectors = Connectors(context)
+
     /** Messages that ring like a call. */
     val urgent = Urgent(context, notifier) {
         scope.launch { watchSender.send(Envelope.make(Types.URGENT_STOP, EmptyBody(), from = Senders.PHONE), null) }
@@ -247,6 +250,14 @@ class Hub(private val context: Context) {
      */
     data class Contact(val id: String, val name: String, val kind: String, val detail: String, val helper: Boolean = false, val takes: List<String> = emptyList())
 
+    /** An agent used the relay's address. One on the computer has it too, so what doesn't say where it ran is taken for that one. */
+    private fun heardFrom(agentId: String?, via: String?, at: Long) {
+        if (!isConnector(agentId)) return
+        val who = agentId!!.substringAfter(':', "").ifEmpty { return }
+        if (via.isNullOrBlank() && computer.state.value?.reach?.tools?.any { it.vendor == who && it.on } == true) return
+        connectors.wrote(who, at)
+    }
+
     fun contacts(): List<Contact> {
         val out = mutableListOf<Contact>()
         val relayAgents = if (relay.state.value != RelayState.UNPAIRED) _agents.value.filter { it.online && it.kind != "mock" } else emptyList()
@@ -354,6 +365,7 @@ class Hub(private val context: Context) {
     init {
         inbox.onDropped = { old -> files.shelf.delete(old.flatMap { it.attachments }.mapNotNull { it.id }) }
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
+        connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
         inbox.onRead = { ids -> scope.launch { watchSender.send(readForWatch(ids), null) } }
         relay.start()
         scope.launch { computer.state.collect { s -> s?.computer?.let(away::named) } }
@@ -400,6 +412,7 @@ class Hub(private val context: Context) {
 
     private fun forgetComputer() {
         relay.unpair()
+        connectors.clear()
         away.set(false)
         computer.clear()
         approvals.clear()
@@ -505,6 +518,7 @@ class Hub(private val context: Context) {
             }
             Types.MSG_AGENT -> {
                 val answer = env.bodyAs<MsgAgentBody>()
+                heardFrom(env.agent, answer.via, env.ts)
                 val problem = answer.replyTo?.let { failed.remove(it) }
                 val body = if (problem == null) answer else explain(pending[answer.replyTo]?.character ?: characterForAgent(env.agent), problem).reply(answer.replyTo)
                 val content = if (problem == null) env.body else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
@@ -550,6 +564,7 @@ class Hub(private val context: Context) {
             }
             Types.ASK -> {
                 val a = env.bodyAs<AskBody>()
+                heardFrom(env.agent, a.via, env.ts)
                 val character = characterForAgent(env.agent)
                 val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
                 val via = viaOf(env.agent, a.via, character)

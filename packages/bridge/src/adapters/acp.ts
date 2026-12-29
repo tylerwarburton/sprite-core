@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { describeAcp, type AcpCall } from "./acp-actions.js";
 import { InOrder } from "./in-order.js";
 import { byLine, start } from "./spawn.js";
+import { saysNoPlan } from "../sign-ins.js";
 import type { Adapter, AgentMode, AgentTurn, ChatMsg } from "./types.js";
 
 /** The process stopped or never got going, so nothing is known about the request. */
@@ -108,7 +109,7 @@ class AcpProcess {
     else if (!m.method) {
       const w = this.waiting.get(m.id);
       this.waiting.delete(m.id);
-      if (m.error) w?.reject(new Error([m.error.message, typeof m.error.data === "string" ? m.error.data : m.error.data?.message].filter(Boolean).join(": ") || "failed"));
+      if (m.error) w?.reject(new Error(reason([m.error.message, typeof m.error.data === "string" ? m.error.data : m.error.data?.message].filter(Boolean).join(": ")) || "failed"));
       else w?.resolve(m.result);
     }
   }
@@ -118,6 +119,9 @@ class AcpProcess {
     this.write(result ? { id: m.id, result } : { id: m.id, error: { code: -32601, message: "not supported by OpenComs" } });
   }
 }
+
+/** Kimi puts "Authentication required" before whatever its server refuses, also when the sign-in is fine and the plan isn't. */
+const reason = (said: string) => (saysNoPlan(said) ? said.replace(/^authentication required: */i, "") : said);
 
 interface Option { id: string; currentValue?: unknown }
 

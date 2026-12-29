@@ -18,9 +18,9 @@ import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.SetupStateBody
 import dev.opencoms.ui.AiBadge
 
-/** Every agent that isn't connected yet, each with what it takes. */
+/** Every agent that isn't connected yet, each with what it takes. What a connected one can do is on its own page. */
 @Composable
-internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onReach: (String) -> Unit, onSetup: (String) -> Unit) {
+internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onSetup: (String) -> Unit) {
     val conns by hub.connections.collectAsStateWithLifecycle()
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
@@ -48,16 +48,6 @@ internal fun AddAgentScreen(hub: Hub, onBack: () -> Unit, onReach: (String) -> U
             val state = s?.vendors?.firstOrNull { it.id == v.id }?.state
             Places.found(state, Places.of(s, v.id), s?.computer ?: "your computer")?.let {
                 Text(it, color = if (state == "off") Good else Muted, fontSize = 14.sp, lineHeight = 20.sp)
-            }
-        }
-        // They come in through the relay, so it has to be one they can reach.
-        if (relay != RelayState.UNPAIRED && hub.relay.relayUrl?.startsWith("http://") != true) {
-            SectionLabel("Let it message you first")
-            CardGroup {
-                Reach.all.forEachIndexed { i, r ->
-                    if (i > 0) RowDivider()
-                    ListRow(r.name, r.plan, onClick = { onReach(r.id) }, leading = { AiBadge(Brands.of(r.brand), "idle", Modifier.size(52.dp)) }) { RowStatus(false) }
-                }
             }
         }
         Spacer(Modifier.height(24.dp))

@@ -20,7 +20,7 @@ import dev.opencoms.protocol.SetupStateBody
 
 /** The page of an agent that runs on the computer by itself: OpenClaw, Hermes, Ollama, LM Studio. */
 @Composable
-internal fun LocalAgentScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () -> Unit) {
+internal fun LocalAgentScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onReach: ((String) -> Unit)?, onDone: () -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val reach by hub.computer.reach.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
@@ -34,7 +34,7 @@ internal fun LocalAgentScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: (
             when {
                 relay != RelayState.ONLINE || computerHealth(relay, reach).first == Health.BAD -> ComputerAway(hub, v, onBack)
                 problem != null -> NotAnswering(hub, v, problem, s?.looking == true, onBack)
-                else -> Linked(hub, v, mine, s, onBack, onDone)
+                else -> Linked(hub, v, mine, s, onBack, onReach, onDone)
             }
         }
         // It answers, but was made before this agent could be linked.
@@ -47,7 +47,7 @@ internal fun LocalAgentScreen(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: (
 }
 
 @Composable
-private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupStateBody?, onBack: () -> Unit, onDone: () -> Unit) {
+private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupStateBody?, onBack: () -> Unit, onReach: ((String) -> Unit)?, onDone: () -> Unit) {
     // Older computers can't unlink one agent, only the whole computer.
     val one = setup?.vendors?.any { it.id == v.id } == true
     val models by hub.models.state.collectAsStateWithLifecycle()
@@ -64,11 +64,12 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
         hub.models.choose(agent, model, effort)
         tuning = null
     }
-    Connected(v, Places.line(Places.of(setup, v.id), setup?.computer ?: "your computer"), if (one) "Unlink ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
+    Connected(v, Places.line(Places.of(setup, v.id), setup?.computer ?: "your computer"), if (one) "Remove ${v.name}" else "Unlink my computer", onBack, onDone, extra = {
         if (v.id == Vendors.openclaw.id) {
             ApprovalSwitch(hub)
             OpenClawAgents(hub)
         } else if (info != null) ModelCard(v.name, info, "") { tuning = it }
+        if (onReach != null) ReachCard(hub, v, onReach)
     }) {
         if (one) {
             hub.computer.unlink(v.id)
@@ -82,7 +83,7 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
 private fun NotAnswering(hub: Hub, v: Vendor, problem: Problem, looking: Boolean, onBack: () -> Unit) {
     Step(v, Scene.TERMINAL, 2, 3, problem.title.removeSuffix("."), onBack = onBack, bottom = {
         BigButton(if (looking) "Checking…" else "Try again", enabled = !looking) { hub.computer.look() }
-        QuietButton("Unlink ${v.name}", Bad) {
+        QuietButton("Remove ${v.name}", Bad) {
             hub.computer.unlink(v.id)
             onBack()
         }
