@@ -13,10 +13,12 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_card" />
 
+    <!-- The margin keeps its corners inside the card's round ones, also where Android doesn't cut them. -->
     <ImageView
         android:id="@+id/widget_face"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_margin="8dp"
         android:importantForAccessibility="no"
         android:scaleType="fitCenter" />
 

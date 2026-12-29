@@ -279,7 +279,10 @@ internal object Widgets {
         return RemoteViews(context.packageName, R.layout.widget_ask).apply {
             tint(R.id.widget_back, look.back)
             logo(context, R.id.widget_logo, brand)
-            text(R.id.widget_name, context.getString(R.string.widget_needs_ok, a.agentName), if (cover) 17f else 15f, look.ink)
+            // Little room: the logo already says who.
+            val who = context.getString(R.string.widget_needs_ok, a.agentName)
+            setContentDescription(R.id.widget_name, who)
+            text(R.id.widget_name, if (room.narrow) context.getString(R.string.widget_needs_ok_short) else who, if (cover) 17f else 15f, look.ink)
             text(R.id.widget_text, words, sp, look.ink)
             setInt(R.id.widget_text, "setMaxLines", room.lines(sp, ASK_REST))
             tint(R.id.widget_deny_back, look.ink)

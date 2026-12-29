@@ -11,6 +11,7 @@
     <string name="widget_new">New message</string>
     <string name="widget_setup">Tap to set up</string>
     <string name="widget_off">Computer not answering</string>
+    <string name="widget_needs_ok_short">Needs your OK</string>
     <string name="widget_needs_ok">%s needs your OK</string>
     <string name="widget_deny">Deny</string>
     <string name="widget_allow">Allow</string>
