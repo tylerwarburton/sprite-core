@@ -144,6 +144,16 @@ class InboxTest {
         assertEquals("the other watch hears it too", listOf("1", "2"), a.lastRead)
     }
 
+    @Test fun `saved errors from older versions can't be played any more`() {
+        fun old(agent: String, text: String, problem: String? = null) = ChatItem("1", agent, false, text, "computer", reply = dev.opencoms.protocol.Emotions.reply(text, replyTo = "q"), problem = problem)
+        val raw = Inbox.hushed(old("pc:copilot", "Error: Access denied by policy settings. Your Copilot CLI policy setting may be preventing access."))
+        assertEquals("GitHub is blocking Copilot for this account.", raw.reply!!.summary)
+        assertEquals("", raw.reply!!.spoken)
+        assertTrue(raw.problem!!.startsWith("Access denied by policy settings."))
+        val answer = old("pc:copilot", "Two pull requests were merged.")
+        assertEquals(answer, Inbox.hushed(answer))
+    }
+
     /** Duet and the Claude on the computer are one chat. Only a reply to one of Duet's messages goes to Duet. */
     @Test fun `one chat for an AI that writes from two places`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()

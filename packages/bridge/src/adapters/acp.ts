@@ -316,6 +316,7 @@ export class AcpTalker {
       let last = "";
       let spoke = false;
       let failures = 0;
+      let error: string | undefined; // that ended the answer
       let trouble: string | undefined; // while it can't reach its model
       const next = () => {
         if (said.trim()) last = said.trim();
@@ -335,12 +336,19 @@ export class AcpTalker {
           if (u.sessionUpdate === "agent_message_chunk" && typeof u.content?.text === "string") {
             // Copilot's own notes to its screen, e.g. the name of a file it wrote.
             if (!u.messageId && /^Info: /.test(u.content.text)) return;
+            // Copilot 1.0.129 hands over its errors as if it had said them, and ends as after an answer.
+            if (!u.messageId && /^Error: /.test(u.content.text)) {
+              error = u.content.text.slice(7).trim();
+              return;
+            }
+            error = undefined; // it went on
             if (!said && spoke) turn.onText?.("\n");
             said += u.content.text;
             spoke = true;
             turn.onText?.(u.content.text);
           } else if (u.sessionUpdate === "tool_call") {
             next();
+            error = undefined;
             delete r.no;
             onStatus({ state: "working", note: DOING[u.kind] ?? "using a tool" });
           } else if (u.sessionUpdate === "tool_call_update" && (u.status === "completed" || u.status === "failed")) onStatus({ state: "thinking" });
@@ -378,6 +386,7 @@ export class AcpTalker {
       prompt.then(
         () => {
           if (r.stopped) return;
+          if (error) return r.reject(new Error(`${this.a.name} failed: ${error.slice(0, 300)}`));
           const silent = !said.trim();
           next();
           // Some stop right after a no, without a word.

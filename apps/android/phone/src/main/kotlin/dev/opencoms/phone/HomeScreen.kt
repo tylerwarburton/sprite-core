@@ -1,5 +1,10 @@
 package dev.opencoms.phone
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.platform.LocalUriHandler
+import dev.opencoms.protocol.Fixes
+import dev.opencoms.protocol.Markdown
+import dev.opencoms.protocol.stepsBeside
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -252,7 +257,10 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ) {
                 items(thread, key = { it.id }) { item ->
                     CompositionLocalProvider(LocalReply provides { hub.sendFromPhone(contact.id, it, replyTo = item.id.takeIf { item.via != null }) }) {
-                        Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { hub.dictation.stop(); reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
+                        if (item.problem != null && !item.fromUser) {
+                            val again = remember(item.id) { hub.questionOf(item) }
+                            ErrorCard(item, contact.name, onAgent = { onAgent(contact.kind) }, onAgain = again?.let { q -> { hub.askAgain(q) } })
+                        } else Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { hub.dictation.stop(); reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                     }
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
@@ -469,7 +477,7 @@ private fun AddRow(files: ChatFiles, takesAny: Boolean, onPicked: (List<Uri>) ->
 private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles, onView: (Attachment) -> Unit, onReply: (() -> Unit)?, onReport: (() -> Unit)?, onPlay: () -> Unit) {
     val mine = item.fromUser
     val speaks = item.reply != null && item.reply.spoken.isNotBlank()
-    val report = onReport.takeIf { !mine && !item.isPart && item.problem == null }
+    val report = onReport.takeIf { !mine && !item.isPart }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
         if (item.text.isNotBlank()) {
@@ -481,7 +489,6 @@ private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
                 if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
-                item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
                 if (speaks || report != null || onReply != null) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (speaks) {
@@ -509,6 +516,34 @@ private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles
         }
         // Nobody is told when it's read there, and that can take hours.
         item.via?.let { Text(if (mine) "Reply to ${Hub.writer(name, it)}. An answer can take a while." else "From ${Hub.writer(name, it)}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
+    }
+}
+
+/**
+ * Something went wrong, so there is no answer. It never looks or sounds like one: a frame across the chat,
+ * what happened, and one button for what helps.
+ */
+@Composable
+internal fun ErrorCard(item: ChatItem, name: String, onAgent: () -> Unit, onAgain: (() -> Unit)?) {
+    val p = item.reply?.problem
+    val web = LocalUriHandler.current
+    val url = p?.url?.takeIf(Markdown::safe)
+    val fix: Pair<String, () -> Unit>? = when {
+        url != null -> (p?.label ?: "Open") to { runCatching { web.openUri(url) } }
+        p?.fix == Fixes.AGENT -> "$name settings" to onAgent
+        p?.fix == Fixes.RETRY && onAgain != null -> "Try again" to onAgain
+        else -> null
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Warn.copy(alpha = 0.45f), shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(Warn), contentAlignment = Alignment.Center) { Text("!", color = Bg, fontSize = 16.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics {}) }
+            Spacer(Modifier.width(10.dp))
+            Text(item.reply?.summary?.ifBlank { null } ?: "Something went wrong.", color = Ink, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+        }
+        p?.stepsBeside(fix != null)?.forEach { Text(it, color = Muted, fontSize = 15.sp, lineHeight = 21.sp) }
+        if (fix != null) SoftButton(fix.first, Modifier.fillMaxWidth().padding(top = 6.dp), color = Bg, fill = Warn, onClick = fix.second)
+        item.problem?.takeIf { it.isNotBlank() }?.let { Details(it) }
     }
 }
 

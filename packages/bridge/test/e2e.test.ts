@@ -503,6 +503,8 @@ describe("a message that a restart cut short", () => {
     const offline = await device.send("msg.user", { text: "sent while it was off" }, { agent: "fake", thread: "t1" });
     const second = make(false);
     await second.start();
+    // So the phone shows it as an error, not as the agent's answer.
+    await device.next((e) => e.type === "status" && (e.body as { state?: string }).state === "error");
     const said = await device.next<AgentMsgBody>((e) => e.type === "msg.agent" && (e.body as AgentMsgBody).replyTo === sent.id);
     expect(said).toMatchObject({ agent: "fake", thread: "t1" });
     expect(said.body.text).toContain("didn't start it again");

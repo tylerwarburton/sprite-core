@@ -64,6 +64,7 @@ import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.choices
 import dev.opencoms.protocol.hasCards
+import dev.opencoms.protocol.stepsBeside
 import dev.opencoms.protocol.withWait
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.delay
@@ -110,6 +111,8 @@ internal fun TalkPage(
     replying: Boolean = false,
     /** Turns [replying] on and off. Null when the message came from the agent on the computer: it hears everything anyway. */
     onReply: (() -> Unit)? = null,
+    /** The button on an error. */
+    onFix: Pair<String, () -> Unit>? = null,
     /** Covered by the resting screen, so nothing may move. */
     still: Boolean = false,
 ) {
@@ -132,7 +135,7 @@ internal fun TalkPage(
     // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
     val answer: Any? = if (st.thinking) null else st.last ?: st.status
     // What is said out loud comes first, in large type. "More" opens all of it.
-    val more = remember(st.last) { st.last?.let { it.hasCards || it.others.isNotEmpty() } == true }
+    val more = remember(st.last) { st.last?.let { it.problem == null && (it.hasCards || it.others.isNotEmpty()) } == true }
     val onButton = LocalOnButton.current
     val choices = remember(st.last) { st.last?.choices.orEmpty() }
     var open by remember(answer) { mutableStateOf(false) }
@@ -217,6 +220,7 @@ internal fun TalkPage(
         else -> "$unsent messages wait for signal"
     }
 
+    val problem = st.last?.problem
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
     viewing = body != null
 
@@ -245,7 +249,7 @@ internal fun TalkPage(
                     Stage.LOGO -> {} // fills the screen, below this
                     Stage.WAIT -> if (!still) AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f).size(d * 0.6f))
                     Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
-                    Stage.REPLY -> {
+                    Stage.REPLY -> if (problem != null) ErrorWords(spoken, problem.stepsBeside(onFix != null), d) else {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
                         Box(Modifier.fillMaxSize().padding(bottom = if (choices.isNotEmpty()) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
@@ -258,6 +262,10 @@ internal fun TalkPage(
         }
         if (stage == Stage.REPLY && body == null && choices.isNotEmpty() && onButton != null) {
             Choices(choices, accent, d, Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.225f)) { onButton(it) }
+        }
+        if (stage == Stage.REPLY && problem != null) {
+            if (onFix != null) FixButton(onFix.first, d, Modifier.align(Alignment.BottomCenter), onFix.second)
+            return@BoxWithConstraints
         }
         val showMore = more && !open
         val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null || onReply != null) && !(playing != null && ownVoice)

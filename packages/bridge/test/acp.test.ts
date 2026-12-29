@@ -51,6 +51,11 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     if (text === "crash") process.exit(3);
     if (text === "hang") return;
     if (text === "fall back") { open[id].allow_all = "off"; up(id, { sessionUpdate: "config_option_update", configOptions: options(open[id]) }); }
+    // Copilot 1.0.129, tried with a server that refuses
+    const err = (t) => up(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Error: " + t } });
+    if (text === "refused later") { say(id, "Let me look."); err("402 You have no quota"); return end(); }
+    if (text === "policy") { err("Access denied by policy settings. Your Copilot CLI policy setting may be preventing access."); return end(); }
+    if (text === "went on") err("connection lost");
     if (text === "limit") return no("You reached your limit");
     if (/run it$|odd$/.test(text) && open[id].allow_all !== "on") {
       say(id, "Let me do that.");
@@ -228,6 +233,15 @@ describe("Copilot, when a phone can answer", () => {
   it("says why GitHub refuses", async () => {
     await expect(setup({ files: ["refused"] }).a.send(turn(), quiet)).rejects.toThrow(COPILOT_BLOCKED);
     await expect(setup().a.send(turn({ text: "limit" }), quiet)).rejects.toThrow("Copilot failed: You reached your limit");
+  });
+
+  it("takes an error that Copilot hands over like an answer for what it is", async () => {
+    let heard = "";
+    const { a } = setup();
+    await expect(a.send(turn({ text: "policy", onText: (x) => (heard += x) }), quiet)).rejects.toThrow(COPILOT_BLOCKED);
+    expect(heard).toBe("");
+    await expect(a.send(turn({ text: "refused later" }), quiet)).rejects.toThrow("Copilot failed: 402 You have no quota");
+    expect(await a.send(turn({ text: "went on" }), quiet)).toBe("Answer to went on.");
   });
 
   it("can be stopped, and a crash is reported, not repeated", async () => {

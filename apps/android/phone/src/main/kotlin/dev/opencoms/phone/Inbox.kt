@@ -2,9 +2,12 @@ package dev.opencoms.phone
 
 import android.util.AtomicFile
 import dev.opencoms.ui.Log
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.MsgReadBody
+import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Ulid
+import dev.opencoms.protocol.hushed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,7 +171,7 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
     }
 
     private fun load(): Saved = try {
-        if (file.exists()) json.decodeFromString(Saved.serializer(), AtomicFile(file).readFully().decodeToString()) else Saved()
+        if (file.exists()) json.decodeFromString(Saved.serializer(), AtomicFile(file).readFully().decodeToString()).let { s -> s.copy(items = s.items.map(::hushed)) } else Saved()
     } catch (e: Exception) {
         Log.w(TAG, "saved messages can't be read, starting empty", e)
         // Keep them: a later version may be able to.
@@ -210,6 +213,16 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
         private const val ON_WATCH = 50
         /** An answer that took longer than this was a task: the person has likely moved on. */
         const val TASK_MS = 60_000L
+
+        /** Errors from before they had a card of their own: some were to be read aloud, others stood there as if the agent had said them. */
+        internal fun hushed(item: ChatItem): ChatItem {
+            val reply = item.reply?.takeIf { !item.fromUser && it.problem == null } ?: return item
+            if (item.problem != null) return item.copy(reply = reply.hushed())
+            val vendor = item.agent.removePrefix(Hub.PC)
+            val raw = Problems.disguised(vendor, item.text) ?: return item
+            val card = Problems.of(vendor, Brands.of(vendor).name, raw).reply(reply.replyTo)
+            return item.copy(text = card.text, reply = card, problem = Problems.tidy(raw))
+        }
 
         private fun trimmed(list: List<ChatItem>): List<ChatItem> {
             val agent = list.last().agent
