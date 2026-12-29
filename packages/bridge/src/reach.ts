@@ -136,6 +136,14 @@ export async function setReach(url: string | undefined, w: ReachWorld = realWorl
 
 const plain = (text: string) => stripVTControlCharacters(text);
 
+/** Agents that can sign in get the address without the key, if the relay offers that (packages/relay, oauth.ts). */
+export async function pageAddress(vendor: PageVendor, url: string, get: typeof fetch = fetch): Promise<string> {
+  const m = /^(https?:\/\/[^/]+)\/mcp\/([^/]+)\/[^/]+$/.exec(url);
+  if (!m || (vendor !== "claude" && vendor !== "chatgpt")) return url;
+  const r = await get(`${m[1]}/.well-known/oauth-protected-resource/mcp/${m[2]}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  return r?.ok ? `${m[1]}/mcp/${m[2]}` : url;
+}
+
 /** A phone that shows nothing gets tapped again: one tab is enough. */
 const AGAIN_MS = 15_000;
 const opened = new Map<PageVendor, number>();

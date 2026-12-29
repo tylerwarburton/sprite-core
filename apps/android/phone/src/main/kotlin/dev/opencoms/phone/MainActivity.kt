@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.Attachment
@@ -256,12 +257,16 @@ fun PhoneRoot(
                     // One that isn't answering, or is too old for this, isn't offered.
                     val there = setup?.takeIf { it.control == "ok" && health == ComputerReach.READY }
                     val r = Reach.byId(s.agent)
+                    val signIns by hub.signIns.list.collectAsStateWithLifecycle()
+                    val plain = signIns?.url?.takeIf { r.hosts.isNotEmpty() }
+                    val mine = signIns?.connections.orEmpty().filter { it.host in r.hosts }
                     val heard by hub.connectors.heard.collectAsStateWithLifecycle()
                     val tried by hub.connectors.tried.collectAsStateWithLifecycle()
                     ReachScreen(
                         r,
                         { renew ->
-                            hub.relay.agentAddress(renew).onSuccess {
+                            if (plain != null) Result.success(plain)
+                            else hub.relay.agentAddress(renew).onSuccess {
                                 if (renew) {
                                     hub.connectors.clear()
                                     hub.computer.addressReplaced()
@@ -272,6 +277,7 @@ fun PhoneRoot(
                         onComputer = there?.reach?.let { OnComputer(there.computer ?: "your computer", it.note, screenUrl(there), hub.computer::openPage) },
                         heard = heard[r.brand], tried = r.id in tried, onTried = { hub.connectors.tried(r.id) },
                         plan = there?.vendors?.firstOrNull { it.id == r.brand }?.plan,
+                        signsIn = plain != null, signedIn = mine.isNotEmpty(), onRemove = { mine.forEach { hub.signIns.remove(it.id) } },
                     )
                 }
                 is Screen.Watch -> WatchScreen(hub, back, onboarding = !onboarded) {
@@ -309,6 +315,19 @@ fun PhoneRoot(
     viewing?.let { a ->
         Viewer(hub.files, a) { viewing = null }
         Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(waiting, onAsk) }
+    }
+
+    LifecycleResumeEffect(Unit) {
+        hub.signIns.onScreen(true)
+        onPauseOrDispose { hub.signIns.onScreen(false) }
+    }
+    val signIns by hub.signIns.list.collectAsStateWithLifecycle()
+    /** the request that is being read; the sign-in waits until it's answered */
+    var first by remember { mutableStateOf<String?>(null) }
+    if (waiting.none { it.id == first }) {
+        signIns?.requests?.firstOrNull()?.let { r ->
+            SignInAsk(r, above = { ApprovalBanner(waiting) { first = it.id; onAsk(it) } }) { hub.signIns.allow(r.id, it) }
+        }
     }
 }
 

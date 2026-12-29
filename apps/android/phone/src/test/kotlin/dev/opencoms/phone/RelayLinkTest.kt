@@ -58,6 +58,7 @@ class RelayLinkTest {
     private var acceptSockets = true
     private var refusal = ""
     private var answerPings = true
+    private val signInAsks = CopyOnWriteArrayList<String>()
     private var there = true
     private var thereCode = 200
 
@@ -70,6 +71,10 @@ class RelayLinkTest {
                     path.endsWith("/mcp-url") -> {
                         addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
                         MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
+                    }
+                    path.endsWith("/connections") -> {
+                        signInAsks += "${request.method} ${request.body.readUtf8()}"
+                        MockResponse().setResponseCode(addressCode).setBody("""{"url":"https://relay.example/mcp/p_1","requests":[{"id":"r1","name":"Claude","host":"claude.ai","number":"4827","expiresAt":1}],"connections":[]}""")
                     }
                     path == "/v0/pairs/p_1" -> MockResponse().setResponseCode(thereCode).setBody("""{"pair":"p_1","bridgeOnline":$there}""")
                     request.method == "GET" -> {
@@ -135,6 +140,22 @@ class RelayLinkTest {
         assertEquals(listOf("GET", "POST").map { "$it /v0/pairs/p_1/mcp-url Bearer d_p_1.x" }, addressAsks.toList())
         addressCode = 404 // a relay from before this
         assertTrue(link.agentAddress().isFailure)
+    }
+
+    @Test fun theRelayTellsWhenAnAgentAsksToBeLetIn() = runBlocking {
+        val link = link()
+        var asked = 0
+        link.onSignIn = { asked++ }
+        link.awaitOnline()
+        sockets.last().send("""{"ctl":"connect"}""")
+        until { asked == 1 }
+        assertEquals("4827", link.signIns().getOrThrow()!!.requests.single().number)
+        link.answerSignIn("r1", true).getOrThrow()
+        link.removeSignIn("c1").getOrThrow()
+        assertEquals(listOf("GET ", """POST {"id":"r1","allow":true}""", """POST {"id":"c1","remove":true}"""), signInAsks.toList())
+        addressCode = 404 // a relay from before this
+        assertNull(link.signIns().getOrThrow())
+        assertTrue(link.answerSignIn("r1", true).isFailure)
     }
 
     @Test fun knowsIfTheComputerIsThere() = runBlocking {
