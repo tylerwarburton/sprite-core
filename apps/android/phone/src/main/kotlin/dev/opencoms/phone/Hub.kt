@@ -335,9 +335,6 @@ class Hub(private val context: Context) {
     /** Looks after the computer while the app is closed. */
     val away = ComputerWatch(context, notifier)
 
-    /** Agents elsewhere that ask to be let in, and those that were. */
-    val signIns = SignIns(context, scope, relay, notifier)
-
     /** What agents want to do that needs an OK. */
     val approvals = Approvals(scope) { type, body -> sendToComputer(type, body) }
 
@@ -351,6 +348,9 @@ class Hub(private val context: Context) {
     }
 
     val relay = RelayLink(context, scope) { onRelayEnvelope(it) }
+
+    /** Agents elsewhere that ask to be let in, and those that were. */
+    val signIns = SignIns(context, scope, relay, notifier)
 
     /** Pictures and files that go with messages. */
     val files = ChatFiles(context, scope) { sendToComputer(Types.FILE_GET, Protocol.json.encodeToJsonElement(FileGetBody.serializer(), it).jsonObject) }
