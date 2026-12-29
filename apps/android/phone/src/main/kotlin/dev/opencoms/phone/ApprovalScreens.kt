@@ -285,7 +285,7 @@ private const val ACTS = "Change things on my computer"
 internal fun modeLine(info: AgentModeInfo, name: String, mode: String) = when (mode) {
     AgentModes.AUTO -> if (info.cantAsk) "It changes files in its own folder. Anything more is refused" else if (info.agent == "codex") "Its safety check decides risky steps" else "You decide only what its safety check stops"
     AgentModes.FULL -> "Nothing is checked. A bad email or web page could make $name delete or send your files."
-    else -> if (info.cantAsk) "It looks around and answers. Changes are refused" else "You decide each time"
+    else -> if (info.cantAsk) "It looks around and answers. Changes are refused" else if (info.agent == "hermes") "You decide on what Hermes finds risky. The rest it just does" else "You decide each time"
 }
 
 /** Why there is no question in any mode. */
