@@ -868,6 +868,7 @@ class ScreenshotTest {
         }
         force(hub, "_agents", listOf(AgentInfo("claude", "Claude", "claude", "claude", true, "claude", "subscription"), AgentInfo("ollama", "Ollama", "ollama", "agent", true, "ollama", "local")))
         show(); computer(); hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "linked"), SetupVendorInfo("ollama", "linked"))))
+        press("Dismiss"); force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("Thinking", System.currentTimeMillis())))
         now("sonnet", "low"); shot("80-model-in-chat")
         rule.onNodeWithText("Sonnet 5.6 · Low thinking").assertExists()
         tap("Claude"); menu("81-agent-menu")

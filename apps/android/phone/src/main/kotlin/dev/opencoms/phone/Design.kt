@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 /** Colours and shared controls for every phone screen. */
 internal val Bg = Color(0xFF0E1116)
 internal val Card = Color(0xFF181D25)
+/** A menu over cards. */
+internal val Raised = Color(0xFF222936)
 internal val Hairline = Color(0xFF262D38)
 internal val Ink = Color(0xFFF3F5F8)
 internal val Muted = Color(0xFF9DA7B6)

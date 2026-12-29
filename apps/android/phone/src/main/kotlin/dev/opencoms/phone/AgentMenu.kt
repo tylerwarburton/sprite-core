@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -101,7 +103,7 @@ internal fun AgentMenu(hub: Hub, group: List<Hub.Contact>, contact: Hub.Contact,
     val agent = contact.id.removePrefix(Hub.PC)
     val modes = approvals?.modes?.firstOrNull { Hub.PC + it.agent == contact.id }
     val mode = modes?.let { choosing[agent] ?: it.mode }
-    DropdownMenu(open, onClose, shape = RoundedCornerShape(20.dp), containerColor = Card) {
+    DropdownMenu(open, onClose, shape = RoundedCornerShape(20.dp), containerColor = Raised, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))) {
         Column(Modifier.width(MENU_WIDTH)) {
             val shown = part
             if (shown != null) {
