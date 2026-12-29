@@ -61,9 +61,16 @@ One on another computer: `npx opencoms link openclaw --url http://192.168.1.20:1
 It asks for the token or key and keeps both in `~/.opencoms/config.json` on this
 computer.
 
-Hermes and OpenClaw can use the tools you gave them there. Hermes refuses
-commands it finds dangerous when they come this way, unless you changed its
-`approvals.unattended_mode`.
+Hermes and OpenClaw can use the tools you gave them there. Hermes asks on your
+phone and watch before it runs a command or script it finds risky; what that is,
+its own settings say (`approvals` in its `config.yaml`). On **Full auto** OpenComs
+says yes to each of these requests, and Hermes still refuses a few by itself, such
+as wiping a disk. There is no Auto to choose: Hermes' own check (`mode: smart`)
+counts for everything Hermes does, so set it there. Hermes gives up on a request
+after a minute (0.19: `approvals.timeout`) or five (0.16:
+`approvals.gateway_timeout`). To get more time, raise that number, in seconds. In
+0.16 nothing can be allowed once an answer has taken more than five minutes; 0.19
+doesn't have that limit. A Hermes without its runs API can't ask and refuses.
 
 The computer has to be on for all of these (they run there). Details and sources:
 [docs/subscriptions.md](../../docs/subscriptions.md).
