@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import type { Envelope } from "./envelope.js";
 import { randomToken } from "./crypto.js";
+import type { Connect } from "./oauth.js";
 
 export type Side = "bridge" | "device";
 
@@ -21,6 +22,8 @@ export interface PairRecord {
   budget: { day: string; used: number; limit: number };
   /** when the latest urgent messages went out */
   urgent?: number[];
+  /** agents that signed in at the address without a key, and those that ask to */
+  connect?: Connect;
   /** Until a phone joins: when this pairing goes. Pairings without it (joined, or from before this existed) stay. */
   unclaimedUntil?: number;
 }
@@ -112,6 +115,8 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
 export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: string): boolean {
   p.devices = p.devices.filter((d) => d !== device);
   const last = !p.devices.length;
+  // The next phone may be somebody else's.
+  if (last) p.connect = undefined;
   p.pushTokens = last ? [] : p.pushTokens.filter((t) => t !== pushToken);
   return last;
 }

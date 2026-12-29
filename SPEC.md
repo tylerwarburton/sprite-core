@@ -164,7 +164,7 @@ sources: `docs/subscriptions.md`.
 
 | Path | Direction | Needs computer on? | Notes |
 |---|---|---|---|
-| **Remote MCP connector** (`https://<relay>/mcp/<pair>`) added in Claude app, ChatGPT dev mode, Cursor, VS Code, Gemini CLI | agent → you; you → agent when the agent next checks in | No | Tools below. OAuth 2.1 or bearer token. MCP 2026-07-28 + Tasks extension, back-compat with 2025-11-25. |
+| **Remote MCP connector** (`https://<relay>/mcp/<pair>`) added in Claude app, ChatGPT dev mode, Cursor, VS Code, Gemini CLI | agent → you; you → agent when the agent next checks in | No | Tools below. OAuth 2.1 (the person allows each agent on the phone) or bearer token. MCP 2026-07-28 + Tasks extension, back-compat with 2025-11-25. |
 | **Bridge: OpenRouter** | both | No if bridge on an always-on box; otherwise yes | One-tap OAuth PKCE in the phone app; key stored on the bridge. |
 | **Bridge: OpenClaw** | both | Wherever OpenClaw runs | Pair with `openclaw qr --voice-node` scope or gateway token. |
 | **Bridge: Claude Code** | both | Yes | **Claude plan.** Unmodified `claude` CLI signed in by the person (linked from the phone). Headless `claude -p`; Channels later (custom channels need a dev flag during the preview). |

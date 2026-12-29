@@ -5,11 +5,14 @@
  */
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import type { Hub } from "./hub.js";
+import { answerConnection, connections } from "./oauth.js";
 import { authInPair, claimCode, refreshCode, removeDevice, renewMcpSecret, type PairRecord, type Side } from "./store.js";
 
 export interface PairHost {
   hub: Hub;
   mcpUrl(pair: PairRecord): string;
+  /** the address without a key, where agents sign in */
+  plainMcpUrl(pair: PairRecord): string;
   /** The pair record changed: keep it. */
   save(): void;
   /** Unlinked: delete the pairing and everything in it. */
@@ -135,6 +138,15 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
       h.log?.(`pair ${pair.id} has a new address for agents`);
     }
     return answer(200, { mcpUrl: h.mcpUrl(pair) });
+  }
+
+  // Who may use the address without a key. Only the phone says so: an agent on the computer could allow itself.
+  if (action === "connections" && side === "device" && (method === "GET" || method === "POST")) {
+    if (method === "POST") {
+      if (!answerConnection(pair, (await req.json()) as object | undefined)) return answer(404, { error: "no such request, it may have expired" });
+      h.save();
+    }
+    return answer(200, connections(pair, h.plainMcpUrl(pair)));
   }
 
   if (method === "GET" && !action) {

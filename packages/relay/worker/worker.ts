@@ -13,6 +13,7 @@ import { troubleFrom } from "../src/full.js";
 import { Gate, network } from "../src/gate.js";
 import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
+import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader } from "../src/oauth.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
 import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
@@ -47,13 +48,13 @@ const PAIR_HEADER = "x-opencoms-pair";
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type, mcp-session-id, mcp-protocol-version",
-  "access-control-expose-headers": "mcp-session-id",
+  "access-control-expose-headers": "mcp-session-id, www-authenticate",
 };
 
-function json(status: number, body?: unknown): Response {
+function json(status: number, body?: unknown, extra: Record<string, string> = {}): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,
-    headers: body === undefined ? CORS : { ...CORS, "content-type": "application/json" },
+    headers: body === undefined ? { ...CORS, ...extra } : { ...CORS, ...extra, "content-type": "application/json" },
   });
 }
 
@@ -69,9 +70,14 @@ function bearer(req: Request): string | undefined {
   return h?.startsWith("Bearer ") ? h.slice(7).trim() : undefined;
 }
 
-async function readJson(req: Request): Promise<unknown> {
+async function readText(req: Request): Promise<string> {
   const text = await req.text();
   if (text.length > MAX_BODY) throw new Error("request body too large");
+  return text;
+}
+
+async function readJson(req: Request): Promise<unknown> {
+  const text = await readText(req);
   if (!text) return undefined;
   try {
     return JSON.parse(text);
@@ -104,6 +110,7 @@ export default {
     else if (url.pathname === "/v0/ws") pairId = pairIdFromToken(url.searchParams.get("token") ?? bearer(req));
     else if (parts[0] === "v0" && parts[1] === "pairs" && parts[2]) pairId = parts[2];
     else if (parts[0] === "mcp" && parts[1]) pairId = parts[1];
+    else if (oauthPath(url.pathname)) pairId = oauthPath(url.pathname)!.pair;
     else return json(404, { error: "not found" });
 
     if (!pairId || !/^p_[A-Za-z0-9_-]{1,40}$/.test(pairId)) {
@@ -346,12 +353,21 @@ export class PairRoom extends DurableObject<Env> {
     // ---- remote MCP: /mcp/<pair>/<secret> (or Bearer <secret>) ----
     if (parts[0] === "mcp") {
       const secret = parts[2] ?? bearer(req);
-      if (!secret || !sameSecret(secret, pair.mcpSecret)) return json(401, { error: "unknown MCP URL" });
+      if (!sameSecret(secret, pair.mcpSecret) && !(!parts[2] && mayUseTools(pair, secret, () => this.savePair()))) {
+        return json(401, { error: "unknown MCP URL" }, parts[2] ? {} : signInHeader(origin, pair));
+      }
       const body = req.method === "POST" ? await readJson(req) : undefined;
       const res = await handleMcpFetch(this.hub, pair, req, body, { askWaitMs: Number(this.env.ASK_WAIT_MS) || undefined });
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
       return out;
+    }
+
+    // ---- signing in for the address without a key ----
+    const signIn = oauthPath(url.pathname);
+    if (signIn) {
+      const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, text: () => readText(req) }, () => this.savePair());
+      return a.html === undefined ? json(a.status, a.body, a.headers) : new Response(a.html, { status: a.status, headers: { ...a.headers, "content-type": "text/html; charset=utf-8" } });
     }
 
     // ---- WebSocket: /v0/ws?token= ----
@@ -368,6 +384,7 @@ export class PairRoom extends DurableObject<Env> {
 
     const host: PairHost = {
       hub: this.hub, mcpUrl,
+      plainMcpUrl: (p) => plainMcpUrl(origin, p),
       save: () => this.savePair(),
       forget: () => {
         for (const ws of this.ctx.getWebSockets()) ws.close(4001, "unlinked");

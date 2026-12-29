@@ -4,6 +4,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Gate, network } from "./gate.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
+import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader } from "./oauth.js";
 import { MemoryPusher, type Pusher } from "./push.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "./routes.js";
 import { keepWaiting, NEW_PAIRS_PER_MINUTE, sameSecret, Store, TOO_MANY_PAIRS, type PairRecord } from "./store.js";
@@ -58,7 +59,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   async function route(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "authorization, content-type, mcp-session-id, mcp-protocol-version");
-    res.setHeader("access-control-expose-headers", "mcp-session-id");
+    res.setHeader("access-control-expose-headers", "mcp-session-id, www-authenticate");
     if (req.method === "OPTIONS") return send(res, 204);
     const url = new URL(req.url ?? "/", "http://x");
     const parts = url.pathname.split("/").filter(Boolean);
@@ -71,9 +72,22 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     if (parts[0] === "mcp" && parts[1]) {
       const pair = store.pairs.get(parts[1]);
       const secret = parts[2] ?? bearer(req);
-      if (!pair || !secret || !sameSecret(secret, pair.mcpSecret)) return send(res, 401, { error: "unknown MCP URL" });
+      if (!pair || !(sameSecret(secret, pair.mcpSecret) || (!parts[2] && mayUseTools(pair, secret, () => store.touch())))) {
+        return send(res, 401, { error: "unknown MCP URL" }, pair && !parts[2] ? signInHeader(publicUrl, pair) : {});
+      }
       const body = req.method === "POST" ? await readJson(req) : undefined;
       return handleMcpRequest(hub, pair, req, res, body, { askWaitMs: opts.askWaitMs });
+    }
+
+    // ---- signing in for the address without a key ----
+    const signIn = oauthPath(url.pathname);
+    if (signIn) {
+      const pair = store.pairs.get(signIn.pair);
+      if (!pair) return send(res, 404, { error: "unknown pairing" });
+      const a = await routeOAuth(publicUrl, pair, { method: req.method ?? "GET", what: signIn.what, query: url.searchParams, text: () => readText(req) }, () => store.touch());
+      if (a.html === undefined) return send(res, a.status, a.body, a.headers);
+      res.writeHead(a.status, { ...a.headers, "content-type": "text/html; charset=utf-8" });
+      return void res.end(a.html);
     }
 
     if (parts[0] !== "v0") return send(res, 404, { error: "not found" });
@@ -96,6 +110,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     if (!pair) return action === "claim" ? send(res, 404, { error: "unknown pairing" }) : send(res, 401, { error: "bad token" });
     const host: PairHost = {
       hub, mcpUrl, log,
+      plainMcpUrl: (p) => plainMcpUrl(publicUrl, p),
       save: () => store.touch(),
       forget: () => store.deletePair(pair.id),
       gone: () => res.destroyed || !store.pairs.has(pair.id),
@@ -180,12 +195,12 @@ function bearer(req: IncomingMessage): string | undefined {
   return h?.startsWith("Bearer ") ? h.slice(7).trim() : undefined;
 }
 
-function send(res: ServerResponse, status: number, body?: unknown) {
-  res.writeHead(status, body === undefined ? {} : { "content-type": "application/json" });
+function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, body === undefined ? headers : { ...headers, "content-type": "application/json" });
   res.end(body === undefined ? undefined : JSON.stringify(body));
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readText(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
@@ -193,9 +208,14 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BODY) throw new Error("request body too large");
     chunks.push(c as Buffer);
   }
-  if (!chunks.length) return undefined;
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const text = await readText(req);
+  if (!text) return undefined;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(text);
   } catch {
     return undefined;
   }

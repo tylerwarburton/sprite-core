@@ -86,6 +86,8 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
 | `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |
 | `POST /v0/pairs/:pair/mcp-url` | both | replace that address → `{mcpUrl}`; the old one stops working at once |
+| `GET /v0/pairs/:pair/connections` | device | agents that signed in without a key → `{url, requests: [{id, name, host, number, expiresAt}], connections: [{id, name, host, createdAt, lastAt}]}` (times in ms). `url` is the address to give to an agent. A relay from before this answers `404` |
+| `POST /v0/pairs/:pair/connections` `{id, allow}` or `{id, remove: true}` | device | answer a request, or remove an agent → the same list; `404` when there is no such one any more |
 | `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its name, key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
 | `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
 
@@ -153,7 +155,16 @@ curl -H "Authorization: Bearer <that text>" https://<relay>/v0/reports
 `<PUBLIC_URL>/mcp/<pair>/<secret>` (Streamable HTTP, stateless) serves
 `notify_me`, `ask_me`, `get_answer`, `check_inbox`, `reply`, `set_mood`
 (SPEC.md §4). The secret in the path works in clients that can't set headers;
-`Authorization: Bearer <secret>` on `/mcp/<pair>` also works. Each pairing has a
+`Authorization: Bearer <secret>` on `/mcp/<pair>` also works.
+
+`<PUBLIC_URL>/mcp/<pair>`, with no key in it, is the better address for clients
+that can sign in (OAuth 2.1 with PKCE and dynamic client registration; the `401`
+points to the metadata). The browser shows a number, the phone shows the same
+one with the agent's name and the site it goes back to, and only the phone can
+allow it: the bridge's token can't. Each agent has its own tokens (an hour, then
+renewed; kept as hashes), gone after 90 days without use. Up to 20 per pairing.
+
+Each pairing has a
 daily reach-out budget (default 10) shared by `notify_me` and `ask_me`.
 
 `status.ref` and `msg.agent.replyTo` hold the id of the `msg.user` being answered.
