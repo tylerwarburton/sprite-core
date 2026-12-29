@@ -34,7 +34,7 @@ It finds the Apple team in Xcode's settings, writes it to `Local.xcconfig` (git 
 3. On the device: **Settings > Privacy & Security > Developer Mode**. It restarts.
 4. After the first install: **Settings > General > VPN & Device Management**, their account, **Trust**.
 
-Several teams: `run.sh ABCDE12345` picks one, and it is remembered. Don't write a team into the project or into `Config.xcconfig`. The computer part is `npx opencoms`; it shows the code to scan. Don't put that code into a log or an issue.
+Several devices: `run.sh iPad`, `run.sh iPhone` or a part of the name picks one. One that was connected before can still show up over Wi-Fi. Several teams: `run.sh ABCDE12345` picks one, and it is remembered. Don't write a team into the project or into `Config.xcconfig`. The computer part is `npx opencoms`; it shows the code to scan. Don't put that code into a log or an issue.
 
 **In Xcode instead:** open `OpenComs.xcodeproj`, choose your team under **Signing & Capabilities**, pick your device and press Run. That writes your team into the project file: don't commit it.
 
@@ -56,6 +56,8 @@ docker run --rm -v "$PWD":/w -w /w/apps/apple/OpenComsKit swift:6.2-noble swift 
 ```
 
 Linux can't build the screens, and its tests use the slower way to connect, because Swift has no WebSockets there.
+
+`apps/apple/run.test.sh` tests `run.sh` with stand-ins for Apple's tools, also on Linux.
 
 `ci/apple.sh` does everything on a Mac: these tests, also in an iPhone and an Apple Watch simulator, then the app itself in an iPhone and an iPad simulator, where it pairs, says something and waits for the answer.
 

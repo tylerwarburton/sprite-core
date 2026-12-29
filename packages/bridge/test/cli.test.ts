@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once as event } from "node:events";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +26,27 @@ it("the first line says which version is running", async () => {
   } finally {
     child.removeAllListeners("exit");
     child.kill();
+  }
+}, 20_000);
+
+// Linux refuses such a port by itself. A Mac lets both have it.
+it("--local sees a program that has the port only on this computer", async () => {
+  const other = createServer().listen(0, "127.0.0.1");
+  await event(other, "listening");
+  const { port } = other.address() as AddressInfo;
+  const child = spawn(process.execPath, ["--import", "tsx", at("src/cli.ts"), "--local", "--no-browser", "--port", String(port)], {
+    cwd: at("."), env: { ...process.env, OPENCOMS_HOME: mkdtempSync(join(tmpdir(), "oc-")), OPENCOMS_NO_UPDATE: "1" }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    const [code] = await event(child, "close");
+    expect(out).toContain(`Port ${port} is in use.`);
+    expect(code).not.toBe(0);
+  } finally {
+    child.kill();
+    other.close();
   }
 }, 20_000);
 
