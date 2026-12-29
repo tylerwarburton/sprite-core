@@ -2,6 +2,7 @@ import { AGENT_MODES, type ActionRequest, type Adapter, type AgentTurn } from ".
 import { dataUrl, pictures, textWithFiles } from "./content.js";
 import { OpenAICompatAdapter, type OpenAICompatOptions } from "./openai-compat.js";
 import { InOrder } from "./in-order.js";
+import { LATER } from "./codex.js";
 
 type Event = Record<string, unknown> & { event?: string };
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
@@ -62,6 +63,8 @@ export class HermesAdapter extends OpenAICompatAdapter {
       conversation_history: turn.history.map((m) => ({ role: m.role, content: text(m) })),
       instructions: turn.system,
       session_id: `opencoms-${turn.thread}`,
+      // Only one that was left behind can still be running, for example when this computer restarted.
+      if_busy: "interrupt",
     };
   }
 
@@ -92,8 +95,11 @@ export class HermesAdapter extends OpenAICompatAdapter {
         if (e.event === "tool.started") busy++;
         else if (e.event === "tool.completed") {
           busy = Math.max(0, busy - 1);
-          if (!busy) requests.drop(true);
+          if (!busy) requests.gone();
         } else if (e.event === "approval.request") requests.add(e);
+        else if (e.event === "approval.settled") requests.settled(e);
+        // A question in the middle of the work would hold up the reply, so it goes in the reply.
+        else if (e.event === "clarify.request") void this.call(`${run}/clarify`, { ...name(e), answer: LATER }).catch(() => {});
         else if (e.event?.startsWith("run.")) {
           const done = outcome(e.event.slice(4), e);
           if (done) return [done, requests.left].filter(Boolean).join("\n\n");
@@ -121,58 +127,87 @@ function outcome(state: string, e: Event): string | undefined {
   return undefined;
 }
 
+/** How Hermes 1 calls a request. It takes an answer only with exactly these. */
+const name = (e: Event) => ({ request_id: str(e.request_id) ?? str(e.prompt_id), execution_generation: e.execution_generation });
+
 /**
- * The requests of one run. Hermes 0.16 to 0.19 take an answer without saying
- * which request it's for: it goes to the oldest open one. So everything that
- * is open is shown and answered together, and nothing is allowed unseen.
+ * The requests of one run. Hermes 1 names each of them, so each gets a card of
+ * its own. Hermes 0 takes an answer without saying what it's for: it goes to
+ * the oldest open request. So there everything open is shown and answered
+ * together, and nothing is allowed unseen.
  */
 class Requests {
-  private open: Event[] = [];
-  private card?: AbortController;
+  private cards = new Map<string, { of: Event[]; ctl: AbortController; timer?: NodeJS.Timeout }>();
   /** what it didn't do and the person doesn't know about */
   left?: string;
 
   constructor(private a: Pick<Adapter, "askFirst" | "mode">, private answer: (body: object) => Promise<Response>, private signal: AbortSignal) {}
 
   add(e: Event) {
-    this.open.push(e);
-    void this.ask();
+    const id = name(e).request_id ?? "";
+    const before = this.cards.get(id);
+    this.close(id);
+    void this.ask(id, id ? [e] : [...(before?.of ?? []), e]);
   }
 
-  /** Hermes isn't waiting any more. late: it gave up on what is still open */
-  drop(late = false) {
-    if (late && this.open.length) this.left = "Hermes stopped waiting for your OK, so it left that.";
-    this.open = [];
-    this.card?.abort();
+  settled(e: Event) {
+    const id = name(e).request_id;
+    if (id) this.late(id);
   }
 
-  private async ask() {
-    this.card?.abort();
-    const card = (this.card = new AbortController());
-    const shown = [...this.open];
-    const said = this.a.mode?.() === "full" ? "allowed" : ((await this.a.askFirst?.(together(shown.map(describe)), AbortSignal.any([card.signal, this.signal])).catch(() => "nobody" as const)) ?? "nobody");
-    if (card.signal.aborted || this.signal.aborted) return;
-    this.open = this.open.filter((e) => !shown.includes(e));
+  /** No tool is at work any more. Hermes 0 doesn't say when it stops waiting, but then it has. */
+  gone() {
+    this.late("");
+  }
+
+  drop() {
+    for (const id of [...this.cards.keys()]) this.close(id);
+  }
+
+  private late(id: string) {
+    if (this.cards.has(id)) this.left = "Hermes stopped waiting for your OK, so it left that.";
+    this.close(id);
+  }
+
+  private close(id: string) {
+    const c = this.cards.get(id);
+    clearTimeout(c?.timer);
+    this.cards.delete(id);
+    c?.ctl.abort();
+  }
+
+  private async ask(id: string, of: Event[]) {
+    const ctl = new AbortController();
+    const [until, now] = [Number(of[0]!.deadline_at), Number(of[0]!.timestamp)];
+    const timer = until > now ? setTimeout(() => this.late(id), Math.min((until - now) * 1000, 2 ** 31 - 1)) : undefined;
+    this.cards.set(id, { of, ctl, timer });
+    const said = this.a.mode?.() === "full" ? "allowed" : ((await this.a.askFirst?.(together(of.map(describe)), AbortSignal.any([ctl.signal, this.signal])).catch(() => "nobody" as const)) ?? "nobody");
+    if (ctl.signal.aborted || this.signal.aborted) return;
+    this.close(id);
     if (said === "nobody") this.left = "I couldn't ask you for your OK, so I left that.";
-    for (const e of shown) {
-      // A newer Hermes names its requests, and takes an answer only with that name.
-      const { request_id, execution_generation } = e;
-      const r = await this.answer({ ...(request_id ? { request_id, execution_generation } : {}), choice: said === "allowed" ? "once" : "deny" }).catch(() => undefined);
-      if (!r?.ok) return; // it stopped waiting, and does nothing without an answer
+    for (const e of of) {
+      const yes = { choice: "once", ...(Array.isArray(e.jobs) ? { include: e.jobs.map((j) => j?.index) } : {}) };
+      const r = await this.answer({ ...(id ? name(e) : {}), ...(said === "allowed" ? yes : { choice: "deny" }) }).catch(() => undefined);
+      if (r?.ok) continue;
+      // It does nothing without an answer.
+      if (said === "allowed") this.left = "Your OK didn't reach Hermes in time, so it left that.";
+      return;
     }
   }
 }
 
 /** Fields that say nothing about what will happen. */
-const KNOWN = new Set(["event", "run_id", "timestamp", "choices", "command", "description", "pattern_key", "pattern_keys", "allow_permanent", "request_id", "execution_generation", "smart_denied"]);
+const KNOWN = new Set(["event", "run_id", "timestamp", "choices", "command", "description", "pattern_key", "pattern_keys", "allow_permanent", "smart_denied",
+  "kind", "request_id", "prompt_id", "execution_generation", "created_at", "deadline_at", "timeout_s", "seq", "optional", "allow_session", "boundary"]);
 
 export function describe(e: Event): ActionRequest {
   const command = str(e.command);
-  const script = command && e.pattern_key === "execute_code" && /^execute_code <<'PY'\n([^]*)\nPY$/.exec(command)?.[1];
+  // What Hermes says about every script tells nothing about this one. Hermes 1 marks a script only with that.
+  const usual = !!str(e.description)?.startsWith("execute_code script execution.");
+  const script = command && (e.pattern_key === "execute_code" || (usual && !e.pattern_key)) && /^execute_code <<'PY'\n([^]*)\nPY$/.exec(command)?.[1];
   const what = script || command;
-  // What Hermes says about every script tells nothing about this one.
-  const why = script && str(e.description)?.startsWith("execute_code script execution.") ? undefined : str(e.description);
-  const rest = Object.fromEntries(Object.entries(e).filter(([k, v]) => !KNOWN.has(k) && v !== null && v !== undefined && v !== ""));
+  const why = script && usual ? undefined : str(e.description);
+  const rest = Object.fromEntries(Object.entries(e).filter(([k, v]) => !KNOWN.has(k) && !(k === "runs_on" && v === "local") && !(k === "why" && /^Asked because approvals are set to Manual /.test(String(v))) && v !== null && v !== undefined && v !== ""));
   const more = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : undefined;
   const title = script ? "Run a script" : e.pattern_key === "mcp_elicitation" || !what ? "Use a tool" : "Run a command";
   const summary = (script ? "Python" : (what ?? why ?? "Hermes didn't say what")).split("\n")[0]!.slice(0, 120);

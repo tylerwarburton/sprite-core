@@ -5,17 +5,19 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe as shown, HermesAdapter } from "../src/adapters/hermes.js";
+import { LATER } from "../src/adapters/codex.js";
 import type { ActionAnswer, ActionRequest, AgentMode, AgentTurn } from "../src/adapters/types.js";
 
 const servers: Server[] = [];
 afterEach(() => Promise.all(servers.splice(0).map((s) => new Promise((r) => (s.closeAllConnections(), s.close(r))))));
 
 type Run = { say: (event: string, more?: object) => void; asks: (command: string, more?: object) => Promise<string>; gone: (n?: number) => void; end: () => void; body: any };
-/** Like Hermes 0.16 to 0.19: an answer goes to the oldest open request, and says nothing about which that is. */
+/** Like Hermes 0.16 to 0.19: an answer goes to the oldest open request, and says nothing about which that is. One with a prompt_id is like Hermes 1.1: it wants that name back. */
 async function hermes(script: (run: Run) => unknown, o: { old?: boolean; status?: object } = {}) {
   const calls: string[] = [];
   const answers: any[] = [];
   const waiting: ((choice: string) => void)[] = [];
+  const named = new Map<string, (choice: string) => void>();
   let stream: ServerResponse;
   let body: any;
   const s = createServer((req, res) => {
@@ -32,17 +34,18 @@ async function hermes(script: (run: Run) => unknown, o: { old?: boolean; status?
       if (req.url === "/v1/runs/run_1/stop") return json(200, {});
       if (req.url === "/v1/runs/run_1/approval") {
         answers.push(JSON.parse(text));
-        const next = waiting.shift();
+        const next = named.size ? named.get(answers.at(-1).request_id) : waiting.shift();
         if (!next) return json(409, { error: { code: "approval_not_pending" } });
         next(answers.at(-1).choice);
         return json(200, { resolved: 1 });
       }
+      if (req.url === "/v1/runs/run_1/clarify") return answers.push(JSON.parse(text)), json(200, {});
       stream = res;
       res.writeHead(200, { "content-type": "text/event-stream" });
       const say = (event: string, more = {}) => void res.write(`data: ${JSON.stringify({ event, run_id: "run_1", timestamp: 1, ...more })}\n\n`);
       void script({
         say,
-        asks: (command, more) => (say("approval.request", { command, description: "looks risky", pattern_key: "p", pattern_keys: ["p"], choices: ["once", "deny"], ...more }), new Promise((r) => waiting.push(r))),
+        asks: (command, more) => (say("approval.request", { command, description: "looks risky", pattern_key: "p", pattern_keys: ["p"], choices: ["once", "deny"], ...more }), new Promise((r) => ("prompt_id" in (more ?? {}) ? named.set((more as any).prompt_id, r) : waiting.push(r)))),
         gone: (n = 1) => void waiting.splice(0, n),
         end: () => void res.end(),
         body,
@@ -156,6 +159,59 @@ describe("Hermes", () => {
     expect(h.answers).toEqual([{ request_id: "q1", execution_generation: 3, choice: "once" }]);
   });
 
+  /** What Hermes 1.1.2 sends. */
+  const v1 = (id: string, more = {}) => ({ kind: "approval", prompt_id: id, execution_generation: 2, runs_on: "local", boundary: "host", why: "Asked because approvals are set to Manual (approvals.mode).", created_at: 1, deadline_at: 301, seq: 4, ...more });
+
+  it("gives each request of Hermes 1 a card of its own, and answers it by its name", async () => {
+    const h = await hermes(async (r) => r.say("run.completed", { output: (await Promise.all([r.asks("one", v1("p1")), r.asks("two", v1("p2"))])).join() }));
+    const p = phone(h.a);
+    const reply = send(h.a);
+    const second = await p.card(1);
+    expect(p.cards[0]!.closed).toBe(false);
+    expect(second.r).toEqual({ title: "Run a command", summary: "two", text: "two\n\nlooks risky" });
+    second.press("denied");
+    p.cards[0]!.press("allowed");
+    expect(await reply).toBe("once,deny");
+    expect(h.answers).toContainEqual({ request_id: "p1", execution_generation: 2, choice: "once" });
+    expect(h.answers).toContainEqual({ request_id: "p2", execution_generation: 2, choice: "deny" });
+  });
+
+  it("takes only the request back that Hermes 1 says is over, or whose time is up", async () => {
+    const h = await hermes(async (r) => {
+      void r.asks("one", v1("p1"));
+      void r.asks("two", v1("p2", { deadline_at: 1.05 }));
+      const third = r.asks("three", v1("p3"));
+      r.say("approval.settled", { prompt_id: "p1", execution_generation: 2 });
+      r.say("run.completed", { output: await third });
+    });
+    const p = phone(h.a);
+    const reply = send(h.a);
+    const third = await p.card(2);
+    while (!p.cards[0]!.closed || !p.cards[1]!.closed) await new Promise((x) => setTimeout(x, 5));
+    expect(third.closed).toBe(false);
+    third.press("allowed");
+    expect(await reply).toBe("once\n\nHermes stopped waiting for your OK, so it left that.");
+    expect(h.answers).toHaveLength(1);
+  });
+
+  it("allows all jobs that a request lists, and shows them", async () => {
+    const jobs = [{ index: 1, name: "Backup", summary: "every night" }, { index: 2, name: "Report", summary: "on Mondays" }];
+    const h = await hermes(async (r) => r.say("run.completed", { output: await r.asks("schedule", v1("p1", { jobs })) }));
+    const p = phone(h.a);
+    const reply = send(h.a);
+    const card = await p.card(0);
+    expect(card.r.text).toMatch(/Backup[^]*Report/);
+    card.press("allowed");
+    await reply;
+    expect(h.answers).toEqual([{ request_id: "p1", execution_generation: 2, choice: "once", include: [1, 2] }]);
+  });
+
+  it("has a question of Hermes asked in the reply, so the work doesn't hang", async () => {
+    const h = await hermes((r) => (r.say("clarify.request", { ...v1("c1"), question: "Which color?", choices: ["red", "blue"] }), setTimeout(() => r.say("run.completed", { output: "ok" }), 50)));
+    expect(await send(h.a)).toBe("ok");
+    expect(h.answers).toEqual([{ request_id: "c1", execution_generation: 2, answer: LATER }]);
+  });
+
   it("sends the conversation, with earlier pictures next to the new message", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "hermes-")), "a.png");
     writeFileSync(path, "png");
@@ -194,6 +250,7 @@ describe("Hermes", () => {
   it("shows a script without its wrapping, and everything it doesn't know", () => {
     const e = { command: "execute_code <<'PY'\nprint(1)\nPY", pattern_key: "execute_code", description: "execute_code script execution. The script can ..." };
     expect(shown(e)).toEqual({ title: "Run a script", summary: "Python", text: "print(1)" });
+    expect(shown({ ...e, pattern_key: undefined }).title).toBe("Run a script");
     expect(shown({ ...e, smart_denied: true, cwd: "/srv" }).text).toMatch(/said no[^]*print\(1\)[^]*\/srv/);
     expect(shown({ ...e, pattern_key: "p" }).title).toBe("Run a command");
     expect(shown({ tool: "send_mail" })).toMatchObject({ title: "Use a tool", text: expect.stringContaining("send_mail") });
