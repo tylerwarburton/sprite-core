@@ -67,7 +67,7 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   if (typeof b.session !== "string") return null;
   if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup" && b.action !== "look" && b.action !== "reach" && b.action !== "page") return null;
   if (b.again !== undefined && (b.again !== true || b.action !== "link" || b.switch !== undefined)) return null;
-  if (b.action === "startup" || b.action === "reach") return typeof b.on === "boolean" && b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
+  if (b.action === "startup" || b.action === "reach") return typeof b.on === "boolean" && (b.vendor === undefined || (b.action === "reach" && SETUP_VENDORS.includes(b.vendor as SetupVendor))) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.on !== undefined) return null;
   if (b.action === "update" || b.action === "look") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.action === "page") return PAGE_VENDORS.includes(b.vendor as PageVendor) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
@@ -292,6 +292,8 @@ export class SetupHost {
       await this.setStartup(r.on!);
       return this.snapshot();
     }
+    // One agent alone isn't offered yet (no `tools` in the state), and it doesn't mean all of them.
+    if (r.action === "reach" && r.vendor) return this.snapshot();
     if ((r.action === "reach" || r.action === "page") && this.o.reach) {
       const reach = this.o.reach;
       const page = r.vendor as PageVendor;

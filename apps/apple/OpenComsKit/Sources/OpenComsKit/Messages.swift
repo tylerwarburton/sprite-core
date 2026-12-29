@@ -361,8 +361,15 @@ public struct SetupReach: Codable, Equatable, Sendable {
     public var on: Bool
     /// the connected tools, by name
     public var agents: [String]?
+    /// every one found there; nil from a computer that only does all of them at once
+    public var tools: [ReachTool]?
     /// what didn't work last time
     public var note: String?
+}
+
+public struct ReachTool: Codable, Equatable, Sendable {
+    public var vendor: String
+    public var on: Bool
 }
 
 // MARK: Approvals
