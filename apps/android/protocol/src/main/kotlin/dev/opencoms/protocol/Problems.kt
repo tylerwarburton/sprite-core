@@ -19,6 +19,9 @@ data class Problem(
         return copy(title = title.named(), steps = steps.map { it.named() })
     }
 
+    /** For the small notice about the connection. */
+    val line: String get() = (listOf(title) + steps).joinToString(" ")
+
     /** For a chat: a card of its own, and never a word of it out loud. The text is for apps from before there were cards. */
     fun reply(replyTo: String? = null): MsgAgentBody {
         val list = if (steps.size == 1) steps[0] else steps.withIndex().joinToString("\n") { (i, s) -> "${i + 1}. $s" }

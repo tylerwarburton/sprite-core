@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.Brands
+import dev.opencoms.protocol.Fixes
 import dev.opencoms.protocol.choices
 import dev.opencoms.protocol.hasCards
 import dev.opencoms.protocol.stepsBeside
@@ -249,7 +250,7 @@ internal fun TalkPage(
                     Stage.LOGO -> {} // fills the screen, below this
                     Stage.WAIT -> if (!still) AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f).size(d * 0.6f))
                     Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
-                    Stage.REPLY -> if (problem != null) ErrorWords(spoken, problem.stepsBeside(onFix != null), d) else {
+                    Stage.REPLY -> if (problem != null) ErrorWords(spoken, if (onFix != null && (problem.url != null || problem.fix == Fixes.AGENT)) emptyList() else problem.stepsBeside(onFix != null), d) else {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
                         Box(Modifier.fillMaxSize().padding(bottom = if (choices.isNotEmpty()) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {

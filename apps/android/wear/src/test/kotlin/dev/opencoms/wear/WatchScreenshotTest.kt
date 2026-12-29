@@ -140,6 +140,7 @@ class WatchScreenshotTest {
         fun error(p: dev.opencoms.protocol.Problem, replyTo: String? = null) { claude(AgentState()); claude(AgentState(last = p.reply(replyTo), mood = "sad")) }
         error(dev.opencoms.protocol.Problems.of("copilot", "Copilot", "Error: Access denied by policy settings"))
         sees("GitHub is blocking Copilot for this account."); sees("Fix on phone"); shot("error-link")
+        rule.onNodeWithText("Check that", substring = true).assertDoesNotExist()
         rule.onNodeWithText("More").assertDoesNotExist()
         error(dev.opencoms.protocol.Problems.of("kimi", "Kimi Code", "Your current subscription does not have access to Kimi Code right now. Upgrade your plan"))
         sees("Your Kimi Code plan doesn't include this."); sees("Fix on phone"); shot("error-plan")

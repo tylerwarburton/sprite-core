@@ -698,12 +698,10 @@ class WatchHub(private val context: Context) {
     /** The button on an error: its name and what it does. Null when a button can't help. */
     fun fixFor(agent: String, body: MsgAgentBody?): Pair<String, () -> Unit>? {
         val p = body?.problem ?: return null
-        val url = p.url
         val question = asked[agent]?.takeIf { it.first == body.replyTo }?.second
         return when {
-            url != null -> "Fix on phone" to { opener.link(url) }
-            // The same card is there, and its button goes on to the right page.
-            p.fix == Fixes.AGENT -> "Fix on phone" to { opener.chat(agent) }
+            // The same card is there, with the steps and the button to the right page.
+            p.url != null || p.fix == Fixes.AGENT -> "Fix on phone" to { opener.chat(agent) }
             p.fix == Fixes.RETRY && question != null -> "Try again" to { sendText(agent, question) }
             else -> null
         }
