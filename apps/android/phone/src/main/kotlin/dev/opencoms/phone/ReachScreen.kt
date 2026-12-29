@@ -98,7 +98,7 @@ internal data class Reach(
                 page = "grok",
             ),
             Reach(
-                "chatgpt", "ChatGPT", "chatgpt",
+                "chatgpt", "chatgpt.com", "chatgpt",
                 listOf("On chatgpt.com, open Plugins.", "Choose +, then Add custom MCP server.", "Paste the address. Choose Create as a plugin."),
                 "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
                 plan = "Business, Enterprise or Edu",
