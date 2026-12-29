@@ -297,6 +297,16 @@ class Hub(private val context: Context) {
 
     val tts = Speaker(context)
 
+    val dictation = Dictation(
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        open = { contact, onWords ->
+            val center = VoiceCenter.get(context)
+            if (center.listenerFor(center.aiFor(contact)) == null) null
+            else SpeechPress(open = { part, end, fail -> center.listen(contact, part, end, fail) }, onPartial = onWords, whole = center.whole(contact))
+        },
+        why = { VoiceCenter.get(context).problem.value ?: Problems.voice(it.message) },
+    )
+
     /** Agents the paired bridge reported (agents.list.result). */
     private val _agents = MutableStateFlow(
         prefs.getString(KEY_AGENTS, null)?.let { runCatching { Protocol.json.decodeFromString(AgentsListResultBody.serializer(), it).agents }.getOrNull() }.orEmpty(),
@@ -577,9 +587,9 @@ class Hub(private val context: Context) {
     /** The answer took so long that the person has moved on. */
     private fun nobodyWaits(replyTo: String?, contactId: String) = Inbox.kindOf(replyTo) == InboxKind.TASK_DONE && showing.value != contactId
 
-    /** Looking at something else on this phone. A phone that was put down, with its screen off, still reads the answer out. */
+    /** Talking, or looking at something else on this phone. A phone that was put down, with its screen off, still reads the answer out. */
     internal fun elsewhere(contactId: String) =
-        showing.value.let { it != contactId && (it != null || context.getSystemService(android.os.PowerManager::class.java).isInteractive) }
+        dictation.listening || showing.value.let { it != contactId && (it != null || context.getSystemService(android.os.PowerManager::class.java).isInteractive) }
 
     private fun readForWatch(ids: List<String>) = Envelope.make(Types.MSG_READ, MsgReadBody(ids), from = Senders.PHONE)
 
@@ -842,7 +852,7 @@ class Hub(private val context: Context) {
 
         /** What is shown when an AI wrote from somewhere else and didn't say where. */
         internal const val ELSEWHERE = "outside this chat"
-        /** The same, in messages saved by apps up to 0.1.25. */
+        /** The same, in messages saved by apps up to 0.1.1027. */
         private const val ELSEWHERE_BEFORE = "another chat"
         /** Nobody hears when it's read there, and that can take hours. */
         internal const val SENT_OUTSIDE = "Sent. An answer can take a while."

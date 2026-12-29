@@ -592,7 +592,7 @@ export class CodexAdapter implements Adapter {
         if (r.mute) return;
         if (r.spoke) r.turn.onText?.("\n");
         r.held = "";
-      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: DOING[item.type] });
+      } else if (DOING[item?.type]) r.onStatus({ state: "working", note: item.type === "mcpToolCall" && item.server ? `using ${String(item.server).slice(0, 30)}` : DOING[item.type] });
     } else if (method === "item/completed") {
       if (item?.type === "agentMessage" && !item.text?.includes(WORK)) this.release(r);
       if (item?.type === "agentMessage" && item.text && (!r.final || item.phase === "final_answer")) {
