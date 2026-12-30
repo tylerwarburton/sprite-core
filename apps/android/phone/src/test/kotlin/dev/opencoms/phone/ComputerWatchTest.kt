@@ -38,14 +38,14 @@ class ComputerWatchTest {
     }
 
     @Test fun saysOnceThatItStoppedAndTakesItBack() {
-        watch.named("mobile-ai")
+        watch.named("home-box")
         watch.set(true)
         watch.looked(false)
         assertNull("could be a restart", shown)
         watch.looked(null)
         assertNull("the phone was offline", shown)
         watch.looked(false)
-        assertEquals("mobile-ai stopped answering", shown!!.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("home-box stopped answering", shown!!.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("the watch shows it too", 0, shown!!.flags and Notification.FLAG_LOCAL_ONLY)
         Notifier(app).cancel(ComputerWatch.ID) // swiped away
         // Also after the app was closed in between.

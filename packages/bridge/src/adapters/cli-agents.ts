@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { configDir } from "../config.js";
 import { askGrokModels, copilotModels } from "../model-lists.js";
 import { AcpTalker, soFar } from "./acp.js";
-import type { Adapter, AgentMode, AgentTurn } from "./types.js";
+import type { Adapter, AgentConnection, AgentMode, AgentTurn } from "./types.js";
 import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
+import { copilotConnections, printed } from "../connections.js";
 import { grokOffers, onlyLooks } from "./grok-offers.js";
 import { grokVersion, listGrokServers, listGrokTools, needsServers, toolNote, NO_ACTING, NO_ACTING_NOTE, toolRules } from "./grok-tools.js";
 
@@ -114,6 +115,10 @@ export class CopilotAdapter implements Adapter {
 
   models() {
     return copilotModels(this.o.bin);
+  }
+
+  async connections() {
+    return copilotConnections(await printed(this.o.bin ?? "copilot", ["mcp", "list", "--json"], { runner: this.o.runner, cwd: this.o.cwd, env: COPILOT_ENV }));
   }
 
   async send(turn: AgentTurn, onStatus: Parameters<Adapter["send"]>[1]): Promise<string> {
@@ -223,7 +228,16 @@ export class GrokBuildAdapter implements Adapter {
 
   listTools() {
     this.known = undefined; // the person may just have renamed one
-    return listGrokTools((args) => this.ask(args), this.o.log ?? console.log);
+    this.found = undefined;
+    return listGrokTools((args) => this.ask(args), this.o.log ?? console.log, (c) => (this.found = c));
+  }
+
+  private found?: AgentConnection[];
+
+  /** Known from looking up its tools. */
+  async connections() {
+    if (!this.found) throw new Error("grok didn't list its servers");
+    return this.found;
   }
 
   async toolsBlocked() {

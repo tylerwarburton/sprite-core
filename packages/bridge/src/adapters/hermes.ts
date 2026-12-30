@@ -2,6 +2,7 @@ import { AGENT_MODES, type ActionRequest, type Adapter, type AgentTurn } from ".
 import { dataUrl, pictures, textWithFiles } from "./content.js";
 import { OpenAICompatAdapter, type OpenAICompatOptions } from "./openai-compat.js";
 import { InOrder } from "./in-order.js";
+import { askLocal } from "../connections.js";
 import { LATER } from "./codex.js";
 
 type Event = Record<string, unknown> & { event?: string };
@@ -24,6 +25,11 @@ export class HermesAdapter extends OpenAICompatAdapter {
 
   constructor(private h: OpenAICompatOptions) {
     super(h);
+  }
+
+  /** Its API doesn't say, so its own program does, when it runs here. */
+  connections() {
+    return askLocal("hermes", this.h.baseUrl);
   }
 
   offers() {

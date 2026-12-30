@@ -34,6 +34,12 @@ export interface ModelInfo { id: string; name: string; about?: string; efforts?:
 /** Left out: as the person's own settings say. */
 export interface Choice { model?: string; effort?: string }
 
+/**
+ * A server (a connected app) in the agent's own settings (SPEC.md §3, `connections`). set: it can't say whether that answers.
+ * name: it can't use a server with such a name. unasked: the person's own settings let its tools run without asking.
+ */
+export interface AgentConnection { name: string; status: "ok" | "failed" | "signin" | "off" | "set" | "name"; tools?: number; unasked?: "some" | "all" }
+
 export type AgentAuth = "subscription" | "api-key" | "local";
 
 export interface Adapter {
@@ -85,6 +91,8 @@ export interface Adapter {
   choice?: () => Choice;
   /** the person chose another one: use it for what is kept ready, too */
   choiceChanged?(): void;
+  /** what it is connected to, as its own program says. Undefined: there is no way to ask. Left out: it only chats. After `listTools` for an agent that has it */
+  connections?(): Promise<AgentConnection[] | undefined>;
   /** exact names of the connected (MCP) tools it has now. Only for an agent that can't ask: it uses just the ones the person switched on */
   listTools?(): Promise<string[]>;
   /** set by the bridge: the ones that are switched on */
