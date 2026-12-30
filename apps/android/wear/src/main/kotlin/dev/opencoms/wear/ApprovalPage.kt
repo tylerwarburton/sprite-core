@@ -178,7 +178,7 @@ private val Accent = Color(0xFF7DD3FC)
 
 /** Two that belong together: round on the outside, close to each other in the middle. */
 @Composable
-private fun Choice(text: String, ink: Color, fill: Color, enabled: Boolean, left: Boolean, right: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun Choice(text: String, ink: Color, fill: Color, enabled: Boolean, left: Boolean, right: Boolean, modifier: Modifier, onClick: () -> Unit) {
     fun end(outer: Boolean) = if (outer) 26.dp else 10.dp
     Box(
         modifier.fillMaxHeight().clip(RoundedCornerShape(topStart = end(left), bottomStart = end(left), topEnd = end(right), bottomEnd = end(right)))

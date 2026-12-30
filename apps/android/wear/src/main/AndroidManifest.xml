@@ -10,6 +10,8 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- An agent that rings (CallPage.kt). Not every watch follows it. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- To turn Wi-Fi on when Bluetooth to the phone is gone (WifiHold). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -76,6 +78,14 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="dev.opencoms.recording" />
+        <activity
+            android:name=".CallActivity"
+            android:screenOrientation="nosensor"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.opencoms.call" />
         <service
             android:name=".RecorderService"
             android:exported="false"

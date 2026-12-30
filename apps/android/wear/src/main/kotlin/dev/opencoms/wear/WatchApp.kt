@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -196,10 +197,10 @@ class WatchHub(private val context: Context) {
     /** Buzz, buzz, buzz, and who it's from. What comes after that is the person's choice, but nothing starts to talk out of nowhere. */
     private fun announce(message: WaitingMessage) {
         announced = message to SystemClock.elapsedRealtime()
-        // Elsewhere the notification buzzes, the same way, unless Do Not Disturb is on.
-        if ((foreground || !mayNotify()) && !alerts.quiet) buzz(THREE)
         // An urgent one rings by itself.
         if (message.body.urgent != null) return
+        // Elsewhere the notification buzzes, the same way, unless Do Not Disturb is on.
+        if ((foreground || !mayNotify()) && !alerts.quiet) buzz(THREE)
         awake.set(true)
         later(PAUSE_MS) { afterBuzzes(message) }
     }
@@ -759,11 +760,48 @@ class WatchHub(private val context: Context) {
         post(agent.hashCode(), listOfNotNull(contact?.name ?: "OpenComs", body.via).joinToString(" · "), body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent), silent = silent)
     }
 
-    /** Vibrates like a call for up to a minute. Wear OS has no full-screen notifications, so this is a normal one that insists. */
-    @android.annotation.SuppressLint("MissingPermission") // mayNotify
+    /** An agent that rings now. [until]: when it gives up, in time since the watch started. */
+    data class Call(val agent: String, val name: String, val kind: String?, val why: String, val until: Long)
+    private val _ringing = MutableStateFlow<Call?>(null)
+    /** Null too while Do Not Disturb is on: then there is only the notification. */
+    val ringing: StateFlow<Call?> = _ringing.asStateFlow()
+
+    /** Vibrates like a call for up to a minute, together with the phone. */
     internal fun ring(agent: String, why: String) {
-        if (!mayNotify()) return
         val contact = _contacts.value.firstOrNull { it.id == agent }
+        val quiet = alerts.quiet
+        Log.i(TAG, "call from $agent, app ${if (foreground) "in front" else "at rest"}${if (quiet) ", do not disturb" else ""}${if (alerts.charging) ", charging" else ""}")
+        if (!quiet) _ringing.value = Call(agent, contact?.name ?: "OpenComs", contact?.kind, why, SystemClock.elapsedRealtime() + RING_MS)
+        notifyCall(agent, contact, why)
+        val call = _ringing.value
+        if (quiet || call == null || alerts.charging) return
+        // Not every watch repeats a notification's buzz, so the app does it itself.
+        vibrate(RING_MS)
+        // The notification's own buzz may have cut it short on older watches.
+        awake.set(true)
+        later(RING_PERIOD_MS) { if (_ringing.value === call) vibrate(RING_MS - RING_PERIOD_MS) }
+    }
+
+    /** It has an end, because Android may put the app to sleep meanwhile, and then nobody would stop it. */
+    private fun vibrate(ms: Long) {
+        val timings = longArrayOf(0) + List((ms / RING_PERIOD_MS).toInt()) { RING }.flatten()
+        try {
+            // As a ringtone it's allowed while the app isn't open.
+            val ringtone = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            @Suppress("DEPRECATION") // the new way needs Android 13
+            context.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(timings, -1), ringtone)
+        } catch (e: Exception) {
+            Log.w(TAG, "vibrate failed", e)
+        }
+    }
+
+    internal fun answerIntent(agent: String): Intent = Intent(context, WatchActivity::class.java).setAction(ACTION_ANSWER).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** Google says that watches don't open a full-screen notification; some do. On the others it's a normal one, and a tap answers. */
+    @android.annotation.SuppressLint("MissingPermission") // mayNotify
+    private fun notifyCall(agent: String, contact: Contact?, why: String) {
+        if (!mayNotify()) return
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(URGENT, "Urgent", NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
@@ -771,9 +809,8 @@ class WatchHub(private val context: Context) {
             },
         )
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val open = Intent(context, WatchActivity::class.java).setAction(ACTION_ANSWER).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val answer = PendingIntent.getActivity(context, URGENT_ID, open, flags)
+        val answer = PendingIntent.getActivity(context, URGENT_ID, answerIntent(agent), flags)
+        val screen = PendingIntent.getActivity(context, URGENT_ID, CallActivity.intent(context), flags)
         val later = PendingIntent.getBroadcast(context, URGENT_ID, Intent(context, LaterReceiver::class.java), flags)
         val n = NotificationCompat.Builder(context, URGENT)
             .setSmallIcon(R.drawable.ic_notification)
@@ -784,6 +821,7 @@ class WatchHub(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setTimeoutAfter(RING_MS)
             .setContentIntent(answer)
+            .setFullScreenIntent(screen, true)
             // Swiped away is "Later" too.
             .setDeleteIntent(later)
             .addAction(R.drawable.ic_notification, "Answer", answer)
@@ -796,8 +834,14 @@ class WatchHub(private val context: Context) {
 
     /** Answered or put off, here or on the phone. */
     fun stopRinging(tellPhone: Boolean = true) {
+        if (_ringing.getAndUpdate { null } != null) context.getSystemService(Vibrator::class.java)?.cancel()
         NotificationManagerCompat.from(context).cancel(URGENT_ID)
         if (tellPhone) reply(Envelope.make(Types.URGENT_STOP, EmptyBody(), from = Senders.WATCH))
+    }
+
+    /** Nobody answered. The phone counts for itself. */
+    fun ringOver(call: Call) {
+        if (_ringing.value === call) stopRinging(tellPhone = false)
     }
 
     private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
@@ -883,7 +927,10 @@ class WatchHub(private val context: Context) {
         internal const val URGENT = "urgent"
         internal const val URGENT_ID = 1
         const val ACTION_ANSWER = "dev.opencoms.ANSWER"
-        private const val RING_MS = 60_000L
+        internal const val RING_MS = 60_000L
+        /** buzz and pause, as the phone does */
+        private val RING = listOf(800L, 600L)
+        internal const val RING_PERIOD_MS = 1_400L
         const val NO_PHONE = "Can't reach your phone. Is Bluetooth on?"
         const val ACK_TIMEOUT_MS = 10_000L
         /** each takes under 1 MB once unpacked */
