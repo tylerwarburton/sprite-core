@@ -78,6 +78,20 @@ class UnsentTest {
         until("sent") { sent.isNotEmpty() }
     }
 
+    @Test fun `one that arrived after all isn't sent again`() {
+        phone = false
+        val u = unsent()
+        u.add("claude", "typed", null, id = "q1")
+        assertEquals("q1", u.waiting.value.single().id)
+        u.arrived("q1")
+        assertEquals(emptyList<UnsentMessage>(), u.waiting.value)
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+        phone = true
+        u.kick(here = true)
+        Thread.sleep(200)
+        assertEquals(emptyList<String>(), sent)
+    }
+
     @Test fun `it is written down only once`() {
         phone = false
         val u = unsent()

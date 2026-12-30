@@ -70,7 +70,13 @@ internal class Unsent(
 
     fun add(agent: String, sound: ByteArray, replyTo: String?) = put(UnsentMessage(UUID.randomUUID().toString(), agent, now(), replyTo), sound)
 
-    fun add(agent: String, text: String, replyTo: String?) = put(UnsentMessage(UUID.randomUUID().toString(), agent, now(), replyTo, text), null)
+    /** [id]: the one it was first sent with, if it was. */
+    fun add(agent: String, text: String, replyTo: String?, id: String = UUID.randomUUID().toString()) = put(UnsentMessage(id, agent, now(), replyTo, text), null)
+
+    /** The phone has it after all. */
+    fun arrived(id: String) {
+        _waiting.value.firstOrNull { it.id == id }?.let(::remove)
+    }
 
     /** Saved before this returns: the app may be on its way out. */
     private fun put(m: UnsentMessage, pcm: ByteArray?) {
@@ -181,6 +187,7 @@ internal class Unsent(
     companion object {
         private const val TAG = "OpenComsVoice"
         const val SAVED = "Saved. It sends itself when the signal is back."
+        const val SAVED_NO_PHONE = "Phone not connected. Saved, and it sends itself when the phone is back."
         private const val MOST = 20
         private const val MOST_TRIES = 30
         /** Later than this, what was said may no longer be meant. */

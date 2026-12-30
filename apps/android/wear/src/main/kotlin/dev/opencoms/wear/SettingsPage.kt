@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,9 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.Text
 
-/** Last page: is the phone there, and which version is this. */
+/** Last page: is the phone there (a tap checks), and which version is this. */
 @Composable
 internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpdates, onCheck: () -> Unit) {
     val release by updates.release.collectAsStateWithLifecycle()
@@ -41,26 +44,13 @@ internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpd
         if (busy) view.keepScreenOn = true
         onDispose { if (busy) view.keepScreenOn = false }
     }
-    val (label, color) = when (phone) {
-        PhoneLink.CONNECTED -> "Phone connected" to Color(0xFF68D391)
-        PhoneLink.NONE -> "Phone not connected" to Color(0xFFF6AD55)
-        PhoneLink.UNKNOWN -> "Looking for phone…" to Muted
-    }
     Column(
         Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text("Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = "Check again", onClick = onCheck)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = Color.White, fontSize = 14.sp)
-        }
+        PhoneStatus(phone, onCheck)
         val offer = updateLabel(step, release, BuildConfig.BUILD)
         if (offer != null) {
             Spacer(Modifier.height(8.dp))
@@ -80,5 +70,30 @@ internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpd
         }
         Spacer(Modifier.height(14.dp))
         Text("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}", color = Muted, fontSize = 12.sp)
+    }
+}
+
+/** One short line, or a spinner in its place while the phone is asked. The size stays the same. */
+@Composable
+private fun PhoneStatus(phone: PhoneLink, onCheck: () -> Unit) {
+    Box(
+        Modifier.clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = "Check again", onClick = onCheck)
+            .size(width = 136.dp, height = 42.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (phone == PhoneLink.UNKNOWN) {
+            CircularProgressIndicator(
+                Modifier.size(18.dp).semantics { contentDescription = "Looking for the phone" },
+                indicatorColor = Muted, trackColor = Color.Transparent, strokeWidth = 2.dp,
+            )
+            return@Box
+        }
+        val on = phone == PhoneLink.CONNECTED
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Not connected: the light is off.
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) Color(0xFF68D391) else Color(0xFF4A5563)))
+            Spacer(Modifier.width(8.dp))
+            Text(if (on) "Connected" else "Not connected", color = if (on) Color.White else Muted, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        }
     }
 }

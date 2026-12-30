@@ -128,6 +128,15 @@ class SpeechToPhoneTest {
         assertEquals(listOf<Byte>(1, 2), s.all().toList())
     }
 
+    @Test fun `a phone that is off but looks reachable counts as away`() = runTest {
+        val s = SpeechToPhone(backgroundScope, { awaitCancellation() }, { partials += it }, { currentTime })
+        val text = backgroundScope.async { s.run() }
+        s.say(1); s.end(); after(SpeechToPhone.LIMIT_MS)
+        assertNull(text.await())
+        assertTrue(s.again)
+        assertTrue(s.away)
+    }
+
     @Test fun `a phone that shows up while you talk hears it from the start`() = runTest {
         val s = speech()
         val text = backgroundScope.async { s.run() }

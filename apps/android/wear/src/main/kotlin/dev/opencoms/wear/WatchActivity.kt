@@ -216,7 +216,10 @@ class WatchActivity : ComponentActivity() {
                         live = live.value,
                         turns = turns,
                         onAsking = { asking = it },
-                        onSettings = { hub.updates.check(now = true) },
+                        onSettings = {
+                            hub.updates.check(now = true)
+                            hub.finder.refresh()
+                        },
                         onRecord = ::record,
                         onRecording = ::showRecording,
                         resting = resting.value,
@@ -672,7 +675,16 @@ fun WatchScreen(
         if (thinking) delay(SCREEN_WAIT_MS)
         patient = false
     }
-    val stayOn = listening || patient || playing != null || call != null
+    // The watch's own time is short for reading and choosing. Only a touch or a turn counts, not every raise of the wrist.
+    var touches by remember { mutableIntStateOf(0) }
+    var inUse by remember { mutableStateOf(false) }
+    LaunchedEffect(touches, entered) {
+        inUse = true
+        delay(SCREEN_TOUCH_MS)
+        inUse = false
+    }
+    LaunchedEffect(resting) { if (resting) inUse = false }
+    val stayOn = listening || patient || playing != null || call != null || inUse
     DisposableEffect(stayOn) {
         view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
@@ -682,6 +694,7 @@ fun WatchScreen(
         Modifier.fillMaxSize().background(Color.Black)
             // Turn the crown / bezel to flip between your AIs.
             .onRotaryScrollEvent { e ->
+                touches++
                 if (dragging != null || bezel.touching) return@onRotaryScrollEvent true
                 val side = bezel.side(SystemClock.uptimeMillis())
                 // An open answer scrolls. The left side stays the volume.
@@ -702,6 +715,15 @@ fun WatchScreen(
                 true
             }
             .watchBezel(bezel)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touches++
+                    // The time counts from the end of a long scroll, not from its start.
+                    do { val e = awaitPointerEvent(PointerEventPass.Final) } while (e.changes.any { it.pressed })
+                    touches++
+                }
+            }
             // Any touch puts the hint away and still does what it normally does.
             .pointerInput(showHint) {
                 if (!showHint) return@pointerInput
@@ -760,7 +782,7 @@ fun WatchScreen(
                 return@HorizontalPager
             }
             if (contact == null) {
-                SettingsPage(phone, fallback, hub.updates, onCheck = { hub.lookForPhone() })
+                SettingsPage(phone, fallback, hub.updates, onCheck = hub.finder::check)
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
@@ -876,6 +898,9 @@ fun WatchScreen(
 
 /** A slower answer still comes, with the screen off ([Waiting]). */
 private const val SCREEN_WAIT_MS = 60_000L
+
+/** After the last touch, long enough to never go dark in use. Then the watch's own screen timeout begins, so an app left open doesn't stay lit. */
+internal const val SCREEN_TOUCH_MS = 2 * 60_000L
 
 /** How long after opening the app the messages page may still come up by itself. */
 private const val ENTER_MS = 1_000L

@@ -114,4 +114,32 @@ class WaitingTest {
         hub.micOpen = false
         assertEquals(1, spoken.size)
     }
+
+    private fun until(what: String, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!ok()) {
+            assertTrue("never: $what", System.currentTimeMillis() < end)
+            Thread.sleep(20)
+        }
+    }
+
+    @Test fun `what is said to a phone that is off is kept, and sent once when it's back`() {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Envelope>()
+        hub.listed = { PhoneFinder.Listed("flip", true) }
+        // Wear OS takes it, although nobody is there.
+        hub.carry = { env, _ -> sent.add(env) }
+        hub.ackMs = 300
+        hub.sendText("pc:chatgpt", "Will it rain?")
+        until("kept") { hub.unsent.waiting.value.isNotEmpty() }
+        assertEquals(Unsent.SAVED_NO_PHONE, hub.states.value["pc:chatgpt"]?.status)
+        assertEquals(PhoneLink.NONE, hub.phone.value)
+        until("tried again") { sent.count { it.type == Types.MSG_USER } > 1 }
+        val id = sent.first { it.type == Types.MSG_USER }.id
+        assertTrue(hub.unsent.waiting.value.isNotEmpty())
+        // Its answer to any of them is enough.
+        hub.onEnvelope(Envelope.make(Types.STATUS, StatusBody(StatusStates.RECEIVED, ref = id), from = Senders.PHONE, agent = "pc:chatgpt"), "flip")
+        until("gone") { hub.unsent.waiting.value.isEmpty() }
+        assertEquals(setOf(id), sent.filter { it.type == Types.MSG_USER }.map { it.id }.toSet())
+        assertEquals(PhoneLink.CONNECTED, hub.phone.value)
+    }
 }

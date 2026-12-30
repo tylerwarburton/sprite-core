@@ -52,6 +52,16 @@ class InboxTest {
         assertEquals("image", b.chats.value.first().attachments.single().kind)
     }
 
+    @Test fun `the answer to a message that the watch sends again is found`() {
+        val a = open()
+        a.add(ChatItem("q1", "pc:claude", true, "Will it rain?", "watch"))
+        a.showPart(ChatItem(ChatItem.PART + "q1", "pc:claude", false, "It", "computer", reply = Emotions.reply("It", replyTo = "q1")))
+        assertNull(a.chats.value.answerTo("q1"))
+        a.add(ChatItem("a1", "pc:claude", false, "It rains.", "computer", reply = Emotions.reply("It rains.", replyTo = "q1")))
+        assertEquals("a1", a.chats.value.answerTo("q1")?.id)
+        assertNull(a.chats.value.answerTo("q2"))
+    }
+
     @Test fun `deleting everything leaves nothing on disk`() {
         val a = open()
         val dropped = mutableListOf<String>()

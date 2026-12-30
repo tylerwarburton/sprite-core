@@ -704,7 +704,10 @@ class WatchScreenshotTest {
     @Test fun settingsIsLast() {
         show(); next(); shot("6-next-ai"); next(); shot("7-settings")
         // the only page with the version
-        sees("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}"); sees("Phone connected")
+        sees("Version ${BuildConfig.VERSION_NAME.removeSuffix("-dev")}"); sees("Connected")
+        force("_link", PhoneLink.NONE, hub.finder); settle(); sees("Not connected"); shot("7-settings-no-phone")
+        force("_link", PhoneLink.UNKNOWN, hub.finder); settle(); shot("7-settings-looking")
+        rule.onNodeWithContentDescription("Looking for the phone").assertIsDisplayed()
     }
 
     @Test fun updatesFromTheSettingsPage() {
