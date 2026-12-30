@@ -6,6 +6,7 @@ import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import dev.opencoms.protocol.DebugWire
+import dev.opencoms.protocol.LogBook
 import dev.opencoms.ui.DebugLog
 import dev.opencoms.ui.Log
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.zip.GZIPOutputStream
 
 /** The watch's part of the debug log. The phone decides whether there is one, and asks for it ([DebugWire]). */
-internal class WatchDebug(private val context: Context, private val scope: CoroutineScope) {
+internal class WatchDebug(private val context: Context, private val scope: CoroutineScope, private val setup: () -> WatchSetup) {
     private val prefs = context.getSharedPreferences("opencoms_debug", Context.MODE_PRIVATE)
     private val onData = DataClient.OnDataChangedListener { events -> events.forEach { read(it.dataItem) } }
 
@@ -71,13 +72,20 @@ internal class WatchDebug(private val context: Context, private val scope: Corou
             val watcher = launch { try { awaitCancellation() } finally { channels.close(ch) } }
             try {
                 val input = channels.getInputStream(ch).await()
-                GZIPOutputStream(channels.getOutputStream(ch).await()).use { it.write(DebugLog.read().toByteArray()) }
+                GZIPOutputStream(channels.getOutputStream(ch).await()).use { it.write(report().toByteArray()) }
                 // Closing the channel before the phone has read it all would lose the rest.
                 if (input.read() != DebugWire.GOT) Log.w(TAG, "the phone didn't keep the log")
             } finally {
                 watcher.cancel()
             }
         }
+    }
+
+    /** The log, and how this watch is set up. */
+    internal fun report(now: Long = System.currentTimeMillis()): String {
+        val s = setup()
+        val lines = s.problems().map { DebugWire.WRONG + it } + s.lines()
+        return DebugLog.read() + lines.joinToString("") { "$now I ${DebugWire.SETTINGS}: ${LogBook.scrub(it)}\n" }
     }
 
     private companion object {

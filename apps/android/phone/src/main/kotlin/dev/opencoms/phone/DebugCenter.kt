@@ -45,8 +45,10 @@ internal class DebugCenter(
     private val reachable: suspend () -> List<SeenWatch>,
     /** Every watch this phone knows. */
     private val known: () -> List<Watch>,
-    /** How things stand, for the top of the file. */
-    private val facts: () -> List<String>,
+    /** How this phone is set up, for the top of the file. */
+    private val setup: () -> SetupReport,
+    /** Asks the computer how things stand there, for [setup]. */
+    private val prepare: suspend () -> Unit = {},
 ) {
     private val prefs = context.getSharedPreferences("opencoms_debug", Context.MODE_PRIVATE)
     private val shelf = File(context.filesDir, "debug-watches")
@@ -104,9 +106,12 @@ internal class DebugCenter(
             Log.w(TAG, "can't look for watches", e)
             emptyList()
         }
-        val got = coroutineScope { there.map { w -> async { w.id.takeIf { fetch(it) } } }.awaitAll() }.filterNotNull()
+        val got = coroutineScope {
+            launch { prepare() }
+            there.map { w -> async { w.id.takeIf { fetch(it) } } }.awaitAll()
+        }.filterNotNull()
         val all = (there.map { it.id to it.name } + known().filter { it.link != WatchLink.NO_APP }.map { it.id to it.name }).distinctBy { it.first }
-        write(all, got.toSet())
+        write(all, got.toSet()).also { _any.value = hasAny() }
     }
 
     private suspend fun fetch(watch: String): Boolean {
@@ -155,11 +160,20 @@ internal class DebugCenter(
     internal fun write(watches: List<Pair<String, String>>, fresh: Set<String>, zone: ZoneId = ZoneId.systemDefault()): Collected {
         val logs = linkedMapOf("phone" to DebugLog.read())
         val about = mutableListOf("phone: ${DebugLog.device(context)}")
+        val mine = setup()
+        val wrong = mine.problems().toMutableList()
+        val settings = mutableListOf("Settings of the phone" to mine.lines())
         for ((id, name) in watches) {
             val copy = copyOf(id).takeIf { it.exists() }
             var label = if (watches.size == 1) "watch" else name
             while (label in logs) label += "'"
-            if (copy != null) logs[label] = copy.readText()
+            if (copy != null) {
+                val (said, log) = LogBook.lift(DebugWire.SETTINGS, copy.readText())
+                logs[label] = log
+                val (bad, plain) = said.partition { it.startsWith(DebugWire.WRONG) }
+                wrong += bad.map { "$name: ${it.removePrefix(DebugWire.WRONG)}" }
+                if (said.isNotEmpty()) settings += "Settings of $name" to plain
+            }
             about += "$label: $name, " + when {
                 id in fresh -> "log complete"
                 copy != null -> "not reached now, log until ${stamp.format(Instant.ofEpochMilli(copy.lastModified()).atZone(zone))}"
@@ -170,11 +184,15 @@ internal class DebugCenter(
         val dir = emptyShared(context)
         val file = dir.resolve("opencoms-log-${name.format(now)}.txt")
         file.writeText(
-            "OpenComs debug log, ${stamp.format(now)} $zone\n" + (about + facts()).joinToString("") { LogBook.scrub(it) + "\n" } +
-                "\n" + LogBook.merge(logs, zone),
+            "OpenComs debug log, ${stamp.format(now)} $zone\n" + about.joinToString("") { LogBook.scrub(it) + "\n" } +
+                section("Needs a look", wrong.ifEmpty { listOf("nothing found") }) +
+                settings.joinToString("") { (title, lines) -> section(title, lines) } +
+                "\nLog\n" + LogBook.merge(logs, zone).ifEmpty { "nothing noted\n" },
         )
         return Collected(file, watches.filter { it.first !in fresh }.map { it.second })
     }
+
+    private fun section(title: String, lines: List<String>) = "\n$title\n" + lines.joinToString("") { "$it\n" }
 
     fun toShare(file: File): Intent = lend(context, "text/plain", file)
 

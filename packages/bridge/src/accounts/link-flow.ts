@@ -5,7 +5,7 @@ import { MICROSOFT } from "./microsoft-auth.js";
 import { allAdapters } from "../adapters/index.js";
 import { loadConfig } from "../config.js";
 import { onPath } from "../adapters/spawn.js";
-import type { AgentConfig } from "../adapters/index.js";
+import type { AgentConfig, Choice } from "../adapters/index.js";
 
 const say = (m = "") => console.log(m);
 
@@ -38,9 +38,10 @@ export async function showAccounts() {
 const TEST_MS = 3 * 60_000;
 
 /** Send one short message through the agent so we know the plan really works. Returns what went wrong, or null. */
-export async function testAgent(agentId: string, cfg: AgentConfig, workDir: string, signal?: AbortSignal, onReply: (reply: string) => void = () => {}): Promise<string | null> {
+export async function testAgent(agentId: string, cfg: AgentConfig, workDir: string, signal?: AbortSignal, onReply: (reply: string) => void = () => {}, choice?: Choice): Promise<string | null> {
   const a = allAdapters(cfg, workDir).find((x) => x.id === agentId);
   if (!a || !(await a.available())) return "It isn't ready on this computer yet.";
+  if (choice) a.choice = () => choice;
   const limit = AbortSignal.timeout(TEST_MS);
   try {
     const reply = await a.send(

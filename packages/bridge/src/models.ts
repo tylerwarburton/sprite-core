@@ -90,6 +90,11 @@ export class ModelDesk {
     for (const a of this.agents()) if (!this.lists.has(a.id) && (this.o.quick || this.o.saved.get(a.id))) void this.look(a);
   }
 
+  /** Done once every agent's tool has said what it offers. */
+  async ready() {
+    await Promise.all(this.agents().map((a) => this.look(a)));
+  }
+
   /** What to use for the next message. */
   choice(a: Adapter): Choice {
     if (a.showsModel) return {};

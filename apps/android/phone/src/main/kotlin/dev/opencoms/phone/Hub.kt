@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -159,13 +160,20 @@ class Hub(private val context: Context) {
     val recorder = RecorderCenter(context, scope)
 
     /** What goes wrong here and on the watches, while the person has that switched on. */
-    internal val debug = DebugCenter(context, scope, reachable = watchSender::look, known = { watches.all.value.orEmpty() }, facts = {
-        listOf(
-            "relay: ${relay.state.value}${relay.trouble.value?.let { ", ${it.title}" }.orEmpty()}",
-            "computer: ${computer.reach.value}",
-            "voice: ${VoiceCenter.get(context).problem.value ?: "no problem noted"}",
-        )
-    })
+    internal val debug = DebugCenter(context, scope, reachable = watchSender::look, known = { watches.all.value.orEmpty() }, setup = { SetupReport.of(context, this) }, prepare = ::askComputer)
+
+    /** Asks for its settings, models and permissions, and waits a little for what it hasn't said yet. */
+    private suspend fun askComputer() {
+        if (relay.state.value == RelayState.UNPAIRED) return
+        computer.refresh()
+        models.refresh()
+        approvals.refresh()
+        withTimeoutOrNull(COMPUTER_MS) {
+            computer.state.first { it != null }
+            models.state.first { it != null }
+            approvals.state.first { it != null }
+        }
+    }
 
     val updates = Updates(context, scope, recording = { recorder.core.now.value != null })
 

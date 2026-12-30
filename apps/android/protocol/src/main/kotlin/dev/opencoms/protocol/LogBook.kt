@@ -21,6 +21,13 @@ object DebugWire {
     const val ON = "on"
     const val CLEARED = "cleared"
     const val GOT = 1
+
+    /**
+     * The watch's settings come at the end of its log, as entries with this tag, so an older phone shows them there. What is
+     * plainly wrong starts with [WRONG].
+     */
+    const val SETTINGS = "OpenComsSettings"
+    const val WRONG = "! "
 }
 
 /**
@@ -74,6 +81,12 @@ class LogBook(private val dir: File, private val most: Long = 1_000_000) {
 
         /** Takes out what must not leave the device, whatever an error message happened to quote. */
         fun scrub(text: String): String = secrets.fold(quoted.replace(text, "JSON input: $GONE")) { t, r -> r.replace(t, GONE) }
+
+        /** What entries with [tag] say, and the log without them. */
+        fun lift(tag: String, text: String): Pair<List<String>, String> {
+            val (found, rest) = text.lines().partition { entry.find(it)?.groupValues?.get(2)?.drop(2)?.startsWith("$tag: ") == true }
+            return found.map { it.substringAfter("$tag: ") } to rest.joinToString("\n")
+        }
 
         /** Several logs as one, in the order things happened, each line with the device it is from. */
         fun merge(logs: Map<String, String>, zone: ZoneId = ZoneId.systemDefault()): String {
