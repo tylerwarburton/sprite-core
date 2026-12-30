@@ -154,7 +154,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
 }
 
 @Composable
-fun PhoneRoot(
+internal fun PhoneRoot(
     hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {},
     openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, top: TopStyle = TopStyle.MENU, onPairLinkUsed: () -> Unit,
 ) {
