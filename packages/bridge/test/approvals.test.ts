@@ -172,10 +172,10 @@ describe("connected tools of an agent that can't ask", () => {
 
   it("looks them up only when asked, and starts with all off", async () => {
     const { d, look } = make();
-    expect(d.state().tools).toEqual([{ agent: "grok-build", state: "idle", tools: [] }]);
+    expect(d.state().tools).toEqual([{ agent: "grok-build", state: "idle", tools: [], servers: [] }]);
     const done = look();
     expect(d.state().tools![0]!.state).toBe("looking");
-    expect((await done).tools).toEqual([{ agent: "grok-build", state: "ready", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: false }] }]);
+    expect((await done).tools).toEqual([{ agent: "grok-build", state: "ready", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: false }], servers: [{ name: "kb", on: false }] }]);
   });
 
   it("turns on only what it listed, and anything off", async () => {
@@ -183,7 +183,7 @@ describe("connected tools of an agent that can't ask", () => {
     await turn("kb__get", "on");
     expect(saved).toEqual({});
     await look();
-    await turn("kb__*", "on");
+    for (const no of ["crm__*", "*", "k__*", "kb__g*", "!kb__get"]) await turn(no, "on");
     await turn("kb__get", "yes");
     await turn("kb__get", "on", { session: "old" });
     await turn("kb__get", "on", { agent: "chatgpt" });
@@ -193,6 +193,26 @@ describe("connected tools of an agent that can't ask", () => {
     expect(s.tools![0]).toMatchObject({ blocked: "version", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: true }] });
     saved["grok-build"] = ["gone__x"];
     expect((await turn("gone__x", "off")).tools![0]!.blocked).toBeUndefined();
+    expect(saved).toEqual({ "grok-build": [] });
+  });
+
+  it("switches a whole server, and one tool inside it", async () => {
+    const { d, saved, look, turn } = make(["kb__get", "kb__drop", "crm__list"]);
+    await turn("kb__*", "on");
+    expect(saved, "not before it's on the list").toEqual({});
+    await look();
+    let t = (await turn("kb__*", "on")).tools![0]!;
+    expect(t.servers).toEqual([{ name: "crm", on: false }, { name: "kb", on: true }]);
+    expect(t.tools).toEqual([{ name: "crm__list", on: false }, { name: "kb__drop", on: true }, { name: "kb__get", on: true }]);
+    t = (await turn("kb__drop", "off")).tools![0]!;
+    expect(t.servers).toContainEqual({ name: "kb", on: true });
+    expect(t.tools).toContainEqual({ name: "kb__drop", on: false });
+    expect(saved).toEqual({ "grok-build": ["!kb__drop", "kb__*"] });
+    // After a restart nothing is looked up yet, and the switch must still say so.
+    const later = new ApprovalDesk({ allowed: () => true, tools: { get: (id) => saved[id] ?? [], set: () => {} } });
+    later.agents = d.agents;
+    expect(later.state().tools![0]).toMatchObject({ state: "idle", tools: [{ name: "kb__drop", on: false }], servers: [{ name: "kb", on: true }] });
+    await turn("kb__*", "off");
     expect(saved).toEqual({ "grok-build": [] });
   });
 

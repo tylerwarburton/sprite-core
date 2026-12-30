@@ -8,6 +8,7 @@ import { scrub } from "./log-file.js";
 import { ModelDesk, type AgentModels } from "./models.js";
 import { HOSTED_RELAY_URL, FORMER_RELAY_URL, relayReachable } from "./relay-choice.js";
 import { SignIns } from "./sign-ins.js";
+import { opened } from "./tool-rules.js";
 
 /** One agent the phone can talk to. */
 export interface AgentFacts {
@@ -26,9 +27,9 @@ export interface AgentFacts {
   mode?: AgentMode;
   offers?: AgentMode[];
   cantAsk?: boolean;
-  /** for one that can't ask: may it run commands, and how many connected tools may it use */
+  /** for one that can't ask: may it run commands, and which connected tools may it use, in a few words */
   acts?: boolean;
-  tools?: number;
+  tools?: string;
   takes: string[];
   sendsFiles: boolean;
   /** only after a real test message */
@@ -92,6 +93,11 @@ export interface InfoOptions {
 }
 
 /** Looks, and changes nothing. */
+function toolsLine(rules: string[]) {
+  const { servers, tools } = opened(rules);
+  return [...(servers.length ? [`all connected tools of ${servers.join(", ")}`] : []), ...(tools.length || !servers.length ? [`${tools.length} ${servers.length ? "single" : "connected"} tools`] : [])].join(" and ");
+}
+
 export async function collectInfo(cfg: BridgeConfig, o: InfoOptions): Promise<InfoFacts> {
   const every = o.every ?? allAdapters(cfg.agents, workDir());
   const accounts = o.accounts ?? ACCOUNTS;
@@ -140,7 +146,7 @@ export async function collectInfo(cfg: BridgeConfig, o: InfoOptions): Promise<In
         chosen: cfg.models?.[a.id],
         ...(a.offers ? { mode: cfg.modes?.[a.id] ?? a.ownMode?.() ?? "ask", offers: a.offers() } : {}),
         ...(a.cantAsk ? { cantAsk: true } : {}),
-        ...(a.listTools ? { acts: !!cfg.acts?.includes(a.id), tools: cfg.tools?.[a.id]?.length ?? 0 } : {}),
+        ...(a.listTools ? { acts: !!cfg.acts?.includes(a.id), tools: toolsLine(cfg.tools?.[a.id] ?? []) } : {}),
         takes: a.takes ?? [],
         sendsFiles: !!a.localFiles,
         test,
@@ -236,7 +242,7 @@ export function showInfo(f: InfoFacts): string {
     const model = modelLine(a);
     if (model) lines.push(row("  model", model));
     if (a.mode) lines.push(row("  permission", `${MODES[a.mode]}${a.offers!.length > 1 ? ` (can do: ${a.offers!.map((m) => MODES[m]).join(", ")})` : ""}`));
-    if (a.acts !== undefined) lines.push(row("  permission", `can't ask first, ${a.acts ? "may" : "may not"} run commands, ${a.tools} connected tools allowed`));
+    if (a.acts !== undefined) lines.push(row("  permission", `can't ask first, ${a.acts ? "may" : "may not"} run commands, ${a.tools} allowed`));
     lines.push(row("  understands", ["text", ...a.takes].join(", ") + (a.sendsFiles ? "; can send files back" : "")));
   }
   if (!f.agents.length) lines.push("  none linked");

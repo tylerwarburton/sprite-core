@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
-import { isToolName } from "./adapters/grok-tools.js";
+import { inWords, isRule, isToolName, isWhole, opened, switched } from "./tool-rules.js";
 import { allAdapters, linkedAdapters, lookAgain, openClawGateway } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
@@ -57,7 +57,7 @@ Without the phone
                                 what needs a look. No keys in it, so you can pass it on. --test
                                 sends each agent a short message to see whether it answers
   npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
-                                \`tools\` alone lists them, \`tools refuse\` takes one back.
+                                "server__*" stands for a whole server. \`tools\` alone lists them, \`tools refuse\` takes one back.
                                 \`tools allow commands\` lets it run commands and change files
   npx opencoms say "text"       Send a message to your phone and watch, from any script or agent.
                                 --agent <id> says who it's from. --urgent "why" can ring the phone
@@ -253,17 +253,17 @@ async function main() {
       const [, act, ...names] = positionals;
       if (act === "allow" || act === "refuse") {
         const commands = names.includes("commands");
-        const bad = names.filter((n) => n !== "commands" && !isToolName(n));
-        if (!names.length || bad.length) return console.log(`Name each tool exactly, as server__tool${bad.length ? `. Not a tool name: ${bad.join(", ")}` : ""}`);
+        const bad = names.filter((n) => n !== "commands" && !isToolName(n) && !isWhole(n));
+        if (!names.length || bad.length) return console.log(`Name each tool exactly, as server__tool, or a whole server as "server__*"${bad.length ? `. Not a tool name: ${bad.join(", ")}` : ""}`);
         updateConfig((c) => {
-          const now = new Set(c.tools?.["grok-build"] ?? []);
-          for (const n of names) if (n !== "commands") act === "allow" ? now.add(n) : now.delete(n);
+          let now = c.tools?.["grok-build"] ?? [];
+          for (const n of names) if (n !== "commands") now = switched(now, n, act === "allow");
           if (commands) c.acts = act === "allow" ? ["grok-build"] : [];
-          c.tools = { ...c.tools, "grok-build": [...now].sort() };
+          c.tools = { ...c.tools, "grok-build": now };
         });
       }
       const { tools, acts, pairing } = loadConfig();
-      const open = tools?.["grok-build"] ?? [];
+      const open = inWords(opened(tools?.["grok-build"] ?? []));
       console.log((acts ? acts.includes("grok-build") : !!pairing?.deviceName) ? "Grok may run commands and change files through OpenComs, without asking." : "Grok may not run commands or change files through OpenComs.");
       return console.log(open.length ? `Connected tools Grok may use through OpenComs, without asking:\n  ${open.join("\n  ")}` : "Grok may not use any connected tool through OpenComs.");
     }
@@ -531,7 +531,7 @@ async function start(cfg: BridgeConfig) {
   if (!secure) log("End-to-end encryption is OFF for this pairing, so the phone can't run setup here.");
 
   const every = allAdapters(cfg.agents, workDir(), filesDir());
-  const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isToolName);
+  const allowedTools = (id: string) => (loadConfig().tools?.[id] ?? []).filter(isRule);
   const mayAct = (id: string) => !!loadConfig().acts?.includes(id);
   for (const a of every) if (a.listTools) (a.allowedTools = () => allowedTools(a.id)), (a.mayAct = () => mayAct(a.id));
   const chars = loadCharacters(flags.characters ?? defaultCharactersDir());

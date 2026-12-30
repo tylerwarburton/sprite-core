@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,11 +42,30 @@ internal fun toolGroups(tools: List<AgentTool>): List<Pair<String, List<AgentToo
 
 internal fun toolLabel(t: AgentTool) = t.name.substringAfter("__")
 
-/** Why nothing works although something is on, or how many are on. */
+/** How the computer calls all of a server, also what it adds later. */
+internal fun wholeServer(name: String) = "${name}__*"
+
+/** Null for one the computer didn't list. */
+internal fun AgentTools.isOn(what: String): Boolean? =
+    if (what.endsWith("__*")) servers?.firstOrNull { wholeServer(it.name) == what }?.on else tools.firstOrNull { it.name == what }?.on
+
+private val PASSES_ON = Regex("(^|_)(hub_call|(call|execute|invoke|run)_tool)$", RegexOption.IGNORE_CASE)
+
+/** It has a tool that calls other tools by name, so the ones behind it are in no list. */
+internal fun passesOn(tools: List<AgentTool>) = tools.any { PASSES_ON.containsMatchIn(toolLabel(it)) }
+
+/** Why nothing works although something is on, or where something is on. */
 internal fun toolsLine(t: AgentTools, name: String): String = when (t.blocked) {
     "version" -> "Off until OpenComs supports this version of $name"
     "many" -> "Too many are on. Turn some off."
-    else -> t.tools.count { it.on }.let { if (it == 0) "All blocked" else "$it on" }
+    else -> {
+        val on = (t.servers.orEmpty().filter { it.on }.map { it.name } + t.tools.filter { it.on }.map { it.name.substringBefore("__") }).distinct().sortedBy { it.lowercase() }
+        when {
+            on.isEmpty() -> "All off"
+            on.size <= 3 -> "On: ${on.joinToString()}"
+            else -> "On: ${on.take(2).joinToString()} and ${on.size - 2} more"
+        }
+    }
 }
 
 /** On the page of an agent that can't ask first: the way to the switches for its connected tools. */
@@ -79,26 +100,45 @@ internal fun ToolsScreen(hub: Hub, info: AgentTools, name: String, onBack: () ->
     }
     var open by rememberSaveable(info.agent) { mutableStateOf<String?>(null) }
     Page(onBack, title = "Connected tools") {
-        Lead("Tick what $name may use without asking you")
+        Lead("$name uses what is on without asking you first")
         if (info.blocked != null) {
             Text(toolsLine(info, name), color = Warn, fontSize = 15.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(16.dp))
         }
-        val groups = toolGroups(info.tools)
+        val servers = info.servers
+        fun isOn(what: String) = switching[info.agent to what] ?: (info.isOn(what) == true)
+        // A server's switch takes its tools along before the computer has answered.
+        fun toolOn(t: AgentTool, server: String) = switching[info.agent to t.name] ?: switching[info.agent to wholeServer(server)] ?: t.on
+        val listed = toolGroups(info.tools)
+        // One that is on may not be looked up yet, and must still be there to switch off.
+        val groups = (listed + servers.orEmpty().filter { s -> s.on && listed.none { it.first == s.name } }.map { it.name to emptyList<AgentTool>() }).sortedBy { it.first.lowercase() }
+        if (servers != null && info.state == "ready" && servers.size > 1) {
+            AllRow(name, servers.size, servers.all { isOn(wholeServer(it.name)) }) { on ->
+                for (s in servers) if (isOn(wholeServer(s.name)) != on) hub.approvals.switchTool(info.agent, wholeServer(s.name), on)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         if (groups.isNotEmpty()) CardGroup {
             groups.forEachIndexed { i, (server, tools) ->
                 if (i > 0) Line()
-                val on = tools.count { switching[info.agent to it.name] ?: it.on }
-                Row(
-                    Modifier.fillMaxWidth().clickable { open = if (open == server) null else server }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(server, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    Text("$on of ${tools.size} on", color = if (on > 0) Brand else Muted, fontSize = 14.sp)
+                val on = tools.count { toolOn(it, server) }
+                val whole = isOn(wholeServer(server))
+                // Before they are looked up, only the ones switched off are here.
+                val unknown = tools.isEmpty() || (whole && info.state != "ready")
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable(onClickLabel = if (open == server) "Hide its tools" else "Show its tools") { open = if (open == server) null else server }.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 12.dp)) {
+                        Text(server, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(if (unknown) "On" else if (on == tools.size) "All ${tools.size} on" else "$on of ${tools.size} on", color = if (on > 0 || unknown) Brand else Muted, fontSize = 14.sp)
+                        if (passesOn(tools)) Text("Also opens the servers behind it", color = Warn, fontSize = 14.sp, lineHeight = 19.sp)
+                    }
+                    if (servers != null) OnOff(whole, Modifier.semantics { contentDescription = server }.padding(end = 16.dp)) { hub.approvals.switchTool(info.agent, wholeServer(server), it) }
                 }
-                if (open == server) for (t in tools) ToolRow(t, switching[info.agent to t.name] ?: t.on) { hub.approvals.switchTool(info.agent, t.name, it) }
+                if (open == server) for (t in tools) ToolRow(t, toolOn(t, server)) { hub.approvals.switchTool(info.agent, t.name, it) }
             }
+        }
+        if (servers != null && groups.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("A server that is on includes tools it adds later. Tap its name for single tools.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp)
         }
         Spacer(Modifier.height(16.dp))
         when (info.state) {
@@ -120,6 +160,30 @@ internal fun ToolsScreen(hub: Hub, info: AgentTools, name: String, onBack: () ->
 @Composable
 private fun Line() = Spacer(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Hairline))
 
+/** All at once, asked again first: it can't be told from here what they all can do. */
+@Composable
+private fun AllRow(name: String, count: Int, on: Boolean, onChange: (Boolean) -> Unit) {
+    var sure by rememberSaveable { mutableStateOf(false) }
+    CardGroup {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("All $count servers", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            OnOff(on, Modifier.semantics { contentDescription = "All servers" }) { if (it) sure = true else onChange(false) }
+        }
+        if (sure && !on) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            Text("$name could then send, change and delete things in all of them without asking you.", color = Warn, fontSize = 15.sp, lineHeight = 21.sp)
+            SoftButton("Turn all on", Modifier.fillMaxWidth().padding(top = 12.dp), color = Bg, fill = Warn) { sure = false; onChange(true) }
+            QuietButton("Cancel") { sure = false }
+        }
+    }
+}
+
+@Composable
+private fun OnOff(on: Boolean, modifier: Modifier = Modifier, onChange: ((Boolean) -> Unit)?) = Switch(
+    on, onChange, modifier,
+    colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
+)
+
 @Composable
 private fun ToolRow(t: AgentTool, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -128,9 +192,6 @@ private fun ToolRow(t: AgentTool, on: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         Text(toolLabel(t), color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        Switch(
-            on, null,
-            colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
-        )
+        OnOff(on, onChange = null)
     }
 }

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
 import { parseApprovalsDo, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
+import { isOpen, isRule, isWhole, opened, serverOf, switched } from "./tool-rules.js";
 
 /** Same limit as for OpenClaw's requests. */
 const MAX_TEXT = 20_000;
@@ -99,10 +100,12 @@ export class ApprovalDesk {
 
   private async switchTool(a: Adapter, tool: string, on: boolean) {
     const now = this.o.tools!.get(a.id);
-    const seen = this.lookups.get(a.id);
-    if (on && !seen?.names.includes(tool)) return this.log("ignored a tool that wasn't on the list");
-    if (now.includes(tool) === on) return;
-    this.o.tools!.set(a.id, on ? [...now, tool].sort() : now.filter((t) => t !== tool));
+    const names = this.lookups.get(a.id)?.names ?? [];
+    const listed = isWhole(tool) ? names.some((n) => serverOf(n) === serverOf(tool)) : names.includes(tool);
+    if (!isRule(tool) || tool.startsWith("!") || (on && !listed)) return this.log("ignored a tool that wasn't on the list");
+    const next = switched(now, tool, on, names);
+    if (next.join() === [...now].sort().join()) return;
+    this.o.tools!.set(a.id, next);
     this.log(`${a.name}: the phone turned ${tool} ${on ? "on" : "off"}`);
     const blocked = await this.blocked(a);
     const latest = this.lookups.get(a.id);
@@ -120,11 +123,15 @@ export class ApprovalDesk {
     let left = MAX_TOOL_BYTES;
     return this.agents().filter((a) => a.listTools).map((a) => {
       const { names = [], state = "idle", blocked } = this.lookups.get(a.id) ?? {};
-      const on = new Set(this.o.tools!.get(a.id));
-      // The ones that are on come first, so a list that's too long never hides one.
-      const all = [...on, ...names.filter((n) => !on.has(n))].map((name) => ({ name, on: on.has(name) }));
+      const may = opened(this.o.tools!.get(a.id));
+      // The ones the person decided about come first, then what is on, so a list that's too long hides those last.
+      const known = [...new Set([...may.tools, ...may.but, ...names])].map((name) => ({ name, on: isOpen(may, name) }));
+      const chosen = new Set([...may.tools, ...may.but]);
+      const rank = (t: { name: string; on: boolean }) => (chosen.has(t.name) ? 0 : t.on ? 1 : 2);
+      const all = known.sort((x, y) => rank(x) - rank(y));
+      const servers = [...new Set([...may.servers, ...known.map((t) => serverOf(t.name))])].sort().map((name) => ({ name, on: may.servers.includes(name) }));
       const tools = all.slice(0, 1000).filter((t) => (left -= Buffer.byteLength(JSON.stringify(t)) + 1) >= 0).sort((x, y) => (x.name < y.name ? -1 : 1));
-      return { agent: a.id, state, tools, ...(blocked ? { blocked } : {}), ...(this.o.acts ? { acts: this.o.acts.get(a.id) } : {}) };
+      return { agent: a.id, state, tools, servers, ...(blocked ? { blocked } : {}), ...(this.o.acts ? { acts: this.o.acts.get(a.id) } : {}) };
     });
   }
 
