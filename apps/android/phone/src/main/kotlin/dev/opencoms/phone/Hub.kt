@@ -179,6 +179,17 @@ class Hub(private val context: Context) {
     private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.map { Vendors.familyOf(it)?.id ?: it }.toSet())
     val picked: StateFlow<Set<String>> = _picked.asStateFlow()
 
+    private val _watchNoticeClosed = MutableStateFlow(prefs.getBoolean(KEY_WATCH_NOTICE, false))
+
+    /** The person closed "your watch is disconnected". Counts until a watch connects again. */
+    val watchNoticeClosed: StateFlow<Boolean> = _watchNoticeClosed.asStateFlow()
+
+    fun closeWatchNotice(closed: Boolean) {
+        if (_watchNoticeClosed.value == closed) return
+        prefs.edit().putBoolean(KEY_WATCH_NOTICE, closed).apply()
+        _watchNoticeClosed.value = closed
+    }
+
     val agentOrder = AgentOrder(prefs.getString(KEY_ORDER, null)) { prefs.edit().putString(KEY_ORDER, it).apply() }
 
     /** Who is linked now takes a place in the order. */
@@ -936,6 +947,7 @@ class Hub(private val context: Context) {
         private const val COMPUTER_MS = 8_000L
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
+        private const val KEY_WATCH_NOTICE = "watch_notice_closed"
         private const val KEY_ORDER = "agent_order"
         private const val KEY_NEWS = "agent_news"
         private const val KEY_WATCHES = "known_watches"

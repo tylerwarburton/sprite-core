@@ -43,7 +43,7 @@ internal enum class SettingsPage { AGENTS, VOICE, CALLS, DEVICES, RECORDER, PRIV
 
 /** Short on purpose: each row says how things are, and everything to change is a page further. */
 @Composable
-internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onInbox: (() -> Unit)? = null, onOpen: (SettingsPage) -> Unit) {
     val relay by hub.relay.state.collectAsStateWithLifecycle()
     val watches by hub.watches.all.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
@@ -66,6 +66,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onOpen: (SettingsPage)
             Go("Voice", "How they talk and listen", Glyph.PLAY) { onOpen(SettingsPage.VOICE) }
             RowDivider()
             Go("Calls and messages", "Who may ring you", Glyph.INBOX) { onOpen(SettingsPage.CALLS) }
+            if (onInbox != null) {
+                RowDivider()
+                Go("Inbox", "What your agents left you", Glyph.FILE, onClick = onInbox)
+            }
             RowDivider()
             val lost = problem.takeIf { relay != RelayState.UNPAIRED && health == Health.BAD }
             Go("Devices", lost ?: devicesLine(watches.orEmpty(), (setup?.computer ?: Vendors.computer.name).takeIf { relay != RelayState.UNPAIRED }), Glyph.WATCH, lost != null) { onOpen(SettingsPage.DEVICES) }

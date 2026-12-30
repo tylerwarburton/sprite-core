@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,18 +68,10 @@ internal fun AgentModels.modelName(): String? = if (model != null) used()?.name 
 /** "Low". Null when it has none, or only the computer knows. */
 internal fun AgentModels.thinkingName(): String? = (effort ?: used()?.thinks)?.let(::effortName)
 
-/** Under the agents: what the open one answers with. A tap opens its menu. */
-@Composable
-internal fun ModelLine(info: AgentModels, onClick: () -> Unit) {
-    val thinking = info.thinkingName()?.let { if (it == "Off") "No thinking" else "$it thinking" }
-    val words = listOfNotNull(info.modelName(), thinking).joinToString(" · ").ifEmpty { return }
-    Row(
-        Modifier.clip(CircleShape).clickable(onClickLabel = "Change it", onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(words, color = Muted, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Icon(Glyph.NEXT, Muted, 12.dp, Modifier.padding(start = 6.dp).rotate(90f))
-    }
+/** Next to the agent's logo: "Sonnet 5.6 · Low". Null while only the computer knows. */
+internal fun AgentModels.line(): String? {
+    val name = if ((model ?: own()?.id) == "openrouter/auto") "Auto" else modelName()
+    return listOfNotNull(name, thinkingName()?.takeIf { it != "Off" }).joinToString(" · ").ifEmpty { null }
 }
 
 private enum class Part { MODEL, THINKING, PERMISSION }
