@@ -48,6 +48,7 @@ import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.ModelsSetBody
 import dev.opencoms.protocol.ModelsStateBody
@@ -762,7 +763,7 @@ class ScreenshotTest {
             hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", state, names.map { AgentTool(it, it in on) }, blocked)))); settle()
         }
         tools("idle"); shot("42-tools-card")
-        rule.onNodeWithText("All blocked").assertExists()
+        rule.onNodeWithText("All off").assertExists()
         tap("Connected tools"); shot("43-tools-looking")
         rule.onNodeWithText("Looking for tools…").assertExists()
         tools("ready"); tap("notes"); tap("search_notes")
@@ -773,6 +774,23 @@ class ScreenshotTest {
         rule.onNodeWithText("Off until OpenComs supports this version of Grok").assertExists()
         tools("failed"); shot("46-tools-failed")
         rule.onNodeWithText("Try again").assertExists()
+        // A computer that can switch whole servers. One of these calls tools of others.
+        fun servers(on: Set<String>, off: Set<String> = emptySet()) {
+            val names = listOf("kb__get", "kb__note", "kb__search", "mobile-ai__hub_call", "mobile-ai__hub_search", "shop__cancel_order", "shop__list_orders")
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "ready", names.map { AgentTool(it, it.substringBefore("__") in on && it !in off) }, servers = listOf("kb", "mobile-ai", "shop").map { ToolServer(it, it in on) })))); settle()
+        }
+        servers(emptySet()); shot("47-servers-off")
+        rule.onNodeWithText("Also opens the servers behind it").assertExists()
+        rule.onNodeWithContentDescription("kb").performClick(); settle()
+        assertTrue(hub.approvals.switching.value == mapOf(("grok-build" to "kb__*") to true))
+        rule.onNodeWithText("All 3 on").assertExists()
+        servers(setOf("kb"), off = setOf("kb__note")); tap("kb"); shot("47-servers-one-on")
+        rule.onNodeWithText("2 of 3 on").assertExists()
+        rule.onNodeWithContentDescription("All servers").performClick(); settle(); shot("47-servers-all-sure")
+        assertTrue("asked first", hub.approvals.switching.value.isEmpty())
+        tap("Turn all on")
+        assertTrue(hub.approvals.switching.value.keys == setOf("grok-build" to "mobile-ai__*", "grok-build" to "shop__*"))
+        servers(setOf("kb", "mobile-ai", "shop")); shot("47-servers-all-on")
         hub.approvals.clear()
     }
 

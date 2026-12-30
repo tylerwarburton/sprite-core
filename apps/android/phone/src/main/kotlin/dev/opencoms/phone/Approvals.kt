@@ -48,10 +48,10 @@ class Approvals(
         submit(ApprovalsDoBody(s.session, ApprovalActions.TOOLS, agent = agent))
     }
 
-    /** May [agent] use this connected tool? It won't ask before it does. */
+    /** May [agent] use this connected tool, or all of a server ([wholeServer])? It won't ask before it does. */
     fun switchTool(agent: String, tool: String, on: Boolean) {
         val s = _state.value ?: return refresh()
-        if (s.tools.firstOrNull { it.agent == agent }?.tools?.any { it.name == tool } != true) return
+        if (s.tools.firstOrNull { it.agent == agent }?.isOn(tool) == null) return
         val key = agent to tool
         _switching.update { it + (key to on) }
         submit(ApprovalsDoBody(s.session, ApprovalActions.TOOL, agent = agent, tool = tool, to = if (on) "on" else "off"))
@@ -144,7 +144,7 @@ class Approvals(
         _sending.update { m -> m.filterKeys { it in open } }
         _choosing.value = emptyMap()
         // Several switches can be on their way at once, so each one waits for its own answer.
-        _switching.update { m -> m.filter { (k, on) -> s.tools.firstOrNull { it.agent == k.first }?.tools?.firstOrNull { it.name == k.second }?.on == !on } }
+        _switching.update { m -> m.filter { (k, on) -> s.tools.firstOrNull { it.agent == k.first }?.isOn(k.second) == !on } }
         _acting.update { m -> m.filter { (agent, on) -> s.tools.firstOrNull { it.agent == agent }?.acts == !on } }
     }
 

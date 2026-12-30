@@ -4,6 +4,7 @@ import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsDoBody
 import dev.opencoms.protocol.ApprovalsStateBody
@@ -108,6 +109,32 @@ class ApprovalsTest {
         assertTrue(Approvals.forWatch(tools(true, true)).tools.isEmpty())
         a.fromWatch(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__get", to = "on"))
         assertEquals(3, answers().size)
+    }
+
+    @Test fun switchesAWholeServer() = runBlocking {
+        val a = link()
+        fun kb(on: Boolean, servers: Boolean = true) = AgentTools("grok-build", "ready", listOf(AgentTool("kb__get", on), AgentTool("kb__drop", false)), servers = if (servers) listOf(ToolServer("kb", on)) else null)
+        a.onState(state().copy(tools = listOf(kb(false, servers = false))))
+        a.switchTool("grok-build", "kb__*", true)
+        assertEquals("a computer that can't", emptyList<ApprovalsDoBody>(), answers())
+        a.onState(state().copy(tools = listOf(kb(false))))
+        a.switchTool("grok-build", "crm__*", true)
+        a.switchTool("grok-build", "kb__*", true)
+        assertEquals(listOf(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__*", to = "on")), answers())
+        a.onState(state().copy(tools = listOf(kb(false))))
+        assertEquals("not yet", mapOf(("grok-build" to "kb__*") to true), a.switching.value)
+        a.onState(state().copy(tools = listOf(kb(true))))
+        assertTrue(a.switching.value.isEmpty())
+    }
+
+    @Test fun saysWhereSomethingIsOn() {
+        fun line(vararg servers: Pair<String, Boolean>, tools: List<AgentTool> = emptyList()) = toolsLine(AgentTools("grok-build", "idle", tools, servers = servers.map { ToolServer(it.first, it.second) }), "Grok")
+        assertEquals("All off", line("kb" to false))
+        assertEquals("On: crm, kb", line("kb" to true, "crm" to false, tools = listOf(AgentTool("crm__list", true), AgentTool("kb__drop", false))))
+        assertEquals("On: a, b and 2 more", line("a" to true, "b" to true, "c" to true, "d" to true))
+        // One whose tool calls others opens more than its list says.
+        assertTrue(passesOn(listOf(AgentTool("mobile-ai__hub_search", false), AgentTool("mobile-ai__hub_call", false))))
+        assertFalse(passesOn(listOf(AgentTool("phone__call", false), AgentTool("phone__call_back", false), AgentTool("ci__list_runs", false))))
     }
 
     @Test fun letsAnAgentActOnlyWhereTheComputerHasTheSwitch() = runBlocking {

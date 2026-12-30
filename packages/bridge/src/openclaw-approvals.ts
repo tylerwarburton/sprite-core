@@ -48,6 +48,7 @@ export interface ApprovalsState {
 export interface AgentTools {
   agent: string;
   state: "idle" | "looking" | "ready" | "failed";
+  servers?: { name: string; on: boolean }[];
   tools: { name: string; on: boolean }[];
   blocked?: "version" | "many";
   /** may it run commands and change files? */

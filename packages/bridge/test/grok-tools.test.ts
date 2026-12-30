@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allBut, isToolName, listGrokTools, toolNote, toolRules } from "../src/adapters/grok-tools.js";
+import { allBut, listGrokTools, toolNote, toolRules } from "../src/adapters/grok-tools.js";
+import { isRule, isToolName, isWhole, switched } from "../src/tool-rules.js";
 
 /** Grok's pattern language, as far as we use it: *, ? and [!abc]. */
 const glob = (p: string) => new RegExp("^" + p.replace(/\[!([^\]]+)\]|\*|\?|[^]/g, (c, not?: string) => (not ? `[^${not}]` : c === "*" ? "[^]*" : c === "?" ? "[^]" : c.replace(/[^\w]/g, "\\$&"))) + "$");
@@ -30,9 +31,27 @@ describe("which connected tools Grok may use", () => {
     const closed = ["--deny", "MCPTool(*)"];
     expect(toolRules([], "2.0.25")).toEqual({ args: closed, open: [] });
     for (const v of [undefined, "2.0.24", "2.1.0", "3.0.0", "1.0.106"]) expect(toolRules(["kb__kb_search"], v)).toMatchObject({ args: closed, open: [], closed: expect.any(String) });
-    expect(toolRules(["*", "kb__*", "kb", "kb__a)", ""], "2.0.25").args).toEqual(closed);
+    expect(toolRules(["*", "kb__k*", "!kb__*", "kb", "kb__a)", ""], "2.0.25").args).toEqual(closed);
     const many = Array.from({ length: 400 }, (_, i) => `server${i}__tool_with_a_long_name_${i}`);
-    expect(toolRules(many, "2.0.25")).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
+    expect(toolRules(many, "2.0.25", 12_000)).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
+  });
+
+  it("opens a whole server, and nothing that only looks like it", () => {
+    const r = toolRules(["kb__*", "!kb__kb_note", "crm__list", "kb__kb_get"], "2.0.25");
+    expect(r.open).toEqual(["all of kb except kb__kb_note", "crm__list"]);
+    const patterns = r.args.filter((a) => a !== "--deny").map((a) => /^MCPTool\((.*)\)$/.exec(a)![1]!);
+    const no = refused(patterns);
+    for (const ok of ["kb__kb_get", "kb__one_it_adds_later", "kb__kb_note2", "crm__list"]) expect(no(ok), ok).toBe(false);
+    for (const bad of ["kb__kb_note", "kb", "kb_", "kb2__x", "kb_x__y", "KB__x", "k__kb_get", "akb__x", "crm__list_all", "crm__lis", "user-Quo__send"]) expect(no(bad), bad).toBe(true);
+    expect(toolRules(["!kb__kb_note"], "2.0.25")).toEqual({ args: ["--deny", "MCPTool(*)"], open: [] });
+    expect(toolRules(["kb__*"], "2.1.0")).toMatchObject({ blocked: "version", args: ["--deny", "MCPTool(*)"] });
+  });
+
+  it("sixteen whole servers fit, also in a Windows command", () => {
+    const servers = ["kb", "mobile-ai", "crm", "postiz", "github", "gmail", "calendar", "drive", "figma", "notion", "stripe", "home-assistant", "playwright", "n8n", "beeper", "firecrawl"];
+    const r = toolRules([...servers.map((s) => `${s}__*`), ...servers.map((s) => `!${s}__delete_all`)], "2.0.25", 12_000);
+    expect(r.blocked).toBeUndefined();
+    expect(r.args.join(" ").length).toBeLessThan(12_000);
   });
 
   it("a realistic list fits in a Windows command", () => {
@@ -69,5 +88,29 @@ describe("which connected tools Grok may use", () => {
     expect(await listGrokTools(ask)).toEqual([]);
     out["inspect --json"] = { code: 0, stdout: '{"mcpServers":[{"name":"crm"}]}' };
     await expect(listGrokTools(ask)).rejects.toThrow("no server answered");
+  });
+});
+
+describe("switching tools and whole servers", () => {
+  const known = ["kb__a", "kb__b", "crm__x"];
+  const go = (rules: string[], ...steps: [string, boolean][]) => steps.reduce((r, [what, on]) => switched(r, what, on, known), rules);
+
+  it("a server's switch takes its single tools with it", () => {
+    expect(go(["kb__a", "crm__x"], ["kb__*", true])).toEqual(["crm__x", "kb__*"]);
+    expect(go(["kb__*", "!kb__a", "crm__x"], ["kb__*", false])).toEqual(["crm__x"]);
+    expect(go(["kb__*", "!kb__a"], ["kb__*", true])).toEqual(["kb__*"]);
+  });
+
+  it("one tool can stay off inside a server that is on", () => {
+    expect(go(["kb__*"], ["kb__a", false])).toEqual(["!kb__a", "kb__*"]);
+    expect(go(["kb__*"], ["kb__a", false], ["kb__a", true])).toEqual(["kb__*"]);
+    expect(go(["kb__*"], ["kb__a", false], ["kb__b", false]), "nothing left, so a new tool must not be on by itself").toEqual([]);
+    expect(go([], ["kb__a", true], ["kb__b", true], ["kb__a", false])).toEqual(["kb__b"]);
+  });
+
+  it("reads only rules it knows", () => {
+    for (const ok of ["kb__*", "mobile-ai__*", "!kb__a"]) expect(isRule(ok), ok).toBe(true);
+    for (const bad of ["*", "__*", "kb*", "kb_*", "kb__a*", "!kb__*", "!", "kb__x__*", "[a]__*"]) expect(isRule(bad), bad).toBe(false);
+    expect(isWhole("kb__kb_get")).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { inWords, isToolName, opened } from "../tool-rules.js";
 import { run, which } from "./spawn.js";
 
 /**
@@ -6,19 +7,16 @@ import { run, which } from "./spawn.js";
  *
  * `grok -p` can't stop to ask, and uses connected tools without asking. Seen with one that reads; ones that send, pay
  * or delete are taken to run the same way. It loads the servers in the person's Claude and Cursor settings, plus ones
- * from their account that no list shows. So everything is refused except the tools the person allowed, by exact name.
+ * from their account that no list shows. So everything is refused except the tools and servers the person allowed.
  *
  * Checked with grok 2.0.25 on Windows, Dec 24 2026: `--permission-mode dontAsk` holds nothing back, a refusal beats
  * every `--allow`, and refusals understand [!abc] and *. So the refusals together have to match every other name.
  */
 
-/** "server__tool", as Grok names it. Anything else could change what a pattern means. */
-export const isToolName = (s: unknown): s is string => typeof s === "string" && s.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9-]*(_[A-Za-z0-9-]+)*__[A-Za-z0-9_-]+$/.test(s);
-
-/** Patterns that together match every name except the ones in `allowed`. */
-export function allBut(allowed: string[]): string[] {
-  if (!allowed.length) return ["*"];
-  const names = new Set(allowed);
+/** Patterns that together match every name except the ones in `allowed`, and the ones that begin like one in `starts`. */
+export function allBut(allowed: string[], starts: string[] = []): string[] {
+  if (!allowed.length && !starts.length) return ["*"];
+  const names = new Set([...allowed, ...starts]);
   const next = new Map<string, Set<string>>(); // start of an allowed name -> characters that may follow it
   for (const name of names)
     for (let i = 0; i < name.length; i++) {
@@ -31,26 +29,28 @@ export function allBut(allowed: string[]): string[] {
     out.push(`${start}[!${set}]*`);
     if (start && !names.has(start)) out.push(start);
   }
-  for (const name of names) if (!next.has(name)) out.push(`${name}?*`);
+  for (const name of allowed) if (!next.has(name)) out.push(`${name}?*`);
   return out;
 }
 
-/** Windows allows 32,767 characters for a whole command, and the message needs its share. */
-const MAX_CHARS = 12_000;
+/** Windows allows 32,767 characters for a whole command, and the message needs its share. Elsewhere there is room for far more. */
+const MAX_CHARS = process.platform === "win32" ? 12_000 : 60_000;
 
 /** 2.0.25 was tried. Its later 2.0 fixes count too; 2.1 could read patterns differently. */
 const checked = (version = "") => Number(/^2\.0\.(\d+)$/.exec(version)?.[1] ?? 0) >= 25;
 
-export interface ToolRules { args: string[]; /** what stays open */ open: string[]; /** why less is open than the person allowed */ closed?: string; blocked?: "version" | "many" }
+export interface ToolRules { args: string[]; /** what stays open, in words */ open: string[]; /** why less is open than the person allowed */ closed?: string; blocked?: "version" | "many" }
 
 /** `version`: which grok this is. Only one whose patterns were checked gets anything opened. */
-export function toolRules(allowed: string[], version: string | undefined): ToolRules {
+export function toolRules(rules: string[], version: string | undefined, max = MAX_CHARS): ToolRules {
   const refuse = (patterns: string[]) => patterns.flatMap((p) => ["--deny", `MCPTool(${p})`]);
-  const open = [...new Set(allowed.filter(isToolName))].sort();
+  const may = opened(rules);
+  const open = inWords(may);
   if (!open.length) return { args: refuse(["*"]), open: [] };
   if (!checked(version)) return { args: refuse(["*"]), open: [], blocked: "version", closed: `Grok ${version ?? "(unknown version)"} hasn't been checked with OpenComs yet, so its connected tools stay off` };
-  const args = refuse(allBut(open));
-  if (args.join(" ").length > MAX_CHARS) return { args: refuse(["*"]), open: [], blocked: "many", closed: "Too many connected tools are allowed for one command, so all of them stay off" };
+  // A refusal beats everything, so a tool that stays closed inside an open server is simply refused too.
+  const args = refuse([...allBut(may.tools, may.servers.map((s) => `${s}__`)), ...may.but]);
+  if (args.join(" ").length > max) return { args: refuse(["*"]), open: [], blocked: "many", closed: "Too many connected tools are allowed for one command, so all of them stay off" };
   return { args, open };
 }
 
