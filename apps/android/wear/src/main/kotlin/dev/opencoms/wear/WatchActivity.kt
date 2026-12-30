@@ -549,6 +549,7 @@ fun WatchScreen(
     val phone by hub.phone.collectAsStateWithLifecycle()
     val contacts by hub.contacts.collectAsStateWithLifecycle()
     val approvals by hub.approvals.collectAsStateWithLifecycle()
+    val call by hub.ringing.collectAsStateWithLifecycle()
     val answers by hub.answers.collectAsStateWithLifecycle()
     var later by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(wanted) { wanted?.let { later = later - it.first } }
@@ -647,8 +648,8 @@ fun WatchScreen(
         }
         if (page == SETTINGS_PAGE) onSettings()
     }
-    LaunchedEffect(ask == null) {
-        onAsking(ask != null)
+    LaunchedEffect(ask == null, call == null) {
+        onAsking(ask != null || call != null)
         if (ask == null) focus.requestFocus()
     }
     LaunchedEffect(turns, pages) { turns.collect { goTo(pager.targetPage + it) } }
@@ -661,7 +662,7 @@ fun WatchScreen(
         if (thinking) delay(SCREEN_WAIT_MS)
         patient = false
     }
-    val stayOn = listening || patient || playing != null
+    val stayOn = listening || patient || playing != null || call != null
     DisposableEffect(stayOn) {
         view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
@@ -843,7 +844,14 @@ fun WatchScreen(
             val brand = contacts.firstOrNull { it.id == now.request.chat }?.let { Brands.of(it.kind, it.name) }
             OnPhonePage(now, brand, onApp = { now.request.chat?.let { hub.opener.chat(it, app = true) } }, onClose = hub.opener::close)
         }
-        if (resting) {
+        call?.let { now ->
+            CallPage(now, Brands.of(now.kind, now.name), onAnswer = {
+                hub.stopRinging()
+                openMessage(now.agent)
+            }, onLater = { hub.stopRinging() }, onOver = { hub.ringOver(now) })
+        }
+        // A call shows on the resting screen too.
+        if (resting && call == null) {
             val note = waiting?.let { if (senders.size > 1) "${messages.size} messages" else "${it.name} replied" } ?: ask?.let { "${it.agentName} needs your OK" } ?: if (thinking) "Thinking…" else null
             RestingScreen(shown?.let { Brands.of(it.kind, it.name) }, note, minute)
         }

@@ -508,6 +508,22 @@ class WatchScreenshotTest {
         rule.onNodeWithContentDescription("Open on phone").assertIsDisplayed()
     }
 
+    private fun call(prefix: String) {
+        show(); claude(AgentState(last = r))
+        val now = android.os.SystemClock.elapsedRealtime()
+        force("_ringing", WatchHub.Call("pc:claude", "Claude", "claude", "The server is down and two backups failed", now + 60_000)); settle()
+        sees("Claude"); sees("Answer"); sees("Later"); shot("${prefix}30-call")
+        rule.onNodeWithText("Answer").performClick(); settle()
+        rule.onNodeWithText("Later").assertDoesNotExist()
+        assertEquals(null, hub.ringing.value)
+    }
+
+    /** With the app open a call takes the whole screen. */
+    @Test fun ringing() = call("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun ringingOnSmallWatch() = call("small-")
+
     /** From outside this chat: what you say goes to the computer's agent, unless you tap Reply first. */
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun replyToAMessageFromOutside() {
