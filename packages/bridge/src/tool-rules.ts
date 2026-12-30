@@ -42,6 +42,15 @@ export function switched(rules: string[], what: string, on: boolean, known: stri
   return all.length && all.every((t) => now.includes(`!${t}`)) ? others : [...others, ...now].sort();
 }
 
+/** Grok 2.0.30 compares its rules with names in which every dash is an underscore, 1.0.121 with the names as they are. */
+export const spelled = (name: string) => name.replaceAll("-", "_");
+
+/** Names that Grok can't tell apart, such as the servers "my-mail" and "my_mail". Opening one would open the other. */
+export function twins(names: string[]): string[] {
+  const all = [...new Set(names)];
+  return all.filter((n) => all.some((o) => o !== n && spelled(o) === spelled(n)));
+}
+
 /** For people and for the agent: "all of kb except kb__kb_note", "crm__list". */
 export const inWords = (o: Opened): string[] => [
   ...o.servers.map((s) => {

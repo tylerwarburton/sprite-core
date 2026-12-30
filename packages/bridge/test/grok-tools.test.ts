@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allBut, listGrokTools, toolNote, toolRules } from "../src/adapters/grok-tools.js";
+import { allBut, listGrokTools, needsServers, toolNote, toolRules } from "../src/adapters/grok-tools.js";
 import { isRule, isToolName, isWhole, switched } from "../src/tool-rules.js";
 
 /** Grok's pattern language, as far as we use it: *, ? and [!abc]. */
@@ -33,7 +33,7 @@ describe("which connected tools Grok may use", () => {
     for (const v of [undefined, "2.0.24", "2.1.0", "3.0.0", "1.0.106"]) expect(toolRules(["kb__kb_search"], v)).toMatchObject({ args: closed, open: [], closed: expect.any(String) });
     expect(toolRules(["*", "kb__k*", "!kb__*", "kb", "kb__a)", ""], "2.0.25").args).toEqual(closed);
     const many = Array.from({ length: 400 }, (_, i) => `server${i}__tool_with_a_long_name_${i}`);
-    expect(toolRules(many, "2.0.25", 12_000)).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
+    expect(toolRules(many, "2.0.25", [], 12_000)).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
   });
 
   it("opens a whole server, and nothing that only looks like it", () => {
@@ -47,9 +47,50 @@ describe("which connected tools Grok may use", () => {
     expect(toolRules(["kb__*"], "2.1.0")).toMatchObject({ blocked: "version", args: ["--deny", "MCPTool(*)"] });
   });
 
+  describe("a dash in a name", () => {
+    // Seen on Dec 30 2026: grok 2.0.30 refused mobile-ai's hub_search by "mobile[!-]*" and also by "mobile_*", so it compares "mobile_ai__hub_search".
+    const swap = (n: string) => n.replaceAll("-", "_");
+    const refusal = (rules: string[], known?: string[]) => refused(toolRules(rules, "2.0.30", known).args.filter((a) => a !== "--deny").map((a) => a.slice(8, -1)));
+
+    it("works in both spellings, and refuses the rest in both", () => {
+      const no = refusal(["mobile-ai__*", "!mobile-ai__hub-call", "a-b__get-x", "a-b__list"], ["mobile-ai", "a-b", "crm-x"]);
+      for (const ok of ["mobile-ai__hub_search", "mobile-ai__new-one", "a-b__get-x", "a-b__list"]) for (const n of [ok, swap(ok)]) expect(no(n), n).toBe(false);
+      expect(no("a_b__get-x"), "only the server respelled").toBe(false);
+      for (const bad of ["mobile-ai__hub-call", "a-b__get-y", "a-b__get-x2", "a-b__lis", "crm-x__list", "mobile-ai-grok__x", "mobile-a__x", "mobile__x", "mobileai__x", "user-Quo__send"]) for (const n of [bad, swap(bad)]) expect(no(n), n).toBe(true);
+      expect(no("mobile_ai__hub-call")).toBe(true);
+      expect(no("mobile-ai__hub_call")).toBe(true);
+    });
+
+    it("stays closed when another server has the same name for grok, whichever is allowed", () => {
+      for (const rules of [["my-mail__*", "kb__*"], ["my_mail__*", "kb__*"], ["my-mail__read", "kb__*"], ["my-mail__*", "my_mail__*", "kb__*"]]) {
+        const r = toolRules(rules, "2.0.30", ["my-mail", "my_mail", "kb"]);
+        expect(r).toMatchObject({ open: ["all of kb"], closed: expect.stringContaining("Rename one") });
+        const no = refusal(rules, ["my-mail", "my_mail", "kb"]);
+        for (const n of ["my-mail__read", "my_mail__read"]) expect(no(n), n).toBe(true);
+        expect(no("kb__get")).toBe(false);
+        expect(toolNote(r)).toContain("no other server has");
+      }
+      expect(toolRules(["my-mail__*"], "2.0.30", ["my-mail", "my_mail"])).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [], shut: ["my-mail"] });
+    });
+
+    it("stays closed when grok can't say which servers it has", () => {
+      expect(toolRules(["my-mail__*", "kb__*"], "2.0.30", null)).toMatchObject({ open: ["all of kb"], shut: ["my-mail"] });
+      expect(toolRules(["my-mail__*"], "2.0.30", null)).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [] });
+      expect(needsServers(["kb__kb_get", "!kb__x-y"])).toBe(false);
+      for (const r of ["my-mail__*", "my_mail__x"]) expect(needsServers([r]), r).toBe(true);
+    });
+
+    it("doesn't offer servers that can't be told apart", async () => {
+      const said: string[] = [];
+      const ask = async (args: string[]) => (args[0] === "inspect" ? { code: 0, stdout: JSON.stringify({ mcpServers: ["my-mail", "my_mail", "kb"].map((name) => ({ name })) }) } : { code: 0, stdout: `Tools for ${args[2]} (1):\n- get\n` });
+      expect(await listGrokTools(ask, (m) => said.push(m))).toEqual(["kb__get"]);
+      expect(said.join()).toContain("my-mail, my_mail");
+    });
+  });
+
   it("sixteen whole servers fit, also in a Windows command", () => {
     const servers = ["kb", "mobile-ai", "crm", "postiz", "github", "gmail", "calendar", "drive", "figma", "notion", "stripe", "home-assistant", "playwright", "n8n", "beeper", "firecrawl"];
-    const r = toolRules([...servers.map((s) => `${s}__*`), ...servers.map((s) => `!${s}__delete_all`)], "2.0.25", 12_000);
+    const r = toolRules([...servers.map((s) => `${s}__*`), ...servers.map((s) => `!${s}__delete_all`)], "2.0.25", [], 12_000);
     expect(r.blocked).toBeUndefined();
     expect(r.args.join(" ").length).toBeLessThan(12_000);
   });

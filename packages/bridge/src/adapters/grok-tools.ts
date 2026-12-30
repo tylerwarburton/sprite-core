@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { inWords, isToolName, opened } from "../tool-rules.js";
+import { inWords, isToolName, opened, serverOf, spelled, twins } from "../tool-rules.js";
 import { run, which } from "./spawn.js";
 
 /**
@@ -39,27 +39,50 @@ const MAX_CHARS = process.platform === "win32" ? 12_000 : 60_000;
 /** 2.0.25 was tried. Its later 2.0 fixes count too; 2.1 could read patterns differently. */
 const checked = (version = "") => Number(/^2\.0\.(\d+)$/.exec(version)?.[1] ?? 0) >= 25;
 
-export interface ToolRules { args: string[]; /** what stays open, in words */ open: string[]; /** why less is open than the person allowed */ closed?: string; blocked?: "version" | "many" }
+export interface ToolRules { args: string[]; /** what stays open, in words */ open: string[]; /** why less is open than the person allowed */ closed?: string; /** allowed servers that stay closed */ shut?: string[]; /** those of them it can't tell from another one */ mixed?: string[]; blocked?: "version" | "many" }
 
-/** `version`: which grok this is. Only one whose patterns were checked gets anything opened. */
-export function toolRules(rules: string[], version: string | undefined, max = MAX_CHARS): ToolRules {
+/** Every way grok may spell this name when it looks for a rule. */
+function spellings(tool: string): string[] {
+  const server = serverOf(tool);
+  const its = tool.slice(server.length);
+  return [...new Set([tool, `${spelled(server)}${its}`, `${server}${spelled(its)}`, spelled(tool)])];
+}
+
+/** Could another server have the same name for grok? Only then does it matter which servers there are. */
+export const needsServers = (rules: string[]) => {
+  const { servers, tools } = opened(rules);
+  return [...servers, ...tools.map(serverOf)].some((s) => /[-_]/.test(s));
+};
+
+/**
+ * `version`: which grok this is. Only one whose patterns were checked gets anything opened.
+ * `known`: the names of the servers it has. Null when it couldn't say, and then the ones that could be mixed up stay closed.
+ */
+export function toolRules(rules: string[], version: string | undefined, known: string[] | null = [], max = MAX_CHARS): ToolRules {
   const refuse = (patterns: string[]) => patterns.flatMap((p) => ["--deny", `MCPTool(${p})`]);
-  const may = opened(rules);
+  const asked = opened(rules);
+  if (!asked.servers.length && !asked.tools.length) return { args: refuse(["*"]), open: [] };
+  const wanted = [...new Set([...asked.servers, ...asked.tools.map(serverOf)])];
+  const mixed = twins([...wanted, ...(known ?? [])]);
+  const shut = wanted.filter((s) => mixed.includes(s) || (!known && /[-_]/.test(s)));
+  const may = { servers: asked.servers.filter((s) => !shut.includes(s)), tools: asked.tools.filter((t) => !shut.includes(serverOf(t))), but: asked.but.filter((t) => !shut.includes(serverOf(t))) };
   const open = inWords(may);
-  if (!open.length) return { args: refuse(["*"]), open: [] };
+  const told = shut.length ? { shut, ...(known ? { mixed: shut } : {}), closed: known ? `Grok can't tell ${shut.join(", ")} from another server with almost the same name, so its tools stay off. Rename one of them` : `Grok didn't list its servers, so the tools of ${shut.join(", ")} stay off this time` } : {};
+  if (!open.length) return { args: refuse(["*"]), open: [], ...told };
   if (!checked(version)) return { args: refuse(["*"]), open: [], blocked: "version", closed: `Grok ${version ?? "(unknown version)"} hasn't been checked with OpenComs yet, so its connected tools stay off` };
   // A refusal beats everything, so a tool that stays closed inside an open server is simply refused too.
-  const args = refuse([...allBut(may.tools, may.servers.map((s) => `${s}__`)), ...may.but]);
+  const starts = may.servers.flatMap((s) => [...new Set([s, spelled(s)])].map((n) => `${n}__`));
+  const args = refuse([...allBut([...new Set(may.tools.flatMap(spellings))], starts), ...may.but.flatMap(spellings)]);
   if (args.join(" ").length > max) return { args: refuse(["*"]), open: [], blocked: "many", closed: "Too many connected tools are allowed for one command, so all of them stay off" };
-  return { args, open };
+  return { args, open, ...told };
 }
 
 const HOW = "Tool blocked. Turn it on in the OpenComs phone app, on Grok's page.";
 
 /** What Grok is told, so it says at once that a tool is blocked instead of looking for a way around it for minutes. */
-export function toolNote({ open, blocked }: Pick<ToolRules, "open" | "blocked">): string {
+export function toolNote({ open, blocked, mixed }: Pick<ToolRules, "open" | "blocked" | "mixed">): string {
   const say = blocked === "version" ? "Connected tools are off until OpenComs supports this version of Grok." : blocked === "many" ? "Too many connected tools are on. Turn some off in the OpenComs phone app, on Grok's page." : HOW;
-  return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"`;
+  return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"${mixed ? ` Only for ${mixed.join(", ")}, answer with this line instead: "${mixed.join(", ")} is off because you can't be sure which server that is. Give it a name that no other server has, also not with a dash or underscore swapped."` : ""}`;
 }
 
 /**
@@ -104,15 +127,23 @@ export function grokVersion(bin = "grok", ask: typeof run = run): Promise<string
 
 type Ask = (args: string[]) => Promise<{ code: number; stdout: string }>;
 
+/** The servers grok has, without the ones from the person's account. */
+export async function listGrokServers(ask: Ask): Promise<string[]> {
+  const r = await ask(["inspect", "--json"]);
+  if (r.code !== 0) throw new Error(`grok inspect failed (exit ${r.code})`);
+  const servers = (JSON.parse(r.stdout) as { mcpServers?: { name?: unknown }[] }).mcpServers ?? [];
+  return [...new Set(servers.map((s) => s.name).filter((n): n is string => typeof n === "string"))];
+}
+
 /**
  * The connected tools grok can list, as "server__tool". Servers from the person's account are in no list, so their
  * tools stay refused. A server that doesn't answer is left out.
  */
 export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}): Promise<string[]> {
-  const r = await ask(["inspect", "--json"]);
-  if (r.code !== 0) throw new Error(`grok inspect failed (exit ${r.code})`);
-  const servers = (JSON.parse(r.stdout) as { mcpServers?: { name?: unknown }[] }).mcpServers ?? [];
-  const names = [...new Set(servers.map((s) => s.name).filter((n): n is string => typeof n === "string" && isToolName(`${n}__x`)))];
+  const servers = await listGrokServers(ask);
+  const mixed = twins(servers);
+  if (mixed.length) log(`Grok can't tell these servers apart, so they aren't offered: ${mixed.join(", ")}`);
+  const names = servers.filter((n) => isToolName(`${n}__x`) && !mixed.includes(n));
   const lists = await Promise.all(names.map(async (server) => {
     const l = await ask(["mcp", "list-tools", server]).catch(() => undefined);
     // "Tools for kb (16):", then "- kb_get (ref)" on each line
