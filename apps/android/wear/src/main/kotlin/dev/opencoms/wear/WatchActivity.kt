@@ -85,6 +85,8 @@ import androidx.wear.compose.material.MaterialTheme
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.Cast
+import dev.opencoms.protocol.later
+import dev.opencoms.protocol.screen
 
 class WatchActivity : ComponentActivity() {
     private val hub get() = (application as WatchApp).hub
@@ -806,6 +808,8 @@ fun WatchScreen(
                 else -> "idle"
             }
             val openChat = { hub.opener.chat(contact.id) }
+            val fill = remember(st.last) { st.last?.screen?.let { hub.screens.open(st.lastId, it) } }
+            val putOff = remember(st.last) { st.last?.later }
             val replying by hub.replying.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalOpenOnPhone provides openChat, LocalOpenLink provides hub.opener::link, LocalDial provides dial, LocalGetFilm provides hub.getFilm, LocalOnButton provides { hub.press(contact.id, it, context) }) {
                 TalkPage(
@@ -840,6 +844,11 @@ fun WatchScreen(
                     onReply = { hub.replyToThis(contact.id, toggle = true) }.takeIf { st.last?.via != null && st.lastId != null },
                     onPhone = openChat,
                     onFix = hub.fixFor(contact.id, st.last),
+                    fill = fill,
+                    onFilled = { hub.sendFilled(contact.id, it) },
+                    byId = pictures,
+                    onStop = st.stopId?.let { id -> { hub.stop(contact.id, id) } },
+                    onLater = putOff?.let { b -> { hub.press(contact.id, b, context) } },
                     still = resting,
                 )
             }

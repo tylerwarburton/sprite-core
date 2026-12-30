@@ -40,6 +40,29 @@ class ScreenTest {
         for (bad in listOf("", "\n", "[At](time:25:00)", "[At](time:7 PM)", "[T](pick:One)", "[T](pick:A | A)", "[B](progress:120)", "[a](number:1) [b](number:2)", "[T](pick:A (old) | B)", "[x](number:1)\n[y](number:z)", "- [ ] a\n".repeat(41))) assertNull(bad, Screen.of(bad))
     }
 
+    private val dinner = "How many?\n\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12)\n[Table](pick:Inside | Outside)\n[Backup](progress:60)\n- [ ] High chair\n![Front](file:f_1)\n[Book it](reply:)\n```"
+    private fun body(md: String) = MsgAgentBody(md, listOf(Segment("How many?")), null, "How many?")
+
+    @Test fun anAnswerWithAScreen() {
+        val b = body(dinner).tidyScreens(true)
+        assertEquals(dinner, b.text)
+        assertEquals("Dinner", b.screen!!.title)
+        assertEquals("How many?", b.withoutScreen.text)
+        assertNull(body("Hi").screen)
+    }
+
+    /** Off, broken or one too many: still readable, and no button that would send half of it. */
+    @Test fun aScreenAsText() {
+        val plain = "How many?\n\n# Dinner\n- Guests: 4\n- Table: Inside, Outside\n- Backup: 60%\n- [ ] High chair"
+        assertEquals(plain, body(dinner).tidyScreens(false).text)
+        val two = body("$dinner\n\n$dinner").tidyScreens(true)
+        assertEquals("$dinner\n\n$plain", two.text)
+        val broken = body("Hm\n```screen\n[Guests](number:many)\nThe rest\n```").tidyScreens(true)
+        assertNull(broken.screen)
+        assertEquals("Hm\n[Guests](number:many)\nThe rest", broken.text)
+        assertEquals("Hi\n```\n[a](number:1)\n```", body("Hi\n```\n[a](number:1)\n```").tidyScreens(false).text)
+    }
+
     @Test fun aValueOutsideTheFieldStaysInside() {
         val s = Screen.of("[Table](pick:Inside | Outside)")!!
         assertEquals("Table: Outside", s.answer(listOf(99), null, clock))

@@ -50,13 +50,16 @@ import dev.opencoms.protocol.OpenWire
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.RecorderWire
 import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.Progress
 import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.StopBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
 import dev.opencoms.protocol.bySentence
 import dev.opencoms.protocol.hushed
 import dev.opencoms.protocol.short
+import dev.opencoms.ui.ScreenShelf
 import dev.opencoms.ui.open
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +86,9 @@ data class AgentState(
     val kind: String? = null,
     /** emotion driven by the latest status (received→listening, thinking, working→focused, done→happy, error→sad) */
     val mood: String? = null,
+    /** what the agent works on now, if the computer can stop it, and the steps of its plan */
+    val stopId: String? = null,
+    val progress: Progress? = null,
     /** when the open question was asked, by SystemClock.elapsedRealtime */
     val asked: Long? = null,
     /** when a message that waited was opened, by the same clock */
@@ -518,9 +524,31 @@ class WatchHub(private val context: Context) {
         }
     }
 
-    fun sendText(agentId: String, text: String) {
+    /** What the person filled in on pages from agents. */
+    internal val screens = ScreenShelf(context)
+
+    /** A filled-in page answers the message it came with. */
+    fun sendFilled(agentId: String, text: String) {
+        speaker.stop()
+        sendText(agentId, text, about = _states.value[agentId]?.lastId)
+    }
+
+    /** The agent ends what it is doing for this message, and says so itself. */
+    fun stop(agentId: String, id: String) {
+        buzz()
+        setState(agentId) { it.copy(status = "Stopping…", stopId = null, progress = null) }
+        scope.launch {
+            val node = phoneNode()
+            if (node == null || !send(Envelope.make(Types.STOP, StopBody(id), from = Senders.WATCH, agent = agentId), node)) {
+                setState(agentId) { if (it.thinking) it.copy(status = "Can't reach your phone.", stopId = id) else it }
+            }
+        }
+    }
+
+    /** [about]: the message it answers, where that isn't up to Reply. */
+    fun sendText(agentId: String, text: String, about: String? = null) {
         val clean = text.trim()
-        val replyTo = _replying.getAndUpdate { null }?.takeIf { it.agent == agentId }?.id
+        val replyTo = _replying.getAndUpdate { null }?.takeIf { it.agent == agentId }?.id ?: about
         if (clean.isEmpty()) {
             setState(agentId) { it.copy(status = "Didn't catch that. Hold and talk.", thinking = false) }
             return
@@ -548,7 +576,7 @@ class WatchHub(private val context: Context) {
         Envelope.make(Types.MSG_USER, MsgUserBody(text = text, replyTo = replyTo, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
 
     private fun asking(agentId: String, text: String) {
-        setState(agentId) { it.copy(status = "“${text.take(60)}”", thinking = true, asked = SystemClock.elapsedRealtime()) }
+        setState(agentId) { it.copy(status = "“${text.take(60)}”", thinking = true, stopId = null, progress = null, asked = SystemClock.elapsedRealtime()) }
         if (_recent.value == agentId) return
         _recent.value = agentId
         prefs.edit().putString("recent", agentId).apply()
@@ -623,7 +651,8 @@ class WatchHub(private val context: Context) {
                 val sent = s.state == StatusStates.DONE && s.note != null
                 if (sent) waiting.over(s.about)
                 setState(agent) {
-                    it.copy(status = label, mood = mood, last = it.last.takeUnless { sent }, thinking = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING))
+                    val going = s.state in setOf(StatusStates.RECEIVED, StatusStates.THINKING, StatusStates.WORKING)
+                    it.copy(status = label, mood = mood, last = it.last.takeUnless { sent }, thinking = going, stopId = s.about.takeIf { going && s.canStop == true }, progress = s.progress.takeIf { going })
                 }
             }
             Types.MSG_AGENT_PART -> {

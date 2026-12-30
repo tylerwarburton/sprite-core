@@ -22,7 +22,7 @@ sealed interface Card {
 object Cards {
     fun of(md: String): List<Card> = Markdown.parse(md).flatMap(::of)
 
-    private fun of(b: MdBlock): List<Card> = when (b) {
+    fun of(b: MdBlock): List<Card> = when (b) {
         is MdBlock.Table -> listOf(numbers(b) ?: Card.Rows(b.rows[0], b.rows.drop(1))) + links(b.rows.drop(1).flatten().flatten()).map { Card.Link(it) }
         is MdBlock.Buttons -> listOf(Card.Buttons(b.buttons))
         else -> {

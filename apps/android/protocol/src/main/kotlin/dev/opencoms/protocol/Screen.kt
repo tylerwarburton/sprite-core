@@ -59,6 +59,9 @@ data class Screen(
         override fun line(value: Int, time: (Int) -> String) = "${shown(value, time)} $label"
     }
 
+    /** What it is about, for a button that opens it. Null without a heading. */
+    val title: String? get() = parts.firstNotNullOfOrNull { p -> ((p as? Show)?.block as? MdBlock.Heading)?.spans?.joinToString("") { it.text }?.trim()?.ifEmpty { null } }
+
     val fields: List<Field> get() = parts.filterIsInstance<Field>()
 
     /** What goes back to the agent. [values] in the order of [fields]; [button] is null for a plain Send. */
@@ -109,6 +112,38 @@ data class Screen(
             return Screen(parts, buttons)
         }
 
+        private val BLOCK = Regex("""(?m)^[ \t]*`{3,}[ \t]*screen[ \t]*\n([\s\S]*?)(?:^[ \t]*`{3,}[ \t]*$|\z)""")
+        private val CLOCK_24 = { m: Int -> "%02d:%02d".format(java.util.Locale.ROOT, m / 60, m % 60) }
+
+        /** The screen in an answer and the answer without it. */
+        internal fun find(text: String): Pair<Screen, String>? =
+            BLOCK.findAll(text).firstNotNullOfOrNull { m -> of(m.groupValues[1])?.let { it to text.removeRange(m.range).trim() } }
+
+        /** Screens as text to read: all of them, or [butFirst] all but the first good one. */
+        internal fun asText(text: String, butFirst: Boolean): String {
+            var kept = !butFirst
+            return BLOCK.replace(text) { m ->
+                val s = of(m.groupValues[1])
+                if (s != null && !kept) {
+                    kept = true
+                    m.value
+                } else {
+                    // Its buttons would send words that make no sense without the rest of the screen.
+                    m.groupValues[1].lines().filter { PICTURE.matchEntire(it) == null && (s == null || s.fields.isEmpty() || AnswerButton.line(it) == null) }.joinToString("\n") { asText(it) } + "\n"
+                }
+            }.trim()
+        }
+
+        private fun asText(line: String): String {
+            val part = if (FIELD.matches(line)) field(line) else null
+            return when (part) {
+                is Pick -> "- ${part.label}: ${part.options.joinToString(", ")}"
+                is Field -> "- ${part.line(part.start, CLOCK_24)}"
+                is Progress -> "- ${part.label}: ${part.percent}%"
+                else -> line
+            }
+        }
+
         private fun label(md: String) = Markdown.inline(md).joinToString("") { it.text }.trim().takeIf { it.length in 1..LONGEST }
 
         private fun field(line: String): Part? {
@@ -137,3 +172,12 @@ data class Screen(
         }
     }
 }
+
+/** The page to fill in that came with this answer. */
+val MsgAgentBody.screen: Screen? get() = Screen.find(text)?.first
+
+/** Everything but [screen]. */
+val MsgAgentBody.withoutScreen: MsgAgentBody get() = Screen.find(text)?.let { copy(text = it.second) } ?: this
+
+/** With [on], one screen stays a screen. Every other one becomes text, and without [on] all of them. */
+fun MsgAgentBody.tidyScreens(on: Boolean): MsgAgentBody = copy(text = Screen.asText(text, butFirst = on))

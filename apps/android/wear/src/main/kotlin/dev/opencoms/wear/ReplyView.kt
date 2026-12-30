@@ -230,4 +230,4 @@ private fun Tappable(label: String, under: String?, onClick: (() -> Unit)?, does
     }
 }
 
-private val Surface = Color(0xFF181D25)
+internal val Surface = Color(0xFF181D25)

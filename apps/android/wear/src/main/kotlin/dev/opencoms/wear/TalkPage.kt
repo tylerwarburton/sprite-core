@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -64,13 +65,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
+import dev.opencoms.protocol.AnswerButton
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Fixes
 import dev.opencoms.protocol.choices
 import dev.opencoms.protocol.hasCards
 import dev.opencoms.protocol.stepsBeside
 import dev.opencoms.protocol.withWait
+import dev.opencoms.protocol.withoutScreen
 import dev.opencoms.ui.AiBadge
+import dev.opencoms.ui.ScreenFill
 import kotlinx.coroutines.delay
 
 internal val Muted = Color(0xFF8B95A5)
@@ -117,6 +121,14 @@ internal fun TalkPage(
     onReply: (() -> Unit)? = null,
     /** The button on an error. */
     onFix: Pair<String, () -> Unit>? = null,
+    /** A page to fill in that came with the answer, and the pictures it may show. */
+    fill: ScreenFill? = null,
+    onFilled: (String) -> Unit = {},
+    byId: Map<String, ImageBitmap> = emptyMap(),
+    /** Ends what the agent is doing. Null when it can't be stopped. */
+    onStop: (() -> Unit)? = null,
+    /** Puts off the question on screen. */
+    onLater: (() -> Unit)? = null,
     /** Covered by the resting screen, so nothing may move. */
     still: Boolean = false,
 ) {
@@ -139,13 +151,15 @@ internal fun TalkPage(
     // A new answer (or a problem) shows while it's spoken and long enough to read, then the logo returns.
     val answer: Any? = if (st.thinking) null else st.last ?: st.status
     // What is said out loud comes first, in large type. "More" opens all of it.
-    val more = remember(st.last) { st.last?.let { it.problem == null && (it.hasCards || it.others.isNotEmpty()) } == true }
+    val rest = remember(st.last, fill == null) { if (fill == null) st.last else st.last?.withoutScreen }
+    val more = remember(rest) { rest?.let { it.problem == null && (it.hasCards || it.others.isNotEmpty()) } == true }
     val onButton = LocalOnButton.current
     val choices = remember(st.last) { st.last?.choices.orEmpty() }
     var open by remember(answer) { mutableStateOf(false) }
+    var filling by remember(answer) { mutableStateOf(false) }
     val viewer = remember(answer) { ViewerState() }
     val spoken = if (st.thinking) "" else st.last?.let { it.spoken.ifBlank { it.summary } } ?: st.status.orEmpty()
-    val text = if (open) st.last?.text?.ifBlank { null } ?: spoken else spoken
+    val text = if (open) rest?.text?.ifBlank { null } ?: spoken else spoken
     // A tap brings the answer back, also one that has nothing to say out loud.
     var taps by remember { mutableIntStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
@@ -155,6 +169,8 @@ internal fun TalkPage(
         when {
             // talking with a side button: a tap sends, whatever is on screen
             listening -> onTap()
+            // next to a button, not on it
+            filling -> {}
             // a picture comes closer, and goes back
             viewing && viewer.zoomed != null -> viewer.look(null)
             viewing && picture < pictures.size -> {
@@ -178,7 +194,8 @@ internal fun TalkPage(
     var seen by remember { mutableStateOf<Triple<Any?, Int, Int>?>(now.takeIf { st.opened == null || SystemClock.elapsedRealtime() - st.opened > JUST_OPENED_MS }) }
     var showing by remember { mutableStateOf(false) }
     val moved by remember(viewer) { derivedStateOf { Triple(viewer.scroll.value / 40, viewer.zoomed, viewer.zoom) } }
-    val watching = viewer.zoomed?.let { pictures.getOrNull(it)?.film } != null
+    // A film runs, or a page is being filled in.
+    val watching = filling || viewer.zoomed?.let { pictures.getOrNull(it)?.film } != null
     // Still scrolling or looking closer means still reading.
     LaunchedEffect(now, playing != null || watching, open, moved) {
         if (answer == null) {
@@ -222,6 +239,17 @@ internal fun TalkPage(
     val problem = st.last?.problem
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
     viewing = body != null
+    // What the person can do right under the answer.
+    val asks = choices.isNotEmpty() || fill != null
+    // Quick answers need no button to stop them.
+    val stoppable by produceState(false, st.asked, st.thinking, onStop != null) {
+        value = st.thinking && onStop != null && st.progress != null
+        if (st.thinking && onStop != null) {
+            delay((STOP_AFTER_MS - (SystemClock.elapsedRealtime() - (st.asked ?: 0))).coerceAtLeast(0))
+            value = true
+        }
+    }
+    val canStop = stoppable && !listening && !still
 
     BoxWithConstraints(
         Modifier.fillMaxSize().onSizeChanged { height = it.height }.holdToTalk(onPressStart, onPressEnd, tap).semantics(mergeDescendants = false) {
@@ -246,21 +274,30 @@ internal fun TalkPage(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (s) {
                     Stage.LOGO -> {} // fills the screen, below this
-                    Stage.WAIT -> if (!still) AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f).size(d * 0.6f))
-                    Stage.YOU -> Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f)
+                    Stage.WAIT -> if (!still) AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f, bottom = if (canStop) d * 0.14f else 0.dp).size(d * (if (canStop) 0.44f else 0.6f)))
+                    Stage.YOU -> Box(Modifier.fillMaxSize().padding(bottom = if (canStop) d * 0.2f else 0.dp), contentAlignment = Alignment.Center) {
+                        Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f, small = canStop)
+                    }
                     Stage.REPLY -> if (problem != null) ErrorWords(spoken, if (onFix != null && (problem.url != null || problem.fix == Fixes.AGENT)) emptyList() else problem.stepsBeside(onFix != null), d) else {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
-                        Box(Modifier.fillMaxSize().padding(bottom = if (choices.isNotEmpty()) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(bottom = if (asks) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
                             st.last?.via?.let { Box(Modifier.align(Alignment.TopCenter).padding(top = d * 0.1f).widthIn(max = d * 0.5f)) { Footer(it.replaceFirstChar(Char::uppercase), accent, d) } }
-                            Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f), small = choices.isNotEmpty())
+                            Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f), small = asks)
                         }
                     }
                 }
             }
         }
-        if (stage == Stage.REPLY && body == null && choices.isNotEmpty() && onButton != null) {
-            Choices(choices, accent, d, Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.225f)) { onButton(it) }
+        if (stage == Stage.REPLY && body == null && asks && onButton != null) {
+            val under = Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.225f)
+            // The page has room for what the agent asks, so it comes first.
+            if (fill != null) Choices(listOf(AnswerButton.Reply(fill.screen.title ?: "Open")), accent, d, under, "Open") { filling = true }
+            else Choices(choices, accent, d, under) { onButton(it) }
+        }
+        if (canStop) {
+            st.progress?.let { ProgressRing(it.done.toFloat() / it.total, accent) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.035f)) { ActionPill("Stop", d, PillGray, Color.White) { onStop?.invoke() } }
         }
         if (stage == Stage.REPLY && problem != null) {
             if (onFix != null) FixButton(onFix.first, d, Modifier.align(Alignment.BottomCenter), onFix.second)
@@ -269,8 +306,8 @@ internal fun TalkPage(
         val showMore = more && !open
         val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null || onReply != null) && !(playing != null && ownVoice)
         if (actions) {
-            ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone, onReply = onReply, replying = replying)
-        } else Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) {
+            ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone, onReply = onReply.takeIf { onLater == null }, onLater = onLater, replying = replying)
+        } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (canStop) d * 0.175f else 0.dp).lineAtBottom(d), contentAlignment = Alignment.Center) {
             when {
                 stage == Stage.LOGO -> if (listening) FaceLine(letGo, ink, d) else CalmLine(contact, unsent, ink, d)
                 listening -> Footer(letGo, accent, d)
@@ -286,7 +323,10 @@ internal fun TalkPage(
             }
         }
         AnimatedVisibility(body != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(260))) {
-            st.last?.let { Viewer(viewer, pictures, it, accent, d, onPhone, onBack = if (open) ({ open = false }) else null) }
+            rest?.let { Viewer(viewer, pictures, it, accent, d, onPhone, onBack = if (open) ({ open = false }) else null) }
+        }
+        AnimatedVisibility(filling && fill != null && stage == Stage.REPLY, enter = fadeIn(tween(240)) + scaleIn(tween(240), initialScale = 0.85f), exit = fadeOut(tween(200))) {
+            fill?.let { ScreenPage(it, byId, accent, d, onSend = onFilled, onBack = { filling = false }) }
         }
     }
 }
@@ -334,7 +374,7 @@ private fun readingTimeMs(text: String) = (4_000L + text.length * 60L).coerceAtM
  */
 @Composable
 private fun waitingLine(st: AgentState): String {
-    val what = st.status?.takeIf { !it.startsWith("“") } ?: "Sending…"
+    val what = st.progress?.let { "Step ${(it.done + 1).coerceAtMost(it.total)} of ${it.total}" } ?: st.status?.takeIf { !it.startsWith("“") } ?: "Sending…"
     val asked = st.asked ?: return what
     val waited by produceState(SystemClock.elapsedRealtime() - asked, asked) {
         while (true) {
@@ -379,6 +419,19 @@ internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?, s
     }
 }
 
+/** How far the agent's own plan is, around the edge of the screen. */
+@Composable
+private fun ProgressRing(part: Float, accent: Color) {
+    val p by animateFloatAsState(part.coerceIn(0f, 1f), tween(500), label = "progress")
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "${(part * 100).toInt()} percent done" }) {
+        val w = 5.dp.toPx()
+        val at = Offset(w, w)
+        val box = Size(size.width - 2 * w, size.height - 2 * w)
+        drawArc(PillGray, 0f, 360f, false, at, box, style = Stroke(w))
+        if (p > 0f) drawArc(accent, -90f, 360f * p, false, at, box, style = Stroke(w, cap = StrokeCap.Round))
+    }
+}
+
 /** Your voice level around the edge of the screen. */
 @Composable
 private fun LevelRing(level: Float, accent: Color) {
@@ -401,6 +454,9 @@ internal fun Mic(color: Color, size: Dp) {
 }
 
 private const val HOLD_MS = 180L
+
+/** So long without an answer, and the person may want to stop it. */
+private const val STOP_AFTER_MS = 6_000L
 
 private const val JUST_OPENED_MS = 3_000L
 
