@@ -158,6 +158,7 @@ Rules
   | Button | A tap |
   |---|---|
   | `[4:30](reply:)` | sends its own label as the person's next message |
+  | `[Later](reply:later)` | only from the phone to the watch, under the options of an `ask`: sends its label like the others, and the phone then keeps the question open and shows it on the watch again before it expires |
   | `[Pasta](timer:600)` | starts a timer of that many seconds, 1 to 86400 |
   | `[Dr. Lee](tel:+15550100)` | opens the dialer with the number filled in |
   | `[Corner Bakery](geo:0,0?q=Corner%20Bakery%2C%20Main%20St)` | opens the map there |

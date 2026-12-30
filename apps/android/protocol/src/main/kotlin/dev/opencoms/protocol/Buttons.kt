@@ -7,7 +7,11 @@ sealed interface AnswerButton {
     val detail: String?
 
     /** Sends exactly the words it shows. */
-    data class Reply(override val label: String) : AnswerButton {
+    data class Reply(
+        override val label: String,
+        /** puts a question off instead of answering it. The phone adds this one. */
+        val later: Boolean = false,
+    ) : AnswerButton {
         override val detail: String? get() = null
     }
 
@@ -45,7 +49,7 @@ sealed interface AnswerButton {
             val label = Markdown.inline(md).joinToString("") { it.text }.trim().ifEmpty { return null }
             val value = address.substringAfter(':').trim()
             return when (address.substringBefore(':')) {
-                "reply" -> Reply(label)
+                "reply" -> Reply(label, later = value == "later")
                 "timer" -> value.toIntOrNull()?.takeIf { it in 1..86_400 }?.let { Timer(label, it) }
                 "tel" -> value.takeIf { NUMBER.matches(it) }?.let { Call(label, it) }
                 "geo" -> place(value)?.let { Place(label, it) }
@@ -62,7 +66,11 @@ sealed interface AnswerButton {
     }
 }
 
+/** Whether it is a question that can wait ("reply:later"). */
+val MsgAgentBody.later: AnswerButton.Reply?
+    get() = Markdown.parse(text).filterIsInstance<MdBlock.Buttons>().flatMap { it.buttons }.filterIsInstance<AnswerButton.Reply>().firstOrNull { it.later }
+
 /** Answers to tap right under a short answer: only when there are one or two that fit. */
 val MsgAgentBody.choices: List<AnswerButton.Reply>
-    get() = Markdown.parse(text).filterIsInstance<MdBlock.Buttons>().flatMap { it.buttons }.filterIsInstance<AnswerButton.Reply>()
+    get() = Markdown.parse(text).filterIsInstance<MdBlock.Buttons>().flatMap { it.buttons }.filterIsInstance<AnswerButton.Reply>().filter { !it.later }
         .takeIf { r -> r.size <= 2 && r.all { it.label.length <= 9 } }.orEmpty()

@@ -33,6 +33,12 @@ class ButtonsTest {
         assertTrue(Markdown.parse("```\n[3:00](reply:)\n```").single() is MdBlock.Code)
     }
 
+    @Test fun aQuestionCanWait() {
+        val q = body("Which one?\n\n[7:10](reply:) [9:30](reply:) [Later](reply:later)")
+        assertEquals(listOf("7:10", "9:30"), q.choices.map { it.label }); assertEquals("Later", q.later?.label); assertFalse(q.hasCards)
+        assertNull(body("Which one?\n\n[7:10](reply:)").later)
+    }
+
     @Test fun choicesSitUnderTheShortAnswer() {
         val two = body("Which one?\n\n[3:00](reply:) [4:30](reply:)")
         assertEquals(listOf("3:00", "4:30"), two.choices.map { it.label }); assertFalse(two.hasMore); assertFalse(two.hasCards)
