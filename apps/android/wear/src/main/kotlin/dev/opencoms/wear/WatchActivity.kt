@@ -38,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -579,7 +581,8 @@ fun WatchScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val focus = remember { FocusRequester() }
-    var rotaryAccum by remember { mutableFloatStateOf(0f) }
+    val turner = remember { PageTurner(pager, scope) }
+    SideEffect { turner.pages = pages }
 
     // Dragging along the left side changes the volume, along the right side the AI.
     val context = LocalContext.current
@@ -596,6 +599,7 @@ fun WatchScreen(
     var hintNeeded by remember { mutableStateOf(hint.needed) }
     val bezel = remember { BezelTouch() }
     val dial = remember { Dial() }
+    val dialSteps = remember { DialSteps(context) }
     var bezelTurns by remember { mutableIntStateOf(0) }
     /** [up] = part of the whole range. */
     fun changeVolume(up: Float) {
@@ -604,10 +608,10 @@ fun WatchScreen(
         if (volume.set(volumeLevel)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
     fun goTo(page: Int) {
-        val target = page.coerceIn(0, pages.lastIndex)
-        if (target == pager.targetPage) return
+        if (!turner.to(page)) return
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        scope.launch { pager.animateScrollToPage(target) }
+        // A side button pressed before the page has arrived talks to where it's going.
+        pages.getOrNull(turner.target)?.let { id -> if (contacts.any { it.id == id }) onPageAgent(id) }
     }
     LaunchedEffect(dragging, bezelTurns) {
         if (dragging != Side.LEFT) {
@@ -618,11 +622,16 @@ fun WatchScreen(
     // The first page comes and goes only while nothing moves and nobody talks. The page on screen stays where it is.
     val still = !listening && !pressing && dragging == null && !pager.isScrollInProgress
     LaunchedEffect(senders.isNotEmpty(), still) { if (still) hasMessages = senders.isNotEmpty() }
-    val shown = contacts.firstOrNull { it.id == pages.getOrNull(pager.currentPage) }
+    // While the pages turn, everything around them stays as it was: working it out again for each one that goes by makes it stutter.
+    val at by remember { derivedStateOf { if (turner.from == null) pager.currentPage else -1 } }
+    val here = turner.from ?: pages.getOrNull(at)
+    val shown = contacts.firstOrNull { it.id == here }
     val faces = remember { mutableStateMapOf<String, Boolean>() }
     // Once, on a calm screen, when there is a real AI to talk to.
     val showHint = hintNeeded && shown != null && !shown.isDemo && ask == null && !listening && playing == null &&
         (states[shown.id] ?: AgentState()).let { !it.thinking && it.last == null && it.status == null }
+
+    LaunchedEffect(contacts) { FaceImages.load(context.resources, contacts.map { Brands.of(it.kind, it.name) }) }
 
     val first by rememberUpdatedState(pages.first())
     LaunchedEffect(entered) {
@@ -634,9 +643,10 @@ fun WatchScreen(
         if (ix >= 0) pager.scrollToPage(ix)
     }
     var talkedTo by remember { mutableStateOf(false) }
-    LaunchedEffect(pager.currentPage, pages) {
+    LaunchedEffect(here, pages, turner.from == null) {
         // When a page comes or goes in front of this one, the pager finds its place again in the next frame.
         withFrameNanos {}
+        if (turner.from != null) return@LaunchedEffect
         val page = pages.getOrNull(pager.currentPage)
         val contact = contacts.firstOrNull { it.id == page }
         hub.shown = contact?.id
@@ -651,7 +661,7 @@ fun WatchScreen(
         onAsking(ask != null)
         if (ask == null) focus.requestFocus()
     }
-    LaunchedEffect(turns, pages) { turns.collect { goTo(pager.targetPage + it) } }
+    LaunchedEffect(turns, pages) { turns.collect { goTo(turner.target + it) } }
     // Neither a finger that holds still nor a side button keeps the screen on, and nothing does while you wait for
     // an answer and hear it.
     val thinking = shown != null && states[shown.id]?.thinking == true
@@ -675,14 +685,8 @@ fun WatchScreen(
                 val side = bezel.side(SystemClock.uptimeMillis())
                 // An open answer scrolls. The left side stays the volume.
                 if (side != Side.LEFT && dial.onTurn?.invoke(e.verticalScrollPixels) == true) return@onRotaryScrollEvent true
-                rotaryAccum += e.verticalScrollPixels
-                val step = when {
-                    rotaryAccum > ROTARY_STEP -> 1
-                    rotaryAccum < -ROTARY_STEP -> -1
-                    else -> 0
-                }
+                val step = dialSteps.add(e.verticalScrollPixels)
                 if (step != 0) {
-                    rotaryAccum = 0f
                     when (side) {
                         Side.LEFT -> {
                             volumeLevel = volume.level
@@ -690,8 +694,8 @@ fun WatchScreen(
                             bezelTurns++
                         }
                         // On the right, clockwise is down, and dragging down goes back.
-                        Side.RIGHT -> goTo(pager.targetPage - step)
-                        null -> goTo(pager.targetPage + step)
+                        Side.RIGHT -> goTo(turner.target - step)
+                        null -> goTo(turner.target + step)
                     }
                 }
                 true
@@ -759,7 +763,17 @@ fun WatchScreen(
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
-            val current = page == pager.currentPage
+            // One that only goes by is just its logo. It's the same picture, so the rest can come once nothing moves.
+            var whole by remember(contact.id) { mutableStateOf(turner.from == null || st.thinking) }
+            if (!whole) {
+                LaunchedEffect(contact.id) {
+                    snapshotFlow { turner.from }.first { it == null }
+                    whole = true
+                }
+                PassingPage(contact, unsent.count { it.agent == contact.id })
+                return@HorizontalPager
+            }
+            val current = contact.id == here
             // The speaker reports its character's id, which AIs without their own character share.
             val speaking = playing?.takeIf { it.agent == contact.id || (current && it.agent == Cast.byId(contact.id).id) }
             val emotion: String = when {
@@ -810,7 +824,9 @@ fun WatchScreen(
         }
         val onLogo = shown != null && faces[shown.id] != false
         // An open answer has the whole screen.
-        if (dial.onTurn == null) PageDots(pager.currentPage, pages.size, if (shown != null && onLogo) faceInk(Brands.of(shown.kind, shown.name)) else Color.White)
+        if (dial.onTurn == null) PageDots({ pager.currentPage }, pages.size) { page ->
+            contacts.firstOrNull { it.id == pages.getOrNull(page) && faces[it.id] != false }?.let { faceInk(Brands.of(it.kind, it.name)) } ?: Color.White
+        }
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
@@ -819,7 +835,7 @@ fun WatchScreen(
             SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }
         val waiting = senders.firstOrNull()
-        val onMessages = pages.getOrNull(pager.currentPage) == MESSAGES_PAGE
+        val onMessages = here == MESSAGES_PAGE
         if (waiting != null && !onMessages && !listening && !resting && dial.onTurn == null) {
             // Who it's from, for a moment. After that, and above words that have to stay readable, only how many there are.
             if (news && (shown == null || onLogo)) {
@@ -863,18 +879,18 @@ private const val MESSAGES_PAGE = "page:messages"
 private const val RECORDER_PAGE = "page:recorder"
 private const val SETTINGS_PAGE = "page:settings"
 
-private const val ROTARY_STEP = 48f
-
 /** Dragging this much of the screen's height goes from silent to loudest. */
 private const val VOLUME_DRAG = 0.6f
 
 /** Dragging this much of the screen's height is one AI further. */
 private const val PAGE_DRAG = 0.24f
 
-/** Dots that follow the bottom curve of the round screen. */
+/** Dots that follow the bottom curve of the round screen. Another page only draws them again. */
 @Composable
-private fun PageDots(current: Int, count: Int, color: Color) {
+private fun PageDots(page: () -> Int, count: Int, colorOn: (Int) -> Color) {
     Canvas(Modifier.fillMaxSize()) {
+        val current = page()
+        val color = colorOn(current)
         val r = size.minDimension / 2 - 6.dp.toPx()
         val step = 5.0
         for (i in 0 until count) {

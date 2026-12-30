@@ -50,6 +50,8 @@ android {
         // GitHub downloads are the debug build, Google Play gets the release build. Same key, so one installs over the other.
         val key = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
         debug {
+            // Android runs a debuggable app without most of its speed-ups, which a watch can't spare. adb logcat still works.
+            isDebuggable = false
             signingConfig = key
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "PLAY", "false")
