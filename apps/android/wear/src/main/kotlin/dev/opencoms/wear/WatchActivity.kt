@@ -707,9 +707,8 @@ fun WatchScreen(
                             changeVolume(step.toFloat() / volume.steps)
                             bezelTurns++
                         }
-                        // On the right, clockwise is down, and dragging down goes back.
-                        Side.RIGHT -> goTo(turner.target - step)
-                        null -> goTo(turner.target + step)
+                        // Clockwise is the next one, on the right edge as on a real dial.
+                        else -> goTo(turner.target + step)
                     }
                 }
                 true
@@ -748,10 +747,10 @@ fun WatchScreen(
                     pageTo = pageFrom
                 }
             },
-            onDrag = { side, up ->
-                if (side == Side.LEFT) changeVolume(up / VOLUME_DRAG)
+            onDrag = { side, clockwise ->
+                if (side == Side.LEFT) changeVolume(clockwise / VOLUME_DRAG)
                 else {
-                    pageDrag += up
+                    pageDrag += clockwise
                     // The first step comes early, so a short flick is enough.
                     val steps = ((abs(pageDrag) + PAGE_DRAG / 2) / PAGE_DRAG).toInt() * (if (pageDrag < 0) -1 else 1)
                     val target = (pageFrom + steps).coerceIn(0, pages.lastIndex)
@@ -782,7 +781,7 @@ fun WatchScreen(
                 return@HorizontalPager
             }
             if (contact == null) {
-                SettingsPage(phone, fallback, hub.updates, onCheck = hub.finder::check)
+                SettingsPage(phone, fallback, hub.updates, unsent.size, onCheck = hub.finder::check)
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()
@@ -853,7 +852,7 @@ fun WatchScreen(
         AnimatedVisibility(showVolume, enter = fadeIn(), exit = fadeOut()) { VolumeArc(volumeLevel) }
         if (showHint && shown != null) {
             LaunchedEffect(Unit) { hintShownAt = SystemClock.uptimeMillis() }
-            // Going up is the next AI, going down the one before.
+            // Going down, clockwise, is the next AI, going up the one before.
             val others = listOf(1, -1).map { contacts[(contacts.indexOf(shown) + it).mod(contacts.size)] }.filter { it.id != shown.id }.distinct()
             SideHint(Brands.of(shown.kind, shown.name), others.map { Brands.of(it.kind, it.name) })
         }

@@ -3,11 +3,13 @@ package dev.opencoms.wear
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
 
@@ -140,6 +142,19 @@ class PhoneFinder(
         return node
     }
 
+    /** Whether a phone answers right now. Changes nothing on screen, except that an answer means connected. */
+    suspend fun reach(): Boolean {
+        if (recent() != null) return true
+        val node = node() ?: return false
+        val since = now()
+        return coroutineScope {
+            val asking = launch { safely { ask(node) } }
+            withTimeoutOrNull(REACH_MS) { while (!heardSince(since)) delay(100) }
+            asking.cancel()
+            heardSince(since)
+        }
+    }
+
     /** The clock of [heardSince]. */
     fun time() = now()
 
@@ -162,6 +177,8 @@ class PhoneFinder(
         const val TRIES = 3
         /** then it looks again after this long */
         const val PAUSE_MS = 10_000L
+        /** Its app may have to start first. An answer that comes later still counts. */
+        const val REACH_MS = 5_000L
         /** a phone counts this long after it last said something */
         const val HEARD_MS = 15_000L
     }

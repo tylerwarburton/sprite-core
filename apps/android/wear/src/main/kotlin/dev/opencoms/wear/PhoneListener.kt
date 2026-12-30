@@ -145,7 +145,7 @@ class PhoneListener(
         release()
         val kept = text.isNullOrBlank() && problem == null && speech.again && keep()
         Log.i(TAG, "heard ${text?.length ?: 0} characters, kept for later=$kept")
-        if (text.isNullOrBlank()) (if (kept && speech.away) Unsent.SAVED_NO_PHONE else if (kept) Unsent.SAVED else problem ?: speech.problem)?.let(onProblem)
+        if (text.isNullOrBlank()) (if (kept) Unsent.SAVED else problem ?: speech.problem)?.let(onProblem)
         onFinal(text)
     }
 

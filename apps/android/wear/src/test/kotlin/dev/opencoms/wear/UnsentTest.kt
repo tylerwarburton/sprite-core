@@ -27,11 +27,13 @@ class UnsentTest {
     private val heard = CopyOnWriteArrayList<ByteArray>()
     @Volatile private var answer: Heard = Heard.Words("hello")
     @Volatile private var phone = true
+    @Volatile private var reachable = true
+    @Volatile private var alarm = false
     @Volatile private var clock = 1_000L
 
     private fun unsent(dir: File = folder.root) = Unsent(
         dir, scope, hear = { _, pcm -> heard += pcm; answer }, send = { m, t -> phone.also { if (it) sent += "${m.agent}: $t" } },
-        tell = { _, what -> told += what }, now = { clock },
+        tell = { _, what -> told += what }, reach = { reachable }, alarm = { alarm = it }, now = { clock },
     )
 
     @After fun stop() = scope.cancel()
@@ -90,6 +92,20 @@ class UnsentTest {
         u.kick(here = true)
         Thread.sleep(200)
         assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test fun `nothing is tried while the phone doesn't answer, and it goes out by itself when it does`() {
+        reachable = false
+        val u = unsent()
+        u.add("claude", byteArrayOf(1, 2), null)
+        Thread.sleep(300)
+        assertEquals(0, heard.size)
+        assertTrue(alarm)
+        assertEquals(0, u.waiting.value.single().tries)
+        reachable = true
+        u.kick(here = false)
+        until("sent") { sent.isNotEmpty() }
+        until("no alarm") { !alarm }
     }
 
     @Test fun `it is written down only once`() {

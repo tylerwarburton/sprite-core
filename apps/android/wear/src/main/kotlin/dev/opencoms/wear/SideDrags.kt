@@ -77,8 +77,8 @@ private const val SIDE = 0.35f
 private val LEFT_SLOP = 8.dp
 
 /**
- * Dragging up or down along a side of the screen, straight or around the rim. [onDrag] gets the way moved up
- * since the last call, as a part of the screen's height.
+ * Dragging up or down along a side of the screen, straight or around the rim. [onDrag] gets the way moved clockwise
+ * (up on the left, down on the right) since the last call, as a part of the screen's height.
  *
  * The left side always wins. On the right, text that can scroll goes first.
  * Sideways swipes are left to the pager, and nothing here happens while [talking].
@@ -117,7 +117,7 @@ internal fun Modifier.sideDrags(
                     if (!dragging) {
                         // a button takes only the touch itself, a scroll takes the movement
                         if (isTalking() || c.isConsumed && c.position != down.position) break
-                        val along = abs(wayUp(side, rim, down.position, c.position))
+                        val along = abs(wayRound(side, rim, down.position, c.position))
                         val across = if (rim) abs((c.position - middle()).getDistance() - (down.position - middle()).getDistance())
                         else abs(c.position.x - down.position.x)
                         if (across >= along && across > slop) break
@@ -127,7 +127,7 @@ internal fun Modifier.sideDrags(
                         start(side)
                     }
                     c.consume()
-                    drag(side, wayUp(side, rim, last, c.position) / size.height)
+                    drag(side, wayRound(side, rim, last, c.position) / size.height)
                     last = c.position
                 }
             } finally {
@@ -139,16 +139,15 @@ internal fun Modifier.sideDrags(
 
 private fun AwaitPointerEventScope.middle() = Offset(size.width / 2f, size.height / 2f)
 
-/** How far up the finger went, in pixels: along the rim when [rim], else straight. */
-private fun AwaitPointerEventScope.wayUp(side: Side, rim: Boolean, from: Offset, to: Offset): Float {
+/** How far clockwise the finger went, in pixels: along the rim when [rim], else straight up on the left and down on the right. */
+private fun AwaitPointerEventScope.wayRound(side: Side, rim: Boolean, from: Offset, to: Offset): Float {
     val a = from - middle()
     val b = to - middle()
     val r = size.width / 2f
     // Too close to the middle a small move is a big turn.
-    if (!rim || minOf(a.getDistance(), b.getDistance()) < r * 0.4f) return from.y - to.y
+    if (!rim || minOf(a.getDistance(), b.getDistance()) < r * 0.4f) return if (side == Side.LEFT) from.y - to.y else to.y - from.y
     // Between the two directions, so it never jumps when crossing the left end of the circle.
-    val clockwise = atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y) * r
-    return if (side == Side.LEFT) clockwise else -clockwise
+    return atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y) * r
 }
 
 /** How far out a touch has to start to follow the rim, as a part of the radius. */
@@ -251,7 +250,7 @@ private fun SpeakerIcon(level: Float, size: Dp) {
 
 /**
  * Shown once: what dragging along each side does. Touches go through it.
- * The arrows follow the rim on a round screen. [others] = the AIs you'd get to going up and down.
+ * The arrows follow the rim on a round screen. [others] = the AIs you'd get to going down and up.
  */
 @Composable
 internal fun SideHint(brand: AiBrand, others: List<AiBrand>) {
@@ -268,7 +267,7 @@ internal fun SideHint(brand: AiBrand, others: List<AiBrand>) {
         Canvas(Modifier.fillMaxSize()) { for (side in Side.entries) edgeArrow(side, round, finger) }
         Box(Modifier.offset(x = -d * 0.24f)) { SpeakerIcon(1f, d * 0.16f) }
         others.take(2).forEachIndexed { i, b ->
-            val y = if (i == 0) -d * 0.18f else d * 0.18f
+            val y = if (i == 0) d * 0.18f else -d * 0.18f
             AiBadge(b, "idle", Modifier.offset(x = d * 0.2f, y = y).size(d * 0.14f).alpha(0.65f))
         }
         AiBadge(brand, "idle", Modifier.offset(x = d * 0.26f).size(d * 0.22f))
@@ -305,7 +304,8 @@ private fun DrawScope.edgeArrow(side: Side, round: Boolean, finger: Float) {
         }
     }
     drawPath(line, Color.White, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawCircle(Color.White, 6.dp.toPx(), at(finger * 0.7f))
+    // Both go the same way round, like one dial.
+    drawCircle(Color.White, 6.dp.toPx(), at(-out * finger * 0.7f))
 }
 
 /** Half of the arrow's length along the rim, in radians. */

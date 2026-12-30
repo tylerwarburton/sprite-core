@@ -97,6 +97,7 @@
             android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS" />
 
+        <receiver android:name=".UnsentAlarm" android:exported="false" />
         <receiver
             android:name=".UpdatedReceiver"
             android:exported="false">

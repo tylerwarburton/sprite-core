@@ -159,6 +159,20 @@ class PhoneFinderTest {
         assertEquals(PhoneLink.NONE, f.link.value)
     }
 
+    @Test fun reachTellsWhetherItAnswersWithTheAppClosed() = runTest {
+        val f = finder()
+        assertEquals(false, f.reach())
+        listed = "flip"
+        assertEquals(false, f.reach())
+        awake = setOf("flip")
+        assertEquals(true, f.reach())
+        assertEquals(PhoneLink.CONNECTED, f.link.value)
+        // It spoke a moment ago.
+        val before = asked.size
+        assertEquals(true, f.reach())
+        assertEquals(before, asked.size)
+    }
+
     @Test fun oneLostAnswerIsNotTheEnd() = runTest {
         val f = finder()
         listed = "flip"

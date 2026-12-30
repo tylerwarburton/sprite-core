@@ -47,7 +47,7 @@ Manual steps:
 - Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
   `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
-- Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
+- Watch: drag along the edge, like turning a dial. Clockwise is louder on the left (7 to 11 o'clock) and the next agent on the right (1 to 5 o'clock), the other way is quieter and back. Turning the real dial or swiping also changes the agent.
 - Recorder (experimental): switch it on in the phone app under **Settings > Recorder**, then open it from the menu next to your agents. Phone and watch each record by themselves, also
   with the screen off or another app open. On the watch it's the last page before settings: it has buttons for
   highlight, pause and stop. The screen dims after a moment, and the first touch brings them back. ElevenLabs (your key, billed to your account) turns recordings into text. Android keeps a phone from hearing its own calls:

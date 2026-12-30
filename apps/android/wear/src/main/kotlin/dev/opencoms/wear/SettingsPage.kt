@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,7 +35,7 @@ import androidx.wear.compose.material.Text
 
 /** Last page: is the phone there (a tap checks), and which version is this. */
 @Composable
-internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpdates, onCheck: () -> Unit) {
+internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpdates, unsent: Int, onCheck: () -> Unit) {
     val release by updates.release.collectAsStateWithLifecycle()
     val step by updates.step.collectAsStateWithLifecycle()
     val busy = step is UpdateStep.Downloading || step == UpdateStep.Installing
@@ -51,6 +52,10 @@ internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpd
         Text("Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
         PhoneStatus(phone, onCheck)
+        if (unsent > 0) {
+            Spacer(Modifier.height(8.dp))
+            WaitingToSend(unsent, LocalConfiguration.current.screenHeightDp.dp)
+        }
         val offer = updateLabel(step, release, BuildConfig.BUILD)
         if (offer != null) {
             Spacer(Modifier.height(8.dp))
