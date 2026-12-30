@@ -75,6 +75,34 @@ struct CompanionTests {
         #expect(c.contacts == [])
     }
 
+    private func agents(_ ids: String...) throws -> Envelope {
+        let all = ids.map { #"{"id":"\#($0)","name":"\#($0)","kind":"cli","characterId":"\#($0)","online":true}"# }
+        return try message("agents.list.result", #"{"agents":[\#(all.joined(separator: ","))]}"#)
+    }
+
+    @Test func agentsStayInThePersonsOrder() throws {
+        let c = Companion(secrets: secrets, chats: chats)
+        c.receive(try agents("openrouter", "mine", "grok", "claude"))
+        #expect(c.contacts.map(\.id) == ["claude", "grok", "openrouter", "mine"], "Claude first until the person says otherwise")
+        // A new one goes last, wherever the computer lists it.
+        c.receive(try agents("chatgpt", "openrouter", "mine", "grok", "claude"))
+        #expect(c.contacts.map(\.id) == ["claude", "grok", "openrouter", "mine", "chatgpt"])
+        c.arrange(["mine", "chatgpt", "claude", "grok", "openrouter"])
+        #expect(c.contacts.map(\.id) == ["mine", "chatgpt", "claude", "grok", "openrouter"])
+        // Away for a while, and moved around meanwhile: it comes back where it was.
+        c.receive(try agents("openrouter", "mine", "grok", "claude"))
+        c.arrange(["openrouter", "mine", "claude", "grok"])
+        c.receive(try agents("claude", "grok", "chatgpt", "openrouter", "mine"))
+        #expect(c.contacts.map(\.id) == ["openrouter", "chatgpt", "mine", "claude", "grok"])
+        let again = Companion(secrets: secrets, chats: chats)
+        #expect(again.contacts == c.contacts)
+    }
+
+    @Test func whatAnEarlierVersionKeptStillOpens() throws {
+        chats.write(Data(#"{"agents":[],"items":[{"id":"1","agent":"claude","mine":true,"text":"hi","at":1}],"unread":[]}"#.utf8))
+        #expect(Companion(secrets: secrets, chats: chats).items.map(\.text) == ["hi"])
+    }
+
     @Test func aMessageThatNeverLeftSaysSoAndCanGoAgain() async throws {
         let c = try companion()
         c.activate()

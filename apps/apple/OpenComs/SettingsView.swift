@@ -10,6 +10,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if companion.contacts.count > 1 {
+                    NavigationLink("Agents") { AgentsView(companion: companion) }
+                }
                 Section("Computer") {
                     LabeledContent("Connection") { Text(state.0).foregroundStyle(state.1) }
                     Button("Unlink computer", role: .destructive) { unlinking = true }
@@ -47,5 +50,29 @@ struct SettingsView: View {
     private var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+/// The agents in the person's order. The home screen and the widgets follow it.
+struct AgentsView: View {
+    let companion: Companion
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(companion.contacts) { contact in
+                    HStack(spacing: 14) {
+                        Badge(name: contact.name)
+                        Text(contact.name).foregroundStyle(Color.ink)
+                    }
+                }
+                .onMove { companion.move($0, to: $1) }
+            } footer: {
+                Text("Drag to change the order.")
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Agents")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -4,6 +4,10 @@ import Observation
 public enum Agents {
     /// It writes through the relay's address for agents instead of the computer ("mcp" or "mcp:name").
     public static func isConnector(_ id: String?) -> Bool { id == "mcp" || id?.hasPrefix("mcp:") == true }
+
+    /// The order before the person changes it: the same as in the Android app (Vendors.kt).
+    static let usual = ["claude", "chatgpt", "gemini", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilotstudio",
+                        "openrouter", "openclaw", "hermes", "ollama", "lmstudio"]
 }
 
 /// Somebody to talk to: an agent on the computer, or one that wrote through the relay.
@@ -56,11 +60,15 @@ public final class Companion {
     /// a chat that a widget opened to write in, until its keyboard is up
     public var writeTo: String?
     private var agents: [AgentInfo] = []
+    /// the contacts from first to last, as the person wants them
+    private var order: [String] = []
 
     private struct Kept: Codable {
         var agents: [AgentInfo] = []
         var items: [ChatItem] = []
         var unread: Set<String> = []
+        /// missing in what an earlier version kept
+        var order: [String]?
     }
 
     private struct Writing {
@@ -96,6 +104,7 @@ public final class Companion {
         self.calls = calls
         if let kept = chats.read().flatMap({ try? JSONDecoder().decode(Kept.self, from: $0) }) {
             (agents, items, unread) = (kept.agents, kept.items, kept.unread)
+            order = kept.order ?? []
         }
         if let p = secrets.read().flatMap({ try? JSONDecoder().decode(Pairing.self, from: $0) }) {
             pairing = p
@@ -103,11 +112,27 @@ public final class Companion {
         }
     }
 
+    /// In the person's order. Anyone who isn't in it yet comes last.
     public var contacts: [Contact] {
-        let known = agents.filter { $0.kind != "mock" || showsTestAgent }.map { Contact(id: $0.id, name: $0.name, online: $0.online) }
+        let usual = agents.enumerated().sorted { a, b in (rank(a.element), a.offset) < (rank(b.element), b.offset) }.map(\.element)
+        let known = usual.filter { $0.kind != "mock" || showsTestAgent }.map { Contact(id: $0.id, name: $0.name, online: $0.online) }
         // An agent that was unlinked, or wrote from elsewhere: what it said is still there.
         let others = Set(items.map(\.agent)).subtracting(agents.map(\.id)).sorted()
-        return known + others.map { Contact(id: $0, name: name(of: $0), online: Agents.isConnector($0)) }
+        let all = known + others.map { Contact(id: $0, name: name(of: $0), online: Agents.isConnector($0)) }
+        let places = Dictionary(order.enumerated().map { ($1, $0) }) { a, _ in a }
+        return all.filter { places[$0.id] != nil }.sorted { places[$0.id]! < places[$1.id]! } + all.filter { places[$0.id] == nil }
+    }
+
+    private func rank(_ a: AgentInfo) -> Int { Agents.usual.firstIndex(of: a.vendor ?? a.id) ?? Agents.usual.count }
+
+    /// The person's own order, with everyone who is in `contacts`.
+    public func arrange(_ ids: [String]) {
+        var next = ids.makeIterator()
+        let moved = Set(ids)
+        let all = order + ids.filter { !order.contains($0) }
+        // An agent that isn't here right now keeps its place.
+        order = all.map { moved.contains($0) ? next.next()! : $0 }
+        keep()
     }
 
     /// For the widgets. Without a computer there is nothing to show.
@@ -406,7 +431,12 @@ public final class Companion {
     }
 
     private func keep() {
-        chats.write(try? OpenComsProtocol.encode(Kept(agents: agents, items: items, unread: unread)))
+        // From now on a new one comes after everyone who is here. Before the computer's list, nobody has a place.
+        if !agents.isEmpty {
+            let new = contacts.map(\.id).filter { !order.contains($0) }
+            if !new.isEmpty { order += new }
+        }
+        chats.write(try? OpenComsProtocol.encode(Kept(agents: agents, items: items, unread: unread, order: order)))
     }
 
     private func save(_ p: Pairing) { secrets.write(try? OpenComsProtocol.encode(p)) }

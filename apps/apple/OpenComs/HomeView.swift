@@ -8,9 +8,12 @@ struct HomeView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(companion.contacts, selection: $companion.showing) { contact in
-                NavigationLink(value: contact.id) { Row(contact: contact, companion: companion) }
-                    .listRowBackground(companion.showing == contact.id ? Color.hairline : Color.card)
+            List(selection: $companion.showing) {
+                ForEach(companion.contacts) { contact in
+                    NavigationLink(value: contact.id) { Row(contact: contact, companion: companion) }
+                        .listRowBackground(companion.showing == contact.id ? Color.hairline : Color.card)
+                }
+                .onMove { companion.move($0, to: $1) }
             }
             .scrollContentBackground(.hidden)
             .background(Color.bg)
@@ -35,6 +38,14 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $settings) { SettingsView(companion: companion) }
+    }
+}
+
+extension Companion {
+    func move(_ from: IndexSet, to: Int) {
+        var ids = contacts.map(\.id)
+        ids.move(fromOffsets: from, toOffset: to)
+        arrange(ids)
     }
 }
 
