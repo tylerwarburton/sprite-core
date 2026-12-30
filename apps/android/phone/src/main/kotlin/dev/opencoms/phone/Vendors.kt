@@ -4,7 +4,9 @@ import dev.opencoms.protocol.AgentModel
 import dev.opencoms.protocol.Character
 import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Protocol
+import dev.opencoms.ui.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -14,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -233,18 +236,18 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
 
     override suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String): String = withContext(Dispatchers.IO) {
         val system = PhoneNote.withWishes(PhoneNote.of(conn.model), wishes)
+        val url = vendor.baseUrl + if (vendor.style == ApiStyle.ANTHROPIC) "/messages" else "/chat/completions"
+        // On a connection of its own: one kept from before may have died with the last network, and would only be waited for.
+        val headers = (if (vendor.style == ApiStyle.ANTHROPIC) anthropicHeaders(conn.apiKey) else bearer(conn.apiKey)) + ("Connection" to "close")
         val turns = history.takeLast(10).map { (if (it.fromUser) "user" else "assistant") to it.text } + ("user" to PhoneNote.mark(text, fromWatch))
-        fun ask(effort: String?) = when (vendor.style) {
-            ApiStyle.ANTHROPIC -> Http.call("POST", "${vendor.baseUrl}/messages", anthropicHeaders(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())
-            else -> Http.call("POST", "${vendor.baseUrl}/chat/completions", bearer(conn.apiKey), request(vendor, conn.model, effort, system, turns).toString())
-        }
+        suspend fun ask(effort: String?) = patiently(vendor.name) { Http.call("POST", url, headers, request(vendor, conn.model, effort, system, turns).toString()) }
         var (code, body) = ask(conn.effort)
         // Not every model can be told how long to think, and the lists don't say which.
         if (conn.effort != null && refusesEffort(code, body)) ask(null).let { code = it.first; body = it.second }
         if (code !in 200..299) {
             throw Refused("${vendor.name} returned $code: ${Http.errorMessage(body).take(300)}")
         }
-        lateError(body)?.let { throw Refused("${vendor.name} failed: ${it.take(300)}") }
+        lateError(body)?.let { (late, why) -> throw Refused("${vendor.name} ${if (late == null) "failed" else "returned $late"}: ${why.take(300)}") }
         answer(vendor, body)?.takeIf { it.isNotBlank() } ?: throw Refused("${vendor.name} returned an empty reply")
     }
 
@@ -281,12 +284,35 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
         internal fun refusesEffort(code: Int, body: String): Boolean =
             (code == 400 || code == 422) && Regex("effort|reasoning|thinking", RegexOption.IGNORE_CASE).containsMatchIn(Http.errorMessage(body))
 
-        /** OpenRouter answers 200 even if something goes wrong while the model writes, maybe with half an answer. */
-        internal fun lateError(body: String): String? {
+        /** OpenRouter answers 200 even if something goes wrong while the model writes, maybe with half an answer. The real code, if there is one, and the reason. */
+        internal fun lateError(body: String): Pair<Int?, String>? {
             val json = Protocol.json.parseToJsonElement(body).jsonObject
-            if (json["error"] is JsonObject) return Http.errorMessage(body)
-            val choice = (json["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
-            return choice?.takeIf { it["error"] is JsonObject }?.let { Http.errorMessage(it.toString()) }
+            val at = listOf(json, (json["choices"] as? JsonArray)?.firstOrNull() as? JsonObject).firstOrNull { it?.get("error") is JsonObject } ?: return null
+            val code = ((at["error"] as JsonObject)["code"] as? JsonPrimitive)?.intOrNull
+            return code to Http.errorMessage(at.toString())
+        }
+
+        private val PAUSES = listOf(1_000L, 2_000L, 4_000L)
+        /** After this long it isn't a hiccup, and the model may have been at work. */
+        private const val HICCUP_MS = 20_000L
+
+        /** The first try can fail while the phone wakes up or changes its network. Not for one that was reached and is only slow. */
+        internal suspend fun <T> patiently(name: String, pauses: List<Long> = PAUSES, call: () -> T): T {
+            val until = System.nanoTime() + HICCUP_MS * 1_000_000
+            var brokeOff = false
+            for (pause in pauses) {
+                try {
+                    return call()
+                } catch (e: java.io.IOException) {
+                    val sent = !PhoneNet.neverArrived(e)
+                    // The model may have answered already, and that costs, so only once more.
+                    if (e is java.net.SocketTimeoutException || System.nanoTime() > until || (sent && brokeOff)) throw e
+                    brokeOff = brokeOff || sent
+                    Log.w(Hub.TAG, "$name: ${PhoneNet.said(e)}, trying again in $pause ms")
+                }
+                delay(pause)
+            }
+            return call()
         }
 
         /** Claude may put its thinking before the words. */

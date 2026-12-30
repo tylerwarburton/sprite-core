@@ -76,6 +76,25 @@ class ProblemsTest {
         assertEquals("Claude can't use the chosen model.", title("Claude returned 404: model: claude-old-1 not found", way = Way.KEY_ON_PHONE))
     }
 
+    /** "Check your phone's internet" for trouble at the provider sends people the wrong way. */
+    @Test fun aProvidersOwnTroubleIsNotThePhones() {
+        for (raw in listOf("OpenRouter failed: Network error", "OpenRouter failed: fetch failed", "OpenRouter returned 400: Provider connection reset"))
+            assertEquals("OpenRouter is having trouble right now.", title(raw, "openrouter", "OpenRouter", Way.KEY_ON_PHONE))
+        assertEquals("OpenRouter is getting too many messages.", title("OpenRouter returned 429: Provider returned error", "openrouter", "OpenRouter", Way.KEY_ON_PHONE))
+    }
+
+    @Test fun saysWhatKeptThePhoneFromAnAgent() {
+        val all = Problems.Unreached.entries.map { Problems.unreached("OpenRouter", it) }
+        assertEquals(all.size, all.map { it.steps }.toSet().size)
+        for (p in all) {
+            assertEquals(Fixes.RETRY, p.fix)
+            assertTrue(p.reply().segments.isEmpty(), "never read aloud")
+            assertFalse(p.steps.any { "internet" in it }, "it isn't about the internet unless the phone is offline")
+        }
+        assertEquals("OpenRouter isn't connected.", Problems.notConnected("OpenRouter").title)
+        assertEquals(Fixes.AGENT, Problems.notConnected("OpenRouter").fix)
+    }
+
     @Test fun resetTimeIsKept() =
         assertContains(Problems.of("claude", "Claude", "You've hit your limit · resets 3pm (America/New_York)").steps[0], "resets (3pm")
 
