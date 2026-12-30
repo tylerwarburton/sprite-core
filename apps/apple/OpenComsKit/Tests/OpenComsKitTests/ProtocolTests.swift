@@ -22,6 +22,7 @@ final class ProtocolTests: XCTestCase {
         MessageType.agentsListResult: AgentsListResultBody.self,
         MessageType.msgUser: MsgUserBody.self,
         MessageType.status: StatusBody.self,
+        MessageType.stop: StopBody.self,
         MessageType.msgAgent: MsgAgentBody.self,
         MessageType.msgAgentPart: MsgAgentPartBody.self,
         MessageType.ask: AskBody.self,

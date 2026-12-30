@@ -84,9 +84,25 @@ public struct StatusBody: Codable, Equatable, Sendable {
     public var note: String?
     public var ref: String?
     public var replyTo: String?
+    /// the steps of the agent's own plan; nil when it has none
+    public var progress: Progress?
+    /// `stop` works for this message
+    public var canStop: Bool?
 
     /// id of the msg.user this is about (`ref`, or `replyTo` from older senders)
     public var about: String? { ref ?? replyTo }
+
+    public struct Progress: Codable, Equatable, Sendable {
+        public var done: Int
+        public var total: Int
+    }
+}
+
+/// `ref` is the id of the msg.user to stop working on.
+public struct StopBody: Codable, Equatable, Sendable {
+    public var ref: String
+
+    public init(ref: String) { self.ref = ref }
 }
 
 public struct Segment: Codable, Equatable, Sendable {

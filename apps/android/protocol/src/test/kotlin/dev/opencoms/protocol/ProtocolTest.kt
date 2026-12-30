@@ -22,7 +22,13 @@ class ProtocolTest {
             if (env.isEncrypted) continue
             when (env.type) {
                 Types.MSG_USER -> env.bodyAs<MsgUserBody>()
-                Types.STATUS -> env.bodyAs<StatusBody>()
+                Types.STATUS -> {
+                    val plan = f.name == "status-progress.json"
+                    val s = env.bodyAs<StatusBody>()
+                    assertEquals(if (plan) Progress(3, 5) else null, s.progress, f.name)
+                    assertEquals(if (plan) true else null, s.canStop, f.name)
+                }
+                Types.STOP -> assertEquals(StopBody("01JFAAAAAAAAAAAAAAAAAAAAH0"), env.bodyAs())
                 // Only an error has nothing to say.
                 Types.MSG_AGENT -> env.bodyAs<MsgAgentBody>().let { assertEquals(it.problem != null, it.segments.isEmpty(), f.name) }
                 Types.ASK -> env.bodyAs<AskBody>()

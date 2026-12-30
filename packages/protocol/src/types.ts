@@ -12,6 +12,7 @@ export const MESSAGE_TYPES = [
   "agents.list.result",
   "msg.user",
   "status",
+  "stop",
   "msg.agent",
   "msg.agent.part",
   "ask",
@@ -107,6 +108,16 @@ export interface StatusBody {
   ref?: string;
   /** alias of ref accepted from older bridges; prefer ref */
   replyTo?: string;
+  /** how many steps of the agent's own plan are done. Absent: it has no plan */
+  progress?: { done: number; total: number };
+  /** `stop` works for this message */
+  canStop?: true;
+}
+
+/** The person wants the agent to stop working on this message. */
+export interface StopBody {
+  /** id of the msg.user */
+  ref: string;
 }
 
 export interface Segment {
@@ -124,8 +135,12 @@ export type FileKind = (typeof FILE_KINDS)[number];
 export const BUTTONS = ["reply", "timer", "tel", "geo"] as const;
 export type ButtonKind = (typeof BUTTONS)[number];
 
+/** Addresses of the fields in a ```screen block, such as [Guests](number:4). SPEC.md, "Screens". */
+export const SCREEN_FIELDS = ["number", "time", "pick", "progress"] as const;
+export type ScreenField = (typeof SCREEN_FIELDS)[number];
+
 /** What a device can say it shows, in msg.user `shows`. */
-export const SHOWS = ["markdown", ...FILE_KINDS, ...BUTTONS] as const;
+export const SHOWS = ["markdown", ...FILE_KINDS, ...BUTTONS, "screen"] as const;
 
 /**
  * Something sent along with a message. A file's contents are never in here: the
@@ -630,6 +645,7 @@ export interface BodyByType {
   "agents.list.result": AgentsListResultBody;
   "msg.user": MsgUserBody;
   status: StatusBody;
+  stop: StopBody;
   "msg.agent": MsgAgentBody;
   "msg.agent.part": MsgAgentPartBody;
   ask: AskBody;
