@@ -91,7 +91,7 @@ import kotlinx.coroutines.delay
 import dev.opencoms.ui.AiBadge
 
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}, top: TopStyle = TopStyle.MENU) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}, top: TopStyle = TopStyle.MENU, onUpdate: (Boolean) -> Unit = {}) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
@@ -169,7 +169,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
         var menu by remember { mutableStateOf(false) }
         val tune = chatModels(hub, contact, look = menu)
         val linked = contact.id != Hub.DEMO && !Hub.isConnector(contact.id.removePrefix(Hub.PC))
-        HomeTop(top, messages.count { !it.read && it.contactId in unread }, rememberParts(hub).notable, recorderOn, onInbox, onRecorder, onSettings) { room ->
+        HomeTop(top, messages.count { !it.read && it.contactId in unread }, rememberParts(hub), recorderOn, onInbox, onRecorder, onSettings, onUpdate) { room ->
             AgentPicker(contacts, contact.id, unread, tune?.info?.takeIf { linked }?.line(), ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd, modifier = room, onArrange = {
                 // Without a choice the first one's chat is open. Moving them must not open another.
                 selected = contact.id

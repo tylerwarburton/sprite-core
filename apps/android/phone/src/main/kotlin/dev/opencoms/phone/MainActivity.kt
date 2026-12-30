@@ -131,7 +131,8 @@ private sealed interface Screen {
     data object Chats : Screen
     data object Details : Screen
     data class Voice(val from: Screen) : Screen
-    data class Updates(val from: Screen) : Screen
+    /** [now]: the update starts by itself */
+    data class Updates(val from: Screen, val now: Boolean = false) : Screen
     data class Calls(val from: Screen) : Screen
     data object Privacy : Screen
     data object Debug : Screen
@@ -289,7 +290,7 @@ internal fun PhoneRoot(
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.Link) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, top = top, openChat = openChat ?: picked, onChatOpened = { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it, Screen.Home) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk ?: asked, onAskOpened = { viewing = null; asked = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, top = top, onUpdate = { screen = Screen.Updates(Screen.Home, it) }, openChat = openChat ?: picked, onChatOpened = { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it, Screen.Home) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk ?: asked, onAskOpened = { viewing = null; asked = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) { id, message ->
                     picked = id
                     replyTo = message
@@ -297,7 +298,7 @@ internal fun PhoneRoot(
                 }
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
-                is Screen.Updates -> UpdateScreen(hub, back)
+                is Screen.Updates -> UpdateScreen(hub, back, s.now)
                 is Screen.Calls -> CallsScreen(hub, back)
                 Screen.Privacy -> PrivacyScreen(hub, back)
                 Screen.Debug -> DebugScreen(hub.debug, back)

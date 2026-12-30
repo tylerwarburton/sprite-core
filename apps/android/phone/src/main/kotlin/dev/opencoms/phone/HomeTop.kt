@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +38,7 @@ internal enum class TopStyle { MENU, BUTTONS }
 
 /** One row: the agents, and the way to everything that isn't a chat. */
 @Composable
-internal fun HomeTop(style: TopStyle, unread: Int, updates: Boolean, recorder: Boolean, onInbox: () -> Unit, onRecorder: () -> Unit, onSettings: () -> Unit, agents: @Composable (Modifier) -> Unit) {
+internal fun HomeTop(style: TopStyle, unread: Int, parts: Parts, recorder: Boolean, onInbox: () -> Unit, onRecorder: () -> Unit, onSettings: () -> Unit, onUpdate: (Boolean) -> Unit, agents: @Composable (Modifier) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         if (style == TopStyle.MENU) {
             var open by remember { mutableStateOf(false) }
@@ -46,11 +47,14 @@ internal fun HomeTop(style: TopStyle, unread: Int, updates: Boolean, recorder: B
                 to()
             }
             Box {
-                IconButton(Glyph.MENU, "Menu", { open = true }, dot = Brand.takeIf { unread > 0 || updates })
+                IconButton(Glyph.MENU, "Menu", { open = true }, dot = Brand.takeIf { unread > 0 || parts.notable })
                 DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Raised, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))) {
                     MenuRow(Glyph.INBOX, "Inbox", if (unread > 0) "$unread new" else null, go(onInbox))
                     if (recorder) MenuRow(Glyph.RECORD, "Recorder", null, go(onRecorder))
-                    MenuRow(Glyph.COG, "Settings", if (updates) "Update" else null, go(onSettings))
+                    val update = parts.phone.state == PartState.UPDATE
+                    // Something wrong with the watch or the computer isn't an update to start.
+                    val note = if (update) "Update" else if (parts.notable) "Check" else null
+                    MenuRow(Glyph.COG, "Settings", note, go(onSettings), onNote = go { onUpdate(update) })
                 }
             }
         }
@@ -58,19 +62,23 @@ internal fun HomeTop(style: TopStyle, unread: Int, updates: Boolean, recorder: B
         if (style == TopStyle.BUTTONS) {
             Row {
                 if (recorder) IconButton(Glyph.RECORD, "Recorder", onRecorder)
-                IconButton(Glyph.COG, "Settings", onSettings, dot = Brand.takeIf { updates })
+                IconButton(Glyph.COG, "Settings", onSettings, dot = Brand.takeIf { parts.notable })
             }
         }
     }
 }
 
 @Composable
-private fun MenuRow(glyph: Glyph, name: String, note: String?, onClick: () -> Unit) {
-    Row(Modifier.widthIn(min = 220.dp).clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun MenuRow(glyph: Glyph, name: String, note: String?, onClick: () -> Unit, onNote: (() -> Unit)? = null) {
+    Row(Modifier.widthIn(min = 220.dp).clickable(onClick = onClick).heightIn(min = 52.dp).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(glyph, Ink, 22.dp)
         Spacer(Modifier.width(16.dp))
         Text(name, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
-        if (note != null) Text(note, color = Bg, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp).clip(CircleShape).background(Brand).padding(horizontal = 9.dp, vertical = 2.dp))
+        // A button of its own is as high as the row, so that a finger hits it.
+        if (note == null) Spacer(Modifier.width(18.dp))
+        else Box(Modifier.then(if (onNote != null) Modifier.clickable(role = Role.Button, onClick = onNote) else Modifier).heightIn(min = 52.dp).padding(start = 12.dp, end = 18.dp), contentAlignment = Alignment.Center) {
+            Text(note, color = Bg, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(CircleShape).background(Brand).padding(horizontal = 9.dp, vertical = 2.dp))
+        }
     }
 }
 
