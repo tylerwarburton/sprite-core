@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,6 +162,15 @@ class AiWidgetTest {
         File("build/shots").mkdirs()
         File("build/shots/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return view
+    }
+
+    @Test fun `looks for the computer only while a widget says it is gone`() {
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        fun planned() = jobs.allPendingJobs.any { it.service.className == WidgetJob::class.java.name }
+        WidgetJob.plan(app, true)
+        assertTrue(planned())
+        WidgetJob.plan(app, false)
+        assertTrue(!planned())
     }
 
     @Test fun `draws every widget`() {

@@ -37,6 +37,8 @@ class ComputerLink(
     private val scope: CoroutineScope,
     private val waitMs: Long = 12_000,
     private val news: AgentNews? = null,
+    /** Is the computer connected to the relay? Null when nobody could say. */
+    private val there: suspend () -> Boolean? = { null },
     private val send: suspend (type: String, body: JsonObject) -> Boolean,
 ) {
     private val _state = MutableStateFlow<SetupStateBody?>(null)
@@ -44,6 +46,18 @@ class ComputerLink(
 
     private val _reach = MutableStateFlow(ComputerReach.WAITING)
     val reach: StateFlow<ComputerReach> = _reach.asStateFlow()
+
+    /**
+     * The relay itself says the computer is gone. Unlike [ComputerReach.SILENT], which can also mean that this phone slept or
+     * was offline while it waited. For whoever shows it when nobody is looking: the widgets.
+     */
+    private val _away = MutableStateFlow(false)
+    val away: StateFlow<Boolean> = _away.asStateFlow()
+
+    /** Look again. When nobody can say, it stays as it was. */
+    suspend fun checkAway() {
+        there()?.let { _away.value = !it }
+    }
 
     private var timer: Job? = null
     @Volatile private var heard = false
@@ -171,17 +185,23 @@ class ComputerLink(
                 _state.value != null -> ComputerReach.READY
                 else -> ComputerReach.OLD
             }
+            if (heard || there() != false) return@launch
+            // It may only be starting again, after an update for example.
+            delay(waitMs)
+            if (there() == false && !heard) _away.value = true
         }
     }
 
     /** The computer said something else, so it's running. */
     fun onHeard() {
         heard = true
+        _away.value = false
         if (_reach.value == ComputerReach.SILENT) _reach.value = if (_state.value != null) ComputerReach.READY else ComputerReach.WAITING
     }
 
     fun onState(s: SetupStateBody) {
         timer?.cancel()
+        _away.value = false
         _reach.value = ComputerReach.READY
         _state.value = s
         news?.onState(s)
@@ -195,6 +215,7 @@ class ComputerLink(
         unanswered = null
         news?.clear()
         _state.value = null
+        _away.value = false
         _reach.value = ComputerReach.WAITING
     }
 }
