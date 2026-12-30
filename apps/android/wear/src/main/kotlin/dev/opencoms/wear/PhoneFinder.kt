@@ -14,9 +14,9 @@ enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
 /**
  * Finds the phone, and keeps looking while the watch app is open.
  *
- * Wear OS lists the phones that have OpenComs, but that list can lag behind, for example after either app was
- * installed or updated. So a phone that is nearby but not listed is asked directly, and whatever a phone sends
- * proves it is there.
+ * Wear OS lists the phones that have OpenComs, but that list can lag behind: a phone may be missing after either app
+ * was installed or updated, and one that is switched off may still be on it. So the list only says whom to ask, and
+ * only what a phone sends proves it is there.
  */
 class PhoneFinder(
     private val scope: CoroutineScope,
@@ -26,6 +26,8 @@ class PhoneFinder(
     private val nearby: suspend () -> List<String>,
     /** asks a phone for its agents; OpenComs answers, a phone without it stays silent */
     private val ask: suspend (String) -> Unit,
+    /** asks a phone that has answered whether it's still there */
+    private val ping: suspend (String) -> Unit,
     /** Keep Wi-Fi on, or let the watch decide again. Without Bluetooth, Wear OS reaches the phone over the internet. */
     private val wifi: (Boolean) -> Unit = {},
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -44,26 +46,34 @@ class PhoneFinder(
     @Synchronized
     fun open() {
         looking?.cancel()
+        // What was true when the app was last open may not be now.
+        if (recent() == null) _link.value = PhoneLink.UNKNOWN
         looking = scope.launch {
-            var asked: String? = null // has its list of agents been asked for since this began?
+            var known: String? = null // has answered since this began, so its list of agents is here
             var misses = 0
+            var gone = false
             while (true) {
                 val found = safely { listed() }
-                val node = found?.node
-                if (node != null) {
-                    misses = 0
-                    _link.value = PhoneLink.CONNECTED
-                    if (node != asked) safely { ask(node) }
-                    asked = node
-                } else {
-                    asked = null
-                    // Its answer arrives through onHeard.
-                    safely { nearby() }.orEmpty().forEach { safely { ask(it) } }
-                    // The first miss may only mean that Wear OS isn't done yet.
-                    if (recent() != null) misses = 0 else if (++misses > 1) _link.value = PhoneLink.NONE
+                hold(found?.nearby == false || gone)
+                val phones = found?.let { listOf(it.node) } ?: safely { nearby() }.orEmpty()
+                val since = now()
+                // The answer arrives through onHeard. Sending to a phone that is off can hang, and this must go on.
+                phones.forEach {
+                    val before = it == known
+                    launch { safely { if (before) ping(it) else ask(it) } }
                 }
-                hold(if (found != null) !found.nearby else misses > 1)
-                delay(if (node != null) CALM_MS else LOOK_MS)
+                delay(LOOK_MS)
+                val answer = heard?.takeIf { it.at >= since }
+                if (answer != null) {
+                    known = answer.node
+                    misses = 0
+                    gone = false
+                    delay(CALM_MS - LOOK_MS)
+                } else if (++misses >= if (phones.isEmpty()) 1 else SILENT) {
+                    known = null
+                    gone = true
+                    _link.value = PhoneLink.NONE
+                }
             }
         }
     }
@@ -90,10 +100,10 @@ class PhoneFinder(
         _link.value = PhoneLink.CONNECTED
     }
 
-    /** Where to send to now, or null when no phone is in reach. */
+    /** Where to send to now, or null when no phone is in reach. Being listed is enough for a try, not to count as connected. */
     suspend fun node(): String? {
         val node = safely { listed() }?.node ?: recent()?.takeIf { it in safely { nearby() }.orEmpty() }
-        _link.value = if (node != null) PhoneLink.CONNECTED else PhoneLink.NONE
+        if (node == null) _link.value = PhoneLink.NONE
         return node
     }
 
@@ -112,7 +122,9 @@ class PhoneFinder(
         const val LOOK_MS = 3_000L
         /** while there is one: only to notice that it left */
         const val CALM_MS = 10_000L
-        /** a phone that isn't listed counts this long after it last said something; it's asked again well before that */
+        /** so many looks without a word and the phone is gone; its app may have to start first */
+        const val SILENT = 3
+        /** a phone counts this long after it last said something; it's asked again well before that */
         const val HEARD_MS = 15_000L
     }
 }
