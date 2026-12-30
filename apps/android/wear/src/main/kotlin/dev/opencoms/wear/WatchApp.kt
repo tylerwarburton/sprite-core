@@ -132,6 +132,7 @@ class WatchHub(private val context: Context) {
     internal val finder = PhoneFinder(
         scope, listed = ::listedPhone, nearby = { Wearable.getNodeClient(context).connectedNodes.await().filter { it.isNearby }.map { it.id } },
         ask = { send(Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.WATCH), it) },
+        ping = { send(Envelope.make(Types.PING, EmptyBody(), from = Senders.WATCH), it) },
         wifi = WifiHold(context)::set,
     )
     val phone: StateFlow<PhoneLink> = finder.link
