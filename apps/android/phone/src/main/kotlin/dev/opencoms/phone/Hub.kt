@@ -83,6 +83,9 @@ data class ChatItem(
     }
 }
 
+/** What an AI said to the message with this id. */
+internal fun List<ChatItem>.answerTo(id: String) = lastOrNull { !it.fromUser && !it.isPart && it.reply?.replyTo == id }
+
 /**
  * Phone-side brain: receives envelopes from the watch (Data Layer) or the
  * phone UI, routes them to a backend, and sends status + replies back.
@@ -793,6 +796,14 @@ class Hub(private val context: Context) {
         val said = env.bodyAs<MsgUserBody>()
         val text = said.text.orEmpty()
         val fromWatch = env.from == Senders.WATCH
+        // The watch sends it again when it never heard that it arrived.
+        if (fromWatch && items.value.any { it.id == env.id && it.fromUser }) {
+            val answer = items.value.answerTo(env.id)
+            val again = answer?.reply?.let { Envelope.make(Types.MSG_AGENT, it, from = Senders.PHONE, agent = answer.agent).copy(id = answer.id) }
+                ?: status(agentId, if (agentId in _busy.value) StatusStates.RECEIVED else StatusStates.DONE, env.id)
+            scope.launch { watchSender.send(again, sourceNode) }
+            return
+        }
         // The agent waits for an answer to its question, so that is what the next words are. Not for one from outside this
         // chat: that would take over what is meant for the agent on the computer, so there the person picks Reply.
         val about = said.replyTo?.let { id -> items.value.lastOrNull { it.id == id && it.agent == agentId && !it.fromUser } }

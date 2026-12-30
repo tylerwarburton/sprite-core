@@ -53,7 +53,7 @@ internal class SpeechToPhone(
     @Volatile var again = true
         private set
 
-    /** No phone was there at the last try. */
+    /** No phone was there at the last try, or it couldn't be reached: a phone that is off can look as if it were there. */
     @Volatile var away = false
         private set
 
@@ -97,6 +97,7 @@ internal class SpeechToPhone(
         var triesSinceEnd = 0
         var weak = false
         while (true) {
+            var none = false
             if (ended.value) triesSinceEnd++
             try {
                 attempt(first)
@@ -106,10 +107,11 @@ internal class SpeechToPhone(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "phone speech to text failed after ${size.value} pieces of sound, released=${ended.value}: ${e.message}")
-                away = e is PhoneAway
+                none = e is PhoneAway
+                away = none || e is Unreached
                 weak = e is Weak
                 problem = when (e) {
-                    is PhoneAway -> WatchHub.NO_PHONE
+                    is PhoneAway, is Unreached -> WatchHub.NO_PHONE
                     is Weak -> "Your phone has no signal. Try again."
                     is Slow -> "Your phone took too long. Try again."
                     else -> "Lost the phone while you talked. Try again."
@@ -120,17 +122,18 @@ internal class SpeechToPhone(
             // The phone tried for a while already.
             if (triesSinceEnd >= 2 || ended.value && weak) return
             // Until the button is released there's time, and asking for a phone that is gone costs battery.
-            if (away && !ended.value) withTimeoutOrNull(AWAY_MS) { ended.first { it } } else delay(AGAIN_MS)
+            if (none && !ended.value) withTimeoutOrNull(AWAY_MS) { ended.first { it } } else delay(AGAIN_MS)
             Log.i(TAG, "asking the phone again, with everything said so far")
         }
     }
 
+    private class Unreached(why: String) : IOException(why)
     private class Slow(why: String) : IOException(why)
     /** The phone has the sound, but no signal itself. */
     private class Weak(why: String) : IOException(why)
 
     private suspend fun attempt(first: Boolean) {
-        val ear = withTimeoutOrNull(CONNECT_MS) { connect() } ?: throw IOException("no connection in time")
+        val ear = withTimeoutOrNull(CONNECT_MS) { connect() } ?: throw Unreached("no connection in time")
         val answer = CompletableDeferred<HeardEvent>()
         val writingSince = MutableStateFlow<Long?>(null)
         val answerBy = MutableStateFlow<Long?>(null)

@@ -12,7 +12,9 @@ import kotlinx.coroutines.launch
 enum class PhoneLink { UNKNOWN, CONNECTED, NONE }
 
 /**
- * Finds the phone, and keeps looking while the watch app is open.
+ * Finds the phone. It asks when that matters: the app or its settings open, the person taps the status, a message gets
+ * no answer, or Wear OS sees a phone come or go. Once a phone has answered nothing more is asked, to go easy on both
+ * batteries. While there is none it looks again now and then, as long as the app is in front.
  *
  * Wear OS lists the phones that have OpenComs, but that list can lag behind: a phone may be missing after either app
  * was installed or updated, and one that is switched off may still be on it. So the list only says whom to ask, and
@@ -26,8 +28,6 @@ class PhoneFinder(
     private val nearby: suspend () -> List<String>,
     /** asks a phone for its agents; OpenComs answers, a phone without it stays silent */
     private val ask: suspend (String) -> Unit,
-    /** asks a phone that has answered whether it's still there */
-    private val ping: suspend (String) -> Unit,
     /** Keep Wi-Fi on, or let the watch decide again. Without Bluetooth, Wear OS reaches the phone over the internet. */
     private val wifi: (Boolean) -> Unit = {},
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -40,55 +40,88 @@ class PhoneFinder(
 
     @Volatile private var heard: Heard? = null
     private var looking: Job? = null
+    private var isOpen = false
     private var held = false
 
-    /** Look now, and keep looking until [close]. */
+    /** The app is in front. */
     @Synchronized
     fun open() {
-        looking?.cancel()
+        isOpen = true
         // What was true when the app was last open may not be now.
         if (recent() == null) _link.value = PhoneLink.UNKNOWN
+        look()
+    }
+
+    @Synchronized
+    fun close() {
+        isOpen = false
+        looking?.cancel()
+        hold(false)
+    }
+
+    /** The person wants to know right now. */
+    @Synchronized
+    fun check() {
+        if (!isOpen) return
+        _link.value = PhoneLink.UNKNOWN
+        look()
+    }
+
+    /** The status comes on screen. A phone that spoke a moment ago needn't be asked again. */
+    @Synchronized
+    fun refresh() {
+        if (recent() == null && _link.value != PhoneLink.UNKNOWN) check()
+    }
+
+    /** Wear OS saw a phone come or go. "Connected" stays until it's clear that it isn't. */
+    @Synchronized
+    fun onChange() {
+        if (isOpen) look()
+    }
+
+    /** A message got no answer. */
+    fun onSilence() {
+        if (recent() == null) lost()
+    }
+
+    @Synchronized
+    private fun lost() {
+        if (_link.value == PhoneLink.CONNECTED || !isOpen) _link.value = PhoneLink.NONE
+        if (isOpen && looking?.isActive != true) look()
+    }
+
+    /** Asks until a phone answers: a few times in a row, then once in a while. UNKNOWN while it asks, NONE in between. */
+    private fun look() {
+        looking?.cancel()
         looking = scope.launch {
-            var known: String? = null // has answered since this began, so its list of agents is here
-            var misses = 0
-            var gone = false
+            var tries = 0
             while (true) {
+                tries++
+                _link.compareAndSet(PhoneLink.NONE, PhoneLink.UNKNOWN)
                 val found = safely { listed() }
-                hold(found?.nearby == false || gone)
+                hold(found?.nearby == false || tries > 1)
                 val phones = found?.let { listOf(it.node) } ?: safely { nearby() }.orEmpty()
                 val since = now()
                 // The answer arrives through onHeard. Sending to a phone that is off can hang, and this must go on.
-                phones.forEach {
-                    val before = it == known
-                    launch { safely { if (before) ping(it) else ask(it) } }
-                }
+                val asking = phones.map { launch { safely { ask(it) } } }
                 delay(LOOK_MS)
-                val answer = heard?.takeIf { it.at >= since }
-                if (answer != null) {
-                    known = answer.node
-                    misses = 0
-                    gone = false
-                    delay(CALM_MS - LOOK_MS)
-                } else if (++misses >= if (phones.isEmpty()) 1 else SILENT) {
-                    known = null
-                    gone = true
+                asking.forEach { it.cancel() }
+                if (heardSince(since)) {
+                    hold(found?.nearby == false)
+                    break
+                }
+                if (phones.isEmpty() || tries >= TRIES) {
                     _link.value = PhoneLink.NONE
+                    delay(PAUSE_MS)
                 }
             }
         }
     }
 
-    @Synchronized
-    fun close() {
-        looking?.cancel()
-        looking = null
-        hold(false)
-    }
-
-    /** Never after [close]: the loop may still be at its last step then. */
+    /** Never after [close]: [look] may still be at its last step then. */
     @Synchronized
     private fun hold(on: Boolean) {
-        val want = on && looking != null
+        val want = on && isOpen
         if (want == held) return
         held = want
         wifi(want)
@@ -103,9 +136,14 @@ class PhoneFinder(
     /** Where to send to now, or null when no phone is in reach. Being listed is enough for a try, not to count as connected. */
     suspend fun node(): String? {
         val node = safely { listed() }?.node ?: recent()?.takeIf { it in safely { nearby() }.orEmpty() }
-        if (node == null) _link.value = PhoneLink.NONE
+        if (node == null) lost()
         return node
     }
+
+    /** The clock of [heardSince]. */
+    fun time() = now()
+
+    fun heardSince(time: Long) = heard?.let { it.at >= time } == true
 
     private fun recent() = heard?.takeIf { now() - it.at < HEARD_MS }?.node
 
@@ -118,13 +156,13 @@ class PhoneFinder(
     }
 
     companion object {
-        /** while there is no phone */
+        /** how long a phone gets to answer before it's asked again */
         const val LOOK_MS = 3_000L
-        /** while there is one: only to notice that it left */
-        const val CALM_MS = 10_000L
-        /** so many looks without a word and the phone is gone; its app may have to start first */
-        const val SILENT = 3
-        /** a phone counts this long after it last said something; it's asked again well before that */
+        /** So many times without a word and the phone isn't there. Its app may have to start first. */
+        const val TRIES = 3
+        /** then it looks again after this long */
+        const val PAUSE_MS = 10_000L
+        /** a phone counts this long after it last said something */
         const val HEARD_MS = 15_000L
     }
 }
