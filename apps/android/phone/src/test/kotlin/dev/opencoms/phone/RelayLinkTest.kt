@@ -147,6 +147,7 @@ class RelayLinkTest {
         var asked = 0
         link.onSignIn = { asked++ }
         link.awaitOnline()
+        until { sockets.size == 1 }
         sockets.last().send("""{"ctl":"connect"}""")
         until { asked == 1 }
         assertEquals("4827", link.signIns().getOrThrow()!!.requests.single().number)
