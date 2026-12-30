@@ -116,6 +116,8 @@ final class ProtocolTests: XCTestCase {
         let approvals = try Envelope.decode(Shared.fixture("approvals-state")).body(as: ApprovalsStateBody.self)
         XCTAssertEqual(approvals.open.map(\.to), [["sam@example.com"]])
         XCTAssertEqual(approvals.modes, [], "an older bridge leaves modes out")
+        let servers = try Envelope.decode(Shared.fixture("approvals-state-servers")).body(as: ApprovalsStateBody.self)
+        XCTAssertEqual(servers.tools.first?.servers, [ToolServer(name: "notes", on: true)])
 
         let urgent = try Envelope.decode(Shared.fixture("msg-agent-urgent")).body(as: MsgAgentBody.self)
         XCTAssertEqual(urgent.urgent, "The server is down")

@@ -2179,6 +2179,26 @@
               },
               "acts": {
                 "type": "boolean"
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "on"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "on": {
+                      "type": "boolean"
+                    }
+                  }
+                }
               }
             }
           }
