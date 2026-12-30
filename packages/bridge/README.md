@@ -182,6 +182,8 @@ the `PATH` you had when you turned it on, so turn it off and on again if an agen
 you install later isn't found. API keys in environment variables aren't saved, so
 agents that need one (`OPENROUTER_API_KEY`, `XAI_API_KEY`) are only there if your
 system sets it for every program. Not available with `--local` or `--tunnel`.
+On a Mac, a second settings folder (`OPENCOMS_HOME`) gets its own entry,
+`opencoms-<8 characters>.plist`; on Windows and Linux it can't start by itself.
 
 ## Agents (found automatically, in this order)
 
