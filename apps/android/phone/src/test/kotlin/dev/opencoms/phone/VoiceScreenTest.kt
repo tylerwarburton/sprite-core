@@ -77,8 +77,7 @@ class VoiceScreenTest {
     private fun open() {
         rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }
         settle()
-        rule.onNodeWithContentDescription("Settings", substring = true).performClick(); settle()
-        tap("Voice")
+        press("Menu"); tap("Settings"); tap("Voice")
     }
 
     private fun home() {
