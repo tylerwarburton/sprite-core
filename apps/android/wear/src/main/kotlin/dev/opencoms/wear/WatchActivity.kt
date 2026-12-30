@@ -781,7 +781,7 @@ fun WatchScreen(
                 return@HorizontalPager
             }
             if (contact == null) {
-                SettingsPage(phone, fallback, hub.updates, onCheck = hub.finder::check)
+                SettingsPage(phone, fallback, hub.updates, unsent.size, onCheck = hub.finder::check)
                 return@HorizontalPager
             }
             val st = states[contact.id] ?: AgentState()

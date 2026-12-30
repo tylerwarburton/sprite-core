@@ -1,5 +1,11 @@
 package dev.opencoms.wear
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import dev.opencoms.ui.Log
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.writeWhole
@@ -31,6 +37,28 @@ internal sealed class Heard {
     data class Later(val away: Boolean) : Heard()
 }
 
+/** Now and then while something waits, also with the app closed. Wear OS usually says when the phone is back, but not always. */
+class UnsentAlarm : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        // Long enough for one try. When the phone answers, sending keeps the watch awake by itself.
+        StayAwake(context, "unsent alarm", TRY_MS).set(true)
+        val unsent = WatchApp.instance.hub.unsent
+        if (unsent.waiting.value.isEmpty()) return
+        set(context, true)
+        unsent.kick(here = true)
+    }
+
+    companion object {
+        private const val TRY_MS = 30_000L
+
+        fun set(context: Context, on: Boolean) {
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            val pi = PendingIntent.getBroadcast(context, 0, Intent(context, UnsentAlarm::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (on) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + Unsent.ALARM_MS, pi) else alarms.cancel(pi)
+        }
+    }
+}
+
 /**
  * Messages that found no phone or no signal. They are saved, oldest first, and go out by themselves: now and then for
  * a while, and whenever the phone shows up or the app is opened.
@@ -44,6 +72,10 @@ internal class Unsent(
     private val tell: (agent: String, what: String) -> Unit,
     /** Something waits, so the watch shouldn't sleep for a while. */
     private val awake: (Boolean) -> Unit = {},
+    /** Whether the phone answers. Asked before each try: a phone that is off can look as if it were there. */
+    private val reach: suspend () -> Boolean = { true },
+    /** Something waits, so look again even if the watch sleeps or Android ends the app. */
+    private val alarm: (Boolean) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val _waiting = MutableStateFlow(load())
@@ -54,7 +86,10 @@ internal class Unsent(
     private var working = false
 
     /** What still waits from before the app was started. */
-    fun start() = work()
+    fun start() {
+        if (_waiting.value.isNotEmpty()) alarm(true)
+        work()
+    }
 
     private fun meta(id: String) = File(dir, "$id.json")
     private fun sound(id: String) = File(dir, "$id.pcm")
@@ -94,6 +129,7 @@ internal class Unsent(
         _waiting.update { it + m }
         while (_waiting.value.size > MOST) remove(_waiting.value.first())
         awake(true)
+        alarm(true)
         work()
     }
 
@@ -133,7 +169,7 @@ internal class Unsent(
                     delay(LEAST_MS)
                     while (!wake.receive() && !later.away) Unit
                 }
-                pause = (pause * 2).coerceAtMost(SLOW_MS)
+                pause = (pause * 2).coerceAtMost(if (later.away) AWAY_MS else SLOW_MS)
             }
         }
     }
@@ -143,12 +179,14 @@ internal class Unsent(
         if (it == null) {
             working = false
             awake(false)
+            alarm(false)
         }
     }
 
     /** Null when [m] is dealt with. */
     private suspend fun attempt(m: UnsentMessage): Heard.Later? {
         if (now() - m.at > KEEP_MS || m.tries >= MOST_TRIES) return giveUp(m, "An earlier message couldn't be sent. Say it again.")
+        if (!reach()) return Heard.Later(away = true)
         val heard = m.text?.let { Heard.Words(it) } ?: try {
             hear(m, sound(m.id).readBytes())
         } catch (e: java.io.IOException) {
@@ -186,8 +224,7 @@ internal class Unsent(
 
     companion object {
         private const val TAG = "OpenComsVoice"
-        const val SAVED = "Saved. It sends itself when the signal is back."
-        const val SAVED_NO_PHONE = "Phone not connected. Saved, and it sends itself when the phone is back."
+        const val SAVED = "Message saved. It'll be sent when the connection is back."
         private const val MOST = 20
         private const val MOST_TRIES = 30
         /** Later than this, what was said may no longer be meant. */
@@ -197,5 +234,8 @@ internal class Unsent(
         const val FIRST_MS = 5_000L
         private const val LEAST_MS = 3_000L
         const val SLOW_MS = 60_000L
+        /** Without a phone it only asks if one is there, which costs little. */
+        const val AWAY_MS = 20_000L
+        const val ALARM_MS = 15 * 60_000L
     }
 }

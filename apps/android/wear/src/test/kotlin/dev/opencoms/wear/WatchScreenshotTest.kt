@@ -131,7 +131,9 @@ class WatchScreenshotTest {
         listening = false; released = false; live = true
         claude(AgentState()); hub.hint("pc:claude", Unsent.SAVED); settle(); sees(Unsent.SAVED); shot("weak-saved")
         claude(AgentState()); force("_waiting", listOf(UnsentMessage("1", "pc:claude", 0)), hub.unsent); settle()
-        sees("1 message waits for signal"); shot("weak-waiting")
+        sees("Waiting to send"); sees("1"); shot("weak-waiting")
+        force("_waiting", List(2) { UnsentMessage("$it", "pc:claude", 0) }, hub.unsent); settle(); sees("2"); shot("weak-waiting-2")
+        next(); next(); sees("Waiting to send"); shot("weak-waiting-settings")
         force("_waiting", emptyList<UnsentMessage>(), hub.unsent)
     }
 

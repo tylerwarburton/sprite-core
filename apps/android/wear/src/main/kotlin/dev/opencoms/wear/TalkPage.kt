@@ -215,7 +215,6 @@ internal fun TalkPage(
         byButton -> "Press again to send"
         else -> "Let go to send"
     }
-    val calm = calmLine(contact, unsent)
 
     val problem = st.last?.problem
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
@@ -270,7 +269,7 @@ internal fun TalkPage(
             ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone, onReply = onReply, replying = replying)
         } else Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) {
             when {
-                stage == Stage.LOGO -> FaceLine(if (!listening) calm else letGo, ink, d)
+                stage == Stage.LOGO -> if (listening) FaceLine(letGo, ink, d) else CalmLine(contact, unsent, ink, d)
                 listening -> Footer(letGo, accent, d)
                 st.thinking -> if (!still) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (stage == Stage.YOU) AiBadge(brand, "thinking", Modifier.size(d * 0.12f))
@@ -296,16 +295,29 @@ internal fun PassingPage(contact: Contact, unsent: Int) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val d = maxHeight
         LogoFace(brand, d)
-        Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) { FaceLine(calmLine(contact, unsent), faceInk(brand), d) }
+        Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) { CalmLine(contact, unsent, faceInk(brand), d) }
     }
 }
 
 private fun Modifier.lineAtBottom(d: Dp) = padding(bottom = d * 0.075f).height(d * 0.12f)
 
-private fun calmLine(contact: Contact, unsent: Int) = when (unsent) {
-    0 -> "Hold to talk to ${contact.name}"
-    1 -> "1 message waits for signal"
-    else -> "$unsent messages wait for signal"
+@Composable
+private fun CalmLine(contact: Contact, unsent: Int, ink: Color, d: Dp) =
+    if (unsent > 0) WaitingToSend(unsent, d) else FaceLine("Hold to talk to ${contact.name}", ink, d)
+
+/** What was said without a connection. Looks like "Claude replied" at the top, but it's on its way out. */
+@Composable
+internal fun WaitingToSend(count: Int, d: Dp) {
+    fun size(part: Float) = d * part
+    Row(
+        Modifier.clip(CircleShape).background(Color(0xF0222A35)).padding(start = size(0.02f), end = size(0.045f), top = size(0.016f), bottom = size(0.016f)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(size(0.022f)),
+    ) {
+        Box(Modifier.size(size(0.08f)).clip(CircleShape).background(Color(0xFFF6AD55)), contentAlignment = Alignment.Center) {
+            Text(if (count > 9) "9+" else "$count", color = Color.Black, fontSize = with(LocalDensity.current) { size(0.05f).toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text("Waiting to send", color = Color.White, fontSize = with(LocalDensity.current) { size(0.053f).toSp() }, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
 }
 
 /** An answer stays at least this long, so a conversation isn't cut up by the logo. */

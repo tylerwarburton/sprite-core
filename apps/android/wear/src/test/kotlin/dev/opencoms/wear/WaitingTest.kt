@@ -2,6 +2,7 @@ package dev.opencoms.wear
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.Senders
@@ -131,15 +132,40 @@ class WaitingTest {
         hub.ackMs = 300
         hub.sendText("pc:chatgpt", "Will it rain?")
         until("kept") { hub.unsent.waiting.value.isNotEmpty() }
-        assertEquals(Unsent.SAVED_NO_PHONE, hub.states.value["pc:chatgpt"]?.status)
+        assertEquals(Unsent.SAVED, hub.states.value["pc:chatgpt"]?.status)
         assertEquals(PhoneLink.NONE, hub.phone.value)
+        // It asks if the phone is there before it sends the words again.
+        until("asked") { sent.any { it.type == Types.AGENTS_LIST } }
+        assertEquals(1, sent.count { it.type == Types.MSG_USER })
+        hub.onEnvelope(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), "flip")
         until("tried again") { sent.count { it.type == Types.MSG_USER } > 1 }
         val id = sent.first { it.type == Types.MSG_USER }.id
         assertTrue(hub.unsent.waiting.value.isNotEmpty())
-        // Its answer to any of them is enough.
         hub.onEnvelope(Envelope.make(Types.STATUS, StatusBody(StatusStates.RECEIVED, ref = id), from = Senders.PHONE, agent = "pc:chatgpt"), "flip")
         until("gone") { hub.unsent.waiting.value.isEmpty() }
         assertEquals(setOf(id), sent.filter { it.type == Types.MSG_USER }.map { it.id }.toSet())
         assertEquals(PhoneLink.CONNECTED, hub.phone.value)
+    }
+
+    @Test fun `with two questions on their way no answer takes the place of the other`() {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Envelope>()
+        hub.foreground = true
+        hub.listed = { PhoneFinder.Listed("flip", true) }
+        hub.carry = { env, _ -> sent.add(env) }
+        hub.sendText("pc:chatgpt", "Will it rain?")
+        until("sent") { sent.size == 1 }
+        hub.sendText("pc:chatgpt", "And tomorrow?")
+        until("sent too") { sent.size == 2 }
+        val (first, second) = sent.map { it.id }
+        answer(first)
+        // It waits as a message, and the screen stays with the second question.
+        assertEquals(listOf("It rains."), hub.messages.value.map { it.body.spoken })
+        assertTrue(hub.states.value["pc:chatgpt"]!!.thinking)
+        hub.onEnvelope(Envelope.make(Types.MSG_AGENT, Emotions.reply("Sunny.", replyTo = second), from = Senders.PHONE, agent = "pc:chatgpt"))
+        assertEquals("Sunny.", hub.states.value["pc:chatgpt"]?.last?.spoken)
+        assertEquals(1, hub.messages.value.size)
+        hub.openMessage("pc:chatgpt")
+        assertEquals("It rains.", hub.states.value["pc:chatgpt"]?.last?.spoken)
+        assertTrue(hub.messages.value.isEmpty())
     }
 }
