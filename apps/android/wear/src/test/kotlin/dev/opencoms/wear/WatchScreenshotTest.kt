@@ -758,8 +758,8 @@ class WatchScreenshotTest {
 
     @Test fun rightSideIsTheAi() {
         show()
-        drag(0.85f, 0.6f, -0.25f); touch { up() }; settle(); page("ChatGPT")
-        drag(0.85f, 0.4f, 0.25f); touch { up() }; settle(); page("Claude")
+        drag(0.85f, 0.4f, 0.25f); touch { up() }; settle(); page("ChatGPT")
+        drag(0.85f, 0.6f, -0.25f); touch { up() }; settle(); page("Claude")
         assertEquals(5, loud); assertEquals(emptyList<String>(), events)
     }
 
@@ -796,6 +796,7 @@ class WatchScreenshotTest {
         more()
         repeat(6) { drag(0.85f, 0.7f, -0.5f); touch { up() }; settle() }
         page("Claude"); sees("Point number 12"); assertEquals(5, loud)
+        drag(0.85f, 0.3f, 0.4f); touch { up() }; settle(); page("Claude")
         drag(0.15f, 0.7f, -0.4f); touch { up() }; settle()
         assertTrue(loud > 5); page("Claude")
     }
@@ -845,8 +846,9 @@ class WatchScreenshotTest {
         rim(230, 150); settle()
         assertTrue("quieter than $high: $loud", loud < high); page("Claude")
         val now = loud
-        rim(20, -20); settle(); page("ChatGPT")
-        rim(-20, 20); settle(); page("Claude")
+        // clockwise is the next one, as on the left it is louder
+        rim(-20, 20); settle(); page("ChatGPT")
+        rim(20, -20); settle(); page("Claude")
         assertEquals(now, loud); assertEquals(emptyList<String>(), events)
     }
 
@@ -859,9 +861,9 @@ class WatchScreenshotTest {
         touch { down(Offset(width * 0.05f, height * 0.6f)); cancel() }
         turn(3); settle(); assertEquals(8, loud); page("Claude"); shot("13-bezel-volume")
         SystemClock.sleep(1_000)
-        // up along the right edge is counterclockwise
+        // down along the right edge is clockwise, like the dial
         touch { down(Offset(width * 0.95f, height * 0.6f)); cancel() }
-        turn(-1); settle(); page("ChatGPT"); assertEquals(8, loud)
+        turn(1); settle(); page("ChatGPT"); assertEquals(8, loud)
         // a real dial, no finger on the screen
         SystemClock.sleep(1_000)
         turn(-1); settle(); page("Claude"); assertEquals(8, loud)
