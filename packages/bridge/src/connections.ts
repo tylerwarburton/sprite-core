@@ -12,8 +12,8 @@ import type { AgentConnection } from "./adapters/types.js";
  * server by name, and what a program doesn't say is `set`, not a guess.
  *
  * Tried on Dec 30 2026 with one server that works and one that doesn't: Claude Code 2.1.358, Codex 0.180.0,
- * Copilot 1.0.129, OpenCode 1.19.6, Antigravity (agy) 1.6.2, Grok 1.0.121, OpenClaw 2026.9.2. Kimi Code 2.12.0 has
- * no command for it, so its settings are read. Hermes 0.19.0 is from its code only.
+ * Copilot 1.0.129, OpenCode 1.19.6, Antigravity (agy) 1.6.2, Grok 1.0.121, OpenClaw 2026.9.2, Hermes 0.19.0.
+ * Kimi Code 2.12.0 has no command for it, so its settings are read.
  */
 type Json = Record<string, any>;
 type Runner = typeof run;
