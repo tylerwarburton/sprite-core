@@ -12,7 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Writes down what is said, and opens the microphone by itself. */
-internal interface Ear {
+interface Ear {
     val available: Boolean
     /** Listens until [over] and gives all the words. Throws [EarProblem] when it can't. */
     suspend fun hear(over: () -> Boolean, onWords: (String) -> Unit, onLoud: (Float) -> Unit): String

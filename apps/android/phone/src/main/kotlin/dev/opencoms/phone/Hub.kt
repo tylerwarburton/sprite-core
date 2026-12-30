@@ -348,7 +348,7 @@ class Hub(private val context: Context) {
         ear = PhoneEar(context),
     )
 
-    private fun dictationWorksAlone() = dictation.worksAlone
+    private fun dictationWorksAlone(): Boolean = dictation.worksAlone
 
     /** Agents the paired bridge reported (agents.list.result). */
     private val _agents = MutableStateFlow(

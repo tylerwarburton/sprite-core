@@ -166,7 +166,7 @@ class DictationTest {
         val d = Dictation(
             CoroutineScope(one), open = dictation.open, mic = dictation.mic,
             ear = object : Ear {
-                override val available get() = error("asked although a service is linked")
+                override val available: Boolean get() = error("asked although a service is linked")
                 override suspend fun hear(over: () -> Boolean, onWords: (String) -> Unit, onLoud: (Float) -> Unit) = ""
             },
         )
