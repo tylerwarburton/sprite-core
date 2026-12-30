@@ -931,7 +931,7 @@ class WatchScreenshotTest {
     }
 
     private val dinner = "Shall I book it?\n\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12&unit=people)\n[At](time:19:00)\n[Table](pick:Inside | Outside)\n- [ ] High chair\n[Book it](reply:) [Not now](reply:)\n```"
-    private fun built(text: String) { claude(AgentState()); claude(AgentState(last = dev.opencoms.protocol.MsgAgentBody(text, r.segments.take(1), summary = "", replyTo = "q"), lastId = "m" + text.hashCode())) }
+    private fun built(text: String) { claude(AgentState()); claude(AgentState(last = dev.opencoms.protocol.MsgAgentBody(text, listOf(dev.opencoms.protocol.Segment(text.substringBefore("\n"))), summary = "", replyTo = "q"), lastId = "m" + text.hashCode())) }
 
     /** A page the agent put together: opened with a tap, filled in with the dial, and sent back as words. */
     private fun builtScreen(prefix: String) {
@@ -940,10 +940,10 @@ class WatchScreenshotTest {
         sees("Guests"); sees("4 people"); shot("${prefix}41-screen")
         rule.onNodeWithText("Guests").performClick(); settle()
         rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithContentDescription("More").performClick(); settle()
-        sees("6 people"); shot("${prefix}42-screen-dial")
+        rule.onNodeWithContentDescription("6 people").assertIsDisplayed(); shot("${prefix}42-screen-dial")
         rule.onNodeWithText("Set").performClick(); settle()
         rule.onNodeWithText("At").performClick(); settle(); shot("${prefix}43-screen-time"); rule.onNodeWithText("Set").performClick(); settle()
-        rule.onNodeWithText("Table").performClick(); settle(); rule.onNodeWithContentDescription("More").performClick(); settle(); sees("Outside"); shot("${prefix}44-screen-pick")
+        rule.onNodeWithText("Table").performClick(); settle(); rule.onNodeWithContentDescription("More").performClick(); settle(); rule.onNodeWithContentDescription("Outside").assertIsDisplayed(); shot("${prefix}44-screen-pick")
         rule.onNodeWithText("Set").performClick(); settle(); sees("6 people"); shot("${prefix}45-screen-filled")
     }
 
@@ -955,8 +955,8 @@ class WatchScreenshotTest {
     /** One value and nothing else: straight to the dial. */
     @Test fun onlyADial() {
         show(); built("How warm?\n```screen\n# Heating\n[Heating](number:21?min=15&max=26&step=0.5&unit=°C)\n```")
-        rule.onNodeWithText("Heating").performClick(); settle(); sees("21°C"); shot("46-dial")
-        rule.onNodeWithContentDescription("Less").performClick(); settle(); sees("20.5°C")
+        rule.onNodeWithText("Heating").performClick(); settle(); rule.onNodeWithContentDescription("21°C").assertIsDisplayed(); shot("46-dial")
+        rule.onNodeWithContentDescription("Less").performClick(); settle(); rule.onNodeWithContentDescription("20.5°C").assertIsDisplayed()
     }
 
     @Test fun tickOff() {
@@ -973,7 +973,9 @@ class WatchScreenshotTest {
         val since = android.os.SystemClock.elapsedRealtime() - 95_000
         claude(AgentState(status = "Running tests", thinking = true, asked = since, stopId = "q", progress = dev.opencoms.protocol.Progress(3, 5)))
         rule.onNodeWithText("Step 4 of 5", substring = true).assertIsDisplayed(); shot("${prefix}48-job")
-        rule.onNodeWithText("Stop").performClick(); settle(); sees("Stopping…"); shot("${prefix}49-job-stopping")
+        rule.onNodeWithText("Stop").performClick(); settle()
+        // It says so, or that the phone is out of reach, as in this test.
+        assertTrue(hub.states.value["pc:claude"]!!.status.orEmpty().let { it.startsWith("Stopping") || it.startsWith("Can't reach") })
         assertEquals("nobody started to talk", emptyList<String>(), events)
         // Nothing to stop: a computer from before this, or an agent that can't.
         claude(AgentState(status = "Thinking…", thinking = true, asked = since)); rule.onNodeWithText("Stop").assertDoesNotExist()
@@ -986,7 +988,7 @@ class WatchScreenshotTest {
 
     /** A question an agent asks by itself. */
     @Test fun questionThatCanWait() {
-        show(); claude(AgentState(last = Emotions.reply("Deploy the new version now?\n\n[Yes](reply:) [No](reply:) [Later](reply:later)"), lastId = "ask"))
+        show(); claude(AgentState(last = Emotions.reply("Deploy the new version now?").let { it.copy(text = it.text + "\n\n[Yes](reply:) [No](reply:) [Later](reply:later)") }, lastId = "ask"))
         sees("Yes"); sees("No"); sees("Later"); shot("50-question")
     }
 

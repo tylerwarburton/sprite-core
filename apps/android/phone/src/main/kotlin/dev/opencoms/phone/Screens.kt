@@ -5,7 +5,7 @@ import dev.opencoms.protocol.Emotions
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.choices
-import dev.opencoms.protocol.screen
+import dev.opencoms.protocol.screenSource
 import dev.opencoms.protocol.tidyScreens
 import dev.opencoms.protocol.withoutScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +39,9 @@ class ScreenSwitch(saved: String?, private val save: (String) -> Unit) {
 /** An answer from an agent with a key on this phone. A page in it is for the eyes only. */
 internal fun answerOf(raw: String, replyTo: String?, screens: Boolean): MsgAgentBody {
     val tidy = MsgAgentBody(raw, emptyList(), summary = "").tidyScreens(screens)
-    val whole = Emotions.reply(tidy.text, replyTo = replyTo)
-    if (tidy.screen == null) return whole
-    return Emotions.reply(tidy.withoutScreen.text, replyTo = replyTo).copy(text = whole.text)
+    val page = tidy.screenSource
+    val words = Emotions.reply(tidy.withoutScreen.text, replyTo = replyTo)
+    return if (page == null) words else words.copy(text = "${words.text}\n\n$page".trim())
 }
 
 /** A question an agent asked by itself, for the watch: its answers to tap, and one to be asked again later. */
@@ -68,7 +68,9 @@ internal object Asking {
         val listed = if (options.isEmpty()) said else "$said Options: ${options.joinToString(", ")}."
         val tap = options.all { o -> o.none { it in "[]()\n`*_\\" } }
         val buttons = (if (tap) options.map { "[$it](reply:)" } else emptyList()) + (if (canWait(a, now)) listOf("[$LATER](reply:later)") else emptyList())
-        val body = Emotions.reply((if (tap) said else listed) + if (buttons.isEmpty()) "" else "\n\n" + buttons.joinToString(" "))
+        val words = Emotions.reply(if (tap) said else listed)
+        // Added after, because a reply's words end up on one line and buttons need their own.
+        val body = if (buttons.isEmpty()) words else words.copy(text = words.text + "\n\n" + buttons.joinToString(" "))
         // Too many to show at once, so they are said.
         return if (options.isEmpty() || !tap || body.choices.isNotEmpty()) body else body.copy(segments = Emotions.reply(listed).segments)
     }

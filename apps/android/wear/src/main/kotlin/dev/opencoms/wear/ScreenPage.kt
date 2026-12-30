@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -160,13 +161,19 @@ private fun Turn(fill: ScreenFill, f: Screen.Field, label: String?, done: String
                 label ?: f.label, color = Color.White, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = size(0.6f)),
             )
-            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = size(0.08f)), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = size(0.05f)), verticalAlignment = Alignment.CenterVertically) {
                 StepSign("Less", false, d) { move(-1) }
-                val part = when { shown.length <= 3 -> 0.27f; shown.length <= 5 -> 0.19f; shown.length <= 8 -> 0.125f; else -> 0.085f }
-                Text(
-                    shown, Modifier.weight(1f), color = Color.White, fontSize = with(LocalDensity.current) { size(part).toSp() }, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center, maxLines = if (shown.length > 8) 2 else 1, overflow = TextOverflow.Ellipsis,
-                )
+                // The number big, its unit or "PM" small below it. An answer to pick may take two lines.
+                val pick = f is Screen.Pick
+                val big = if (pick) shown else shown.substringBefore(' ')
+                val under = if (pick) "" else shown.substringAfter(' ', "")
+                val letters = if (pick) maxOf(big.split(' ').maxOf { it.length }, minOf(big.length, 9)) else big.length
+                val high = minOf(size(0.27f), (size(0.9f) - 96.dp) / (letters * 0.6f))
+                Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = shown }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    val text = with(LocalDensity.current) { high.toSp() }
+                    Text(big, color = Color.White, fontSize = text, lineHeight = text * 1.1f, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = if (pick) 3 else 1, overflow = TextOverflow.Ellipsis)
+                    if (under.isNotEmpty()) Text(under, color = Muted, fontSize = 16.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 StepSign("More", true, d) { move(1) }
             }
             ActionPill(done, d, accent, OnAccent, onDone)

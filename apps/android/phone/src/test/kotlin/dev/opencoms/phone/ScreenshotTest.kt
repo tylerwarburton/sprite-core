@@ -1711,7 +1711,7 @@ class ScreenshotTest {
     @Test fun jobToStop() {
         chatting()
         force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("running tests", System.currentTimeMillis() - 83_000, "c", dev.opencoms.protocol.Progress(3, 5))))
-        show(); rule.onNodeWithText("Step 4 of 5", substring = true, useUnmergedTree = true).assertExists(); rule.onNodeWithText("Stop").assertExists(); shot("102-job")
+        show(); rule.onNodeWithContentDescription("Claude: Step 4 of 5", substring = true).assertExists(); rule.onNodeWithText("Stop").assertExists(); shot("102-job")
     }
 
     @Test fun screensSwitch() {

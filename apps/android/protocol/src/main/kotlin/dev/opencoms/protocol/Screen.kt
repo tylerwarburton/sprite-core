@@ -119,6 +119,8 @@ data class Screen(
         internal fun find(text: String): Pair<Screen, String>? =
             BLOCK.findAll(text).firstNotNullOfOrNull { m -> of(m.groupValues[1])?.let { it to text.removeRange(m.range).trim() } }
 
+        internal fun source(text: String): String? = BLOCK.findAll(text).firstOrNull { of(it.groupValues[1]) != null }?.value?.trim()
+
         /** Screens as text to read: all of them, or [butFirst] all but the first good one. */
         internal fun asText(text: String, butFirst: Boolean): String {
             var kept = !butFirst
@@ -175,6 +177,9 @@ data class Screen(
 
 /** The page to fill in that came with this answer. */
 val MsgAgentBody.screen: Screen? get() = Screen.find(text)?.first
+
+/** The block [screen] was read from. */
+val MsgAgentBody.screenSource: String? get() = Screen.source(text)
 
 /** Everything but [screen]. */
 val MsgAgentBody.withoutScreen: MsgAgentBody get() = Screen.find(text)?.let { copy(text = it.second) } ?: this
