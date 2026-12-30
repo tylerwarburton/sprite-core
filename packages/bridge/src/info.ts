@@ -92,12 +92,13 @@ export interface InfoOptions {
   tryAgent?: (a: Adapter, choice: Choice) => Promise<string | null>;
 }
 
-/** Looks, and changes nothing. */
+/** Which connected tools are on, in a few words. */
 function toolsLine(rules: string[]) {
-  const { servers, tools } = opened(rules);
-  return [...(servers.length ? [`all connected tools of ${servers.join(", ")}`] : []), ...(tools.length || !servers.length ? [`${tools.length} ${servers.length ? "single" : "connected"} tools`] : [])].join(" and ");
+  const { servers, tools, but } = opened(rules);
+  return [...(servers.length ? [`all connected tools of ${servers.join(", ")}${but.length ? ` except ${but.length}` : ""}`] : []), ...(tools.length || !servers.length ? [`${tools.length} ${servers.length ? "single" : "connected"} tools`] : [])].join(" and ");
 }
 
+/** Looks, and changes nothing. */
 export async function collectInfo(cfg: BridgeConfig, o: InfoOptions): Promise<InfoFacts> {
   const every = o.every ?? allAdapters(cfg.agents, workDir());
   const accounts = o.accounts ?? ACCOUNTS;
