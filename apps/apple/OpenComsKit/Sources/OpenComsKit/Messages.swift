@@ -502,6 +502,24 @@ public struct AgentTools: Codable, Equatable, Sendable {
     public var servers: [ToolServer]?
 }
 
+/// A server (a connected app) that an agent on the computer can reach through its own settings.
+public struct AgentConnection: Codable, Equatable, Sendable {
+    public var name: String
+    /// ok, failed (didn't answer), signin, off, set (the agent can't say whether it answers) or name (it can't use such a name)
+    public var status: String
+    public var tools: Int?
+    /// some or all: the person's own settings let its tools run without asking
+    public var unasked: String?
+}
+
+/// What an agent on the computer is connected to, as its own program says.
+public struct AgentConnections: Codable, Equatable, Sendable {
+    public var agent: String
+    /// idle, looking, ready, failed or unknown (there is no way to ask this agent)
+    public var state: String
+    public var servers: [AgentConnection]
+}
+
 public struct ApprovalsStateBody: Codable, Equatable, Sendable {
     public var session: String
     /// unavailable, off, connecting, waiting or on
@@ -510,6 +528,8 @@ public struct ApprovalsStateBody: Codable, Equatable, Sendable {
     @EmptyIfMissing public var items: [Approval]
     @EmptyIfMissing public var modes: [AgentModeInfo]
     @EmptyIfMissing public var tools: [AgentTools]
+    /// nil when the computer can't look them up
+    public var connections: [AgentConnections]?
 
     public var open: [Approval] { items.filter(\.isOpen) }
 }

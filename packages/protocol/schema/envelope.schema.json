@@ -2202,6 +2202,69 @@
               }
             }
           }
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "agent",
+              "state",
+              "servers"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "idle",
+                  "looking",
+                  "ready",
+                  "failed",
+                  "unknown"
+                ]
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "status"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "failed",
+                        "signin",
+                        "off",
+                        "set",
+                        "name"
+                      ]
+                    },
+                    "tools": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unasked": {
+                      "enum": [
+                        "some",
+                        "all"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

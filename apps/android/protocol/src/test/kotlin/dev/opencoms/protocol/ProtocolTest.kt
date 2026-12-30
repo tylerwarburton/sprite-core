@@ -38,7 +38,11 @@ class ProtocolTest {
                 Types.APPROVALS_DO -> assertEquals("a_1", env.bodyAs<ApprovalsDoBody>().session)
                 Types.APPROVALS_STATE -> {
                     val s = env.bodyAs<ApprovalsStateBody>()
-                    if (s.tools.isNotEmpty()) {
+                    if (f.name == "approvals-state-connections.json") {
+                        assertEquals(listOf("ready", "ready", "idle"), s.connections?.map { it.state })
+                        assertEquals(listOf(AgentConnection("notes", "ok", 12, "some"), AgentConnection("my mail", "signin"), AgentConnection("old", "off")), s.connections?.first()?.servers)
+                    } else if (s.tools.isNotEmpty()) {
+                        assertNull(s.connections)
                         assertEquals(listOf(AgentTools("grok-build", "ready", listOf(AgentTool("notes__search", true), AgentTool("notes__delete", false)), acts = if (f.name == "approvals-state-acts.json") false else null, servers = if (f.name == "approvals-state-servers.json") listOf(ToolServer("notes", true)) else null)), s.tools)
                     } else if (s.modes.isEmpty()) {
                         val a = s.open.single()

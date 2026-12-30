@@ -420,7 +420,7 @@ export interface ApprovalsDoBody {
   /** allow and deny: which request, and its `seen` exactly as shown */
   id?: string;
   seen?: string;
-  /** mode, tools, tool and acts: which agent */
+  /** mode, tools, tool and acts: which agent. tools also looks up its `connections` */
   agent?: string;
   /** mode: what it may do from now on */
   mode?: AgentMode;
@@ -445,6 +445,31 @@ export interface AgentTools {
   blocked?: "version" | "many";
   /** whether it may run commands and change files on the computer, without asking. Absent: the computer has no switch for that */
   acts?: boolean;
+}
+
+/**
+ * A server (a connected app) that an agent on the computer can reach through its own settings.
+ * Only its name and state: never its address, command or keys.
+ */
+export interface AgentConnection {
+  name: string;
+  /**
+   * ok: it answered. failed: it didn't. signin: it wants the person to sign in. off: switched off in the agent's own settings.
+   * set: the agent has it, but can't say whether it answers. name: this agent can't use a server with such a name
+   */
+  status: "ok" | "failed" | "signin" | "off" | "set" | "name";
+  /** how many tools it has, if the agent says */
+  tools?: number;
+  /** the person's own settings for this agent let some or all of its tools run without asking */
+  unasked?: "some" | "all";
+}
+
+/** What an agent on the computer is connected to, as its own program says. */
+export interface AgentConnections {
+  agent: string;
+  /** idle: not looked up since the bridge started. failed: its own program couldn't list them. unknown: there is no way to ask this agent */
+  state: "idle" | "looking" | "ready" | "failed" | "unknown";
+  servers: AgentConnection[];
 }
 
 /** Something an agent wants to do that needs the person's OK. */
@@ -484,6 +509,8 @@ export interface ApprovalsStateBody {
   modes?: { agent: string; mode: AgentMode; offers: AgentMode[]; cantAsk?: boolean }[];
   /** agents whose connected tools the person switches on one by one. Absent: none */
   tools?: AgentTools[];
+  /** what each agent on the computer is connected to. Absent from a bridge that can't look it up */
+  connections?: AgentConnections[];
 }
 
 /** One model an agent can use, as its own tool names it. */
