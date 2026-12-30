@@ -21,7 +21,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | The recorder (experimental) | `RecorderCore.kt` in `apps/android/ui/`; watch `Recorder*.kt`; phone `PhoneRecorder.kt`, `Recordings.kt`, `RecorderScreens.kt`, `ElevenTranscriber.kt`; between them `RecorderWire.kt` in `apps/android/protocol/` |
 | The same on phone and watch: the badge (`AiBadge.kt`), playing replies (`VoiceAudio.kt`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |
-| Debug log: phone and watch | `DebugLog.kt` in `apps/android/ui/` (use its `Log`, never `android.util.Log`), `LogBook.kt` in `apps/android/protocol/`, phone `Debug*.kt`, watch `WatchDebug.kt`; computer: `packages/bridge/src/log-file.ts`. No message text, sound or keys in any of them |
+| Debug log: phone and watch | `DebugLog.kt` in `apps/android/ui/` (use its `Log`, never `android.util.Log`), `LogBook.kt` in `apps/android/protocol/`, phone `Debug*.kt`, watch `WatchDebug.kt`; computer: `packages/bridge/src/log-file.ts`. The settings that go along, and what looks wrong in them: phone `SetupReport.kt`, watch `WatchSetup.kt`; computer: `npx opencoms info` in `packages/bridge/src/info.ts`. A new setting that can break something belongs there too. No message text, sound or keys in any of them |
 | CI and releases | `ci/build.sh`, `docs/RELEASING.md` |
 
 Each package has a README with the details.

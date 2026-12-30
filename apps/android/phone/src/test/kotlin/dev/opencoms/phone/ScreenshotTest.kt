@@ -1219,7 +1219,7 @@ class ScreenshotTest {
         paired(); show()
         press("Settings"); tap("Developer")
         tap("Debug log"); shot("70-debug-log-off")
-        rule.onNodeWithText("Send the log").assertIsNotEnabled()
+        rule.onNodeWithText("Send my settings").assertIsEnabled()
         tap("Keep a log"); shot("71-debug-log-on")
         rule.onNodeWithText("Send the log").assertIsEnabled()
         tap("Keep a log")

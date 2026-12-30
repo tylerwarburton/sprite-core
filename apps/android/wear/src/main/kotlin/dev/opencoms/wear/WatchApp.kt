@@ -326,7 +326,7 @@ class WatchHub(private val context: Context) {
     }
 
     val recorder = Recorder(context, scope, ::phoneNode)
-    internal val debug = WatchDebug(context, scope)
+    internal val debug = WatchDebug(context, scope) { WatchSetup.of(context, this) }
     val updates = WatchUpdates(context, scope, recording = { recorder.now.value != null })
 
     /** What agents want to do that needs an OK, oldest deadline first. The phone keeps this up to date. */

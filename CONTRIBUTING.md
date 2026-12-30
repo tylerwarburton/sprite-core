@@ -4,7 +4,7 @@ Bug reports, fixes, new agents and test results from other phones and watches ar
 
 OpenComs lives on the branch **`claude/project-thread-wgjjcl`** (odd name, but it is the real one: releases are built from it). `main` holds an older project. Start from that branch and send pull requests to it.
 
-Something doesn't work? Turn on **Settings > Developer > Debug log** in the phone app, let it happen again, then tap **Send the log**. It makes one text file from phone and watch. `npx opencoms logs` prints the computer's part. Messages and keys are left out, but look through the file before you post it in public.
+Something doesn't work? Turn on **Settings > Developer > Debug log** in the phone app, let it happen again, then tap **Send the log**. It makes one text file from phone and watch. `npx opencoms logs` prints the computer's part, and `npx opencoms info` how everything there is connected and what looks wrong. The settings of phone and watch go along in the file. Messages and keys are left out, but look through the file before you post it in public.
 
 ## Set up
 

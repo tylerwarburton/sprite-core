@@ -300,7 +300,7 @@ npx opencoms link <account>         claude | chatgpt [--codex] | grok | copilot 
 npx opencoms accounts               which subscriptions are linked
 npx opencoms unlink <account>       stop using that subscription
 npx opencoms setup                  show a new pairing code, then run
-npx opencoms agents                 which agents were found
+npx opencoms info [--test]          phone, relay, every agent and what it can do, and what needs a look (no keys in it)
 npx opencoms say "Build done"       message your wrist (scripts, cron, CI)
 npx opencoms say "Disk is full" --agent claude-code --urgent "The server is down"   can ring the phone
 npx opencoms ask "Deploy?" --options "Yes,No"
