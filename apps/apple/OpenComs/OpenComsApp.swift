@@ -15,7 +15,15 @@ struct OpenComsApp: App {
         WindowGroup {
             Group {
                 #if DEBUG && targetEnvironment(simulator)
-                if ProcessInfo.processInfo.environment["OPENCOMS_WIDGETS"] != nil { WidgetSamples() } else { start }
+                if ProcessInfo.processInfo.environment["OPENCOMS_WIDGETS"] != nil {
+                    WidgetSamples()
+                } else if let list = ProcessInfo.processInfo.environment["OPENCOMS_AGENTS"] {
+                    NavigationStack { AgentOrderView(companion: companion) }.task {
+                        if let e = try? JSONDecoder().decode(Envelope.self, from: Data(list.utf8)) { companion.receive(e) }
+                    }
+                } else {
+                    start
+                }
                 #else
                 start
                 #endif

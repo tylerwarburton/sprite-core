@@ -21,6 +21,13 @@ if [ "${1:-}" = app ]; then
   SIMCTL_CHILD_OPENCOMS_WIDGETS=1 xcrun simctl launch --terminate-running-process "$id" "$bundle"
   sleep 4
   picture "$shot-widgets"
+  SIMCTL_CHILD_OPENCOMS_AGENTS=$(python3 -c '
+import json
+agents = [dict(id=i, name=n, kind="cli", vendor=i, characterId=i, online=True) for i, n in [("openrouter", "OpenRouter"), ("grok", "Grok"), ("chatgpt", "ChatGPT"), ("claude", "Claude")]]
+print(json.dumps({"v": 0, "id": "01HZZZZZZZZZZZZZZZZZZZZZZY", "ts": 0, "pair": "p", "from": "bridge", "type": "agents.list.result", "body": {"agents": agents}}))') \
+    xcrun simctl launch --terminate-running-process "$id" "$bundle"
+  sleep 4
+  picture "$shot-agents"
   said=$'Hello from '$shot$'\n\n## A list\n- **bold** and `code`\n- [a link](https://example.com)\n\n```\nlet answer = 42\n```'
   export SIMCTL_CHILD_OPENCOMS_LINK=$OPENCOMS_LINK SIMCTL_CHILD_OPENCOMS_SAY=$said
   SIMCTL_CHILD_OPENCOMS_REQUEST=$(python3 -c '

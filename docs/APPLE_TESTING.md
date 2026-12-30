@@ -47,6 +47,7 @@ No AI in the list? Stop it with Ctrl+C, run `npx opencoms link claude` (your bro
 - Leave the app while an answer is being written, and come back.
 - Turn Wi-Fi off and on.
 - On an iPad: turn it, and put OpenComs beside another app.
+- Hold an AI in the list and drag it to another place, or do it in **Settings > Agents**. Do the list and the widgets keep your order, also after you close the app?
 - Add the widgets: hold a free spot on the Home Screen, tap **Edit > Add Widget**, look for OpenComs. Three kinds, and two of them also fit the Lock Screen. Do they show your AIs and the last message? They change only while the app is open.
 - Close the app and open it again. Your chats should still be there.
 
