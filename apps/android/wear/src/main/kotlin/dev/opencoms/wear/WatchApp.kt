@@ -186,7 +186,16 @@ class WatchHub(private val context: Context) {
 
     /** Only then is an answer spoken right away: the person is still with this agent, and looking or waiting for it. */
     private fun isHere(agent: String, replyTo: String?) =
-        open && shown == agent && isConversation(replyTo) && (foreground || waiting.isFor(replyTo))
+        open && shown == agent && isConversation(replyTo) && (foreground || waiting.isFor(replyTo)) && !isOvertaken(agent, replyTo)
+
+    /**
+     * The person has asked this agent something else since, or more of what was kept is about to go out. The next answer
+     * would take this one's place before anyone has seen it, so it waits as a message instead.
+     */
+    private fun isOvertaken(agent: String, replyTo: String?): Boolean {
+        val kept = mine[replyTo ?: return false] ?: return false
+        return asked[agent]?.first != replyTo || (kept && unsent.waiting.value.any { it.agent == agent && it.id != replyTo })
+    }
 
     /** Runs something a little later. Tests take the clock from here. */
     internal var later: (Long, () -> Unit) -> Unit = { ms, then ->
@@ -350,7 +359,7 @@ class WatchHub(private val context: Context) {
     /** What was said while there was no phone or no signal. */
     internal val unsent = Unsent(
         java.io.File(context.filesDir, "unsent"), scope, hear = ::hearKept, send = ::sendKept, tell = ::notice,
-        awake = StayAwake(context, "unsent", Unsent.AWAKE_MS)::set,
+        awake = StayAwake(context, "unsent", Unsent.AWAKE_MS)::set, reach = { finder.reach() }, alarm = { UnsentAlarm.set(context, it) },
     )
 
     /** What was said to [agent] just now, for later. */
@@ -378,7 +387,7 @@ class WatchHub(private val context: Context) {
         val env = question(m.agent, text, m.replyTo).copy(id = m.id)
         val got = CompletableDeferred<Unit>()
         waiting.asked(m.id)
-        asked[m.agent] = m.id to text
+        nowAsked(m.agent, m.id, text, kept = true)
         underway[m.id] = {
             asking(m.agent, text)
             got.complete(Unit)
@@ -530,7 +539,7 @@ class WatchHub(private val context: Context) {
     }
 
     private fun saveForLater(agentId: String, text: String, replyTo: String?, id: String) {
-        hint(agentId, Unsent.SAVED_NO_PHONE)
+        hint(agentId, Unsent.SAVED)
         buzz()
         unsent.add(agentId, text, replyTo, id)
     }
@@ -548,7 +557,7 @@ class WatchHub(private val context: Context) {
     /** Off to the phone. False when it certainly didn't get there. */
     private suspend fun post(env: Envelope, agentId: String, text: String, node: String, replyTo: String?): Boolean {
         waiting.asked(env.id)
-        asked[agentId] = env.id to text
+        nowAsked(agentId, env.id, text)
         timeouts[env.id] = scope.launch {
             delay(ackMs)
             timeouts.remove(env.id) ?: return@launch
@@ -621,7 +630,7 @@ class WatchHub(private val context: Context) {
                 val part = env.bodyAs<dev.opencoms.protocol.MsgAgentPartBody>()
                 hasIt(part.replyTo)
                 val upd = parts.onPart(part) ?: return
-                setState(agent) { it.copy(last = Emotions.reply(upd.shown).bySentence(), status = null, thinking = false, mood = part.emotion) }
+                if (!isOvertaken(agent, part.replyTo)) setState(agent) { it.copy(last = Emotions.reply(upd.shown).bySentence(), status = null, thinking = false, mood = part.emotion) }
                 if (waiting.isFor(part.replyTo)) going += part.replyTo
                 if (!isHere(agent, part.replyTo)) missed += part.replyTo
                 if (part.seq == 0 && part.replyTo !in missed) buzz()
@@ -680,7 +689,7 @@ class WatchHub(private val context: Context) {
     private fun deliver(agent: String, body: MsgAgentBody, note: String?, tail: String? = null, id: String? = null) {
         if (body.problem != null) return failed(agent, body, id)
         val streamed = tail != null && tail != body.spoken
-        setState(agent) { it.copy(last = body, lastId = id, status = note, thinking = false, mood = null) }
+        if (!isOvertaken(agent, body.replyTo)) setState(agent) { it.copy(last = body, lastId = id, status = note, thinking = false, mood = null) }
         val here = isHere(agent, body.replyTo)
         val known = !here && id != null && synchronized(readOnPhone) { id in readOnPhone }
         val cut = body.replyTo?.let { missed.remove(it) } == true
@@ -720,7 +729,7 @@ class WatchHub(private val context: Context) {
             going -= it
             missed -= it
         }
-        setState(agent) { it.copy(last = body, lastId = id, status = null, thinking = false, mood = "sad") }
+        if (!isOvertaken(agent, body.replyTo)) setState(agent) { it.copy(last = body, lastId = id, status = null, thinking = false, mood = "sad") }
         Log.i(TAG, "error from $agent, screen ${if (foreground) "on" else "off"}")
         if (!here && id != null && synchronized(readOnPhone) { id in readOnPhone }) return
         if (here || !alerts.quiet) buzz()
@@ -734,6 +743,18 @@ class WatchHub(private val context: Context) {
 
     /** What this watch asked each agent last: the question's id and its words. */
     private val asked = ConcurrentHashMap<String, Pair<String, String>>()
+
+    /** The latest questions from this watch, by id, and whether they were kept for a while before they went out. */
+    private val mine = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MOST_MESSAGES
+        },
+    )
+
+    private fun nowAsked(agent: String, id: String, text: String, kept: Boolean = false) {
+        mine[id] = kept
+        asked[agent] = id to text
+    }
 
     /** The button on an error: its name and what it does. Null when a button can't help. */
     fun fixFor(agent: String, body: MsgAgentBody?): Pair<String, () -> Unit>? {
