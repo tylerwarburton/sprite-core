@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SentenceStream } from "../src/emotion.js";
 import { doing } from "../src/adapters/claude-code.js";
 import { ClaudeCodeAdapter } from "../src/index.js";
@@ -91,6 +91,8 @@ function make(o: ConstructorParameters<typeof ClaudeCodeAdapter>[0] = {}) {
   return { a, starts, modes };
 }
 const none = () => {};
+/** Waits until a process started ahead of time really runs, however slow the computer is. */
+const started = (starts: () => unknown[]) => vi.waitFor(() => expect(starts()).toHaveLength(1), 10_000);
 
 describe("Claude Code, kept running", () => {
   it("streams text and answers follow-ups from the same process", async () => {
@@ -185,8 +187,7 @@ describe("Claude Code, kept running", () => {
     a.onMessage = (m) => unasked.push(m);
     a.warm("SYS");
     a.warm("SYS");
-    await new Promise((r) => setTimeout(r, 300));
-    expect(starts()).toHaveLength(1);
+    await started(starts);
     expect(await a.send(turn("unasked first"), none)).toBe("Answer 1 to unasked first");
     expect(starts()).toHaveLength(1);
     expect(unasked).toEqual([{ thread: "t1", text: "Background job done." }]);
@@ -234,7 +235,9 @@ describe("Claude Code, kept running", () => {
   });
 
   it("lets a long task run while there are signs of life, and stops one that went silent", async () => {
-    const { a } = make({ silentMs: 600 });
+    const { a, starts } = make({ silentMs: 600 });
+    a.warm("SYS");
+    await started(starts); // a slow computer needs longer than 600 ms just to start it
     expect(await a.send(turn("long task"), none)).toBe("Task done.");
     await expect(a.send(turn("hang"), none)).rejects.toThrow(/went silent/);
   });
@@ -329,8 +332,10 @@ describe("asking the person before claude acts", () => {
   });
 
   it("doesn't take waiting for the person as silence", async () => {
-    const { a } = make({ silentMs: 300 });
+    const { a, starts } = make({ silentMs: 300 });
     a.askFirst = () => new Promise((r) => setTimeout(() => r("allowed"), 1000));
+    a.warm("SYS");
+    await started(starts);
     expect((await answer(a, "act")).behavior).toBe("allow");
   });
 

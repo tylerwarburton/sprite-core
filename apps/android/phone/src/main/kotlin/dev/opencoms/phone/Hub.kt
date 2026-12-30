@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -159,13 +160,20 @@ class Hub(private val context: Context) {
     val recorder = RecorderCenter(context, scope)
 
     /** What goes wrong here and on the watches, while the person has that switched on. */
-    internal val debug = DebugCenter(context, scope, reachable = watchSender::look, known = { watches.all.value.orEmpty() }, facts = {
-        listOf(
-            "relay: ${relay.state.value}${relay.trouble.value?.let { ", ${it.title}" }.orEmpty()}",
-            "computer: ${computer.reach.value}",
-            "voice: ${VoiceCenter.get(context).problem.value ?: "no problem noted"}",
-        )
-    })
+    internal val debug = DebugCenter(context, scope, reachable = watchSender::look, known = { watches.all.value.orEmpty() }, setup = { SetupReport.of(context, this) }, prepare = ::askComputer)
+
+    /** Asks for its settings, models and permissions, and waits a little for what it hasn't said yet. */
+    private suspend fun askComputer() {
+        if (relay.state.value == RelayState.UNPAIRED) return
+        computer.refresh()
+        models.refresh()
+        approvals.refresh()
+        withTimeoutOrNull(COMPUTER_MS) {
+            computer.state.first { it != null }
+            models.state.first { it != null }
+            approvals.state.first { it != null }
+        }
+    }
 
     val updates = Updates(context, scope, recording = { recorder.core.now.value != null })
 
@@ -178,6 +186,27 @@ class Hub(private val context: Context) {
     /** Vendors picked on the "which agents do you use?" screen. */
     private val _picked = MutableStateFlow(prefs.getStringSet(KEY_PICKED, emptySet())!!.map { Vendors.familyOf(it)?.id ?: it }.toSet())
     val picked: StateFlow<Set<String>> = _picked.asStateFlow()
+
+    private val _watchNoticeClosed = MutableStateFlow(prefs.getBoolean(KEY_WATCH_NOTICE, false))
+
+    /** The person closed "your watch is disconnected". Counts until a watch connects again. */
+    val watchNoticeClosed: StateFlow<Boolean> = _watchNoticeClosed.asStateFlow()
+
+    fun closeWatchNotice(closed: Boolean) {
+        if (_watchNoticeClosed.value == closed) return
+        prefs.edit().putBoolean(KEY_WATCH_NOTICE, closed).apply()
+        _watchNoticeClosed.value = closed
+    }
+
+    val agentOrder = AgentOrder(prefs.getString(KEY_ORDER, null)) { prefs.edit().putString(KEY_ORDER, it).apply() }
+
+    /** Who is linked now takes a place in the order. */
+    private fun noteAgents() = agentOrder.saw(_connections.value.map { it.vendor } + _agents.value.filter { it.online && it.kind != "mock" }.map { it.vendor ?: it.id })
+
+    fun arrange(vendors: List<String>) {
+        agentOrder.arrange(vendors)
+        scope.launch { watchSender.send(agentsForWatch(), null) }
+    }
 
     private val _onboarded = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
     val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
@@ -197,6 +226,7 @@ class Hub(private val context: Context) {
         val list = _connections.value.filter { it.vendor != conn.vendor } + conn
         prefs.edit().putString(KEY_CONNECTIONS, Secrets.wrap(ConnectionsCodec.encode(list))).apply()
         _connections.value = list
+        noteAgents()
         scope.launch { watchSender.send(agentsForWatch(), null) }
     }
 
@@ -242,7 +272,7 @@ class Hub(private val context: Context) {
     }
 
     /**
-     * One entry per thing you can talk to: direct connections, then computer agents.
+     * One entry per thing you can talk to, in the person's order.
      *
      * - [id]: the vendor id for direct connections ("claude"), "pc:<agent>" for computer agents, "demo" otherwise.
      * - [helper]: works behind another agent of the same vendor, which is the one to talk to on the watch.
@@ -286,7 +316,7 @@ class Hub(private val context: Context) {
             out += Contact(id, if (kind.isEmpty()) "Agent" else Brands.of(kind).name, kind.ifEmpty { "agent" }, "writes by itself")
         }
         if (out.isEmpty()) out += Contact(DEMO, "Demo", "mock", "practice mode, works offline")
-        return out
+        return out.sortedBy { agentOrder.rank(it.kind) }
     }
 
     /**
@@ -377,6 +407,7 @@ class Hub(private val context: Context) {
     val files = ChatFiles(context, scope) { sendToComputer(Types.FILE_GET, Protocol.json.encodeToJsonElement(FileGetBody.serializer(), it).jsonObject) }
 
     init {
+        noteAgents()
         inbox.onDropped = { old -> files.shelf.delete(old.flatMap { it.attachments }.mapNotNull { it.id }) }
         scope.launch(Dispatchers.IO) { files.shelf.sweep(items.value.flatMap { it.attachments }.mapNotNullTo(HashSet()) { it.id }) }
         connectors.first(items.value.filter { !it.fromUser && it.askedBy?.startsWith("mcp:") == true }.groupBy({ it.askedBy!!.removePrefix("mcp:") }, { it.ts }).mapValues { it.value.max() })
@@ -481,6 +512,7 @@ class Hub(private val context: Context) {
             Types.AGENTS_LIST_RESULT -> {
                 val list = env.bodyAs<AgentsListResultBody>()
                 _agents.value = list.agents
+                noteAgents()
                 prefs.edit().putString(KEY_AGENTS, Protocol.json.encodeToString(AgentsListResultBody.serializer(), list)).apply()
                 scope.launch { watchSender.send(agentsForWatch(), null) }
             }
@@ -656,10 +688,11 @@ class Hub(private val context: Context) {
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
     }
 
-    fun backendFor(contactId: String): AgentBackend {
-        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return MockBackend
-        val v = Vendors.byId(c.vendor) ?: return MockBackend
-        return DirectBackend(v, c)
+    /** Null for one whose key is gone: only the demo makes answers up. */
+    internal fun backendFor(contactId: String): AgentBackend? {
+        if (contactId == DEMO) return MockBackend
+        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return null
+        return DirectBackend(Vendors.byId(c.vendor) ?: return null, c)
     }
 
     /** The copy of a short video that the watch asks for with [VideoChannelService]. Only one an agent sent, and only while it's here. */
@@ -817,15 +850,18 @@ class Hub(private val context: Context) {
             }
             var problem: String? = null
             val body = try {
-                // Only the demo makes answers up.
+                val backend = backendFor(agentId)
                 if (away != null) NOT_SENT.reply(env.id)
                 else if (agentId.startsWith(PC)) (relay.trouble.value ?: Problems.COMPUTER_AWAY).reply(env.id)
-                else Emotions.reply(backendFor(agentId).reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
+                else if (backend == null) Problems.notConnected(Brands.of(vendorOf(agentId)).name).reply(env.id)
+                else Emotions.reply(backend.reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
             } catch (e: Exception) {
-                Log.w(TAG, "backend failed", e)
-                val raw = if (e is Refused) e.message!! else "${e.javaClass.simpleName}: ${e.message}"
-                problem = Problems.tidy(raw)
-                explain(agentId, raw).reply(env.id)
+                val net = if (e is java.io.IOException && e !is Refused) PhoneNet.now(context) else null
+                Log.w(TAG, "$agentId didn't answer${net?.let { ", ${it.words}" }.orEmpty()}", e)
+                val raw = if (e is Refused) e.message!! else PhoneNet.said(e)
+                problem = Problems.tidy(raw) + net?.let { " (${it.words})" }.orEmpty()
+                val why = if (net == null) null else net.why(e as java.io.IOException)
+                (if (why != null) Problems.unreached(Brands.of(vendorOf(agentId)).name, why) else explain(agentId, raw)).reply(env.id)
             }
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
             arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem ?: "".takeIf { body.problem != null }), onWatch = fromWatch)
@@ -923,6 +959,8 @@ class Hub(private val context: Context) {
         private const val COMPUTER_MS = 8_000L
         private const val KEY_CONNECTIONS = "connections"
         private const val KEY_AGENTS = "relay_agents"
+        private const val KEY_WATCH_NOTICE = "watch_notice_closed"
+        private const val KEY_ORDER = "agent_order"
         private const val KEY_NEWS = "agent_news"
         private const val KEY_WATCHES = "known_watches"
         private const val KEY_PICKED = "picked_vendors"

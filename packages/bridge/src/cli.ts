@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { showPairing } from "./qr.js";
 import { generateKeyPair, startRelay, type AgentMsgBody, type AskBody, type Envelope, type StatusBody } from "@opencoms/relay";
 import { isToolName } from "./adapters/grok-tools.js";
-import { allAdapters, detectAdapters, linkedAdapters, lookAgain, openClawGateway } from "./adapters/index.js";
+import { allAdapters, linkedAdapters, lookAgain, openClawGateway } from "./adapters/index.js";
 import { ModelDesk } from "./models.js";
 import { ApprovalDesk } from "./approvals.js";
 import { SimulatedApprovals } from "./simulate-approvals.js";
@@ -17,6 +17,8 @@ import { Bridge, type BridgeOptions } from "./bridge.js";
 import { addInstallDirs, SetupHost, type SetupVendor } from "./setup.js";
 import { openPage, pageAddress, reachTools, setReach } from "./reach.js";
 import { keepLine, logPath, readLog } from "./log-file.js";
+import { collectInfo, showInfo } from "./info.js";
+import { findNewer } from "./update/release.js";
 import { isRunning, takeOver } from "./single.js";
 import { answers } from "./port.js";
 import { findStartup } from "./startup.js";
@@ -51,7 +53,9 @@ Without the phone
   npx opencoms accounts         Which subscriptions are linked on this computer
   npx opencoms unlink <account> Stop using that subscription
   npx opencoms setup            Show a new pairing code, then run
-  npx opencoms agents           Show which agents were found on this machine
+  npx opencoms info             Everything at a glance: phone, relay, each agent and what it can do, and
+                                what needs a look. No keys in it, so you can pass it on. --test
+                                sends each agent a short message to see whether it answers
   npx opencoms tools allow <server__tool>   Let Grok use a connected (MCP) tool; it can't ask first.
                                 \`tools\` alone lists them, \`tools refuse\` takes one back.
                                 \`tools allow commands\` lets it run commands and change files
@@ -132,6 +136,7 @@ const readArgs = () => parseArgs({
     client: { type: "string" },
     tenant: { type: "string" },
     "no-update": { type: "boolean" },
+    test: { type: "boolean" },
     background: { type: "boolean" }, // started by the computer (startup.ts)
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
@@ -232,12 +237,17 @@ async function main() {
       if (a?.local) return console.log(`OpenComs won't use ${a.name} any more. ${a.name} itself is unchanged.`);
       return console.log("Usage: npx opencoms unlink <claude|chatgpt|grok|copilot|opencode|kimi|microsoft365|copilot-studio|gemini|openclaw|hermes|ollama|lmstudio>");
     }
-    case "agents": {
-      const found = await detectAdapters(allAdapters(cfg.agents, workDir()));
-      const all = found.flatMap((x) => [x, ...(x.ok ? (x.adapter.siblings?.() ?? []) : []).map((adapter) => ({ adapter, ok: true }))]);
-      for (const { adapter, ok } of all)
-        console.log(`${ok ? "✓" : "·"} ${adapter.name.padEnd(15)} ${adapter.id.padEnd(11)} ${adapter.auth === "subscription" ? "your plan" : adapter.auth ?? ""}${ok ? "" : "  (not found)"}`);
-      return;
+    case "agents": // its name until 0.1.27
+    case "info": {
+      const s = findStartup(PACKAGE);
+      const facts = await collectInfo(cfg, {
+        version: BRIDGE_VERSION,
+        running: isRunning,
+        startsByItself: s && (() => s.isOn()),
+        newer: updates ? async () => (await findNewer(BRIDGE_VERSION))?.version : undefined,
+        test: flags.test,
+      });
+      return console.log(showInfo(facts));
     }
     case "tools": {
       const [, act, ...names] = positionals;

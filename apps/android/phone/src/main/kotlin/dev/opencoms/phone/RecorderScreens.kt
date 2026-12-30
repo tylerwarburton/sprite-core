@@ -82,9 +82,9 @@ internal fun whenRecorded(context: Context, r: Recording): String = DateUtils.fo
 
 private fun stars(n: Int) = if (n == 1) "1 highlight" else "$n highlights"
 
-/** Records with this phone, shows a recording that runs here or on the watch, and lists the finished ones. */
+/** [onlyOptions]: from Settings, where the recorder is set up but not used. Otherwise records with this phone, shows a recording that runs here or on the watch, and lists the finished ones. */
 @Composable
-internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, agents: List<Hub.Contact> = emptyList(), onAsk: (Hub.Contact, String, List<Pair<String, String>>) -> Unit = { _, _, _ -> }, onVoice: () -> Unit, onBack: () -> Unit) {
+internal fun RecorderScreen(center: RecorderCenter, onlyOptions: Boolean = false, linked: Boolean, agents: List<Hub.Contact> = emptyList(), onAsk: (Hub.Contact, String, List<Pair<String, String>>) -> Unit = { _, _, _ -> }, onVoice: () -> Unit, onBack: () -> Unit) {
     val on by center.on.collectAsStateWithLifecycle()
     val all by center.all.collectAsStateWithLifecycle()
     val watches by center.running.collectAsStateWithLifecycle()
@@ -119,8 +119,8 @@ internal fun RecorderScreen(center: RecorderCenter, linked: Boolean, agents: Lis
         RecordingPage(center, it, linked, writing == it.id, agents, onAsk, onVoice) { opened = null }
         return
     }
-    if (options) {
-        Options(center, on, all.isNotEmpty(), linked, onFlip = { to -> if (to && !center.ready) asking = true else center.turn(to) }, onPlaces = { places = true }, onVoice = onVoice) { options = false }
+    if (options || onlyOptions) {
+        Options(center, on, all.isNotEmpty(), linked, onFlip = { to -> if (to && !center.ready) asking = true else center.turn(to) }, onPlaces = { places = true }, onVoice = onVoice) { if (onlyOptions) onBack() else options = false }
         return
     }
     // A watch doesn't count: it may have run empty in the middle, and the phone can always record by itself.

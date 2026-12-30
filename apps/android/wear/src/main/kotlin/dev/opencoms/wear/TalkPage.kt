@@ -215,11 +215,7 @@ internal fun TalkPage(
         byButton -> "Press again to send"
         else -> "Let go to send"
     }
-    val calm = when (unsent) {
-        0 -> "Hold to talk to ${contact.name}"
-        1 -> "1 message waits for signal"
-        else -> "$unsent messages wait for signal"
-    }
+    val calm = calmLine(contact, unsent)
 
     val problem = st.last?.problem
     val body = st.last.takeIf { stage == Stage.REPLY && (open || pictures.isNotEmpty()) }
@@ -272,7 +268,7 @@ internal fun TalkPage(
         val actions = stage == Stage.REPLY && body == null && st.last != null && (showMore || onPhone != null || onReply != null) && !(playing != null && ownVoice)
         if (actions) {
             ReplyActions(accent, d, Modifier.align(Alignment.BottomCenter), onMore = if (showMore) ({ open = true }) else null, onPhone = onPhone, onReply = onReply, replying = replying)
-        } else Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.075f).height(d * 0.12f), contentAlignment = Alignment.Center) {
+        } else Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) {
             when {
                 stage == Stage.LOGO -> FaceLine(if (!listening) calm else letGo, ink, d)
                 listening -> Footer(letGo, accent, d)
@@ -291,6 +287,25 @@ internal fun TalkPage(
             st.last?.let { Viewer(viewer, pictures, it, accent, d, onPhone, onBack = if (open) ({ open = false }) else null) }
         }
     }
+}
+
+/** What [TalkPage] looks like at the start, and nothing else, so that it's quick to draw while the pages turn fast. */
+@Composable
+internal fun PassingPage(contact: Contact, unsent: Int) {
+    val brand = Brands.of(contact.kind, contact.name)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val d = maxHeight
+        LogoFace(brand, d)
+        Box(Modifier.align(Alignment.BottomCenter).lineAtBottom(d), contentAlignment = Alignment.Center) { FaceLine(calmLine(contact, unsent), faceInk(brand), d) }
+    }
+}
+
+private fun Modifier.lineAtBottom(d: Dp) = padding(bottom = d * 0.075f).height(d * 0.12f)
+
+private fun calmLine(contact: Contact, unsent: Int) = when (unsent) {
+    0 -> "Hold to talk to ${contact.name}"
+    1 -> "1 message waits for signal"
+    else -> "$unsent messages wait for signal"
 }
 
 /** An answer stays at least this long, so a conversation isn't cut up by the logo. */

@@ -78,6 +78,32 @@ object Problems {
 
     val RELAY_DOWN = Problem("OpenComs isn't working right now.", listOf("Your phone and computer are fine.", "Try again in a few minutes."), fix = Fixes.RETRY)
 
+    /** The phone calls some agents itself, with a key. What kept it from one of them. */
+    enum class Unreached {
+        OFFLINE,
+        /** Android keeps the app off the internet, as it does with apps nobody has open. */
+        HELD_BACK,
+        /** The phone is online, but its VPN is on. */
+        VPN,
+        /** The phone is online and has no VPN, but doesn't find the address. */
+        NAME,
+        NO_ANSWER,
+        /** It was reached, but the connection ended before the answer was here. */
+        BROKE_OFF,
+    }
+
+    fun unreached(name: String, why: Unreached): Problem = when (why) {
+        Unreached.OFFLINE -> Problem("Your phone has no internet.", listOf("Check its Wi-Fi or mobile data.", THEN_AGAIN), fix = Fixes.RETRY)
+        Unreached.HELD_BACK -> Problem("Android is keeping OpenComs offline.", listOf("Keep OpenComs open on your phone.", "Allow it to use data in the background in Android's settings.", THEN_AGAIN), fix = Fixes.RETRY)
+        Unreached.VPN -> Problem("Your phone can't reach $name.", listOf("Your phone is online, but its VPN may be blocking $name.", "Turn the VPN off for a moment.", THEN_AGAIN), fix = Fixes.RETRY)
+        Unreached.NAME -> Problem("Your phone can't find $name.", listOf("Your phone is online, but an ad blocker, Private DNS or this Wi-Fi may be blocking $name.", "Turn that off or switch to mobile data.", THEN_AGAIN), fix = Fixes.RETRY)
+        Unreached.NO_ANSWER -> Problem("$name isn't answering.", listOf("Your phone is online, so $name may be down, or this network blocks it.", "Try mobile data, or wait a few minutes.", THEN_AGAIN), fix = Fixes.RETRY)
+        Unreached.BROKE_OFF -> Problem("The connection to $name broke off.", listOf(AGAIN), fix = Fixes.RETRY)
+    }
+
+    /** It was there a moment ago, on a watch or an old screen, but its key is gone from this phone. */
+    fun notConnected(name: String) = Problem("$name isn't connected.", listOf("$OPEN_AGENT$name.", "Connect it, then resend your message."), fix = Fixes.AGENT)
+
     /**
      * [name]: the AI as the person knows it. [vendor]: its id, such as "grok".
      * [linking]: the person is linking it right now, on a screen with its own Try again button.
@@ -158,6 +184,9 @@ object Problems {
             has("took longer than", "took too long", "timed out", "timeout", "stopped waiting") ->
                 Problem("$name took too long.", listOf(again.removePrefix("Then ").replaceFirstChar { it.uppercase() }, "If it happens again, ask for something smaller."), fix = retry)
             NETWORK.containsMatchIn(t) -> when {
+                // Its own words, so the phone did reach it: the trouble is behind it.
+                way == Way.KEY_ON_PHONE && (t.startsWith("${name.lowercase()} returned") || t.startsWith("${name.lowercase()} failed")) ->
+                    Problem("$name is having trouble right now.", listOf("Wait a few minutes.", again), fix = retry)
                 way == Way.KEY_ON_PHONE -> Problem("Your phone can't reach $name.", listOf("Check your phone's internet.", again), fix = retry)
                 vendor in RUNS_THERE -> Problem("Your computer can't reach $name.", listOf("Check that $name is running.", again), fix = retry)
                 else -> Problem("Your computer can't reach $name.", listOf("Check your computer's internet.", again), fix = retry)

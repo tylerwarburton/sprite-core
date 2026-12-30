@@ -73,6 +73,13 @@ class LogBookTest {
         for ((text, secret) in secrets) assertFalse(LogBook.scrub(text), secret in LogBook.scrub(text))
     }
 
+    @Test fun takesOutTheEntriesOfOneTag() {
+        val log = "1798485678000 I Voice: a\n1798485679000 I Mine: x: 1\n1798485679001 W Voice: b\n\tat Mine: no\n1798485679002 I Mine: y\n"
+        val (found, rest) = LogBook.lift("Mine", log)
+        assertEquals(listOf("x: 1", "y"), found)
+        assertEquals("1798485678000 I Voice: a\n1798485679001 W Voice: b\n\tat Mine: no\n", rest)
+    }
+
     @Test fun ordinaryLinesStayAsTheyAre() {
         for (line in listOf(
             "01KDJ6Z8Q2W3E4R5T6Y7V8X9Z0 final +5321ms",

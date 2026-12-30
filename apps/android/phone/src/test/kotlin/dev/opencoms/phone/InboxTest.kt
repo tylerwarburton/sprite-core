@@ -277,6 +277,16 @@ class InboxTest {
         assertEquals(InboxKind.REPLY, Inbox.kindOf("something else", now))
     }
 
+    /** A watch may still show an agent whose key is gone. Only the demo makes answers up. */
+    @Test fun `an agent without its key says so instead of making something up`() = runBlocking {
+        val hub = ApplicationProvider.getApplicationContext<OpenComsApp>().hub
+        hub.sendFromPhone("openrouter", "Hello?")
+        val said = withTimeout(20_000) { hub.inbox.chats.first { list -> list.any { !it.fromUser && it.agent == "openrouter" } } }.last { it.agent == "openrouter" }
+        assertEquals("OpenRouter isn't connected.", said.reply?.summary)
+        assertTrue(said.reply?.problem != null)
+        assertEquals("nothing for the watch to show for it", 0, hub.agentsForWatch().bodyAs<dev.opencoms.protocol.AgentsListResultBody>().agents.count { it.id == "openrouter" })
+    }
+
     /** Ask, leave the app, get a notification, open the chat: read, and the notification is gone. */
     @Test fun `an answer nobody sees is announced until its chat is opened`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()

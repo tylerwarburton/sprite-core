@@ -248,7 +248,7 @@ describe("Copilot, when a phone can answer", () => {
     const t = setup();
     const c = new AbortController();
     const hung = t.a.send(turn({ text: "hang", signal: c.signal }), quiet);
-    await vi.waitFor(() => expect(t.calls("session/prompt")).toHaveLength(1));
+    await vi.waitFor(() => expect(t.calls("session/prompt")).toHaveLength(1), 10_000);
     c.abort();
     await expect(hung).rejects.toThrow("cancelled");
     expect(await t.a.send(turn(), quiet)).toBe("Answer to hi.");

@@ -135,7 +135,7 @@ private sealed interface Screen {
     data class Calls(val from: Screen) : Screen
     data object Privacy : Screen
     data object Debug : Screen
-    data class Recorder(val from: Screen) : Screen
+    data class Recorder(val from: Screen, val options: Boolean = false) : Screen
 }
 
 private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
@@ -143,7 +143,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
     SettingsPage.VOICE -> Screen.Voice(from)
     SettingsPage.CALLS -> Screen.Calls(from)
     SettingsPage.DEVICES -> Screen.Devices
-    SettingsPage.RECORDER -> Screen.Recorder(from)
+    SettingsPage.RECORDER -> Screen.Recorder(from, options = true)
     SettingsPage.PRIVACY -> Screen.Privacy
     SettingsPage.DEVELOPER -> Screen.Developer
     SettingsPage.UPDATES -> Screen.Updates(from)
@@ -154,9 +154,9 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
 }
 
 @Composable
-fun PhoneRoot(
+internal fun PhoneRoot(
     hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {},
-    openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
+    openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, top: TopStyle = TopStyle.MENU, onPairLinkUsed: () -> Unit,
 ) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
@@ -289,7 +289,7 @@ fun PhoneRoot(
                     hub.setOnboarded(true)
                     screen = if (s.from == Screen.Link) Screen.Home else s.from
                 }
-                Screen.Home -> HomeScreen(hub, openChat ?: picked, { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it, Screen.Home) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk ?: asked, onAskOpened = { viewing = null; asked = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
+                Screen.Home -> HomeScreen(hub, top = top, openChat = openChat ?: picked, onChatOpened = { viewing = null; onChatOpened(); picked = null }, onInbox = { screen = Screen.Inbox }, onSettings = { screen = Screen.Settings }, onAdd = { screen = Screen.Add(Screen.Home) }, onWatch = { screen = Screen.Watch(Screen.Home) }, onVoice = { screen = Screen.Voice(Screen.Home) }, onCalls = { screen = Screen.Calls(Screen.Home) }, replyTo = replyTo, onReplying = { replyTo = null }, onView = { viewing = it }, onAgent = { screen = Screen.Setup(it, Screen.Home) }, onSignIn = { screen = Screen.Setup(it, Screen.Home, again = true) }, openAsk = openAsk ?: asked, onAskOpened = { viewing = null; asked = null; onAskOpened() }, onRecorder = { screen = Screen.Recorder(Screen.Home) })
                 Screen.Inbox -> InboxScreen(hub, back, onView = { viewing = it }) { id, message ->
                     picked = id
                     replyTo = message
@@ -301,12 +301,12 @@ fun PhoneRoot(
                 is Screen.Calls -> CallsScreen(hub, back)
                 Screen.Privacy -> PrivacyScreen(hub, back)
                 Screen.Debug -> DebugScreen(hub.debug, back)
-                is Screen.Recorder -> RecorderScreen(hub.recorder, linked = hub.recorder.canTranscribe(), agents = hub.askable(), onAsk = { who, question, files ->
+                is Screen.Recorder -> RecorderScreen(hub.recorder, onlyOptions = s.options, linked = hub.recorder.canTranscribe(), agents = hub.askable(), onAsk = { who, question, files ->
                     hub.sendFromPhone(who.id, if (files.isEmpty() || "file" in who.takes) question else question + files.joinToString("") { "\n\n${it.second}" }, if ("file" in who.takes) files.map { (name, text) -> hub.files.offer(name, text) } else emptyList())
                     picked = who.id
                     screen = Screen.Home
                 }, onVoice = { screen = Screen.Voice(s) }, onBack = back)
-                Screen.Settings -> SettingsScreen(hub, back) { screen = settings(it, s) }
+                Screen.Settings -> SettingsScreen(hub, back, onInbox = { screen = Screen.Inbox }.takeIf { top == TopStyle.BUTTONS }) { screen = settings(it, s) }
                 Screen.Agents -> AgentsScreen(hub, back, onAgent = { screen = Screen.Setup(it, s) }, onOpen = { screen = settings(it, s) }) { screen = Screen.Add(s) }
                 Screen.Devices -> DevicesScreen(hub, back, onWatch = { screen = Screen.Watch(s) }, onComputer = { screen = Screen.Setup(Vendors.computer.id, s) }) { screen = Screen.Updates(s) }
                 Screen.Answers -> WishesScreen(hub, back) { screen = Screen.AgentAnswers(it) }

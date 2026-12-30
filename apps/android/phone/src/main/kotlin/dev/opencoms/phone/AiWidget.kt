@@ -152,7 +152,7 @@ internal object Widgets {
         scope.launch {
             merge(
                 hub.inbox.chats, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, hub.inbox.unread,
-                hub.approvals.state, hub.approvals.sending, hub.computer.reach,
+                hub.approvals.state, hub.approvals.sending, hub.computer.reach, hub.agentOrder.vendors,
             ).conflate().collect {
                 // Drawing goes through Android's widget service. If that fails, a widget is stale; the app must not stop for it.
                 try {

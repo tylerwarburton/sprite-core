@@ -39,7 +39,7 @@ internal fun DebugScreen(debug: DebugCenter, onBack: () -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     Page(onBack, title = "Debug log", bottom = {
         note?.let { Text(it, color = Warn, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) }
-        BigButton(if (busy) "Getting the watch's part…" else "Send the log", enabled = any && !busy) {
+        BigButton(if (busy) "Getting the watch's part…" else if (any) "Send the log" else "Send my settings", enabled = !busy) {
             busy = true
             note = null
             scope.launch {
@@ -62,7 +62,7 @@ internal fun DebugScreen(debug: DebugCenter, onBack: () -> Unit) {
             debug.clear()
         }
     }) {
-        Lead("Notes what goes wrong on this phone and your watch")
+        Lead("Notes what goes wrong on this phone and your watch. Your settings go along when you send it.")
         CardGroup {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 72.dp).toggleable(on, role = Role.Switch) { debug.turn(it) }.padding(horizontal = 16.dp, vertical = 12.dp),

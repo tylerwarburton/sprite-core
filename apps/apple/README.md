@@ -2,7 +2,7 @@
 
 OpenComs for iPhone and iPad: pair with your computer, pick an AI, write with it, and allow or deny what it wants to do. An Apple Watch app comes later.
 
-**Not tried yet:** the app and `run.sh` on a real device. In the simulators the app pairs and talks to the real relay and computer program.
+**On real devices:** an earlier version was built, paired and answered by Claude Code and Codex on an iPad Pro 11" (M5) and an iPhone 14 Pro (27.2.1, free Apple account), also through a self-hosted relay over HTTPS. Not tried on one yet: Allow and Deny, mobile data, the widgets and the newest version. In the simulators the app pairs and talks to the real relay and computer program.
 
 | | |
 |---|---|

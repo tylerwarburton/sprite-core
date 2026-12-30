@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -63,7 +64,11 @@ class VoiceScreenTest {
     }
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
-    private fun tap(text: String) { rule.bring(rule.onAllNodesWithText(text).onFirst()).performClick(); settle() }
+    /** An agent at the top of the chat that isn't chosen has no words, only its logo. */
+    private fun tap(text: String) {
+        val all = rule.onAllNodesWithText(text).takeIf { it.fetchSemanticsNodes().isNotEmpty() } ?: rule.onAllNodesWithContentDescription(text)
+        rule.bring(all.onFirst()).performClick(); settle()
+    }
     // The button sits below the scrolling part.
     private fun unlink() { rule.onNodeWithText("Unlink").performClick(); settle() }
     private fun press(label: String) { rule.onNodeWithContentDescription(label).performClick(); settle() }
@@ -72,8 +77,7 @@ class VoiceScreenTest {
     private fun open() {
         rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }
         settle()
-        rule.onNodeWithContentDescription("Settings", substring = true).performClick(); settle()
-        tap("Voice")
+        press("Menu"); tap("Settings"); tap("Voice")
     }
 
     private fun home() {
@@ -383,7 +387,7 @@ class VoiceScreenTest {
     @Test fun leavingTheChatStopsTheMicrophone() {
         speaks("Half a thought")
         home(); press("Talk to Claude"); until { says("Half a thought") }
-        press("Settings"); until { hub.dictation.now.value == null }
+        press("Menu"); tap("Settings"); until { hub.dictation.now.value == null }
         assertEquals("Half a thought", hub.dictation.written.value)
         press("Back"); until { says("Half a thought") }
     }

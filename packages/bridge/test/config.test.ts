@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { expect, it, vi } from "vitest";
+import { configDir, loadConfig } from "../src/config.js";
 
 it("another copy never reads a half-saved config", async () => {
   const home = mkdtempSync(join(tmpdir(), "oc-"));
@@ -29,3 +29,11 @@ it("another copy never reads a half-saved config", async () => {
   expect(read).toBeGreaterThan(100);
   expect(readdirSync(home)).toEqual(["config.json"]);
 }, 60_000);
+
+it("the settings folder is a full path, because what starts at login runs somewhere else", () => {
+  vi.stubEnv("OPENCOMS_HOME", "second");
+  expect(configDir()).toBe(resolve("second"));
+  vi.stubEnv("OPENCOMS_HOME", "");
+  expect(configDir()).toBe(join(homedir(), ".opencoms"));
+  vi.unstubAllEnvs();
+});
