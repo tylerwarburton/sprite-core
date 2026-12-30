@@ -273,7 +273,7 @@ export const LOCAL_VENDORS = ["openclaw", "hermes", "ollama", "lmstudio"] as con
 export const SETUP_VENDORS = ["claude", "chatgpt", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilot-studio", "gemini", ...LOCAL_VENDORS] as const;
 export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
-export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update", "startup", "look", "reach", "page"] as const;
+export const SETUP_ACTIONS = ["link", "unlink", "cancel", "update", "startup", "awake", "look", "reach", "page"] as const;
 /** Whose own page for adding a connector the computer can open. Each takes the address only from the person. */
 export const PAGE_VENDORS = ["claude", "chatgpt", "grok", "gemini"] as const satisfies readonly SetupVendor[];
 export type SetupAction = (typeof SETUP_ACTIONS)[number];
@@ -294,8 +294,11 @@ export interface SetupDoBody {
   switch?: true;
   /** link: sign in again before the sign-in ends, or after it did. What works now stays until the new one is done. Only where the vendor has `signIn`. */
   again?: true;
+  /** link: through the vendor's own tool that also takes the plans the usual way doesn't. Only where the vendor says `anyPlan`, and not with switch or again. */
+  anyPlan?: true;
   /**
-   * required for startup and reach, and only there. startup: start OpenComs when the person signs in to the computer, or stop doing that.
+   * required for startup, awake and reach, and only there. startup: start OpenComs when the person signs in to the computer, or stop doing that.
+   * awake: keep a plugged-in computer from going to sleep by itself while OpenComs runs, or stop doing that.
    * reach: let the person's other chats with agents on that computer message the phone, or stop that
    */
   on?: boolean;
@@ -360,6 +363,8 @@ export interface SetupVendorInfo {
   plan?: string;
   /** the bridge can sign this vendor in again with another account */
   canSwitch?: true;
+  /** can also be linked through the vendor's own tool, which takes plans the usual way doesn't (ChatGPT: Codex) */
+  anyPlan?: true;
   /** only for one that was in use. `endsAt`: the earliest it may end, ms since 1970, where the vendor's tool says so */
   signIn?: { state: SignInState; endsAt?: number };
   /** absent when the vendor's own tool doesn't report it. `at`: when the vendor said so, ms since 1970 */
@@ -410,6 +415,8 @@ export interface SetupStateBody {
    * `note`: why the last change didn't work, in plain words
    */
   startup?: { on: boolean; note?: string };
+  /** is this computer kept from going to sleep by itself while it's plugged in? Absent when this one can't, so the phone offers no switch. `note` as in `startup` */
+  awake?: { on: boolean; note?: string };
   /**
    * may the person's other chats on that computer message the phone? `agents`: the tools that are connected, by name.
    * `tools`: every one found there and whether it's connected. Absent from a bridge that only does all of them at once and refuses a `vendor`.

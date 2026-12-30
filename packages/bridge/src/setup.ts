@@ -57,9 +57,9 @@ export interface SetupState {
   screen?: string;
 }
 
-export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup" | "look" | "reach" | "page"; vendor?: SetupVendor; install?: boolean; switch?: true; again?: true; on?: boolean }
+export interface SetupDo { session: string; action: "link" | "unlink" | "cancel" | "update" | "startup" | "awake" | "look" | "reach" | "page"; vendor?: SetupVendor; install?: boolean; switch?: true; again?: true; anyPlan?: true; on?: boolean }
 
-const DO_KEYS = ["session", "action", "vendor", "install", "switch", "again", "on"];
+const DO_KEYS = ["session", "action", "vendor", "install", "switch", "again", "anyPlan", "on"];
 
 /** Strict on purpose: an unknown action, vendor or field means the request is dropped. */
 export function parseSetupDo(body: unknown): SetupDo | null {
@@ -67,9 +67,10 @@ export function parseSetupDo(body: unknown): SetupDo | null {
   const b = body as Record<string, unknown>;
   if (Object.keys(b).some((k) => !DO_KEYS.includes(k))) return null;
   if (typeof b.session !== "string") return null;
-  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup" && b.action !== "look" && b.action !== "reach" && b.action !== "page") return null;
+  if (b.action !== "link" && b.action !== "unlink" && b.action !== "cancel" && b.action !== "update" && b.action !== "startup" && b.action !== "awake" && b.action !== "look" && b.action !== "reach" && b.action !== "page") return null;
   if (b.again !== undefined && (b.again !== true || b.action !== "link" || b.switch !== undefined)) return null;
-  if (b.action === "startup" || b.action === "reach") return typeof b.on === "boolean" && (b.vendor === undefined || (b.action === "reach" && SETUP_VENDORS.includes(b.vendor as SetupVendor))) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
+  if (b.anyPlan !== undefined && (b.anyPlan !== true || b.action !== "link" || b.switch !== undefined || b.again !== undefined)) return null;
+  if (b.action === "startup" || b.action === "awake" || b.action === "reach") return typeof b.on === "boolean" && (b.vendor === undefined || (b.action === "reach" && SETUP_VENDORS.includes(b.vendor as SetupVendor))) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.on !== undefined) return null;
   if (b.action === "update" || b.action === "look") return b.vendor === undefined && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
   if (b.action === "page") return PAGE_VENDORS.includes(b.vendor as PageVendor) && b.install === undefined && b.switch === undefined ? (b as unknown as SetupDo) : null;
@@ -294,6 +295,7 @@ export class SetupHost {
       await this.setStartup(r.on!);
       return this.snapshot();
     }
+    if (r.action === "awake" || r.anyPlan) return this.snapshot(); // not offered yet, so no phone asks
     if ((r.action === "reach" || r.action === "page") && this.o.reach) {
       const reach = this.o.reach;
       const page = r.vendor as PageVendor;
