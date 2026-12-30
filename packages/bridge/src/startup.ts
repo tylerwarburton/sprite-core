@@ -195,6 +195,9 @@ Description=OpenComs
 
 [Service]
 ExecStart=${quoted}
+# After a crash. When it ends by itself, because another copy took over, it stays off.
+Restart=on-failure
+RestartSec=30
 StandardOutput=null
 StandardError=null
 

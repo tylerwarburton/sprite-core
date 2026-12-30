@@ -71,6 +71,7 @@ import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Recording
 import dev.opencoms.protocol.RecordingNow
 import dev.opencoms.protocol.Senders
+import dev.opencoms.protocol.SetupAwake
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupReach
 import dev.opencoms.protocol.SetupStartup
@@ -419,6 +420,26 @@ class ScreenshotTest {
         rule.onNodeWithText("npx.cmd opencoms@latest").assertExists()
     }
 
+    /** The usual sign-in takes only Plus and Pro. For the other plans it goes on through Codex, once the first one has ended. */
+    @Test fun chatGptOnAnyPlan() {
+        paired()
+        force(hub, "_agents", emptyList<AgentInfo>())
+        fun now(job: SetupJob? = null) {
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "off", anyPlan = true)), job)); settle()
+        }
+        show(); now()
+        openMenu("Settings"); tap("Agents"); tap("Add an agent"); tap("ChatGPT"); tap("Use my ChatGPT plan")
+        now(SetupJob("chatgpt", "sign_in")); shot("94-chatgpt-sign-in")
+        tap("No Plus or Pro? Use Codex")
+        now(SetupJob("chatgpt", "cancelled"))
+        assertEquals("checking", hub.computer.state.value?.job?.step)
+        now(SetupJob("chatgpt", "confirm_install", installs = "npm install -g @openai/codex")); shot("94-chatgpt-codex")
+        rule.onNodeWithText("Install Codex on DESKTOP-1?").assertExists()
+        now(SetupJob("chatgpt", "failed", note = "Codex's sign-in didn't finish."))
+        rule.onNodeWithText("Try again").assertExists()
+        rule.onNodeWithText("No Plus or Pro? Use Codex").assertDoesNotExist()
+    }
+
     /** A sign-in that is over, or soon will be: one tap on the home screen, and back there when it's done. */
     @Test fun signInAgain() {
         paired()
@@ -586,7 +607,7 @@ class ScreenshotTest {
         fun now(job: SetupJob? = null, ollama: String = "off", vararg more: SetupVendorInfo) {
             hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf(
                 SetupVendorInfo("claude", "linked"), SetupVendorInfo("openclaw", "not_installed"), SetupVendorInfo("hermes", "not_installed"), SetupVendorInfo("ollama", ollama, runs = AgentPlace("elsewhere", "home-server").takeIf { ollama != "not_installed" }),
-            ) + more, job, startup = SetupStartup(false))); settle()
+            ) + more, job, startup = SetupStartup(false), awake = SetupAwake(false))); settle()
         }
         now()
         tap("Add agent"); shot("53-add-agent")
@@ -612,7 +633,9 @@ class ScreenshotTest {
         openMenu("Settings"); shot("58-settings-computer"); tap("Devices"); tap("DESKTOP-1"); shot("59-computer")
         rule.onNodeWithText("Claude · Ollama").assertExists()
         tap("Start with the computer")
-        assertEquals(true, hub.computer.state.value?.startup?.on); settle(); shot("60-start-with-computer")
+        assertEquals(true, hub.computer.state.value?.startup?.on); settle()
+        tap("Keep it awake")
+        assertEquals(true, hub.computer.state.value?.awake?.on); settle(); shot("60-start-with-computer")
         tap("Start with the computer")
         press("Back"); press("Back"); tap("Agents"); tap("Ollama"); tap("Remove Ollama")
         rule.onNodeWithText("Ollama").assertDoesNotExist()

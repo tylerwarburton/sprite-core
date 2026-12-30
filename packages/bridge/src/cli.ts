@@ -21,6 +21,7 @@ import { collectInfo, showInfo } from "./info.js";
 import { findNewer } from "./update/release.js";
 import { isRunning, takeOver } from "./single.js";
 import { answers } from "./port.js";
+import { makeAwake } from "./awake.js";
 import { findStartup } from "./startup.js";
 import { assignCharacters, defaultCharactersDir, loadCharacters } from "./characters.js";
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, keepActing, workDir, type BridgeConfig, type PairState } from "./config.js";
@@ -95,7 +96,8 @@ Options
 
 Your subscriptions (no API keys, uses the plan you already pay for):
   Claude       Pro/Max/Team    Claude Code on this computer, signed in (\`claude auth login\`)
-  ChatGPT      Plus/Pro        Sign in with ChatGPT (plan usage), or Codex CLI (\`codex login\`)
+  ChatGPT      Plus/Pro        Sign in with ChatGPT (plan usage)
+               every plan      Codex CLI (\`codex login\`): link chatgpt --codex
   Grok         X, SuperGrok or Cursor  Grok Build CLI (\`grok login\`)
   Copilot      GitHub Copilot  Copilot CLI (\`copilot login\`)
   OpenCode     what you set up in it   OpenCode (\`opencode auth login\`)
@@ -550,8 +552,16 @@ async function start(cfg: BridgeConfig) {
   const updater = launcher && !(choice.mode === "local" && choice.tunnel) ? makeUpdater(launcher, () => bridge) : undefined;
   // The relay in this window has an address that can change, which would unpair the phone.
   const starter = local ? undefined : findStartup(PACKAGE);
+  const awake = makeAwake();
   let online = false;
   const setup = new SetupHost({
+    awake: awake && {
+      isOn: awake.isOn,
+      set: async (on) => {
+        await awake.set(on);
+        updateConfig((c) => (on ? (c.awake = true) : delete c.awake));
+      },
+    },
     updater,
     reach: {
       agents: connectedChats,
@@ -639,6 +649,10 @@ async function start(cfg: BridgeConfig) {
     updater.start();
   }
   if (relaunched) log(`OpenComs ${BRIDGE_VERSION} is running.`);
+  if (awake) {
+    awake.onEnd = () => (log("staying awake ended by itself"), setup.announce());
+    if (loadConfig().awake) awake.set(true).then(() => setup.announce(), (e) => log(`couldn't keep this computer awake: ${(e as Error).message}`));
+  }
   void setup.state().catch(() => {}); // ready to answer the phone
   setup.watchSignIns();
   log("For agents that run elsewhere: npx opencoms mcp-url");

@@ -5,6 +5,8 @@ ports), and puts each agent on your watch as a character (SPEC.md §2).
 
 ## Quick start
 
+You need [Node.js](https://nodejs.org/en/download) 22 or newer (`node --version` says which one you have).
+
 ```bash
 npx opencoms        # Mac or Linux
 npx.cmd opencoms    # Windows
@@ -36,7 +38,7 @@ these only over an encrypted pairing whose phone has proved it read the QR.
 |---|---|---|---|
 | Claude | Pro, Max, Team | Anthropic's unmodified Claude Code, signed in by you (`claude auth login`). Anthropic's terms allow this; OpenComs never sees Claude credentials. | `npx opencoms link claude` |
 | ChatGPT | Plus, Pro | **Sign in with ChatGPT** with plan usage, which OpenAI offers to open-source, locally run apps. Browser sign-in, tokens stay in `~/.opencoms/chatgpt.json` (0600). Cap or disconnect it in ChatGPT Settings. | `npx opencoms link chatgpt` |
-| ChatGPT (Codex) | Plus, Pro | OpenAI's Codex CLI, signed in by you (`codex login`). | `npx opencoms link chatgpt --codex` |
+| ChatGPT (Codex) | Every plan, also Free, Go, Business and Edu | OpenAI's Codex CLI, signed in by you (`codex login`). In the phone app: **No Plus or Pro? Use Codex**. | `npx opencoms link chatgpt --codex` |
 | Grok | X Subscription, SuperGrok, Cursor | xAI's Grok Build CLI (`grok login`, headless `grok -p`). | `npx opencoms link grok` |
 | GitHub Copilot | Free, Pro, Pro+ | GitHub's Copilot CLI (`copilot login`, `copilot -p`). | `npx opencoms link copilot` |
 | OpenCode | OpenCode Go, its free models, or any AI set up in it | OpenCode (`opencode acp`), with what you set up in it (`opencode auth login`, in a terminal). | `npx opencoms link opencode` |
@@ -162,6 +164,14 @@ turned on in ChatGPT's security settings.
 If the computer itself is off, it can't tell you. The phone can: **Settings > Devices >
 your computer > Tell me if it stops**.
 
+## Keep a laptop awake
+
+Your agents answer only while the computer is awake. **Settings > Devices > your computer > Keep it awake**
+in the phone app keeps it from going to sleep by itself while OpenComs runs and it is plugged in. It's off
+until you turn it on, and changes none of your power settings. On battery the computer sleeps as always, and
+closing the lid still puts most laptops to sleep. It uses `SetThreadExecutionState` on Windows (through
+PowerShell) and `caffeinate` on a Mac. Linux has no switch for it: there, use your desktop's power settings.
+
 ## Start with the computer
 
 Off until you turn it on: **Settings > your computer > Start with the computer** in
@@ -175,6 +185,9 @@ administrator. It never starts next to a copy that is already running, and runni
 | Windows | `OpenComs` in your own `Run` registry key | Task Manager > Startup apps |
 | Mac | `~/Library/LaunchAgents/opencoms.plist` | System Settings > General > Login Items |
 | Linux (systemd) | `~/.config/systemd/user/opencoms.service` | `systemctl --user disable opencoms` |
+
+On Linux systemd also starts it again after a crash. If you turned this on before version 0.1.30, turn it
+off and on once to get that. To have it run while nobody is signed in: `loginctl enable-linger`.
 
 Each starts a small copy of the launcher in `~/.opencoms/start`, which runs the
 newest version. Turning it off removes all of this. On Mac and Linux it remembers

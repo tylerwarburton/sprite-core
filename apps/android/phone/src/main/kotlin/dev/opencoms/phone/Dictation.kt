@@ -57,7 +57,12 @@ class Dictation(
     private val why: (Throwable) -> String = { Problems.voice(it.message) },
     /** How long the words so far stay on screen after Stop, before the message field is free again. */
     private val patienceMs: Long = 4_000,
+    /** The phone's own recognition, only for a contact that no service is linked for. */
+    private val ear: Ear? = null,
 ) {
+    /** Talking works without a speech service. */
+    val worksAlone: Boolean get() = ear?.available == true
+
     /** What is being said. [writing]: stopped, and the last words are on their way. */
     data class Now(val words: String = "", val writing: Boolean = false, internal val id: Any? = null)
 
@@ -116,7 +121,7 @@ class Dictation(
     }
 
     private suspend fun hear(t: Take): Result<String> {
-        val press = open(t.contact) { words -> _now.update { if (it?.id === t) it.copy(words = words) else it } } ?: return Result.failure(NotLinked())
+        val press = open(t.contact) { words -> _now.update { if (it?.id === t) it.copy(words = words) else it } } ?: return byItself(t)
         t.press = press
         val fine = mic({ t.over }) { pcm ->
             press.audio(pcm)
@@ -128,6 +133,21 @@ class Dictation(
         }
         // Another app can take the microphone away halfway: what was said until then still counts.
         return if (fine || press.millis > 500) press.finish() else Result.failure(MicBusy())
+    }
+
+    /** Nothing is kept when this fails: the phone's own recognition gives no sound to try again with. */
+    private suspend fun byItself(t: Take): Result<String> {
+        val own = ear?.takeIf { it.available } ?: return Result.failure(NotLinked())
+        val until = System.nanoTime() + MAX_MS * 1_000_000L
+        return try {
+            Result.success(own.hear(
+                over = { t.over || System.nanoTime() > until },
+                onWords = { words -> _now.update { if (it?.id === t) it.copy(words = words) else it } },
+                onLoud = { l -> _loud.update { if (_now.value?.id === t) (it + l).takeLast(BARS) else it } },
+            ))
+        } catch (e: EarProblem) {
+            Result.failure(e)
+        }
     }
 
     /** Ends it and puts the words in the message field. */
@@ -185,6 +205,7 @@ class Dictation(
                 t.nothing()
                 _note.value = when (problem) {
                     is NotLinked -> Note("Speech to text isn't set up yet.", Fix.LINK)
+                    is EarProblem -> Note(problem.message.orEmpty())
                     is MicBusy -> Note("The microphone is busy. Close other apps that use it.")
                     else -> Note("Couldn't hear you. ${why(problem)}")
                 }

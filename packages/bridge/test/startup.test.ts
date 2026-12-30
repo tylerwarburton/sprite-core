@@ -136,6 +136,7 @@ describe("starting with the computer", () => {
     await s.turnOn([]);
     const units = join(home, ".config", "systemd", "user");
     expect(readFileSync(join(units, "opencoms.service"), "utf8")).toContain("it's $$me & ");
+    expect(readFileSync(join(units, "opencoms.service"), "utf8")).toContain("\nRestart=on-failure\n");
     rmSync(join(units, "default.target.wants", "opencoms.service"));
     expect(await s.isOn()).toBe(false);
   });

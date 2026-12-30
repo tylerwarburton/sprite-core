@@ -231,6 +231,32 @@ describe("what a phone may ask for", () => {
     expect(set).toHaveBeenCalledTimes(3);
   });
 
+  it("can keep a plugged-in computer awake, and hears why it didn't work", async () => {
+    let on = false;
+    const set = vi.fn(async (v: boolean) => {
+      if (v && set.mock.calls.length > 2) throw new Error("This computer didn't allow it.");
+      on = v;
+    });
+    const awake = { isOn: () => on, set };
+    const { h, go } = host({ awake });
+    expect((await h.state()).awake).toEqual({ on: false });
+    expect((await go({ action: "awake", on: true }, "same")).awake).toEqual({ on: true });
+    await go({ action: "awake", on: false }, "same");
+    await go({ action: "awake" });
+    await go({ action: "awake", on: "yes" });
+    await go({ action: "awake", on: false, vendor: "claude" });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect((await go({ action: "awake", on: false })).awake).toEqual({ on: false });
+    const s = await go({ action: "awake", on: true });
+    expect(s.awake).toEqual({ on: false, note: "This computer didn't allow it." });
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+
+    expect((await host().go({ action: "awake", on: true })).awake).toBeUndefined();
+    const { h: unproven } = host({ allowed: () => false, awake });
+    expect((await unproven.do("x", { session: unproven.session, action: "awake", on: true })).awake).toBeUndefined();
+    expect(set).toHaveBeenCalledTimes(3);
+  });
+
   it("offers no other chats while it can't connect them", async () => {
     const { h } = host();
     for (const ask of [{ action: "reach", on: true }, { action: "page", vendor: "chatgpt" }] as const) {
@@ -367,7 +393,7 @@ describe("linking", () => {
 
   it("signs in, tests, remembers the choice and refreshes the agents", async () => {
     const { h, ran, go, ended, steps, choices, refresh } = host();
-    expect((await h.state()).vendors.slice(0, 4)).toEqual([{ id: "claude", state: "off" }, { id: "chatgpt", state: "off" }, { id: "grok", state: "not_installed" }, { id: "copilot", state: "unknown" }]);
+    expect((await h.state()).vendors.slice(0, 4)).toEqual([{ id: "claude", state: "off" }, { id: "chatgpt", state: "off", anyPlan: true }, { id: "grok", state: "not_installed" }, { id: "copilot", state: "unknown" }]);
     await go({ action: "link", vendor: "claude" });
     await ended();
     expect(steps).toEqual(["checking", "sign_in", "testing", "done"]);
@@ -478,6 +504,92 @@ describe("linking", () => {
     expect(gone).toHaveBeenCalledOnce();
     expect(choices).toEqual({ claude: "off", chatgpt: "off" });
     expect(ran).toEqual([]);
+  });
+});
+
+describe("ChatGPT with any plan, through Codex", () => {
+  /** Codex as it is on this computer; `there` and `signedIn` change as it is installed and signed in to. */
+  function codex(o: Partial<SetupHostOptions> = {}, now = { there: false, signedIn: false }) {
+    const ran: string[] = [];
+    const unlinked = vi.fn();
+    const own = accountById("chatgpt")!;
+    const status = async (): Promise<AccountStatus> => ({ installed: now.there, linked: now.signedIn, detail: now.signedIn ? "Logged in using ChatGPT" : "not signed in" });
+    const accounts = ACCOUNTS.map((a): Account => (a.id === "chatgpt" ? { ...own, status, anyPlan: { ...own.anyPlan!, status } } : { ...a, status: async () => ({ linked: false, detail: "" }) }));
+    const x = host({
+      accounts,
+      installed: async () => now.there,
+      chatGptUnlink: unlinked,
+      chatGptSignIn: async () => { throw new Error("the usual sign-in takes only Plus and Pro"); },
+      test: async () => (now.signedIn ? null : "not signed in"),
+      runStep: async (s, r) => {
+        ran.push(s.display);
+        if (s.cmd === "npm") now.there = true;
+        else {
+          if (s.args.includes("--device-auth")) r.onOutput("https://auth.openai.com/codex/device\nABCD-12345\n");
+          now.signedIn = true;
+        }
+        return { code: 0, output: "" };
+      },
+      ...o,
+    });
+    return { ...x, ran, unlinked };
+  }
+
+  it("is offered for ChatGPT only", async () => {
+    const s = await host().h.state();
+    expect(s.vendors.filter((v) => v.anyPlan).map((v) => v.id)).toEqual(["chatgpt"]);
+    expect(validate(makeEnvelope({ pair: "p_dev", from: "bridge", type: "setup.state", body: s })), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it("asks before it installs Codex, then signs in with the browser there", async () => {
+    const { go, ended, steps, ran, choices, unlinked } = codex();
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("confirm_install"));
+    expect(ran).toEqual([]);
+    steps.length = 0;
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true, install: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("done"));
+    await ended();
+    expect(ran).toEqual(["npm install -g @openai/codex", "codex login"]);
+    expect(steps.filter((s, i) => s !== steps[i - 1])).toEqual(["checking", "installing", "sign_in", "testing", "done"]);
+    expect(choices.chatgpt).toBe("on");
+    expect(unlinked).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a code on the phone when the computer has no screen", async () => {
+    const seen: SetupState[] = [];
+    const { h, go, ran } = codex({ noDesktop: () => true }, { there: true, signedIn: false });
+    h.onChange = (s) => void seen.push(s);
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true });
+    await vi.waitFor(() => expect(seen.at(-1)!.job!.step).toBe("done"));
+    expect(ran).toEqual(["codex login --device-auth"]);
+    expect(seen.find((s) => s.job!.code)!.job).toMatchObject({ url: "https://auth.openai.com/codex/device", code: "ABCD-12345" });
+  });
+
+  it("doesn't sign in again when Codex already is", async () => {
+    const { go, ran, steps } = codex({}, { there: true, signedIn: true });
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("done"));
+    expect(ran).toEqual([]);
+  });
+
+  it("keeps the usual sign-in when Codex's didn't finish", async () => {
+    const { h, go, steps, unlinked } = codex({ runStep: async () => ({ code: 1, output: "" }) }, { there: true, signedIn: false });
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("failed"));
+    expect((await h.state()).job).toEqual({ vendor: "chatgpt", step: "failed", note: "Codex's sign-in didn't finish." });
+    expect(unlinked).not.toHaveBeenCalled();
+  });
+
+  it("refuses it for another AI, or together with switching", async () => {
+    const { h, go, steps } = codex();
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true, again: true });
+    await go({ action: "link", vendor: "chatgpt", anyPlan: true, switch: true });
+    await go({ action: "unlink", vendor: "chatgpt", anyPlan: true });
+    expect(steps).toEqual([]);
+    await go({ action: "link", vendor: "claude", anyPlan: true });
+    await vi.waitFor(() => expect(steps.at(-1)).toBe("failed"));
+    expect((await h.state()).job!.vendor).toBe("claude");
   });
 });
 

@@ -27,10 +27,12 @@ export type SetupVendor = (typeof SETUP_VENDORS)[number];
 
 export type SetupStep = "checking" | "confirm_install" | "installing" | "sign_in" | "testing" | "done" | "failed" | "cancelled";
 export interface SetupJob { vendor: SetupVendor; step: SetupStep; installs?: string; note?: string; url?: string; code?: string }
-export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; signIn?: SignIn; usage?: VendorUsage; runs?: Place }
+export interface SetupVendorInfo { id: SetupVendor; state: "linked" | "off" | "not_installed" | "unknown"; detail?: string; account?: string; plan?: string; canSwitch?: true; anyPlan?: true; signIn?: SignIn; usage?: VendorUsage; runs?: Place }
 export interface SetupUpdater { state(): UpdateState; now(): void }
 /** Starting with the computer. */
 export interface SetupStartup { isOn(): Promise<boolean>; set(on: boolean): Promise<void> }
+/** Staying awake while plugged in. */
+export interface SetupAwake { isOn(): boolean; set(on: boolean): Promise<void> }
 /** The person's other chats on this computer (reach.ts). */
 export interface SetupReach {
   /** the connected tools, by name; undefined when it's off */
@@ -52,6 +54,7 @@ export interface SetupState {
   jobs?: SetupJob[];
   update?: UpdateState;
   startup?: { on: boolean; note?: string };
+  awake?: { on: boolean; note?: string };
   reach?: { on: boolean; agents?: string[]; tools?: { vendor: SetupVendor; on: boolean }[]; note?: string };
   looking?: true;
   screen?: string;
@@ -103,6 +106,8 @@ export interface SetupHostOptions {
   updater?: SetupUpdater;
   /** left out when this copy can't be started by the computer */
   startup?: SetupStartup;
+  /** left out when this computer can't be kept awake */
+  awake?: SetupAwake;
   /** left out when this copy can't connect other chats */
   reach?: SetupReach;
   computer?: string;
@@ -153,6 +158,8 @@ export class SetupHost {
   private refreshing: Promise<unknown> = Promise.resolve();
   private vendors: SetupVendorInfo[] = [];
   private startup?: { on: boolean; note?: string };
+  /** why staying awake didn't work */
+  private awakeNote?: string;
   private reachNote?: string;
   /** what the phone chose, while that is being done: for one agent, or under "all" */
   private reachTo = new Map<SetupVendor | "all", boolean>();
@@ -295,7 +302,10 @@ export class SetupHost {
       await this.setStartup(r.on!);
       return this.snapshot();
     }
-    if (r.action === "awake" || r.anyPlan) return this.snapshot(); // not offered yet, so no phone asks
+    if (r.action === "awake") {
+      await this.setAwake(r.on!);
+      return this.snapshot();
+    }
     if ((r.action === "reach" || r.action === "page") && this.o.reach) {
       const reach = this.o.reach;
       const page = r.vendor as PageVendor;
@@ -337,7 +347,7 @@ export class SetupHost {
     const ctl = new AbortController();
     this.running.set(vendor, ctl);
     this.step({ vendor, step: "checking" });
-    void this.link(vendor, r.install === true, r.switch === true, r.again === true, ctl.signal)
+    void this.link(vendor, r.install === true, r.switch === true, r.again === true, r.anyPlan === true, ctl.signal)
       .then(
         () => ({ vendor, step: "done" }) as SetupJob,
         (e) => {
@@ -368,6 +378,19 @@ export class SetupHost {
       this.log(`starting with the computer couldn't be turned ${on ? "on" : "off"}: ${note}`);
     }
     this.startup = { on: await s.isOn().catch(() => !on), ...(note ? { note } : {}) };
+  }
+
+  private async setAwake(on: boolean) {
+    const a = this.o.awake;
+    if (!a) return;
+    this.awakeNote = undefined;
+    try {
+      await a.set(on);
+      this.log(`the phone turned staying awake ${on ? "on" : "off"}`);
+    } catch (e) {
+      this.awakeNote = (e as Error).message.slice(0, 200);
+      this.log(`staying awake couldn't be turned ${on ? "on" : "off"}: ${this.awakeNote}`);
+    }
   }
 
   /** a job from the phone is under way */
@@ -405,6 +428,7 @@ export class SetupHost {
       ...(ok ? { jobs: [...this.jobs.values()] } : {}),
       ...(ok && this.o.updater ? { update: this.o.updater.state() } : {}),
       ...(ok && this.startup ? { startup: this.startup } : {}),
+      ...(ok && this.o.awake ? { awake: { on: this.o.awake.isOn(), ...(this.awakeNote ? { note: this.awakeNote } : {}) } } : {}),
       ...(ok && this.o.reach ? { reach: this.reachState(this.o.reach.agents()) } : {}),
       ...(ok && this.looking ? { looking: true as const } : {}),
     };
@@ -465,6 +489,7 @@ export class SetupHost {
           ...(s.plan ? { plan: s.plan.slice(0, 60) } : {}),
           // One whose plan was refused is signed in, too, though its tool can't say so.
           ...((s.signedIn || (s.unchecked && saysNoPlan(this.jobs.get(id)?.note ?? ""))) && a.deviceLogin ? { canSwitch: true as const } : {}),
+          ...(a.anyPlan ? { anyPlan: true as const } : {}),
         };
         const usage = v.state === "linked" ? await this.o.usage?.(id).catch(() => undefined) : undefined;
         return usage ? { ...v, usage } : v;
@@ -488,7 +513,7 @@ export class SetupHost {
     await this.refresh();
   }
 
-  private async link(vendor: SetupVendor, install: boolean, other: boolean, again: boolean, signal: AbortSignal) {
+  private async link(vendor: SetupVendor, install: boolean, other: boolean, again: boolean, anyPlan: boolean, signal: AbortSignal) {
     const a = this.account(vendor);
     if (a.local) {
       const { problem } = await a.status();
@@ -496,18 +521,11 @@ export class SetupHost {
       if (problem) throw failed(problem);
       return this.tryOut(vendor, signal);
     }
-    if (a.bin && !(await this.has(a.bin))) await addInstallDirs(); // installed since we started?
-    if (a.bin && !(await this.has(a.bin))) {
-      const step = a.install?.();
-      if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
-      if (!install) throw new Stop("confirm_install", { installs: step.display });
-      this.step({ vendor, step: "installing" });
-      const turn = this.installing.then(() => (signal.throwIfAborted(), this.run(step, signal, 10 * MINUTES)));
-      this.installing = turn.catch(() => {});
-      const r = await turn;
-      await addInstallDirs();
-      if (r.code !== 0 || !(await this.has(a.bin))) throw failed(`The install didn't finish. On the computer, run: ${step.display}`);
+    if (anyPlan) {
+      if (!a.anyPlan) throw failed(`${a.name} has only one way to sign in.`);
+      return this.linkAnyPlan(a.anyPlan, vendor, install, signal);
     }
+    await this.installTool(a, vendor, install, signal);
 
     const s = await a.status();
     // Some can't say who is signed in, but the person knows.
@@ -526,6 +544,38 @@ export class SetupHost {
       if (problem && (problem === COPILOT_BLOCKED || saysNoPlan(problem) || a.signInThere)) throw failed(problem); // signed in already, or only possible there
       await this.signIn(a, vendor, signal);
     }
+    signal.throwIfAborted();
+    await this.tryOut(vendor, signal);
+  }
+
+  /** Installs the vendor's own tool when it isn't there, after the person agreed. */
+  private async installTool(a: Account, vendor: SetupVendor, install: boolean, signal: AbortSignal) {
+    if (a.bin && !(await this.has(a.bin))) await addInstallDirs(); // installed since we started?
+    if (a.bin && !(await this.has(a.bin))) {
+      const step = a.install?.();
+      if (!step) throw failed(`${a.name}'s own app (${a.bin}) has to be installed on the computer first.`);
+      if (!install) throw new Stop("confirm_install", { installs: step.display });
+      this.step({ vendor, step: "installing" });
+      const turn = this.installing.then(() => (signal.throwIfAborted(), this.run(step, signal, 10 * MINUTES)));
+      this.installing = turn.catch(() => {});
+      const r = await turn;
+      await addInstallDirs();
+      if (r.code !== 0 || !(await this.has(a.bin))) throw failed(`The install didn't finish. On the computer, run: ${step.display}`);
+    }
+  }
+
+  /** With the vendor's own tool, on whatever plan the person has. */
+  private async linkAnyPlan(tool: Account, vendor: SetupVendor, install: boolean, signal: AbortSignal) {
+    await this.installTool(tool, vendor, install, signal);
+    const s = await tool.status();
+    signal.throwIfAborted();
+    if (!s.linked || this.signIns.refused(vendor)) {
+      // On a screen the browser is simpler: a code has to be allowed in the account's settings first.
+      const screen = !(this.o.noDesktop ?? noDesktop)();
+      await this.signIn({ ...tool, deviceLogin: screen ? undefined : tool.deviceLogin }, vendor, signal);
+    }
+    // Otherwise the usual sign-in, whose plan isn't enough, would go on answering.
+    if (vendor === "chatgpt") (this.o.chatGptUnlink ?? unlinkChatGpt)();
     signal.throwIfAborted();
     await this.tryOut(vendor, signal);
   }
@@ -554,8 +604,8 @@ export class SetupHost {
   }
 
   private async askToSignIn(a: Account, vendor: SetupVendor, signal: AbortSignal) {
-    const codex = vendor === "chatgpt" && this.signIns.agent(vendor) === "codex";
-    const here = vendor === "chatgpt" ? !codex : !a.deviceLogin;
+    const codex = vendor === "chatgpt" && (a.bin === "codex" || this.signIns.agent(vendor) === "codex");
+    const here = vendor === "chatgpt" ? !codex : !a.deviceLogin; // Codex without a screen gets its code
     if (here && (this.o.noDesktop ?? noDesktop)()) throw failed(`${this.computer} has no desktop to sign in on. Run this there: ${a.agents.includes("chatgpt") || !a.login ? `npx opencoms link ${vendor}` : a.login.display}`);
     this.step({ vendor, step: "sign_in" });
     if (vendor === "chatgpt" && !codex) {
@@ -580,7 +630,7 @@ export class SetupHost {
     // Copilot: "Device code expired before authorization completed"
     if (r.code !== 0 && shown && (/\bexpired\b/i.test(r.output) || Date.now() - from >= limit))
       throw failed(`The ${shown} ran out. Try again for a new one.`);
-    if (codex && r.code !== 0 && !shown) throw failed("In ChatGPT's security settings, turn on device code sign-in. Then try again.");
+    if (codex && a.deviceLogin && r.code !== 0 && !shown) throw failed("In ChatGPT's security settings, turn on device code sign-in. Then try again.");
     if (r.code !== 0) throw failed(`${a.name}'s sign-in didn't finish.`);
   }
 

@@ -114,7 +114,7 @@ object Vendors {
         preferModels = listOf("-sol", "gpt-5-mini", "gpt-5", "gpt-4.1-mini", "gpt-4o-mini", "gpt-4o"),
         // without dated copies, and those that don't answer chats
         chooseModels = Regex("^gpt-(?!.*(instruct|-pro|\\d{4}-\\d\\d-\\d\\d$)).*"),
-        plans = "Plus or Pro",
+        plans = "Any plan", // Plus and Pro by signing in, the others through Codex
         alsoKnownAs = listOf("codex", "openai"),
         app = "com.openai.chatgpt",
         planUsageUrl = "https://chatgpt.com/settings/usage",

@@ -60,6 +60,8 @@ export interface Account {
   signInThere?: true;
   /** before signing in with another account, for a tool that keeps only one */
   logout?: Step;
+  /** the vendor's own tool, for the plans the usual sign-in doesn't take */
+  anyPlan?: Account;
   /** false = this copy has no way to link it at all, whatever the person does */
   ready?: () => boolean;
   status(): Promise<AccountStatus>;
@@ -107,6 +109,25 @@ export async function kimiRegion(at: { timeZone: string; locale: string } = new 
   return /--region/.test(await help().catch(() => "")) ? ["--region", "global"] : [];
 }
 
+/** Codex is in every ChatGPT plan, also Free and Go. https://help.openai.com/en/articles/11369540 */
+const CODEX: Account = {
+  id: "chatgpt",
+  name: "Codex",
+  plans: "ChatGPT",
+  planLink: true,
+  how: "OpenAI's own tool, signed in with your ChatGPT account.",
+  agents: ["codex"],
+  bin: "codex",
+  install: () => npmInstall("@openai/codex"),
+  login: { display: "codex login", cmd: "codex", args: ["login"] },
+  deviceLogin: { display: "codex login --device-auth", cmd: "codex", args: ["login", "--device-auth"], hosts: ["auth.openai.com"] },
+  status: () =>
+    cliStatus("codex", async () => {
+      const r = await run("codex", ["login", "status"], { timeoutMs: 20_000 }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
+      return r.code === 0 ? { linked: true, detail: (r.stdout || r.stderr).trim().split("\n")[0]! } : { linked: false, detail: "not signed in" };
+    }),
+};
+
 export const ACCOUNTS: Account[] = [
   {
     id: "claude",
@@ -140,18 +161,16 @@ export const ACCOUNTS: Account[] = [
     aliases: ["openai"],
     name: "ChatGPT",
     plans: "ChatGPT Plus or Pro",
+    anyPlan: CODEX,
     planLink: true,
     how: "Sign in with ChatGPT in your browser and allow OpenComs to use your plan. OpenAI offers this to open-source apps; messages count toward your ChatGPT usage, and you can cap or disconnect it in ChatGPT settings.",
     agents: ["chatgpt", "codex"],
     // Only for a Codex that was in use: OpenComs' own ChatGPT sign-in finishes on the computer. https://learn.chatgpt.com/docs/auth
-    deviceLogin: { display: "codex login --device-auth", cmd: "codex", args: ["login", "--device-auth"], hosts: ["auth.openai.com"] },
+    deviceLogin: CODEX.deviceLogin,
     status: async () => {
       if (chatGptLinked()) return { linked: true, detail: "signed in with ChatGPT (plan usage)" };
-      if (await onPath("codex")) {
-        const r = await run("codex", ["login", "status"], { timeoutMs: 20_000 }).catch(() => ({ code: 1, stdout: "", stderr: "" }));
-        if (r.code === 0) return { linked: true, detail: `Codex: ${(r.stdout || r.stderr).trim().split("\n")[0]}` };
-      }
-      return { linked: false, detail: "not signed in" };
+      const codex = await CODEX.status();
+      return codex.linked ? { linked: true, detail: `Codex: ${codex.detail}` } : { linked: false, detail: "not signed in" };
     },
   },
   {

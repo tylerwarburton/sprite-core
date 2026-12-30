@@ -30,6 +30,8 @@ class SetupReportTest {
         only(fine.copy(reach = ComputerReach.SILENT), "isn't answering")
         only(fine.copy(control = false), "scans a new code")
         only(fine.copy(listener = null), "speech into text")
+        only(fine.copy(listener = null, watches = emptyList(), hearsAlone = false), "no speech recognition of its own")
+        assertEquals(emptyList<String>(), fine.copy(listener = null, watches = emptyList()).problems())
         only(fine.copy(phoneVersion = "0.1.6"), "Galaxy Watch8 has version 0.1.5")
         only(fine.copy(agents = listOf(claude.copy(signIn = SignInInfo.ENDED))), "Claude is signed out")
         only(fine.copy(agents = listOf(claude.copy(model = "opus-3", modelGone = true))), "opus-3 isn't on the computer's list")

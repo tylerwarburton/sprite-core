@@ -531,6 +531,7 @@ private fun ComputerSetup(hub: Hub, v: Vendor, onBack: () -> Unit, onDone: () ->
         state == RelayState.ONLINE && computerHealth(state, reach).first != Health.BAD ->
             Connected(v, if (agents.isEmpty()) "Looking for agents…" else agents.filter { it.kind != "mock" }.joinToString(" · ") { it.name }, "Unlink my computer", onBack, onDone, extra = {
                 StartupCard(hub)
+                AwakeCard(hub)
                 AwayCard(hub)
             }) { hub.unpair() }
         state != RelayState.UNPAIRED -> ComputerAway(hub, v, onBack)
@@ -544,6 +545,14 @@ private fun StartupCard(hub: Hub) {
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val s = setup?.startup ?: return
     SwitchCard("Start with the computer", s.note ?: "OpenComs runs once you sign in there", s.on, warn = s.note != null) { hub.computer.startWithComputer(it) }
+}
+
+/** Nothing when that computer can't be kept awake from here. */
+@Composable
+private fun AwakeCard(hub: Hub) {
+    val setup by hub.computer.state.collectAsStateWithLifecycle()
+    val s = setup?.awake ?: return
+    SwitchCard("Keep it awake", s.note ?: "While it's plugged in. Closing a laptop still puts it to sleep, and then your agents can't answer", s.on, warn = s.note != null) { hub.computer.keepAwake(it) }
 }
 
 /** The computer can't say that it stopped, so the phone looks. For one that is meant to be always on. */

@@ -135,6 +135,7 @@ export async function linkAccount(id: string, o: { yes?: boolean; codex?: boolea
       say(`Signed in${c.email ? ` as ${c.email}` : ""} ✓`);
     } catch (e) {
       say(`✗ ${(e as Error).message}`);
+      say("On another ChatGPT plan? Codex takes every plan: npx opencoms link chatgpt --codex");
       return false;
     }
     say("Step 2 of 2:");
@@ -154,15 +155,7 @@ export async function linkAccount(id: string, o: { yes?: boolean; codex?: boolea
     say("Step 2 of 2:");
     ok = await showTest(a.agents[0]!, o.cfg, o.workDir);
   } else if (a.id === "chatgpt") {
-    const codex: Account = {
-      ...a,
-      name: "Codex",
-      bin: "codex",
-      install: () => ({ display: "npm install -g @openai/codex", cmd: "npm", args: ["install", "-g", "@openai/codex"] }),
-      login: { display: "codex login", cmd: "codex", args: ["login"] },
-      status: async () => ({ linked: false, installed: await onPath("codex"), detail: "installed (sign-in is checked when you link)" }),
-    };
-    ok = await linkCli(codex, "codex", opts);
+    ok = await linkCli(a.anyPlan!, "codex", opts);
   } else {
     ok = await linkCli(a, a.agents[0]!, opts);
   }

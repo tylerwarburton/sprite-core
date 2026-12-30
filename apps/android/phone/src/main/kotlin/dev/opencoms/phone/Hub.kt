@@ -341,6 +341,7 @@ class Hub(private val context: Context) {
             else SpeechPress(open = { part, end, fail -> center.listen(contact, part, end, fail) }, onPartial = onWords, whole = center.whole(contact))
         },
         why = { VoiceCenter.get(context).problem.value ?: Problems.voice(it.message) },
+        ear = PhoneEar(context),
     )
 
     /** Agents the paired bridge reported (agents.list.result). */

@@ -118,7 +118,10 @@ private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boole
     var renewed by rememberSaveable(v.id) { mutableStateOf(false) }
     // An earlier link may still be reported as done.
     var began by rememberSaveable(v.id) { mutableStateOf(false) }
-    val start = { if (onAgain != null) hub.computer.signInAgain(v.id) else hub.computer.link(v.id) }
+    // Through the vendor's own tool, for a plan the usual sign-in doesn't take.
+    var byTool by rememberSaveable(v.id) { mutableStateOf(false) }
+    var toTool by rememberSaveable(v.id) { mutableStateOf(false) }
+    val start = { if (onAgain != null) hub.computer.signInAgain(v.id) else hub.computer.link(v.id, anyPlan = byTool) }
     val running = job != null && job.step in RUNNING
     val mine = job?.takeIf { asked } ?: SetupJob(v.id, "checking")
     LaunchedEffect(asked, running, ahead != null) {
@@ -130,6 +133,20 @@ private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boole
             asked = true
         }
     }
+    // The usual sign-in has to end first: the computer does one thing at a time for each agent.
+    LaunchedEffect(toTool, running) {
+        if (!toTool || running) return@LaunchedEffect
+        toTool = false
+        byTool = true
+        start()
+    }
+    val anyPlan: @Composable ColumnScope.() -> Unit = {
+        if (onAgain == null && !byTool && hub.computer.takesAnyPlan(v.id)) QuietButton("No Plus or Pro? Use Codex") {
+            toTool = true
+            if (running) hub.computer.cancel(v.id)
+        }
+    }
+    val tool = if (byTool) "Codex" else v.name
     // Notices when the computer goes away in the middle.
     LaunchedEffect(Unit) {
         while (true) {
@@ -185,13 +202,13 @@ private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boole
     }
     when (mine.step) {
         "confirm_install" -> Step(
-            v, Scene.TERMINAL, 2, STEPS, "Install ${v.name} on $computer?", "It isn't there yet. This runs there:", onBack = cancel,
+            v, Scene.TERMINAL, 2, STEPS, "Install $tool on $computer?", (if (byTool) "OpenAI's own tool, for every ChatGPT plan." else "It isn't there yet.") + " This runs there:", onBack = cancel,
             bottom = {
                 BigButton("Install") { hub.computer.link(v.id, install = true) }
                 QuietButton("Not now", onClick = cancel)
             },
         ) { CommandBox(mine.installs.orEmpty()) }
-        "installing" -> Step(v, Scene.TERMINAL, 2, STEPS, "Installing ${v.name}…", "On $computer. This can take a minute.", onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
+        "installing" -> Step(v, Scene.TERMINAL, 2, STEPS, "Installing $tool…", "On $computer. This can take a minute.", onBack, bottom = { QuietButton("Cancel", onClick = cancel) }) { Spinner(v) }
         "sign_in" -> {
             val url = signInUrl(v.id, mine.url)
             val code = mine.code
@@ -208,6 +225,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boole
                 val screen = screenUrl(hub.computer.state.collectAsStateWithLifecycle().value)
                 SignInPage(v, "Sign in on $computer", "${v.name}'s page is open in its browser" + if (screen != null) ".\nFinish it there, then come back here" else "", null, onBack, bottom = {
                     if (screen != null) BigButton("Open $computer's screen") { openUrl(context, screen) }
+                    anyPlan()
                     QuietButton("Cancel", onClick = cancel)
                 })
             }
@@ -230,6 +248,7 @@ private fun LinkProgress(hub: Hub, v: Vendor, s: SetupStateBody, switched: Boole
                 val title = problem?.title?.removeSuffix(".") ?: if (mine.step == "failed") "${v.name} isn't connected yet" else "Stopped"
                 Step(v, Scene.TERMINAL, 2, STEPS, title, listOfNotNull(note?.takeIf { problem == null }?.let(Problems::tidy), asWho).joinToString("\n").ifEmpty { null }, onBack, bottom = {
                     BigButton("Try again") { again() }
+                    anyPlan()
                     switch()
                 }) { if (problem != null) FixSteps(problem.steps) else Spacer(Modifier.height(1.dp)) }
             }

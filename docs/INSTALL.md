@@ -13,30 +13,53 @@ Works with any Android 8+ phone and any Wear OS 3+ watch (Galaxy Watch 4 and new
 2. When asked, allow Chrome to install unknown apps, then tap **Install**.
 3. Open OpenComs. It should say "Watch found, but OpenComs isn't installed on it yet".
 
-## 2. Watch from a Windows PC (5 minutes)
+## 2. Watch, from any computer (5 minutes)
+Android has no other way yet to put an app that isn't in the Play Store on a watch. You only do this once.
+
+**On the watch**
+1. **Settings > About watch > Software information**, tap **Software version** 5 times. Developer options appear.
+2. Make sure it's on the same Wi-Fi as the computer (**Settings > Connections > Wi-Fi**).
+3. **Settings > Developer options**: turn on **ADB debugging** and **Wireless debugging**. Tap **Pair new device** and note the IP:port and code.
+
+The names differ a little on a Pixel Watch: the build number is under **Settings > System > About > Versions**.
+
+### Windows
 Easiest: download [`scripts/install-opencoms.ps1`](../scripts/install-opencoms.ps1), right-click > Run with PowerShell, and answer its prompts. It fetches adb and the APKs for you.
 
-Manual steps:
+By hand:
 1. Download https://dl.google.com/android/repository/platform-tools-latest-windows.zip and unzip it (e.g. to `C:\platform-tools`).
-2. Watch: **Settings > About watch > Software information**, tap **Software version** 5 times. Developer options appear.
-3. Watch: make sure it's on the same Wi-Fi as the PC (**Settings > Connections > Wi-Fi**).
-4. Watch: **Settings > Developer options**, turn on **ADB debugging** and **Wireless debugging**. Tap **Pair new device**; note the IP:port and code.
-5. PowerShell in the platform-tools folder:
+2. PowerShell in the platform-tools folder:
    ```powershell
    .\adb pair 192.168.1.42:37123 123456      # pairing IP:port and code from the watch
    .\adb connect 192.168.1.42:41234          # IP:port on the main Wireless debugging screen
    .\adb -s 192.168.1.42:41234 install -r C:\Users\you\Downloads\opencoms-watch-v0.1.N.apk
    ```
-6. Turn Wireless debugging off afterwards to save battery.
-7. Two watches: do steps 2 to 6 on each one, with its own IP:port. Both work with the same phone. Galaxy watches take
-   turns on Bluetooth: Galaxy Wearable switches to the one you put on (**Settings > Auto switch**).
-8. From then on the watch updates itself: open OpenComs on it, go to the last page and tap **Update**. It downloads over Wi-Fi
-   (over Bluetooth it takes minutes) and closes when it's done. The first time, allow OpenComs to install apps. If your watch has
-   no switch for that (Samsung may open its general settings instead), run this once, with the watch connected as above: `adb shell appops set dev.opencoms REQUEST_INSTALL_PACKAGES allow`.
+### Mac and Linux
+1. Get adb. Mac with [Homebrew](https://brew.sh): `brew install --cask android-platform-tools`. Debian or Ubuntu: `sudo apt install adb`.
+   Fedora: `sudo dnf install android-tools`. Without any of these, unzip Google's download for
+   [Mac](https://dl.google.com/android/repository/platform-tools-latest-darwin.zip) or
+   [Linux](https://dl.google.com/android/repository/platform-tools-latest-linux.zip) and type `./adb` in that folder instead of `adb`.
+2. In a terminal:
+   ```bash
+   curl -fLo opencoms-watch.apk https://github.com/tylerwarburton/sprite-core/releases/download/opencoms-dev/opencoms-watch.apk
+   adb pair 192.168.1.42:37123 123456      # pairing IP:port and code from the watch
+   adb connect 192.168.1.42:41234          # IP:port on the main Wireless debugging screen
+   adb -s 192.168.1.42:41234 install -r opencoms-watch.apk
+   ```
+   A Mac may ask whether your terminal may find devices on your network. Allow it, or adb can't reach the watch.
+
+### Afterwards
+- Turn Wireless debugging off to save battery.
+- Two watches: do the same on each one, with its own IP:port. Both work with the same phone. Galaxy watches take
+  turns on Bluetooth: Galaxy Wearable switches to the one you put on (**Settings > Auto switch**).
+- From then on the watch updates itself: open OpenComs on it, go to the last page and tap **Update**. It downloads over Wi-Fi
+  (over Bluetooth it takes minutes) and closes when it's done. The first time, allow OpenComs to install apps. If your watch has
+  no switch for that (Samsung may open its general settings instead), run this once, with the watch connected as above: `adb shell appops set dev.opencoms REQUEST_INSTALL_PACKAGES allow`.
 
 ## 3. Use it
 - Watch: **press and hold anywhere, talk, let go**.
-- Phone: **tap the microphone and talk**. The arrow sends it. The square stops and puts your words in the message field, so you can
+- Phone: **tap the microphone and talk**. Without a speech service (**Settings > Voice > Speech to text**) phone and watch use the
+  recognition that comes with them. The arrow sends it. The square stops and puts your words in the message field, so you can
   change them first.
 - Watch: OpenComs stays open when your wrist turns away, until you leave it (home button or swipe it away). The answer
   to what you just asked is read out if you're still on that agent. Any other message buzzes three times first. What
@@ -60,11 +83,14 @@ Manual steps:
 - Phone: **Agents & keys** lets you add an OpenRouter key (real answers today) or pair your computer.
 
 ## 4. Connect your computer's agents (optional)
+The computer needs [Node.js](https://nodejs.org/en/download) 22 or newer. Check with `node --version`.
 On the computer, run `npx.cmd opencoms` (Windows) or `npx opencoms` (Mac or Linux) and scan the QR it prints with the phone app. Link your agents in the app.
 From a clone instead: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js`.
 
 ## Troubleshooting
 - PowerShell says "running scripts is disabled on this system": type `npx.cmd` instead of `npx`.
+- The agents stop answering when you walk away from a laptop: it went to sleep. In the phone app, **Settings > Devices > your computer >
+  Keep it awake** helps while it's plugged in and open (Windows and Mac).
 - "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.
 - Replies say "demo reply": the watch couldn't reach the phone app. Open OpenComs on the phone once.
 - No voice: install or enable a text-to-speech engine (Settings > General > Text-to-speech) on the watch.
