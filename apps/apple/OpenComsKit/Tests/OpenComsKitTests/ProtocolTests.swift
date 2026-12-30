@@ -118,6 +118,10 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(approvals.modes, [], "an older bridge leaves modes out")
         let servers = try Envelope.decode(Shared.fixture("approvals-state-servers")).body(as: ApprovalsStateBody.self)
         XCTAssertEqual(servers.tools.first?.servers, [ToolServer(name: "notes", on: true)])
+        XCTAssertNil(servers.connections, "an older bridge leaves connections out")
+        let linked = try Envelope.decode(Shared.fixture("approvals-state-connections")).body(as: ApprovalsStateBody.self)
+        XCTAssertEqual(linked.connections?.first?.servers.map(\.status), ["ok", "signin", "off"])
+        XCTAssertEqual(linked.connections?.first?.servers.first?.tools, 12)
 
         let urgent = try Envelope.decode(Shared.fixture("msg-agent-urgent")).body(as: MsgAgentBody.self)
         XCTAssertEqual(urgent.urgent, "The server is down")

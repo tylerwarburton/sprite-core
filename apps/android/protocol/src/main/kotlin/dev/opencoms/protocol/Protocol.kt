@@ -370,6 +370,27 @@ data class AgentTools(
     val servers: List<ToolServer>? = null,
 )
 
+/** A server (a connected app) that an agent on the computer can reach through its own settings. */
+@Serializable
+data class AgentConnection(
+    val name: String,
+    /** ok, failed (didn't answer), signin, off (in the agent's own settings), set (the agent can't say whether it answers) or name (it can't use such a name) */
+    val status: String,
+    /** how many it has, if the agent says */
+    val tools: Int? = null,
+    /** some or all: the person's own settings let them run without asking */
+    val unasked: String? = null,
+)
+
+/** What an agent on the computer is connected to, as its own program says. */
+@Serializable
+data class AgentConnections(
+    val agent: String,
+    /** idle (not looked up yet), looking, ready, failed or unknown (there is no way to ask this agent) */
+    val state: String,
+    val servers: List<AgentConnection> = emptyList(),
+)
+
 @Serializable
 data class ApprovalsStateBody(
     val session: String,
@@ -379,6 +400,8 @@ data class ApprovalsStateBody(
     val items: List<Approval> = emptyList(),
     val modes: List<AgentModeInfo> = emptyList(),
     val tools: List<AgentTools> = emptyList(),
+    /** null when the computer can't look them up */
+    val connections: List<AgentConnections>? = null,
 ) {
     val open: List<Approval> get() = items.filter { it.isOpen }
 }
