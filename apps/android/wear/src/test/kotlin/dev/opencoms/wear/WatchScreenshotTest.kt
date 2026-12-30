@@ -18,6 +18,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -848,16 +849,51 @@ class WatchScreenshotTest {
         assertEquals(emptyList<String>(), events)
     }
 
+    private val many = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "codex" to "Codex", "gemini" to "Gemini", "grok" to "Grok", "hermes" to "Hermes",
+        "openclaw" to "OpenClaw", "openrouter" to "OpenRouter", "copilot" to "Copilot", "microsoft365" to "Microsoft 365", "computer" to "My computer")
+
+    private fun showMany() { force("_contacts", many.map { (kind, name) -> Contact("pc:$kind", name, kind) }); show() }
+
+    /** Clicks that come faster than the pages move all count, and no page is jumped over. */
+    @Test fun fastDialShowsEveryPageAndLandsRight() {
+        showMany()
+        turn(8)
+        val seen = linkedSetOf<String>()
+        repeat(100) { frame ->
+            rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
+            for ((_, name) in many) if (rule.onAllNodesWithText("Hold to talk to $name").fetchSemanticsNodes().any { it.boundsInRoot.width > 0 }) seen += name
+            if (frame == 12) shot("18-turning")
+        }
+        assertEquals(many.take(9).map { it.second }, seen.toList())
+        page("Copilot"); shot("18-turned"); assertEquals("pc:copilot", hub.shown)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test fun dialChangesItsMindHalfway() {
+        showMany()
+        turn(5); rule.mainClock.advanceTimeBy(60); turn(4); rule.mainClock.advanceTimeBy(100); turn(-6); settle(); settle(); page("Gemini")
+        turn(-20); settle(); settle(); page("Claude")
+        assertEquals("settings only opens where the dial stops", emptyList<String>(), events)
+        turn(40); settle(); settle(); assertEquals(listOf("settings"), events)
+        // straight on after a turn: holding talks to the one on screen
+        turn(-1); settle(); touch { down(center) }; rule.mainClock.advanceTimeBy(400); touch { up() }; settle()
+        assertEquals(listOf("settings", "start pc:computer", "end pc:computer"), events)
+    }
+
+    @Test fun dialSteps() {
+        val clicks = DialSteps(128f)
+        assertEquals(listOf(1, 3, -2, 1), listOf(128f, 384f, -256f, 120f).map(clicks::add))
+        val crown = DialSteps(128f)
+        assertEquals(listOf(0, 0, 1, 0, 0, -1), listOf(20f, 20f, 20f, -20f, -20f, -20f).map(crown::add))
+    }
+
     @Config(qualifiers = "w192dp-h192dp-small-notlong-notround-watch-xhdpi")
     @Test fun squareHint() { hintSeen(false); show(); hint().assertIsDisplayed(); shot("14-hint-square") }
 
     /** Light and dark logos, three that need a tag, one without a logo, and a long name. */
     @Test fun faces() {
-        val all = listOf("claude" to "Claude", "chatgpt" to "ChatGPT", "codex" to "Codex", "gemini" to "Gemini", "grok" to "Grok", "hermes" to "Hermes",
-            "openclaw" to "OpenClaw", "openrouter" to "OpenRouter", "copilot" to "Copilot", "microsoft365" to "Microsoft 365", "computer" to "My computer")
-        force("_contacts", all.map { (kind, name) -> Contact("pc:$kind", name, kind) })
-        show()
-        for ((kind, name) in all) { sees("Hold to talk to $name"); shot("face-$kind"); next() }
+        showMany()
+        for ((kind, name) in many) { sees("Hold to talk to $name"); shot("face-$kind"); next() }
     }
 
     /** Pressing again in the middle of a conversation doesn't bring the big logo back. */
