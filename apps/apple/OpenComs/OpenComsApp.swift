@@ -18,7 +18,7 @@ struct OpenComsApp: App {
                 if ProcessInfo.processInfo.environment["OPENCOMS_WIDGETS"] != nil {
                     WidgetSamples()
                 } else if let list = ProcessInfo.processInfo.environment["OPENCOMS_AGENTS"] {
-                    NavigationStack { AgentsView(companion: companion) }.task {
+                    NavigationStack { AgentOrderView(companion: companion) }.task {
                         if let e = try? JSONDecoder().decode(Envelope.self, from: Data(list.utf8)) { companion.receive(e) }
                     }
                 } else {

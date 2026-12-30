@@ -11,7 +11,7 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 if companion.contacts.count > 1 {
-                    NavigationLink("Agents") { AgentsView(companion: companion) }
+                    NavigationLink("Agents") { AgentOrderView(companion: companion) }
                 }
                 Section("Computer") {
                     LabeledContent("Connection") { Text(state.0).foregroundStyle(state.1) }
@@ -54,7 +54,7 @@ struct SettingsView: View {
 }
 
 /// The agents in the person's order. The home screen and the widgets follow it.
-struct AgentsView: View {
+struct AgentOrderView: View {
     let companion: Companion
 
     var body: some View {
