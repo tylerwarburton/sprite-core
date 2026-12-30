@@ -186,6 +186,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- The same for a widget that says the computer doesn't answer. -->
+        <service
+            android:name=".WidgetJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Looks now and then if the computer is still there, once the person asked for it. -->
         <service
             android:name=".ComputerWatchJob"

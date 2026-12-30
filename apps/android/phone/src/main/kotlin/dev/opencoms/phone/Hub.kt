@@ -378,7 +378,7 @@ class Hub(private val context: Context) {
     val agentNews: AgentNews = AgentNews(prefs.getString(KEY_NEWS, null)) { prefs.edit().putString(KEY_NEWS, it).apply() }
 
     /** Setup of the paired computer, run from here. */
-    val computer = ComputerLink(scope, news = agentNews) { type, body -> sendToComputer(type, body) }
+    val computer = ComputerLink(scope, news = agentNews, there = { relay.computerThere() }) { type, body -> sendToComputer(type, body) }
 
     /** Looks after the computer while the app is closed. */
     val away = ComputerWatch(context, notifier)

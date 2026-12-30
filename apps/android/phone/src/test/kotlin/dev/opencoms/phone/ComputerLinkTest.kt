@@ -46,6 +46,33 @@ class ComputerLinkTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun saysItIsAwayOnlyWhenTheRelaySaysSo() = runBlocking {
+        suspend fun after(there: suspend () -> Boolean?): ComputerLink {
+            val c = ComputerLink(CoroutineScope(SupervisorJob() + Dispatchers.Default), 100, there = there) { _, _ -> false }
+            c.refresh()
+            withTimeout(5_000) { c.reach.first { it == ComputerReach.SILENT } }
+            kotlinx.coroutines.delay(400)
+            return c
+        }
+        assertEquals("this phone slept or was offline", false, after { null }.away.value)
+        assertEquals("the computer is there, its answer got lost", false, after { true }.away.value)
+        var asked = 0
+        assertEquals("it was only starting again", false, after { asked++ > 0 }.away.value)
+        var there: Boolean? = false
+        val gone = after { there }
+        assertEquals(true, gone.away.value)
+        there = null
+        gone.checkAway()
+        assertEquals("nobody could say, so it stays", true, gone.away.value)
+        there = true
+        gone.checkAway()
+        assertEquals(false, gone.away.value)
+        there = false
+        gone.checkAway()
+        gone.onHeard()
+        assertEquals("it said something", false, gone.away.value)
+    }
+
     @Test fun signsInAgainWithTheSameAccount() {
         val c = link()
         c.onState(state("s_1"))

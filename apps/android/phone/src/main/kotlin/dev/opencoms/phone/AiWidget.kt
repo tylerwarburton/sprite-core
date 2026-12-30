@@ -3,6 +3,10 @@ package dev.opencoms.phone
 import android.app.ActivityOptions
 import android.app.Application
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -127,6 +131,37 @@ class AgentsWidget : AiWidget()
 /** One AI's logo, as big as the widget. [OneWidgetActivity] asks which. */
 class OneWidget : AiWidget()
 
+/**
+ * While a widget says that the computer doesn't answer, looks every half hour if that is still so. Without it, the words
+ * would stay there until the app is opened. Starting the app's process already draws the widgets anew.
+ */
+class WidgetJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        scope.launch {
+            OpenComsApp.instance.hub.computer.checkAway()
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = false
+
+    companion object {
+        private const val ID = 43
+        private const val EVERY_MS = 30 * 60_000L
+        private val scope = CoroutineScope(Dispatchers.IO)
+
+        fun plan(context: Context, on: Boolean) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            if ((jobs.getPendingJob(ID) != null) == on) return
+            if (!on) return jobs.cancel(ID)
+            val job = JobInfo.Builder(ID, ComponentName(context, WidgetJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(EVERY_MS).build()
+            runCatching { jobs.schedule(job) }.onFailure { Log.w("OpenComsWidget", "can't plan to look for the computer", it) }
+        }
+    }
+}
+
 /** Keeps the widgets in step with the [Hub] for as long as the app's process runs. */
 internal object Widgets {
     /** Samsung's number for the cover screen; the main screen is 0. */
@@ -152,7 +187,7 @@ internal object Widgets {
         scope.launch {
             merge(
                 hub.inbox.chats, hub.busy, hub.tts.playing, hub.connections, hub.agents, hub.relay.state, hub.inbox.unread,
-                hub.approvals.state, hub.approvals.sending, hub.computer.reach, hub.agentOrder.vendors,
+                hub.approvals.state, hub.approvals.sending, hub.computer.away, hub.agentOrder.vendors,
             ).conflate().collect {
                 // Drawing goes through Android's widget service. If that fails, a widget is stale; the app must not stop for it.
                 try {
@@ -174,7 +209,7 @@ internal object Widgets {
         val deck by lazy {
             WidgetDeck.of(
                 hub.contacts(), hub.inbox.chats.value, hub.busy.value, hub.tts.playing.value?.agent, hub.inbox.unread.value,
-                hub.approvals.state.value?.open.orEmpty(), hub.approvals.sending.value.keys, hub.computer.reach.value == ComputerReach.SILENT,
+                hub.approvals.state.value?.open.orEmpty(), hub.approvals.sending.value.keys, hub.computer.away.value,
             )
         }
         for (type in Type.entries) {
@@ -188,6 +223,7 @@ internal object Widgets {
                 drawn[id] = deck
             }
         }
+        WidgetJob.plan(context, drawn.values.any { d -> d.cards.any { it.state == WidgetCard.State.OFF } })
     }
 
     /** Android gives the size upright and lying down. Phones hold still upright, so that one counts. */
