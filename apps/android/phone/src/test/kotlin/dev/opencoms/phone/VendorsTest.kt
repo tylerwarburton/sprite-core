@@ -84,7 +84,7 @@ class VendorsTest {
         assertEquals("Hello.", DirectBackend.answer(Vendors.claude, """{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Hello."}]}"""))
         assertEquals("Hello.", DirectBackend.answer(Vendors.chatgpt, """{"choices":[{"message":{"content":"Hello."}}]}"""))
         assertEquals(null, DirectBackend.lateError("""{"error":null,"choices":[{"message":{"content":"Hello."}}]}"""))
-        assertEquals("Cut off", DirectBackend.lateError("""{"choices":[{"finish_reason":"error","error":{"code":502,"message":"Cut off"},"message":{"content":"Hel"}}]}"""))
+        assertEquals(502 to "Cut off", DirectBackend.lateError("""{"choices":[{"finish_reason":"error","error":{"code":502,"message":"Cut off"},"message":{"content":"Hel"}}]}"""))
     }
 
     /** Only these sites may be opened to sign a computer in. */

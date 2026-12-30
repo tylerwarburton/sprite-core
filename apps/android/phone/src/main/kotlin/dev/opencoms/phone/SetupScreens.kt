@@ -489,7 +489,7 @@ private fun KeySetup(hub: Hub, v: Vendor, onBack: () -> Unit) {
             scope.launch {
                 val res = DirectBackend.verify(v, key)
                 res.onSuccess { picked -> hub.connect(Connection(v.id, key, model.ifBlank { picked }, effort = "low")) }
-                res.onFailure { error = if (it is java.io.IOException) "Couldn't reach ${v.name}. Check your phone's internet." else it.message ?: "Couldn't connect" }
+                res.onFailure { error = if (it is java.io.IOException) PhoneNet.line(context, v.name, it) else it.message ?: "Couldn't connect" }
                 busy = false
             }
         }

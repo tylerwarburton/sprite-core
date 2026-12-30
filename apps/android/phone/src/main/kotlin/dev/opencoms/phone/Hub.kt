@@ -656,10 +656,11 @@ class Hub(private val context: Context) {
         return Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.PHONE)
     }
 
-    fun backendFor(contactId: String): AgentBackend {
-        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return MockBackend
-        val v = Vendors.byId(c.vendor) ?: return MockBackend
-        return DirectBackend(v, c)
+    /** Null for one whose key is gone: only the demo makes answers up. */
+    internal fun backendFor(contactId: String): AgentBackend? {
+        if (contactId == DEMO) return MockBackend
+        val c = _connections.value.firstOrNull { it.vendor == contactId } ?: return null
+        return DirectBackend(Vendors.byId(c.vendor) ?: return null, c)
     }
 
     /** The copy of a short video that the watch asks for with [VideoChannelService]. Only one an agent sent, and only while it's here. */
@@ -817,15 +818,18 @@ class Hub(private val context: Context) {
             }
             var problem: String? = null
             val body = try {
-                // Only the demo makes answers up.
+                val backend = backendFor(agentId)
                 if (away != null) NOT_SENT.reply(env.id)
                 else if (agentId.startsWith(PC)) (relay.trouble.value ?: Problems.COMPUTER_AWAY).reply(env.id)
-                else Emotions.reply(backendFor(agentId).reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
+                else if (backend == null) Problems.notConnected(Brands.of(vendorOf(agentId)).name).reply(env.id)
+                else Emotions.reply(backend.reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
             } catch (e: Exception) {
-                Log.w(TAG, "backend failed", e)
-                val raw = if (e is Refused) e.message!! else "${e.javaClass.simpleName}: ${e.message}"
-                problem = Problems.tidy(raw)
-                explain(agentId, raw).reply(env.id)
+                val net = if (e is java.io.IOException && e !is Refused) PhoneNet.now(context) else null
+                Log.w(TAG, "$agentId didn't answer${net?.let { ", ${it.words}" }.orEmpty()}", e)
+                val raw = if (e is Refused) e.message!! else PhoneNet.said(e)
+                problem = Problems.tidy(raw) + net?.let { " (${it.words})" }.orEmpty()
+                val why = if (net == null) null else net.why(e as java.io.IOException)
+                (if (why != null) Problems.unreached(Brands.of(vendorOf(agentId)).name, why) else explain(agentId, raw)).reply(env.id)
             }
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
             arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem ?: "".takeIf { body.problem != null }), onWatch = fromWatch)

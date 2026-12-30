@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.content.Context
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.Problem
@@ -174,13 +175,13 @@ object ConnectionDetails {
     }
 
     /** Asks the provider about a key saved on this phone. Costs nothing: no message is sent to a model. */
-    suspend fun check(c: Connection): KeyCheck {
+    suspend fun check(context: Context, c: Connection): KeyCheck {
         val v = Vendors.byId(c.vendor) ?: return KeyCheck("Unknown agent")
-        if (v.id == "openrouter") return openRouter(v, c)
-        return KeyCheck(DirectBackend.verify(v, c.apiKey).exceptionOrNull()?.let(::plain))
+        if (v.id == "openrouter") return openRouter(context, v, c)
+        return KeyCheck(DirectBackend.verify(v, c.apiKey).exceptionOrNull()?.let { plain(context, v, it) })
     }
 
-    private suspend fun openRouter(v: Vendor, c: Connection): KeyCheck = withContext(Dispatchers.IO) {
+    private suspend fun openRouter(context: Context, v: Vendor, c: Connection): KeyCheck = withContext(Dispatchers.IO) {
         try {
             val (code, body) = Http.call("GET", "${v.baseUrl}/key", DirectBackend.bearer(c.apiKey), null)
             when (code) {
@@ -189,11 +190,11 @@ object ConnectionDetails {
                 else -> KeyCheck("OpenRouter returned error $code")
             }
         } catch (e: Exception) {
-            KeyCheck(plain(e))
+            KeyCheck(plain(context, v, e))
         }
     }
 
-    private fun plain(e: Throwable) = if (e is java.io.IOException) "Couldn't reach it. Check the phone's internet." else e.message ?: "Something went wrong"
+    private fun plain(context: Context, v: Vendor, e: Throwable) = if (e is java.io.IOException) PhoneNet.line(context, v.name, e) else e.message ?: "Something went wrong"
 
     /** https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key : amounts in US dollars. */
     internal fun openRouterUsage(body: String): List<UsageRow> {

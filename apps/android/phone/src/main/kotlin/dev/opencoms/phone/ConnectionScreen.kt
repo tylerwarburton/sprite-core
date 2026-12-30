@@ -46,14 +46,15 @@ internal fun ConnectionDetailsScreen(hub: Hub, onBack: () -> Unit) {
     val models by hub.models.state.collectAsStateWithLifecycle()
     LaunchedEffect(agents) { hub.models.refresh() }
     var checks by remember { mutableStateOf<Map<String, KeyCheck>>(emptyMap()) }
+    val context = LocalContext.current
     LaunchedEffect(keys) {
         for (k in keys) launch {
-            val result = ConnectionDetails.check(k)
+            val result = ConnectionDetails.check(context, k)
             checks = checks + (k.vendor to result)
         }
     }
     KeepAsking(hub, relay)
-    val clock24 = DateFormat.is24HourFormat(LocalContext.current)
+    val clock24 = DateFormat.is24HourFormat(context)
     Page(onBack, title = "Connection details") {
         for (d in ConnectionDetails.all(keys, checks, agents, relay, reach, setup, models?.agents.orEmpty(), clock24 = clock24, trouble = trouble)) {
             Spacer(Modifier.height(12.dp))
