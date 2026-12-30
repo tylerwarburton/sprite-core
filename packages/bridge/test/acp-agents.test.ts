@@ -49,7 +49,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     const args = { path: "/w/a.txt", content: "one\\ntwo" };
     if (kimi) up({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Write", kind: "edit", status: "pending", content: [{ type: "content", content: { type: "text", text: JSON.stringify(args).slice(0, has("half") ? 20 : 999) } }] });
     const agyCall = has("tool")
-      ? { title: "MCP Tool kb_get", kind: "execute", rawInput: { ServerName: "kb", ToolName: "kb_get", Arguments: { id: "kim" } } }
+      ? { title: "MCP Tool db_get", kind: "execute", rawInput: { ServerName: "db", ToolName: "db_get", Arguments: { id: "kim" } } }
       : has("command")
       ? { title: "touch a.txt", kind: "execute", rawInput: { CommandLine: "touch a.txt", WaitMsBeforeAsync: 5000, toolSummary: "Make a file", IsDaemon: true } }
       : { title: "File a.txt", kind: "edit", rawInput: { Path: "/w/a.txt", Content: "one\\ntwo" }, content: [{ type: "diff", path: "/w/a.txt", newText: "one\\ntwo" }] };
@@ -206,7 +206,7 @@ describe("Gemini", () => {
   it("asks before it uses a connected tool, and shows which one and with what", async () => {
     const t = setup("agy", { files: ["tool"] });
     expect(await t.send("do it")).toBe("Written.");
-    expect(t.asked).toEqual([{ title: "Use a tool", summary: "kb_get (kb)", text: 'kb_get (kb)\n\n{\n  "Arguments": {\n    "id": "kim"\n  }\n}' }]);
+    expect(t.asked).toEqual([{ title: "Use a tool", summary: "db_get (db)", text: 'db_get (db)\n\n{\n  "Arguments": {\n    "id": "kim"\n  }\n}' }]);
   });
 
   it("says that it left it when Google's tool stops at a no without a word", async () => {

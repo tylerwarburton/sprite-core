@@ -2,6 +2,7 @@ import http from "node:http";
 import https from "node:https";
 import type { Adapter, AgentTurn, ModelInfo } from "./types.js";
 import type { ChatFile } from "../files.js";
+import { askLocal } from "../connections.js";
 import { model } from "../models.js";
 import { dataUrl, pictures, readable, textWithFiles } from "./content.js";
 
@@ -228,6 +229,7 @@ export function openClaw(o: { url?: string; token?: string; agent?: string; name
     });
     x.showsModel = true;
     x.models = () => modelOf(agent());
+    x.connections = () => askLocal("openclaw", base);
     return x;
   };
   const a: Adapter = make(() => main ?? "default", "openclaw", (main && o.names?.[main]) || "OpenClaw");

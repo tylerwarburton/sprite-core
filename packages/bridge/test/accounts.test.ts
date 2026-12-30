@@ -183,16 +183,16 @@ describe("CLI subscription agents", () => {
     expect(env).toMatchObject({ GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false", GROK_CLAUDE_MCPS_ENABLED: "false" });
     expect(args.slice(-2)).toEqual(["--deny", "MCPTool(*)"]);
     expect(args[args.indexOf("--rules") + 1]).toMatch(/^SYS[^]*none work here/);
-    a.allowedTools = () => ["kb__kb_search"];
+    a.allowedTools = () => ["db__db_search"];
     await a.send(turn(), () => {});
     expect(env).not.toHaveProperty("GROK_CLAUDE_MCPS_ENABLED");
-    expect(args).toContain("MCPTool([!k]*)");
+    expect(args).toContain("MCPTool([!d]*)");
     expect(args).not.toContain("MCPTool(*)");
-    expect(args[args.indexOf("--rules") + 1]).toContain("only these work here: kb__kb_search.");
+    expect(args[args.indexOf("--rules") + 1]).toContain("only these work here: db__db_search.");
   });
 
   it("Grok: a server with a dash opens only when grok's own list has no other one like it", async () => {
-    let listed: string[] | null = ["my-mail", "kb"];
+    let listed: string[] | null = ["my-mail", "db"];
     let args: string[] = [];
     const runner = (async (_c: string, x: string[]) => {
       if (x[0] === "inspect") return listed ? { code: 0, stdout: JSON.stringify({ mcpServers: listed.map((name) => ({ name })) }), stderr: "" } : { code: 1, stdout: "", stderr: "broken" };

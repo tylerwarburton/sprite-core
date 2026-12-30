@@ -159,7 +159,7 @@ describe("an agent's mode", () => {
 });
 
 describe("connected tools of an agent that can't ask", () => {
-  const make = (names: string[] | Error = ["kb__get", "kb__drop"]) => {
+  const make = (names: string[] | Error = ["db__get", "db__drop"]) => {
     const saved: Record<string, string[]> = {};
     const who = { allowed: true };
     const a = { id: "grok-build", name: "Grok", listTools: async () => { if (names instanceof Error) throw names; return names; }, toolsBlocked: async () => (saved["grok-build"]?.length ? "version" : undefined) } as unknown as Adapter;
@@ -175,44 +175,44 @@ describe("connected tools of an agent that can't ask", () => {
     expect(d.state().tools).toEqual([{ agent: "grok-build", state: "idle", tools: [], servers: [] }]);
     const done = look();
     expect(d.state().tools![0]!.state).toBe("looking");
-    expect((await done).tools).toEqual([{ agent: "grok-build", state: "ready", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: false }], servers: [{ name: "kb", on: false }] }]);
+    expect((await done).tools).toEqual([{ agent: "grok-build", state: "ready", tools: [{ name: "db__drop", on: false }, { name: "db__get", on: false }], servers: [{ name: "db", on: false }] }]);
   });
 
   it("turns on only what it listed, and anything off", async () => {
     const { saved, look, turn } = make();
-    await turn("kb__get", "on");
+    await turn("db__get", "on");
     expect(saved).toEqual({});
     await look();
-    for (const no of ["crm__*", "*", "k__*", "kb__g*", "!kb__get"]) await turn(no, "on");
-    await turn("kb__get", "yes");
-    await turn("kb__get", "on", { session: "old" });
-    await turn("kb__get", "on", { agent: "chatgpt" });
+    for (const no of ["app__*", "*", "k__*", "db__g*", "!db__get"]) await turn(no, "on");
+    await turn("db__get", "yes");
+    await turn("db__get", "on", { session: "old" });
+    await turn("db__get", "on", { agent: "chatgpt" });
     expect(saved).toEqual({});
-    const s = await turn("kb__get", "on");
-    expect(saved).toEqual({ "grok-build": ["kb__get"] });
-    expect(s.tools![0]).toMatchObject({ blocked: "version", tools: [{ name: "kb__drop", on: false }, { name: "kb__get", on: true }] });
+    const s = await turn("db__get", "on");
+    expect(saved).toEqual({ "grok-build": ["db__get"] });
+    expect(s.tools![0]).toMatchObject({ blocked: "version", tools: [{ name: "db__drop", on: false }, { name: "db__get", on: true }] });
     saved["grok-build"] = ["gone__x"];
     expect((await turn("gone__x", "off")).tools![0]!.blocked).toBeUndefined();
     expect(saved).toEqual({ "grok-build": [] });
   });
 
   it("switches a whole server, and one tool inside it", async () => {
-    const { d, saved, look, turn } = make(["kb__get", "kb__drop", "crm__list"]);
-    await turn("kb__*", "on");
+    const { d, saved, look, turn } = make(["db__get", "db__drop", "app__list"]);
+    await turn("db__*", "on");
     expect(saved, "not before it's on the list").toEqual({});
     await look();
-    let t = (await turn("kb__*", "on")).tools![0]!;
-    expect(t.servers).toEqual([{ name: "crm", on: false }, { name: "kb", on: true }]);
-    expect(t.tools).toEqual([{ name: "crm__list", on: false }, { name: "kb__drop", on: true }, { name: "kb__get", on: true }]);
-    t = (await turn("kb__drop", "off")).tools![0]!;
-    expect(t.servers).toContainEqual({ name: "kb", on: true });
-    expect(t.tools).toContainEqual({ name: "kb__drop", on: false });
-    expect(saved).toEqual({ "grok-build": ["!kb__drop", "kb__*"] });
+    let t = (await turn("db__*", "on")).tools![0]!;
+    expect(t.servers).toEqual([{ name: "app", on: false }, { name: "db", on: true }]);
+    expect(t.tools).toEqual([{ name: "app__list", on: false }, { name: "db__drop", on: true }, { name: "db__get", on: true }]);
+    t = (await turn("db__drop", "off")).tools![0]!;
+    expect(t.servers).toContainEqual({ name: "db", on: true });
+    expect(t.tools).toContainEqual({ name: "db__drop", on: false });
+    expect(saved).toEqual({ "grok-build": ["!db__drop", "db__*"] });
     // After a restart nothing is looked up yet, and the switch must still say so.
     const later = new ApprovalDesk({ allowed: () => true, tools: { get: (id) => saved[id] ?? [], set: () => {} } });
     later.agents = d.agents;
-    expect(later.state().tools![0]).toMatchObject({ state: "idle", tools: [{ name: "kb__drop", on: false }], servers: [{ name: "kb", on: true }] });
-    await turn("kb__*", "off");
+    expect(later.state().tools![0]).toMatchObject({ state: "idle", tools: [{ name: "db__drop", on: false }], servers: [{ name: "db", on: true }] });
+    await turn("db__*", "off");
     expect(saved).toEqual({ "grok-build": [] });
   });
 
@@ -221,7 +221,7 @@ describe("connected tools of an agent that can't ask", () => {
     expect((await look()).tools![0]!.state).toBe("failed");
     who.allowed = false;
     expect(d.state().tools).toBeUndefined();
-    await turn("kb__get", "on");
+    await turn("db__get", "on");
     expect(saved).toEqual({});
   });
 
@@ -233,7 +233,7 @@ describe("connected tools of an agent that can't ask", () => {
     let on = false;
     (d as any).o.acts = { get: (id: string) => id === "grok-build" && on, set: (_: string, v: boolean) => void (on = v) };
     expect(d.state().tools![0]!.acts).toBe(false);
-    for (const extra of [{ session: "old" }, { agent: "chatgpt" }, { tool: "kb__get" }, { to: "yes" }]) await acts("on", extra);
+    for (const extra of [{ session: "old" }, { agent: "chatgpt" }, { tool: "db__get" }, { to: "yes" }]) await acts("on", extra);
     who.allowed = false;
     await acts("on");
     expect(on).toBe(false);
@@ -273,5 +273,54 @@ describe("telling a sleeping phone", () => {
     await act("deny");
     d.stop();
     expect(wakes).toEqual([true, true, undefined, undefined]);
+  });
+});
+
+describe("what each agent is connected to", () => {
+  const make = (says: () => Promise<unknown>) => {
+    const who = { allowed: true };
+    const log: string[] = [];
+    let asked = 0;
+    const d = new ApprovalDesk({ allowed: () => who.allowed, tools: { get: () => [], set: () => {} }, log: (m) => log.push(m) });
+    d.agents = () => [{ id: "claude-code", name: "Claude", connections: () => (asked++, says()) }, { id: "ollama", name: "Ollama" }] as unknown as Adapter[];
+    const look = (extra: object = {}) => new Promise<ApprovalsState>((r) => {
+      d.onChange = r;
+      void d.do({ session: d.session, action: "tools", agent: "claude-code", ...extra });
+    });
+    return { d, who, log, look, asked: () => asked };
+  };
+
+  it("looks it up only when asked, for one agent, and shows none for an agent that only chats", async () => {
+    const { d, look, asked } = make(async () => [{ name: "notes", status: "ok", tools: 2 }, { name: "Mail\u202e", status: "signin" }, { name: "x".repeat(300), status: "set" }]);
+    expect(d.state().connections).toEqual([{ agent: "claude-code", state: "idle", servers: [] }]);
+    expect(d.state().tools, "no switches, so older phones show none").toBeUndefined();
+    expect(asked()).toBe(0);
+    const done = look();
+    expect(d.state().connections![0]!.state).toBe("looking");
+    const c = (await done).connections!;
+    expect(c).toEqual([{ agent: "claude-code", state: "ready", servers: [{ name: "Mail\\u{202e}", status: "signin" }, { name: "notes", status: "ok", tools: 2 }, { name: "x".repeat(80), status: "set" }] }]);
+  });
+
+  it("says when an agent can't be asked or couldn't answer, without its own words in the log", async () => {
+    expect((await make(async () => undefined).look()).connections![0]).toEqual({ agent: "claude-code", state: "unknown", servers: [] });
+    const bad = make(async () => { throw new Error("http://x/?key=SECRET"); });
+    expect((await bad.look()).connections![0]).toEqual({ agent: "claude-code", state: "failed", servers: [] });
+    expect(bad.log.join()).toBe("Claude: couldn't list its connections");
+  });
+
+  it("keeps it from a phone that isn't proven, and switches nothing", async () => {
+    const { d, who, asked } = make(async () => []);
+    await d.do({ session: d.session, action: "tool", agent: "claude-code", tool: "notes__*", to: "on" });
+    await d.do({ session: d.session, action: "acts", agent: "claude-code", to: "on" });
+    await d.do({ session: "old", action: "tools", agent: "claude-code" });
+    who.allowed = false;
+    await d.do({ session: d.session, action: "tools", agent: "claude-code" });
+    expect(d.state().connections).toBeUndefined();
+    expect(asked()).toBe(0);
+  });
+
+  it("stays small, however many there are", async () => {
+    const { look } = make(async () => Array.from({ length: 2000 }, (_, i) => ({ name: `server ${i}`, status: "set" })));
+    expect(JSON.stringify((await look()).connections).length).toBeLessThan(31_000);
   });
 });

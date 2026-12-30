@@ -4,6 +4,8 @@ import dev.opencoms.protocol.AgentModeInfo
 import dev.opencoms.protocol.AgentModes
 import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.AgentConnection
+import dev.opencoms.protocol.AgentConnections
 import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsDoBody
@@ -20,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,58 +86,87 @@ class ApprovalsTest {
 
     @Test fun switchesOnlyListedToolsAndWaitsForEach() = runBlocking {
         val a = link(waitMs = 50)
-        fun tools(get: Boolean, drop: Boolean) = state().copy(tools = listOf(AgentTools("grok-build", "ready", listOf(AgentTool("kb__get", get), AgentTool("kb__drop", drop)))))
+        fun tools(get: Boolean, drop: Boolean) = state().copy(tools = listOf(AgentTools("grok-build", "ready", listOf(AgentTool("db__get", get), AgentTool("db__drop", drop)))))
         a.onState(tools(false, false))
-        a.switchTool("grok-build", "kb__other", true)
-        a.switchTool("chatgpt", "kb__get", true)
+        a.switchTool("grok-build", "db__other", true)
+        a.switchTool("chatgpt", "db__get", true)
         a.lookUpTools("chatgpt")
         assertEquals(emptyList<ApprovalsDoBody>(), answers())
         a.lookUpTools("grok-build")
-        a.switchTool("grok-build", "kb__get", true)
-        a.switchTool("grok-build", "kb__drop", true)
+        a.switchTool("grok-build", "db__get", true)
+        a.switchTool("grok-build", "db__drop", true)
         assertEquals(
             listOf(
                 ApprovalsDoBody("a_1", "tools", agent = "grok-build"),
-                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__get", to = "on"),
-                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__drop", to = "on"),
+                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "db__get", to = "on"),
+                ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "db__drop", to = "on"),
             ),
             answers(),
         )
         // The answer to the first doesn't switch the second back.
         a.onState(tools(true, false))
-        assertEquals(mapOf(("grok-build" to "kb__drop") to true), a.switching.value)
+        assertEquals(mapOf(("grok-build" to "db__drop") to true), a.switching.value)
         withTimeout(5_000) { a.switching.first { it.isEmpty() } }
         asksAgain()
         // The watch neither sees the list nor switches anything.
         assertTrue(Approvals.forWatch(tools(true, true)).tools.isEmpty())
-        a.fromWatch(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__get", to = "on"))
+        a.fromWatch(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "db__get", to = "on"))
         assertEquals(3, answers().size)
     }
 
     @Test fun switchesAWholeServer() = runBlocking {
         val a = link()
-        fun kb(on: Boolean, servers: Boolean = true) = AgentTools("grok-build", "ready", listOf(AgentTool("kb__get", on), AgentTool("kb__drop", false)), servers = if (servers) listOf(ToolServer("kb", on)) else null)
-        a.onState(state().copy(tools = listOf(kb(false, servers = false))))
-        a.switchTool("grok-build", "kb__*", true)
+        fun db(on: Boolean, servers: Boolean = true) = AgentTools("grok-build", "ready", listOf(AgentTool("db__get", on), AgentTool("db__drop", false)), servers = if (servers) listOf(ToolServer("db", on)) else null)
+        a.onState(state().copy(tools = listOf(db(false, servers = false))))
+        a.switchTool("grok-build", "db__*", true)
         assertEquals("a computer that can't", emptyList<ApprovalsDoBody>(), answers())
-        a.onState(state().copy(tools = listOf(kb(false))))
-        a.switchTool("grok-build", "crm__*", true)
-        a.switchTool("grok-build", "kb__*", true)
-        assertEquals(listOf(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "kb__*", to = "on")), answers())
-        a.onState(state().copy(tools = listOf(kb(false))))
-        assertEquals("not yet", mapOf(("grok-build" to "kb__*") to true), a.switching.value)
-        a.onState(state().copy(tools = listOf(kb(true))))
+        a.onState(state().copy(tools = listOf(db(false))))
+        a.switchTool("grok-build", "app__*", true)
+        a.switchTool("grok-build", "db__*", true)
+        assertEquals(listOf(ApprovalsDoBody("a_1", "tool", agent = "grok-build", tool = "db__*", to = "on")), answers())
+        a.onState(state().copy(tools = listOf(db(false))))
+        assertEquals("not yet", mapOf(("grok-build" to "db__*") to true), a.switching.value)
+        a.onState(state().copy(tools = listOf(db(true))))
         assertTrue(a.switching.value.isEmpty())
     }
 
     @Test fun saysWhereSomethingIsOn() {
         fun line(vararg servers: Pair<String, Boolean>, tools: List<AgentTool> = emptyList()) = toolsLine(AgentTools("grok-build", "idle", tools, servers = servers.map { ToolServer(it.first, it.second) }), "Grok")
-        assertEquals("All off", line("kb" to false))
-        assertEquals("On: crm, kb", line("kb" to true, "crm" to false, tools = listOf(AgentTool("crm__list", true), AgentTool("kb__drop", false))))
+        assertEquals("All off", line("db" to false))
+        assertEquals("On: app, db", line("db" to true, "app" to false, tools = listOf(AgentTool("app__list", true), AgentTool("db__drop", false))))
         assertEquals("On: a, b and 2 more", line("a" to true, "b" to true, "c" to true, "d" to true))
         // One whose tool calls others opens more than its list says.
-        assertTrue(passesOn(listOf(AgentTool("mobile-ai__hub_search", false), AgentTool("mobile-ai__hub_call", false))))
+        assertTrue(passesOn(listOf(AgentTool("home-box__tools_search", false), AgentTool("home-box__tools_call", false))))
         assertFalse(passesOn(listOf(AgentTool("phone__call", false), AgentTool("phone__call_back", false), AgentTool("ci__list_runs", false))))
+    }
+
+    @Test fun looksUpWhatAnAgentIsConnectedTo() = runBlocking {
+        val a = link()
+        val s = state().copy(connections = listOf(AgentConnections("claude-code", "idle")))
+        a.onState(s)
+        a.lookUpTools("copilot")
+        assertEquals(emptyList<ApprovalsDoBody>(), answers())
+        a.lookUpTools("claude-code")
+        assertEquals(listOf(ApprovalsDoBody("a_1", "tools", agent = "claude-code")), answers())
+        assertNull("not for the watch", Approvals.forWatch(s).connections)
+    }
+
+    @Test fun saysWhatIsConnectedAndWhenItAsks() {
+        fun line(state: String, vararg status: String) = connectionsLine(AgentConnections("claude-code", state, status.map { AgentConnection("notes", it) }))
+        assertEquals("0 connected", line("ready"))
+        assertEquals("1 connected, 1 set up, 3 not working", line("ready", "ok", "set", "off", "failed", "signin", "name"))
+        assertEquals("1 not working", line("ready", "failed"))
+        assertEquals("It can't say what it's connected to", line("unknown"))
+        assertEquals("Connected, 1 tool", connectionLine(AgentConnection("notes", "ok", 1), "Claude"))
+        assertEquals("Connected", connectionLine(AgentConnection("notes", "ok"), "Claude"))
+        assertEquals("Set up", connectionLine(AgentConnection("notes", "one it doesn't know yet"), "Claude"))
+
+        fun mode(m: String, agent: String = "claude-code", cantAsk: Boolean = false) = AgentModeInfo(agent, m, listOf(m), cantAsk)
+        assertEquals("Claude uses these without asking you", usesLine(mode("full"), "Claude"))
+        assertEquals("What would need your OK is refused", usesLine(mode("ask", "codex", cantAsk = true), "ChatGPT"))
+        assertEquals("OpenClaw's own settings decide when it asks you", usesLine(null, "OpenClaw"))
+        assertFalse(runsCommands(mode("ask")))
+        for (m in listOf(mode("auto"), mode("full"), mode("full", "codex", cantAsk = true), mode("ask", "hermes"), null)) assertTrue(runsCommands(m))
     }
 
     @Test fun letsAnAgentActOnlyWhereTheComputerHasTheSwitch() = runBlocking {

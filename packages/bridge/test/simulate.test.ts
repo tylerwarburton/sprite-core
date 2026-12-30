@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { ApprovalDesk } from "../src/index.js";
 import { SimulatedApprovals } from "../src/simulate-approvals.js";
 
-const mcp = { title: "Use a tool", summary: "kb_stats", text: "kb_stats" };
+const mcp = { title: "Use a tool", summary: "db_stats", text: "db_stats" };
 
 it("the pretend phone shows what an agent asks and passes on the answer", async () => {
   const kept: (string | undefined)[] = [];
@@ -17,7 +17,7 @@ it("the pretend phone shows what an agent asks and passes on the answer", async 
 
   const one = desk.ask({ id: "copilot", name: "Copilot" }, mcp);
   const two = desk.ask({ id: "codex", name: "Codex" }, { ...mcp, title: "Run a command", text: "touch a" });
-  expect(out.filter((l) => l.includes("Copilot asks: Use a tool") && l.includes("kb_stats"))).toHaveLength(1);
+  expect(out.filter((l) => l.includes("Copilot asks: Use a tool") && l.includes("db_stats"))).toHaveLength(1);
   expect(out.filter((l) => l.includes("Codex asks: Run a command"))).toHaveLength(1);
 
   await sim.command("/allow");

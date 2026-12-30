@@ -260,7 +260,9 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             }
             if (mode == "mode" && first != null) return ModeStep(hub, v, first.first, first.second, onBack = { mode = "sub" }, onDone = onDone)
             val tools = if (one) agents.filter { it.vendor == v.id }.firstNotNullOfOrNull { a -> approvals?.tools?.firstOrNull { it.agent == a.id } } else null
-            if (mode == "tools" && tools != null) return ToolsScreen(hub, tools, v.name) { mode = "sub" }
+            val links = if (one) agents.filter { it.vendor == v.id }.firstNotNullOfOrNull { a -> approvals?.connections?.firstOrNull { it.agent == a.id } } else null
+            if (mode == "tools" && tools != null) return ToolsScreen(hub, tools, v.name, links) { mode = "sub" }
+            if (mode == "tools" && links != null) return ConnectionsScreen(hub, links, v.name, approvals?.modes?.firstOrNull { it.agent == links.agent }) { mode = "sub" }
             // Just linked: how much it may do by itself is the last step.
             val fresh = mode == "sub" && first != null
             Connected(v, who ?: "Your ${v.name} plan", if (one) "Remove ${v.name}" else "Unlink my computer", onBack, onDone, next = { mode = "mode" }.takeIf { fresh }, extra = {
@@ -274,6 +276,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                     else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
+                else if (links != null && !fresh) ConnectionsCard(links) { mode = "tools" }
                 if (!fresh && onReach != null) ReachCard(hub, v, onReach)
                 // An older computer doesn't say, and couldn't do it.
                 val signIn = AgentNews.signIn(setup, v.id).takeIf { one && !fresh }

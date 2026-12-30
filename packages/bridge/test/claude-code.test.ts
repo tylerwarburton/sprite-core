@@ -24,7 +24,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     if (m.request.subtype === "mcp_status") {
       if (process.env.FAKE_NO_LIST) return out({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "not supported" } });
       const tools = [{ name: "list_events", annotations: { readOnly: true } }, { name: "send_email", annotations: { destructive: true } }, { name: "mystery" }];
-      return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mcpServers: [{ name: "kb", status: "failed" }, { name: "claude.ai Gmail", status: "connected", tools }] } } });
+      return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mcpServers: [{ name: "db", status: "failed" }, { name: "claude.ai Gmail", status: "connected", tools }] } } });
     }
     const mode = m.request.mode;
     fs.appendFileSync(__dirname + "/modes.txt", mode + "\\n");
