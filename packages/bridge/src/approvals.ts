@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
 import { parseApprovalsDo, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
-import { isOpen, isRule, isWhole, opened, serverOf, switched, twins } from "./tool-rules.js";
+import { isOpen, isRule, isWhole, opened, serverOf, switched } from "./tool-rules.js";
 
 /** Same limit as for OpenClaw's requests. */
 const MAX_TEXT = 20_000;
@@ -103,7 +103,6 @@ export class ApprovalDesk {
     const names = this.lookups.get(a.id)?.names ?? [];
     const listed = isWhole(tool) ? names.some((n) => serverOf(n) === serverOf(tool)) : names.includes(tool);
     if (!isRule(tool) || tool.startsWith("!") || (on && !listed)) return this.log("ignored a tool that wasn't on the list");
-    if (on && twins(names).includes(tool)) return this.log(`${tool} stays off: ${a.name} can't tell it from another tool with almost the same name`);
     const next = switched(now, tool, on, names);
     if (next.join() === [...now].sort().join()) return;
     this.o.tools!.set(a.id, next);

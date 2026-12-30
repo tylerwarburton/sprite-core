@@ -205,7 +205,7 @@ describe("CLI subscription agents", () => {
       return args[args.indexOf("--rules") + 1]!;
     };
     expect(await said()).toContain("only these work here: all of my-mail");
-    listed = ["my-mail", "my_mail"];
+    listed = ["my-mail", "my"];
     expect(await said()).toContain("none work here");
     expect(args).toContain("MCPTool(*)");
     listed = null;

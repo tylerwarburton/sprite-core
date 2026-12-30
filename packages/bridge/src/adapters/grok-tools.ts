@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { inWords, isToolName, opened, serverOf, spelled, twins } from "../tool-rules.js";
+import { inWords, isToolName, opened, serverOf } from "../tool-rules.js";
 import { run, which } from "./spawn.js";
 
 /**
@@ -39,19 +39,45 @@ const MAX_CHARS = process.platform === "win32" ? 12_000 : 60_000;
 /** 2.0.25 was tried. Its later 2.0 fixes count too; 2.1 could read patterns differently. */
 const checked = (version = "") => Number(/^2\.0\.(\d+)$/.exec(version)?.[1] ?? 0) >= 25;
 
-export interface ToolRules { args: string[]; /** what stays open, in words */ open: string[]; /** why less is open than the person allowed */ closed?: string; /** allowed servers that stay closed */ shut?: string[]; /** those of them it can't tell from another one */ mixed?: string[]; blocked?: "version" | "many" }
+type Why = "alike" | "dashes" | "unlisted";
+export interface ToolRules { args: string[]; /** what stays open, in words */ open: string[]; /** why less is open than the person allowed, for the log */ closed?: string; /** allowed servers that stay closed */ shut?: { server: string; why: Why }[]; blocked?: "version" | "many" }
 
-/** Every way grok may spell this name when it looks for a rule. */
-function spellings(tool: string): string[] {
+/**
+ * How grok 2.0.30 starts the names of a server's tools when it looks for a rule: it writes "server-tool" and turns the
+ * first dash into "__". So kb's kb_stats is "kb__kb_stats", but mobile-ai's hub_search is "mobile__ai-hub_search"
+ * (spelled out letter by letter on mobile-ai, Dec 30 2026). Older ones, such as 1.0.121, keep "mobile-ai__hub_search".
+ */
+const start = (server: string) => `${server}-`.replace("-", "__");
+const spellings = (tool: string) => {
   const server = serverOf(tool);
-  const its = tool.slice(server.length);
-  return [...new Set([tool, `${spelled(server)}${its}`, `${server}${spelled(its)}`, spelled(tool)])];
+  return [...new Set([tool, `${start(server)}${tool.slice(server.length + 2)}`])];
+};
+
+/** With that spelling a server "mobile" with a tool "ai-x" looks like a server "mobile-ai" with a tool "x". */
+const alike = (a: string, b: string) => a !== b && [start(a), `${a}__`].some((x) => [start(b), `${b}__`].some((y) => x.startsWith(y) || y.startsWith(x)));
+
+/** A single tool with a plain name can't be mixed up with another server's, so then it doesn't matter which servers there are. */
+const plain = (tool: string) => !tool.includes("-") && !tool.slice(serverOf(tool).length + 2).includes("__");
+const mixable = (rules: string[]) => {
+  const { servers, tools } = opened(rules);
+  return new Set([...servers, ...tools.filter((t) => !plain(t)).map(serverOf)]);
+};
+export const needsServers = (rules: string[]) => mixable(rules).size > 0;
+
+function shutServers(rules: string[], known: string[] | null): { server: string; why: Why }[] {
+  const { servers, tools } = opened(rules);
+  const all = new Set([...servers, ...tools.map(serverOf), ...(known ?? [])]);
+  return [...mixable(rules)].flatMap((server): { server: string; why: Why }[] => {
+    // Two dashes: how grok spells those hasn't been seen.
+    const why = server.split("-").length > 2 ? "dashes" : !known ? "unlisted" : [...all].some((o) => alike(o, server)) ? "alike" : undefined;
+    return why ? [{ server, why }] : [];
+  });
 }
 
-/** Could another server have the same name for grok? Only then does it matter which servers there are. */
-export const needsServers = (rules: string[]) => {
-  const { servers, tools } = opened(rules);
-  return [...servers, ...tools.map(serverOf)].some((s) => /[-_]/.test(s));
+const WHY: Record<Why, string> = {
+  alike: "its name is too much like another server's. Rename one of them, without dashes.",
+  dashes: "its name has more than one dash. Rename it, without dashes.",
+  unlisted: "Grok couldn't list its servers this time. Try again.",
 };
 
 /**
@@ -62,17 +88,18 @@ export function toolRules(rules: string[], version: string | undefined, known: s
   const refuse = (patterns: string[]) => patterns.flatMap((p) => ["--deny", `MCPTool(${p})`]);
   const asked = opened(rules);
   if (!asked.servers.length && !asked.tools.length) return { args: refuse(["*"]), open: [] };
-  const wanted = [...new Set([...asked.servers, ...asked.tools.map(serverOf)])];
-  const mixed = twins([...wanted, ...(known ?? [])]);
-  const shut = wanted.filter((s) => mixed.includes(s) || (!known && /[-_]/.test(s)));
-  const may = { servers: asked.servers.filter((s) => !shut.includes(s)), tools: asked.tools.filter((t) => !shut.includes(serverOf(t))), but: asked.but.filter((t) => !shut.includes(serverOf(t))) };
+  const shut = shutServers(rules, known);
+  const ok = (server: string) => !shut.some((s) => s.server === server);
+  const may = { servers: asked.servers.filter(ok), tools: asked.tools.filter((t) => ok(serverOf(t))), but: asked.but.filter((t) => ok(serverOf(t))) };
   const open = inWords(may);
-  const told = shut.length ? { shut, ...(known ? { mixed: shut } : {}), closed: known ? `Grok can't tell ${shut.join(", ")} from another server with almost the same name, so its tools stay off. Rename one of them` : `Grok didn't list its servers, so the tools of ${shut.join(", ")} stay off this time` } : {};
+  const told = shut.length ? { shut, closed: shut.map((s) => `Grok's tools of ${s.server} stay off: ${WHY[s.why]}`).join(" ") } : {};
   if (!open.length) return { args: refuse(["*"]), open: [], ...told };
   if (!checked(version)) return { args: refuse(["*"]), open: [], blocked: "version", closed: `Grok ${version ?? "(unknown version)"} hasn't been checked with OpenComs yet, so its connected tools stay off` };
+  const starts = may.servers.flatMap((s) => [...new Set([`${s}__`, start(s)])]);
   // A refusal beats everything, so a tool that stays closed inside an open server is simply refused too.
-  const starts = may.servers.flatMap((s) => [...new Set([s, spelled(s)])].map((n) => `${n}__`));
-  const args = refuse([...allBut([...new Set(may.tools.flatMap(spellings))], starts), ...may.but.flatMap(spellings)]);
+  // Any character may stand for a dash in its own name: refusing a similar one too is better than missing it.
+  const but = may.but.flatMap((t) => spellings(t).map((n) => n.slice(0, -t.slice(serverOf(t).length + 2).length) + t.slice(serverOf(t).length + 2).replaceAll("-", "*")));
+  const args = refuse([...allBut([...new Set(may.tools.flatMap(spellings))], starts), ...but]);
   if (args.join(" ").length > max) return { args: refuse(["*"]), open: [], blocked: "many", closed: "Too many connected tools are allowed for one command, so all of them stay off" };
   return { args, open, ...told };
 }
@@ -80,9 +107,9 @@ export function toolRules(rules: string[], version: string | undefined, known: s
 const HOW = "Tool blocked. Turn it on in the OpenComs phone app, on Grok's page.";
 
 /** What Grok is told, so it says at once that a tool is blocked instead of looking for a way around it for minutes. */
-export function toolNote({ open, blocked, mixed }: Pick<ToolRules, "open" | "blocked" | "mixed">): string {
+export function toolNote({ open, blocked, shut = [] }: Pick<ToolRules, "open" | "blocked" | "shut">): string {
   const say = blocked === "version" ? "Connected tools are off until OpenComs supports this version of Grok." : blocked === "many" ? "Too many connected tools are on. Turn some off in the OpenComs phone app, on Grok's page." : HOW;
-  return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"${mixed ? ` Only for ${mixed.join(", ")}, answer with this line instead: "${mixed.join(", ")} is off because you can't be sure which server that is. Give it a name that no other server has, also not with a dash or underscore swapped."` : ""}`;
+  return `Connected (MCP) tools: ${open.length ? `only these work here: ${open.join(", ")}. Every other one is blocked.` : "none work here, all are blocked."} When a request needs a blocked one, don't look for another way. Answer with this line, and name the tool or service if you know it: "${say}"${shut.map((s) => ` But for ${s.server}, answer with: "${s.server} is off because ${WHY[s.why]}"`).join("")}`;
 }
 
 /**
@@ -141,9 +168,7 @@ export async function listGrokServers(ask: Ask): Promise<string[]> {
  */
 export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}): Promise<string[]> {
   const servers = await listGrokServers(ask);
-  const mixed = twins(servers);
-  if (mixed.length) log(`Grok can't tell these servers apart, so they aren't offered: ${mixed.join(", ")}`);
-  const names = servers.filter((n) => isToolName(`${n}__x`) && !mixed.includes(n));
+  const names = servers.filter((n) => isToolName(`${n}__x`));
   const lists = await Promise.all(names.map(async (server) => {
     const l = await ask(["mcp", "list-tools", server]).catch(() => undefined);
     // "Tools for kb (16):", then "- kb_get (ref)" on each line

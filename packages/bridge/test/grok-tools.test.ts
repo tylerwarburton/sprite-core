@@ -48,43 +48,56 @@ describe("which connected tools Grok may use", () => {
   });
 
   describe("a dash in a name", () => {
-    // Seen on Dec 30 2026: grok 2.0.30 refused mobile-ai's hub_search by "mobile[!-]*" and also by "mobile_*", so it compares "mobile_ai__hub_search".
-    const swap = (n: string) => n.replaceAll("-", "_");
-    const refusal = (rules: string[], known?: string[]) => refused(toolRules(rules, "2.0.30", known).args.filter((a) => a !== "--deny").map((a) => a.slice(8, -1)));
+    // Read letter by letter from grok 2.0.30's own refusals on Dec 30 2026: mobile-ai's hub_search is "mobile__ai-hub_search" there.
+    const seen = (server: string, tool: string) => `${server}-${tool}`.replace("-", "__");
+    const refusal = (rules: string[], known?: string[] | null) => refused(toolRules(rules, "2.0.30", known).args.filter((a) => a !== "--deny").map((a) => a.slice(8, -1)));
+    /** in the new and in the old spelling */
+    const both = (server: string, tool: string) => [seen(server, tool), `${server}__${tool}`];
 
-    it("works in both spellings, and refuses the rest in both", () => {
-      const no = refusal(["mobile-ai__*", "!mobile-ai__hub-call", "a-b__get-x", "a-b__list"], ["mobile-ai", "a-b", "crm-x"]);
-      for (const ok of ["mobile-ai__hub_search", "mobile-ai__new-one", "a-b__get-x", "a-b__list"]) for (const n of [ok, swap(ok)]) expect(no(n), n).toBe(false);
-      expect(no("a_b__get-x"), "only the server respelled").toBe(false);
-      for (const bad of ["mobile-ai__hub-call", "a-b__get-y", "a-b__get-x2", "a-b__lis", "crm-x__list", "mobile-ai-grok__x", "mobile-a__x", "mobile__x", "mobileai__x", "user-Quo__send"]) for (const n of [bad, swap(bad)]) expect(no(n), n).toBe(true);
-      expect(no("mobile_ai__hub-call")).toBe(true);
-      expect(no("mobile-ai__hub_call")).toBe(true);
+    it("spells the name like grok 2.0.30 does", () => {
+      expect(seen("mobile-ai", "hub_search")).toBe("mobile__ai-hub_search");
+      expect(seen("kb", "kb_stats")).toBe("kb__kb_stats");
+      expect(seen("mobileai_grok", "x")).toBe("mobileai_grok__x");
     });
 
-    it("stays closed when another server has the same name for grok, whichever is allowed", () => {
-      for (const rules of [["my-mail__*", "kb__*"], ["my_mail__*", "kb__*"], ["my-mail__read", "kb__*"], ["my-mail__*", "my_mail__*", "kb__*"]]) {
-        const r = toolRules(rules, "2.0.30", ["my-mail", "my_mail", "kb"]);
-        expect(r).toMatchObject({ open: ["all of kb"], closed: expect.stringContaining("Rename one") });
-        const no = refusal(rules, ["my-mail", "my_mail", "kb"]);
-        for (const n of ["my-mail__read", "my_mail__read"]) expect(no(n), n).toBe(true);
+    it("a whole server works, and the rest stays refused", () => {
+      const no = refusal(["mobile-ai__*", "!mobile-ai__hub_call", "!mobile-ai__hub-do", "kb__kb_get"], ["mobile-ai", "crm-x", "kb"]);
+      for (const n of [...both("mobile-ai", "hub_search"), ...both("mobile-ai", "new"), "kb__kb_get"]) expect(no(n), n).toBe(false);
+      for (const n of [...both("mobile-ai", "hub_call"), ...both("mobile-ai", "hub-do"), "mobile__ai-hub_do", ...both("crm-x", "list"), ...both("mobile", "x"), ...both("mobile", "air"), ...both("mobile-air", "x"), ...both("mobileai", "x"), ...both("mobile_ai", "x"), ...both("kb", "kb_note"), "user-Quo__send"]) expect(no(n), n).toBe(true);
+    });
+
+    it("a single tool works, and the rest stays refused", () => {
+      const no = refusal(["mobile-ai__hub_search"], ["mobile-ai", "kb"]);
+      for (const n of both("mobile-ai", "hub_search")) expect(no(n), n).toBe(false);
+      for (const n of [...both("mobile-ai", "hub_call"), ...both("mobile-ai", "hub_search2"), ...both("mobile-ai", "hub_searc"), ...both("mobile", "hub_search"), ...both("kb", "x")]) expect(no(n), n).toBe(true);
+    });
+
+    it("servers that look alike to grok stay closed", () => {
+      for (const known of [["mobile", "mobile-ai", "kb"], ["mobile-ai", "mobile-ai-two", "kb"]]) {
+        const rules = ["mobile-ai__*", "kb__*"];
+        const r = toolRules(rules, "2.0.30", known);
+        expect(r).toMatchObject({ open: ["all of kb"], shut: [{ server: "mobile-ai", why: "alike" }] });
+        expect(toolNote(r)).toContain("mobile-ai is off because its name is too much like another server's");
+        const no = refusal(rules, known);
+        for (const n of both("mobile-ai", "x")) expect(no(n), n).toBe(true);
         expect(no("kb__get")).toBe(false);
-        expect(toolNote(r)).toContain("no other server has");
       }
-      expect(toolRules(["my-mail__*"], "2.0.30", ["my-mail", "my_mail"])).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [], shut: ["my-mail"] });
+      // All of "mobile" would open "mobile-ai" too. One of its tools with a plain name can't.
+      expect(toolRules(["mobile__*"], "2.0.30", ["mobile", "mobile-ai"])).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [] });
+      expect(toolRules(["mobile__ai-x"], "2.0.30", ["mobile", "mobile-ai"]).open).toEqual([]);
+      const no = refusal(["mobile__get"], ["mobile", "mobile-ai"]);
+      expect(no("mobile__get")).toBe(false);
+      for (const n of both("mobile-ai", "get")) expect(no(n), n).toBe(true);
+      expect(toolRules(["my-mail__*", "my_mail__*"], "2.0.30", ["my-mail", "my_mail"]).shut, "these two aren't alike").toBeUndefined();
     });
 
-    it("stays closed when grok can't say which servers it has", () => {
-      expect(toolRules(["my-mail__*", "kb__*"], "2.0.30", null)).toMatchObject({ open: ["all of kb"], shut: ["my-mail"] });
-      expect(toolRules(["my-mail__*"], "2.0.30", null)).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [] });
+    it("stays closed with two dashes, or when grok can't list its servers", () => {
+      const r = toolRules(["mobile-ai-grok__*", "mobile-ai-grok__x"], "2.0.30", ["mobile-ai-grok"]);
+      expect(r).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [], shut: [{ why: "dashes" }] });
+      expect(toolNote(r)).toContain("more than one dash");
+      expect(toolRules(["my-mail__x", "kb__*", "crm__list"], "2.0.30", null)).toMatchObject({ open: ["crm__list"], shut: [{ server: "kb", why: "unlisted" }, { server: "my-mail", why: "unlisted" }] });
       expect(needsServers(["kb__kb_get", "!kb__x-y"])).toBe(false);
-      for (const r of ["my-mail__*", "my_mail__x"]) expect(needsServers([r]), r).toBe(true);
-    });
-
-    it("doesn't offer servers that can't be told apart", async () => {
-      const said: string[] = [];
-      const ask = async (args: string[]) => (args[0] === "inspect" ? { code: 0, stdout: JSON.stringify({ mcpServers: ["my-mail", "my_mail", "kb"].map((name) => ({ name })) }) } : { code: 0, stdout: `Tools for ${args[2]} (1):\n- get\n` });
-      expect(await listGrokTools(ask, (m) => said.push(m))).toEqual(["kb__get"]);
-      expect(said.join()).toContain("my-mail, my_mail");
+      for (const x of ["my-mail__y", "kb__*", "kb__x-y"]) expect(needsServers([x]), x).toBe(true);
     });
   });
 
