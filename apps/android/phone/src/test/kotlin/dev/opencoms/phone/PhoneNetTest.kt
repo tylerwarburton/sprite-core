@@ -23,7 +23,7 @@ import javax.net.ssl.SSLHandshakeException
 
 /** The phone calls some agents itself. A failure there is seldom about the phone's internet (Tyler, Dec 29 2026). */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class PhoneNetTest {
     private val server = MockWebServer()
     private val online = PhoneNet(open = true, working = true, kind = "Wi-Fi")
