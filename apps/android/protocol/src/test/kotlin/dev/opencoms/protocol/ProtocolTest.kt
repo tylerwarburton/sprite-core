@@ -68,6 +68,11 @@ class ProtocolTest {
                         assertEquals(listOf(SetupVendorInfo("grok", "not_installed")), s.vendors)
                         continue
                     }
+                    if (f.name == "setup-state-awake.json") {
+                        assertEquals(SetupAwake(true), s.awake)
+                        assertEquals(listOf(SetupVendorInfo("chatgpt", "off", anyPlan = true)), s.vendors)
+                        continue
+                    }
                     if (f.name == "setup-state-jobs.json") {
                         assertEquals(listOf("opencode" to "testing", "kimi" to "confirm_install"), s.jobs?.map { it.vendor to it.step })
                         assertEquals(s.jobs?.last(), s.job)

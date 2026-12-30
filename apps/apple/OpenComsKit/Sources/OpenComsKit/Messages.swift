@@ -274,7 +274,7 @@ public struct PairAcceptBody: Codable, Equatable, Sendable {
 
 /// Everything the phone may ask of the computer: no command, path or argument, on purpose.
 public struct SetupDoBody: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case link, unlink, cancel, update, startup, look, reach, page }
+    public enum Action: String, Codable, Sendable { case link, unlink, cancel, update, startup, awake, look, reach, page }
 
     public var session: String
     public var action: Action
@@ -283,12 +283,18 @@ public struct SetupDoBody: Codable, Equatable, Sendable {
     /// link: sign in again with another account
     public var `switch`: Bool?
     /// startup: start OpenComs when the person signs in to the computer, or stop doing that.
+    /// awake: keep a plugged-in computer from going to sleep by itself, or stop that.
     /// reach: let their other chats on that computer message the phone, or stop that
     public var on: Bool?
     /// link: sign in again before the sign-in ends; what works now stays until the new one is done
     public var again: Bool?
+    /// link: through the vendor's own tool that takes every plan. Only where the vendor says `anyPlan`
+    public var anyPlan: Bool?
 
-    public init(session: String, action: Action, vendor: String? = nil, install: Bool? = nil, switch: Bool? = nil, on: Bool? = nil, again: Bool? = nil) {
+    public init(
+        session: String, action: Action, vendor: String? = nil, install: Bool? = nil, switch: Bool? = nil, on: Bool? = nil, again: Bool? = nil,
+        anyPlan: Bool? = nil
+    ) {
         self.session = session
         self.action = action
         self.vendor = vendor
@@ -296,6 +302,7 @@ public struct SetupDoBody: Codable, Equatable, Sendable {
         self.switch = `switch`
         self.on = on
         self.again = again
+        self.anyPlan = anyPlan
     }
 }
 
@@ -324,6 +331,8 @@ public struct SetupVendorInfo: Codable, Equatable, Sendable {
     public var account: String?
     public var plan: String?
     public var canSwitch: Bool?
+    /// can also be linked through the vendor's own tool, which takes plans the usual way doesn't
+    public var anyPlan: Bool?
     public var usage: VendorUsage?
     /// for an agent that runs by itself: where; nil when the computer can't tell
     public var runs: AgentPlace?
@@ -377,6 +386,8 @@ public struct SetupStateBody: Codable, Equatable, Sendable {
     public var update: SetupUpdate?
     /// nil when the computer can't start OpenComs by itself
     public var startup: SetupStartup?
+    /// nil when the computer can't be kept from going to sleep
+    public var awake: SetupAwake?
     /// nil when the computer can't connect other chats or open a vendor's page
     public var reach: SetupReach?
     /// true while it does what `look` asked for: find agents that were added or removed since
@@ -387,6 +398,13 @@ public struct SetupStateBody: Codable, Equatable, Sendable {
 
 /// Does OpenComs start when the person signs in to the computer?
 public struct SetupStartup: Codable, Equatable, Sendable {
+    public var on: Bool
+    /// why the last change didn't work
+    public var note: String?
+}
+
+/// Is the computer kept from going to sleep by itself while it's plugged in?
+public struct SetupAwake: Codable, Equatable, Sendable {
     public var on: Bool
     /// why the last change didn't work
     public var note: String?

@@ -124,6 +124,10 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(linked.connections?.first?.servers.map(\.status), ["ok", "signin", "off"])
         XCTAssertEqual(linked.connections?.first?.servers.first?.tools, 12)
 
+        let awake = try Envelope.decode(Shared.fixture("setup-state-awake")).body(as: SetupStateBody.self)
+        XCTAssertEqual(awake.awake?.on, true)
+        XCTAssertEqual(awake.vendors.first?.anyPlan, true)
+
         let urgent = try Envelope.decode(Shared.fixture("msg-agent-urgent")).body(as: MsgAgentBody.self)
         XCTAssertEqual(urgent.urgent, "The server is down")
         XCTAssertNil(urgent.via)

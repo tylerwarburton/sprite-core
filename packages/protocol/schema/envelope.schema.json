@@ -1164,6 +1164,7 @@
             "cancel",
             "update",
             "startup",
+            "awake",
             "look",
             "reach",
             "page"
@@ -1195,6 +1196,9 @@
         "again": {
           "const": true
         },
+        "anyPlan": {
+          "const": true
+        },
         "on": {
           "type": "boolean"
         }
@@ -1224,6 +1228,7 @@
               "action": {
                 "enum": [
                   "startup",
+                  "awake",
                   "reach"
                 ]
               }
@@ -1247,7 +1252,10 @@
           "if": {
             "properties": {
               "action": {
-                "const": "startup"
+                "enum": [
+                  "startup",
+                  "awake"
+                ]
               }
             }
           },
@@ -1323,6 +1331,22 @@
                 "const": "link"
               },
               "switch": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "anyPlan"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "link"
+              },
+              "switch": false,
+              "again": false
             }
           }
         }
@@ -1462,6 +1486,9 @@
                 "maxLength": 60
               },
               "canSwitch": {
+                "const": true
+              },
+              "anyPlan": {
                 "const": true
               },
               "signIn": {
@@ -1651,6 +1678,21 @@
           }
         },
         "startup": {
+          "type": "object",
+          "required": [
+            "on"
+          ],
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "awake": {
           "type": "object",
           "required": [
             "on"

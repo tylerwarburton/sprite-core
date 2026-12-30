@@ -535,6 +535,8 @@ object SetupActions {
     const val CANCEL = "cancel"
     const val UPDATE = "update"
     const val STARTUP = "startup"
+    /** keep a plugged-in computer from going to sleep by itself, or stop that */
+    const val AWAKE = "awake"
     /** look for agents that were added or removed since */
     const val LOOK = "look"
     /** let the person's other chats on that computer message the phone, or stop that */
@@ -549,10 +551,12 @@ data class SetupDoBody(
     val session: String, val action: String, val vendor: String? = null, val install: Boolean? = null,
     /** link: sign in again with another account; only where [SetupVendorInfo.canSwitch] */
     val switch: Boolean? = null,
-    /** startup: start OpenComs when the person signs in to the computer, or stop doing that. reach: see [SetupActions.REACH] */
+    /** startup: start OpenComs when the person signs in to the computer, or stop doing that. awake and reach: see [SetupActions] */
     val on: Boolean? = null,
     /** link: sign in again before the sign-in ends; what works now stays until the new one is done. Only where [SetupVendorInfo.signIn] is there */
     val again: Boolean? = null,
+    /** link: through the vendor's own tool that takes every plan; only where [SetupVendorInfo.anyPlan] */
+    val anyPlan: Boolean? = null,
 )
 
 /** One allowance of a plan. Every number is the vendor's own; what it doesn't report stays null. */
@@ -585,6 +589,8 @@ data class SetupVendorInfo(
     val account: String? = null,
     val plan: String? = null,
     val canSwitch: Boolean = false,
+    /** can also be linked through the vendor's own tool, which takes plans the usual way doesn't */
+    val anyPlan: Boolean = false,
     /** for an agent that runs by itself: where; null when the computer can't tell */
     val runs: AgentPlace? = null,
     /** only for one that was in use; null when the computer is too old to say */
@@ -666,6 +672,10 @@ data class UnsupportedBody(val type: String, val ref: String? = null)
 @Serializable
 data class SetupStartup(val on: Boolean, val note: String? = null)
 
+/** Is the computer kept from going to sleep by itself while it's plugged in? [note]: why the last change didn't work. */
+@Serializable
+data class SetupAwake(val on: Boolean, val note: String? = null)
+
 /**
  * May the person's other chats on that computer message the phone? [agents]: the connected tools, by name. [note]: what didn't work last time.
  * [tools]: every one found there; null from a computer that only does all of them at once.
@@ -691,6 +701,8 @@ data class SetupStateBody(
     val update: SetupUpdate? = null,
     /** null when the computer can't start OpenComs by itself */
     val startup: SetupStartup? = null,
+    /** is it kept from going to sleep by itself while it's plugged in? null when the computer can't do that */
+    val awake: SetupAwake? = null,
     /** null when the computer can't do [SetupActions.REACH] or [SetupActions.PAGE] */
     val reach: SetupReach? = null,
     /** true while it does what [SetupActions.LOOK] asked for */
