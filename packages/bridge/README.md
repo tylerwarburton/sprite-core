@@ -279,6 +279,8 @@ change. An agent that can't know its model (ChatGPT, OpenRouter, Ollama...) also
   for all agents and for one. They stand after the note, count more than it, and work from
   the next message on, also in a running conversation. The last ones are kept in `wishes` in
   `~/.opencoms/config.json`.
+- Agents the person switched **Interactive screens** on for also hear how to build a screen
+  (SPEC.md, "Screens"). The phone says so with `screen` in `shows`.
 - An agent built in Copilot Studio gets none of this: its maker wrote its instructions.
 
 ## Model and thinking
