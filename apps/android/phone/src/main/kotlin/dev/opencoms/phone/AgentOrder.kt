@@ -79,6 +79,9 @@ internal class Reorder(private val axis: Orientation) {
     /** Where the middle of the held one is. */
     private var at by mutableFloatStateOf(0f)
 
+    /** The order just changed and nothing is at its new place yet. */
+    private var moving = false
+
     /** [all] as it is while dragging. */
     fun <T> of(all: List<T>, id: (T) -> String): List<T> = order?.let { o -> all.sortedBy { o.indexOf(id(it)).takeIf { i -> i >= 0 } ?: o.size } } ?: all
 
@@ -86,6 +89,7 @@ internal class Reorder(private val axis: Orientation) {
         val (from, size) = places[id] ?: return
         order = all
         at = from + size / 2
+        moving = false
         held = id
     }
 
@@ -93,10 +97,19 @@ internal class Reorder(private val axis: Orientation) {
         val id = held ?: return
         val now = order ?: return
         at += along(by)
+        val half = (places[id]?.second ?: return) / 2
+        if (moving) return
         val others = now - id
+        val mine = now.indexOf(id)
+        // Its edge has to pass the middle of another one, since the chosen agent is much wider than the rest.
         // One without a place has scrolled away and stays on its side.
-        val before = others.count { o -> places[o]?.let { (from, size) -> from + size / 2 < at } ?: (now.indexOf(o) < now.indexOf(id)) }
-        order = others.take(before) + id + others.drop(before)
+        val before = others.count { o ->
+            val left = now.indexOf(o) < mine
+            places[o]?.let { (from, size) -> from + size / 2 < (if (left) at - half else at + half) } ?: left
+        }
+        val next = others.take(before) + id + others.drop(before)
+        moving = next != now
+        order = next
     }
 
     /** The new order. It stays on the screen until [settled], when whoever keeps it has it. */
@@ -107,7 +120,10 @@ internal class Reorder(private val axis: Orientation) {
 
     fun settled() { order = null }
 
-    fun placed(id: String, from: Offset, width: Int, height: Int) { places[id] = along(from) to (if (axis == Orientation.Horizontal) width else height).toFloat() }
+    fun placed(id: String, from: Offset, width: Int, height: Int) {
+        moving = false
+        places[id] = along(from) to (if (axis == Orientation.Horizontal) width else height).toFloat()
+    }
 
     fun gone(id: String) { places -= id }
 

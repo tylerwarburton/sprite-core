@@ -355,7 +355,7 @@ class ScreenshotTest {
         force(hub.inbox, "_chats", said + ChatItem("b", "pc:chatgpt", false, r.text, "computer", reply = r)); settle(); shot("10-first-hello-worked")
         rule.onNodeWithText("It works").assertExists()
         tap("Start"); assertTrue(hub.onboarded.value)
-        rule.onNodeWithContentDescription("Inbox", substring = true).assertExists()
+        rule.onNodeWithContentDescription("Menu").assertExists()
     }
 
     private fun computer(job: SetupJob? = null, control: String = "ok", copilot: SetupVendorInfo = SetupVendorInfo("copilot", "unknown")) {
@@ -942,7 +942,7 @@ class ScreenshotTest {
         shot("90-order-chat")
         openMenu("Settings"); tap("Agents"); shot("91-order-settings")
         // For a screen reader the handle belongs to its row, so the row has "Move up" and "Move down".
-        drag(rule.onNodeWithContentDescription("Move OpenRouter", useUnmergedTree = true), androidx.compose.ui.geometry.Offset(0f, -360f), "92-order-dragging")
+        drag(rule.onNodeWithContentDescription("Move OpenRouter", useUnmergedTree = true), androidx.compose.ui.geometry.Offset(0f, -300f), "92-order-dragging")
         assertEquals(listOf("claude", "openrouter", "chatgpt", "grok"), order()); shot("93-order-dragged")
         press("Back"); press("Back")
         drag(rule.onAllNodesWithText("Claude").onFirst(), androidx.compose.ui.geometry.Offset(120f, 0f), "94-order-chat-dragging")

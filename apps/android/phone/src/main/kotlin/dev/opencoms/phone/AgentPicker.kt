@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,7 +114,8 @@ internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: 
 private fun PickerItem(name: String, on: Boolean, line: String? = null, modifier: Modifier = Modifier, grip: Modifier = Modifier, menu: Boolean = false, onClick: () -> Unit, face: @Composable BoxScope.() -> Unit) {
     if (!on) {
         return Box(
-            modifier.size(52.dp, PICKER_HEIGHT).clip(CircleShape).clickable(onClick = onClick).then(grip).semantics { contentDescription = name },
+            // A full circle would cut into the dot at the corner.
+            modifier.size(52.dp, PICKER_HEIGHT).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).then(grip).semantics { contentDescription = name },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(48.dp), Alignment.Center, content = face) }
     }

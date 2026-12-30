@@ -44,11 +44,11 @@ Manual steps:
   with that agent on screen, it's always read out, or it waits silently. Do Not Disturb on the watch wins. While messages wait, the
   first page shows the logo of everyone who left one: tap a logo to open and hear it. A message you read on the phone stops waiting
   on the watch, and the other way round.
-- Watch: the side buttons can do things in OpenComs. Choose them in the phone app: tap the watch, then **Buttons**. Samsung keeps the
+- Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
   `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
 - Watch: drag up or down along the left edge for volume, along the right edge for the next AI (or turn the dial, or swipe).
-- Recorder (experimental): switch it on in the phone app under **Settings > Recorder**. Phone and watch each record by themselves, also
+- Recorder (experimental): switch it on in the phone app under **Settings > Recorder**, then open it from the menu next to your agents. Phone and watch each record by themselves, also
   with the screen off or another app open. On the watch it's the last page before settings: it has buttons for
   highlight, pause and stop. The screen dims after a moment, and the first touch brings them back. ElevenLabs (your key, billed to your account) turns recordings into text. Android keeps a phone from hearing its own calls:
   put the call on speaker and record it with the watch.
