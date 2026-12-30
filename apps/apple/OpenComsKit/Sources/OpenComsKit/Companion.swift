@@ -6,7 +6,7 @@ public enum Agents {
     public static func isConnector(_ id: String?) -> Bool { id == "mcp" || id?.hasPrefix("mcp:") == true }
 
     /// The order before the person changes it: the same as in the Android app (Vendors.kt).
-    static let usual = ["claude", "chatgpt", "gemini", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilotstudio",
+    static let usual = ["claude", "chatgpt", "gemini", "grok", "copilot", "opencode", "kimi", "microsoft365", "copilot-studio",
                         "openrouter", "openclaw", "hermes", "ollama", "lmstudio"]
 }
 
