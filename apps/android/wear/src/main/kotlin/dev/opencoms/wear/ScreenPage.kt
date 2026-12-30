@@ -168,7 +168,7 @@ private fun Turn(fill: ScreenFill, f: Screen.Field, label: String?, done: String
                 val big = if (pick) shown else shown.substringBefore(' ')
                 val under = if (pick) "" else shown.substringAfter(' ', "")
                 val letters = if (pick) maxOf(big.split(' ').maxOf { it.length }, minOf(big.length, 9)) else big.length
-                val high = minOf(size(0.27f), (size(0.9f) - 96.dp) / (letters * 0.6f))
+                val high = minOf(size(if (under.isEmpty()) 0.27f else 0.23f), (size(0.9f) - 96.dp) / (letters * 0.6f))
                 Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = shown }, horizontalAlignment = Alignment.CenterHorizontally) {
                     val text = with(LocalDensity.current) { high.toSp() }
                     Text(big, color = Color.White, fontSize = text, lineHeight = text * 1.1f, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = if (pick) 3 else 1, overflow = TextOverflow.Ellipsis)

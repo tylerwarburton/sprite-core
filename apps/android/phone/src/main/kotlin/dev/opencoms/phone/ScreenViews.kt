@@ -207,7 +207,7 @@ internal fun ScreensChoice(on: Boolean, picture: Boolean, onChange: (Boolean) ->
     Spacer(Modifier.height(16.dp))
     CardGroup {
         if (picture) Box(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp), contentAlignment = Alignment.Center) { LittleWatch() }
-        SwitchRow("Interactive screens", "Dials, lists and buttons in its answers", on, onChange = onChange)
+        SwitchRow("Interactive screens", "Dials, lists and buttons in answers", on, onChange = onChange)
     }
 }
 
