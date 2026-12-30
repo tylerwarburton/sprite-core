@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { AgentConfig } from "./adapters/index.js";
 import type { AgentMode, Choice } from "./adapters/types.js";
 import type { Claim } from "./pair-proof.js";
@@ -50,7 +50,7 @@ export interface BridgeConfig {
   openclawKey?: string;
 }
 
-export const configDir = () => process.env.OPENCOMS_HOME ?? join(homedir(), ".opencoms");
+export const configDir = () => (process.env.OPENCOMS_HOME ? resolve(process.env.OPENCOMS_HOME) : join(homedir(), ".opencoms"));
 export const configPath = () => join(configDir(), "config.json");
 
 export function loadConfig(): BridgeConfig {

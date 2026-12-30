@@ -2,7 +2,7 @@
 
 You build the app yourself, on your Mac. Your own Claude can do nearly all of it. Plan about an hour, most of it waiting for Xcode to download.
 
-**You are the first.** The app passes its tests in the iPhone and iPad simulators, talking to the computer program on GitHub's Macs. Nobody has run it on a real iPhone or iPad yet, or with a real AI on a Mac, and the one-command build below hasn't run on a real device either. If something fails, it is most likely us, not you.
+**What works so far.** An outside tester built an earlier version with a free Apple account and ran it on an iPad Pro 11" (M5) and an iPhone 14 Pro, both on 27.2.1: pairing by scanning the code, and answers from Claude Code and Codex. Nobody has tried these on a real device yet: Allow and Deny, mobile data, the widgets, and the newest version. If something fails, it is most likely us, not you.
 
 ## You need
 
@@ -37,6 +37,8 @@ Or do it yourself: `apps/apple/run.sh`. It builds the app and opens it on your d
 3. Pick an AI and write to it.
 
 No AI in the list? Stop it with Ctrl+C, run `npx opencoms link claude` (your browser may open to sign in), then `npx opencoms` again. A code works once, for 10 minutes: type `qr` and press Enter for a new one.
+
+**An iPhone and an iPad together?** Each needs its own `npx opencoms`, with its own settings folder. In a second terminal on the Mac: `OPENCOMS_HOME="$HOME/.opencoms-ipad" npx opencoms`, and scan that code with the second device. Always use the same folder for the same device.
 
 ## 4. What to try
 

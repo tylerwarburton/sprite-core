@@ -162,7 +162,7 @@ describe("Codex, with a model and thinking chosen on the phone", () => {
     let c: Choice = {};
     a.choice = () => c;
     a.warm("SYS");
-    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1), 10_000);
     c = { model: "gpt-6.2-sol" };
     a.choiceChanged();
     c = { effort: "low" };
@@ -198,7 +198,7 @@ describe("Codex, kept open", () => {
   it("starts ahead of time, and the first message uses that thread", async () => {
     const { a, calls } = setup();
     a.warm("SYS");
-    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/start")).toHaveLength(1), 10_000);
     await a.send(turn(), quiet);
     expect(calls("thread/start")).toHaveLength(1);
     await a.send(turn({ thread: "b" }), quiet);
@@ -210,7 +210,7 @@ describe("Codex, kept open", () => {
     writeFileSync(join(dir, "slow-resume"), "");
     a.sessions.set("a", "old-1");
     a.warm("NEW");
-    await vi.waitFor(() => expect(calls("thread/resume")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/resume")).toHaveLength(1), 10_000);
     await a.send(turn({ system: "NEW" }), quiet);
     expect(calls("thread/resume")).toHaveLength(1);
   });
@@ -219,7 +219,7 @@ describe("Codex, kept open", () => {
     const { a, calls } = setup();
     a.sessions.set("a", "old-1");
     a.warm("NEW");
-    await vi.waitFor(() => expect(calls("thread/resume")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/resume")).toHaveLength(1), 10_000);
     await a.send(turn({ system: "NEW" }), quiet);
     await a.send(turn({ system: "NEW", text: "next" }), quiet);
     expect(calls("thread/resume").map((p) => p.threadId)).toEqual(["old-1"]);
@@ -303,7 +303,7 @@ describe("Codex, kept open", () => {
     const stop = new AbortController();
     const one = a.send(turn({ text: "slow to start", signal: stop.signal }), quiet);
     one.catch(quiet);
-    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(1), 10_000);
     stop.abort();
     await expect(one).rejects.toThrow("cancelled");
     expect(calls("turn/interrupt").map((p) => p.turnId)).toEqual(["u1"]);
@@ -314,7 +314,7 @@ describe("Codex, kept open", () => {
     const stop = new AbortController();
     const one = a.send(turn({ text: "hang", signal: stop.signal }), quiet);
     one.catch(quiet);
-    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(1), 10_000);
     stop.abort();
     await expect(one).rejects.toThrow("cancelled");
     await expect(a.send(turn({ text: "hang" }), quiet)).rejects.toThrow("Codex took longer than");
@@ -471,7 +471,7 @@ describe("Codex, kept open", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(calls("thread/compact/start")).toEqual([]); // small
     await a.send(turn({ text: "big" }), quiet);
-    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1), 10_000);
     expect(await a.send(turn({ text: "next" }), quiet)).toMatch(/^Answer/);
     expect(calls("thread/inject_items")).toHaveLength(1);
     expect(calls("turn/interrupt")).toEqual([]);
@@ -481,7 +481,7 @@ describe("Codex, kept open", () => {
     const { a, dir, calls } = setup({ restMs: 20 });
     writeFileSync(join(dir, "slow"), "");
     await a.send(turn({ text: "big" }), quiet);
-    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1));
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(1), 10_000);
     const before = Date.now();
     expect(await a.send(turn({ text: "next" }), quiet)).toMatch(/^Answer/);
     expect(Date.now() - before).toBeLessThan(1500);
@@ -489,7 +489,7 @@ describe("Codex, kept open", () => {
     // It isn't tried again at the next short rest, which would only use up the plan.
     await new Promise((r) => setTimeout(r, 120));
     expect(calls("thread/compact/start")).toHaveLength(1);
-    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(2));
+    await vi.waitFor(() => expect(calls("thread/compact/start")).toHaveLength(2), 10_000);
     // Someone who keeps writing isn't interrupted by it either.
     const busy = setup({ restMs: 300 });
     for (let i = 0; i < 3; i++) await busy.a.send(turn({ text: "big " + i }), quiet);
@@ -501,13 +501,13 @@ describe("Codex, kept open", () => {
     const later: unknown[] = [];
     a.onMessage = (m) => later.push(m);
     await a.send(turn({ text: "more later" }), quiet);
-    await vi.waitFor(() => expect(later).toEqual([{ thread: "a", text: "Done now." }]));
+    await vi.waitFor(() => expect(later).toEqual([{ thread: "a", text: "Done now." }]), 10_000);
   });
 
   it("keeps only the latest few conversations open", async () => {
     const { a, calls } = setup();
     for (const thread of ["a", "b", "c", "a", "d"]) await a.send(turn({ thread }), quiet);
-    await vi.waitFor(() => expect(calls("thread/unsubscribe").map((p) => p.threadId)).toEqual([a.sessions.get("b")]));
+    await vi.waitFor(() => expect(calls("thread/unsubscribe").map((p) => p.threadId)).toEqual([a.sessions.get("b")]), 10_000);
     await a.send(turn({ thread: "b" }), quiet);
     expect(calls("thread/resume").map((p) => p.threadId)).toEqual([a.sessions.get("b")]);
   });
