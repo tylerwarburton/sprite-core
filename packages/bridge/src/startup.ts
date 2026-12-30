@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -15,6 +16,8 @@ import { installed, isVersion, versionDir, versionsDir } from "./update/versions
  *   Windows  a value in this user's Run key
  *   Mac      a launch agent
  *   Linux    a systemd user service
+ * On a Mac every settings folder (OPENCOMS_HOME) can have its own, so two phones
+ * can each keep a bridge.
  * These take effect at the next sign-in, so nothing starts beside the copy that
  * is running now. Turning it off removes all of it and stops nothing.
  */
@@ -57,8 +60,8 @@ const realWorld = (): StartupWorld => ({
 export function findStartup(pkg: string, w: StartupWorld = realWorld()): Startup | undefined {
   const npm = /[\\/]node_modules[\\/]opencoms[\\/]?$/.test(pkg) || resolve(dirname(pkg)) === resolve(versionsDir());
   if (!npm || !["win32", "darwin", "linux"].includes(w.platform) || (w.platform === "linux" && !w.systemd)) return undefined;
-  // One entry per user: a second settings folder can't have its own.
-  if (w.env.OPENCOMS_HOME) return undefined;
+  // Windows and Linux: one entry per user, so a second settings folder can't have its own.
+  if (w.env.OPENCOMS_HOME && w.platform !== "darwin") return undefined;
   return makeStartup(pkg, w);
 }
 
@@ -137,8 +140,16 @@ function windows(w: StartupWorld, script: string): System {
   };
 }
 
+/** The settings folder, when it isn't the usual one. */
+function otherSettings(w: StartupWorld): string | undefined {
+  const dir = w.env.OPENCOMS_HOME && resolve(w.env.OPENCOMS_HOME);
+  return dir && dir !== join(w.home, ".opencoms") ? dir : undefined;
+}
+
 function mac(w: StartupWorld, script: string): System {
-  const plist = join(w.home, "Library", "LaunchAgents", "opencoms.plist");
+  const other = otherSettings(w);
+  const label = other ? `opencoms-${createHash("sha256").update(other).digest("hex").slice(0, 8)}` : "opencoms";
+  const plist = join(w.home, "Library", "LaunchAgents", `${label}.plist`);
   const text = script.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return {
     isOn: async () => existsSync(plist),
@@ -148,7 +159,7 @@ function mac(w: StartupWorld, script: string): System {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>opencoms</string>
+  <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array><string>${text}</string></array>
   <key>RunAtLoad</key><true/>
 </dict>
@@ -210,6 +221,8 @@ const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 function unixScript(w: StartupWorld, args: string[]): string {
   const env = KEEP.filter((k) => w.env[k]).map((k) => `export ${k}=${sh(w.env[k]!)}`);
+  const other = otherSettings(w);
+  if (other) env.push(`export OPENCOMS_HOME=${sh(other)}`);
   return `#!/bin/sh
 # Starts OpenComs when you sign in. Turn it off in the phone app, or with: npx opencoms startup off
 ${env.join("\n")}

@@ -21,7 +21,7 @@ beforeEach(() => {
   // Says how it was started. It leaves the folder first and names the file when it is closed: Windows can't delete a folder that a program is still in.
   const ran = JSON.stringify(join(home, "ran.json"));
   writeFileSync(join(pkg, "dist", "cli.js"), `import { renameSync, writeFileSync } from "node:fs";
-const how = JSON.stringify({ args: process.argv.slice(2), path: process.env.PATH, key: process.env.OPENROUTER_API_KEY, cwd: process.cwd() });
+const how = JSON.stringify({ args: process.argv.slice(2), path: process.env.PATH, key: process.env.OPENROUTER_API_KEY, settings: process.env.OPENCOMS_HOME, cwd: process.cwd() });
 process.chdir(${JSON.stringify(tmpdir())});
 writeFileSync(${ran} + ".new", how);
 renameSync(${ran} + ".new", ${ran});
@@ -78,6 +78,28 @@ describe("starting with the computer", () => {
     expect(r).toMatchObject({ status: 0, stderr: "" });
     expect(JSON.parse(readFileSync(join(home, "ran.json"), "utf8"))).toMatchObject({ args: ["--background", "--agent", "it's; $(touch oops)"], path: process.env.PATH });
     expect(files()).not.toContain("oops");
+  });
+
+  it.skipIf(process.platform === "win32")("Mac: two settings folders start side by side, and one can be turned off alone", async () => {
+    const mac = (dir?: string) => {
+      process.env.OPENCOMS_HOME = dir ?? settings;
+      return makeStartup(pkg, world({ platform: "darwin", env: { PATH: process.env.PATH, OPENCOMS_HOME: dir } }));
+    };
+    const second = join(home, ".opencoms-two");
+    await mac().turnOn([]);
+    await mac(second).turnOn([]);
+    const agents = join(home, "Library", "LaunchAgents");
+    const plists = readdirSync(agents).sort();
+    expect(plists).toEqual([expect.stringMatching(/^opencoms-[0-9a-f]{8}\.plist$/), "opencoms.plist"]);
+    for (const p of plists) expect(readFileSync(join(agents, p), "utf8")).toContain(`<key>Label</key><string>${p.replace(".plist", "")}</string>`);
+    const r = spawnSync(join(second, "start", "opencoms"), { env: { PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    expect(r).toMatchObject({ status: 0, stderr: "" });
+    expect(JSON.parse(readFileSync(join(home, "ran.json"), "utf8"))).toMatchObject({ settings: second });
+    await mac(second).turnOff(false);
+    expect(readdirSync(agents)).toEqual(["opencoms.plist"]);
+    expect(await mac().isOn()).toBe(true);
+    // The usual folder by its full name is still the usual one.
+    expect(await mac(settings).isOn()).toBe(true);
   });
 
   it("Windows: the script starts OpenComs by itself and ends", async () => {
@@ -137,5 +159,7 @@ describe("starting with the computer", () => {
     expect(findStartup(pkg, world({ systemd: false }))).toBeUndefined();
     expect(findStartup(pkg, world({ platform: "freebsd" }))).toBeUndefined();
     expect(findStartup(pkg, world({ env: { OPENCOMS_HOME: "/else" } }))).toBeUndefined();
+    expect(findStartup(pkg, world({ platform: "win32", env: { OPENCOMS_HOME: "/else" } }))).toBeUndefined();
+    expect(findStartup(pkg, world({ platform: "darwin", env: { OPENCOMS_HOME: "/else" } }))).toBeDefined();
   });
 });
