@@ -64,9 +64,10 @@ private fun LazyListState.shows(key: Any) = layoutInfo.visibleItemsInfo.any { it
 @Composable
 internal fun AgentPicker(contacts: List<Hub.Contact>, selected: String, unread: Set<String>, line: String?, mood: (String) -> String, onSelect: (String) -> Unit, onMenu: (() -> Unit)?, onAdd: () -> Unit, modifier: Modifier = Modifier, onArrange: (List<String>) -> Unit) {
     val all = remember(contacts) { pickerGroups(contacts) }
-    val reorder = rememberReorder(Orientation.Horizontal)
-    val groups = reorder.of(all) { it.first().id }
     val row = rememberLazyListState()
+    // The row would follow its first agent to that one's new place and scroll the others away.
+    val reorder = rememberReorder(Orientation.Horizontal) { row.requestScrollToItem(row.firstVisibleItemIndex, row.firstVisibleItemScrollOffset) }
+    val groups = reorder.of(all) { it.first().id }
     val scope = rememberCoroutineScope()
     val chosen = groups.indexOfFirst { g -> g.any { it.id == selected } }
     LaunchedEffect(selected) { if (chosen >= 0 && !row.shows(groups[chosen].first().id)) row.animateScrollToItem(chosen) }
