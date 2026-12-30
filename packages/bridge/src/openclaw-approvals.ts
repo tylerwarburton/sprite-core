@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import WebSocket from "ws";
-import { AGENT_MODES, type AgentMode } from "./adapters/types.js";
+import { AGENT_MODES, type AgentConnection, type AgentMode } from "./adapters/types.js";
 
 /**
  * Allow or deny what an OpenClaw agent wants to do, from the phone (SPEC.md §3, `approvals.*`).
@@ -43,6 +43,14 @@ export interface ApprovalsState {
   modes?: { agent: string; mode: AgentMode; offers: AgentMode[]; cantAsk?: boolean }[];
   /** agents whose connected tools the person switches on one by one */
   tools?: AgentTools[];
+  /** what each agent here is connected to */
+  connections?: AgentConnections[];
+}
+
+export interface AgentConnections {
+  agent: string;
+  state: "idle" | "looking" | "ready" | "failed" | "unknown";
+  servers: AgentConnection[];
 }
 
 export interface AgentTools {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
-import { parseApprovalsDo, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
+import { parseApprovalsDo, type AgentConnections, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
 import { isOpen, isRule, isWhole, opened, serverOf, switched } from "./tool-rules.js";
 
 /** Same limit as for OpenClaw's requests. */
@@ -8,6 +8,7 @@ const MAX_TEXT = 20_000;
 /** The relay takes at most 256 KB, and encryption makes a message a third longer. */
 const MAX_BYTES = 150_000;
 const MAX_TOOL_BYTES = 60_000;
+const MAX_CONNECTION_BYTES = 30_000;
 const MAX_ITEMS = 8;
 const KEEP_CLOSED_MS = 10 * 60_000;
 
@@ -39,6 +40,7 @@ export class ApprovalDesk {
   /** the agents in use now; set by the bridge */
   agents: () => Adapter[] = () => [];
   private items = new Map<string, Approval & { closedAt?: number; done: (a: ActionAnswer) => void }>();
+  private connected = new Map<string, Omit<AgentConnections, "agent">>();
   private lookups = new Map<string, Pick<AgentTools, "state" | "blocked"> & { names: string[] }>();
   private log: (m: string, kept?: string) => void;
 
@@ -96,6 +98,22 @@ export class ApprovalDesk {
     this.onChange(this.state());
   }
 
+  /** The same for what an agent is connected to. Its program's own words stay out of the log: they can hold an address or a key. */
+  private async lookUpConnections(a: Adapter) {
+    const before = this.connected.get(a.id);
+    if (before?.state === "looking") return;
+    this.connected.set(a.id, { state: "looking", servers: before?.servers ?? [] });
+    const servers = await a.connections!().catch(() => null);
+    if (!servers) this.log(`${a.name}: ${servers === null ? "couldn't list" : "can't be asked about"} its connections`);
+    this.connected.set(a.id, { state: servers ? "ready" : servers === null ? "failed" : "unknown", servers: servers ?? [] });
+    this.onChange(this.state());
+  }
+
+  private async lookUpAll(a: Adapter) {
+    if (a.listTools) await this.lookUp(a);
+    if (a.connections) await this.lookUpConnections(a);
+  }
+
   private blocked = async (a: Adapter) => a.toolsBlocked?.().catch(() => "version" as const);
 
   private async switchTool(a: Adapter, tool: string, on: boolean) {
@@ -135,6 +153,16 @@ export class ApprovalDesk {
     });
   }
 
+  private connections(): AgentConnections[] {
+    if (!this.o.allowed()) return [];
+    let left = MAX_CONNECTION_BYTES;
+    return this.agents().filter((a) => a.connections).map((a) => {
+      const { state = "idle", servers = [] } = this.connected.get(a.id) ?? {};
+      const shown = servers.map((s) => ({ ...s, name: visible(s.name).slice(0, 80) })).filter((s) => s.name && (left -= Buffer.byteLength(JSON.stringify(s)) + 1) >= 0);
+      return { agent: a.id, state, servers: shown.sort((x, y) => (x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1)) };
+    });
+  }
+
   state(): ApprovalsState {
     const claw = this.o.openclaw?.state();
     const own = !this.o.allowed() ? [] : [...this.items.values()]
@@ -142,19 +170,20 @@ export class ApprovalDesk {
       .map(({ closedAt: _, done: __, ...i }) => i);
     const all = [...own, ...(claw?.items ?? [])].sort((a, b) => Number(a.state !== "open") - Number(b.state !== "open") || a.expiresAt - b.expiresAt);
     const tools = this.tools();
-    let left = MAX_BYTES - (tools.length ? Buffer.byteLength(JSON.stringify(tools)) : 0);
+    const connections = this.connections();
+    let left = MAX_BYTES - (tools.length ? Buffer.byteLength(JSON.stringify(tools)) : 0) - (connections.length ? Buffer.byteLength(JSON.stringify(connections)) : 0);
     const items = all.slice(0, MAX_ITEMS).filter((i, n) => (left -= Buffer.byteLength(JSON.stringify(i))) >= 0 || n === 0);
     const modes = !this.o.modes || !this.o.allowed() ? [] : this.agents().filter((a) => a.offers).map((a) => ({ agent: a.id, mode: this.mode(a), offers: a.offers!(), ...(a.cantAsk ? { cantAsk: true } : {}) }));
-    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items, ...(modes.length ? { modes } : {}), ...(tools.length ? { tools } : {}) };
+    return { session: this.session, access: claw?.access ?? "unavailable", ...(claw?.request ? { request: claw.request } : {}), items, ...(modes.length ? { modes } : {}), ...(tools.length ? { tools } : {}), ...(connections.length ? { connections } : {}) };
   }
 
   async do(body: unknown): Promise<ApprovalsState> {
     const d = parseApprovalsDo(body);
     const item = d?.action === "allow" || d?.action === "deny" ? this.items.get(d.id) : undefined;
     if (d?.action === "tools" || d?.action === "tool" || d?.action === "acts") {
-      const a = this.agents().find((x) => x.id === d.agent && x.listTools);
+      const a = this.agents().find((x) => x.id === d.agent && (x.listTools || (d.action === "tools" && x.connections)));
       if (d.session !== this.session || !this.o.allowed() || !this.o.tools || !a) this.log("ignored an approvals request that wasn't valid");
-      else if (d.action === "tools") void this.lookUp(a);
+      else if (d.action === "tools") void this.lookUpAll(a);
       else if (d.action === "acts") this.switchActs(a, d.to === "on");
       else await this.switchTool(a, d.tool, d.to === "on");
     } else if (d && (item || d.action === "mode")) {

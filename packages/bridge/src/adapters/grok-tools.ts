@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { inWords, isToolName, opened, serverOf } from "../tool-rules.js";
 import { run, which } from "./spawn.js";
+import type { AgentConnection } from "./types.js";
 
 /**
  * Which connected (MCP) tools Grok may use when OpenComs runs it.
@@ -44,8 +45,8 @@ export interface ToolRules { args: string[]; /** what stays open, in words */ op
 
 /**
  * How grok 2.0.30 starts the names of a server's tools when it looks for a rule: it writes "server-tool" and turns the
- * first dash into "__". So kb's kb_stats is "kb__kb_stats", but mobile-ai's hub_search is "mobile__ai-hub_search"
- * (spelled out letter by letter on mobile-ai, Dec 30 2026). Older ones, such as 1.0.121, keep "mobile-ai__hub_search".
+ * first dash into "__". So db's db_stats is "db__db_stats", but home-box's tools_search is "home__box-tools_search"
+ * (read letter by letter from its own refusals, Dec 30 2026). Older ones, such as 1.0.121, keep "home-box__tools_search".
  */
 const start = (server: string) => `${server}-`.replace("-", "__");
 const spellings = (tool: string) => {
@@ -53,7 +54,7 @@ const spellings = (tool: string) => {
   return [...new Set([tool, `${start(server)}${tool.slice(server.length + 2)}`])];
 };
 
-/** With that spelling a server "mobile" with a tool "ai-x" looks like a server "mobile-ai" with a tool "x". */
+/** With that spelling a server "home" with a tool "box-x" looks like a server "home-box" with a tool "x". */
 const alike = (a: string, b: string) => a !== b && [start(a), `${a}__`].some((x) => [start(b), `${b}__`].some((y) => x.startsWith(y) || y.startsWith(x)));
 
 /** A single tool with a plain name can't be mixed up with another server's, so then it doesn't matter which servers there are. */
@@ -73,6 +74,9 @@ function shutServers(rules: string[], known: string[] | null): { server: string;
     return why ? [{ server, why }] : [];
   });
 }
+
+/** A server with a dash that stays closed whatever the person switches on. */
+const misnamed = (name: string, all: string[]) => name.includes("-") && shutServers([`${name}__*`], all).length > 0;
 
 const WHY: Record<Why, string> = {
   alike: "its name is too much like another server's. Rename one of them, without dashes.",
@@ -152,7 +156,7 @@ export function grokVersion(bin = "grok", ask: typeof run = run): Promise<string
   return version;
 }
 
-type Ask = (args: string[]) => Promise<{ code: number; stdout: string }>;
+type Ask = (args: string[]) => Promise<{ code: number; stdout: string; stderr?: string }>;
 
 /** The servers grok has, without the ones from the person's account. */
 export async function listGrokServers(ask: Ask): Promise<string[]> {
@@ -164,18 +168,25 @@ export async function listGrokServers(ask: Ask): Promise<string[]> {
 
 /**
  * The connected tools grok can list, as "server__tool". Servers from the person's account are in no list, so their
- * tools stay refused. A server that doesn't answer is left out.
+ * tools stay refused. A server that doesn't answer is left out here, but not for `onServers`.
  */
-export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}): Promise<string[]> {
+export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}, onServers: (c: AgentConnection[]) => void = () => {}): Promise<string[]> {
   const servers = await listGrokServers(ask);
   const names = servers.filter((n) => isToolName(`${n}__x`));
+  const off = new Set<string>();
   const lists = await Promise.all(names.map(async (server) => {
     const l = await ask(["mcp", "list-tools", server]).catch(() => undefined);
-    // "Tools for kb (16):", then "- kb_get (ref)" on each line
+    // "Tools for db (16):", then "- db_get (ref)" on each line
     if (l?.code === 0 && /^Tools for /m.test(l.stdout)) return [...l.stdout.matchAll(/^\s*- ([A-Za-z0-9_-]+)(?= \(|\s*$)/gm)].map((m) => `${server}__${m[1]}`);
-    log(`Grok: ${server} didn't list its tools`);
+    if (/disabled in config/.test(`${l?.stdout}${l?.stderr}`)) off.add(server);
+    else log(`Grok: ${server} didn't list its tools`);
     return undefined;
   }));
-  if (names.length && lists.every((l) => !l)) throw new Error("no server answered");
+  onServers(servers.map((name) => {
+    const l = lists[names.indexOf(name)];
+    if (!names.includes(name) || misnamed(name, servers)) return { name, status: "name" };
+    return l ? { name, status: "ok", tools: l.length } : { name, status: off.has(name) ? "off" : "failed" };
+  }));
+  if (names.length > off.size && lists.every((l) => !l)) throw new Error("no server answered");
   return [...new Set(lists.flatMap((l) => l ?? []))].filter(isToolName).sort();
 }

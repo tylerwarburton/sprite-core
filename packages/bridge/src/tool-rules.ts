@@ -1,8 +1,8 @@
 /**
  * What the person switched on for an agent that can't ask, as saved and as sent by the phone:
- * - "kb__kb_get": this one tool
- * - "kb__*": the whole server, also tools it adds later
- * - "!kb__kb_note": not this one, although its server is on
+ * - "db__db_get": this one tool
+ * - "db__*": the whole server, also tools it adds later
+ * - "!db__db_note": not this one, although its server is on
  */
 
 /** "server__tool", as Grok names it. Anything else could change what a pattern means. */
@@ -11,7 +11,7 @@ export const isToolName = (s: unknown): s is string => typeof s === "string" && 
 /** A server's own name never has two underscores in a row. */
 export const serverOf = (tool: string) => tool.slice(0, tool.indexOf("__"));
 
-/** "kb__*", for the server kb. */
+/** "db__*", for the server db. */
 export const isWhole = (s: unknown): s is string => typeof s === "string" && s.endsWith("__*") && isToolName(`${s.slice(0, -1)}x`) && !s.slice(0, -3).includes("__");
 
 export const isRule = (s: unknown): s is string => isToolName(s) || isWhole(s) || (typeof s === "string" && s.startsWith("!") && isToolName(s.slice(1)));
@@ -27,7 +27,7 @@ export function opened(rules: string[]): Opened {
 
 export const isOpen = (o: Opened, tool: string) => (o.servers.includes(serverOf(tool)) ? !o.but.includes(tool) : o.tools.includes(tool));
 
-/** The rules after switching one tool or a whole server ("kb__*"). `known`: the tools the agent has. */
+/** The rules after switching one tool or a whole server ("db__*"). `known`: the tools the agent has. */
 export function switched(rules: string[], what: string, on: boolean, known: string[] = []): string[] {
   const server = serverOf(what);
   const its = (r: string) => serverOf(r.replace(/^!/, "")) === server;
@@ -42,7 +42,7 @@ export function switched(rules: string[], what: string, on: boolean, known: stri
   return all.length && all.every((t) => now.includes(`!${t}`)) ? others : [...others, ...now].sort();
 }
 
-/** For people and for the agent: "all of kb except kb__kb_note", "crm__list". */
+/** For people and for the agent: "all of db except db__db_note", "app__list". */
 export const inWords = (o: Opened): string[] => [
   ...o.servers.map((s) => {
     const but = o.but.filter((t) => serverOf(t) === s);
