@@ -42,6 +42,9 @@ object Types {
     const val AGENTS_LIST_RESULT = "agents.list.result"
     const val MSG_USER = "msg.user"
     const val STATUS = "status"
+
+    /** Stop working on a message. */
+    const val STOP = "stop"
     const val MSG_AGENT = "msg.agent"
     const val MSG_AGENT_PART = "msg.agent.part"
     const val ASK = "ask"
@@ -160,10 +163,26 @@ data class MsgUserBody(
 )
 
 @Serializable
-data class StatusBody(val state: String, val note: String? = null, val ref: String? = null, val replyTo: String? = null) {
+data class StatusBody(
+    val state: String,
+    val note: String? = null,
+    val ref: String? = null,
+    val replyTo: String? = null,
+    /** the steps of the agent's own plan. Null: it has none */
+    val progress: Progress? = null,
+    /** [Types.STOP] works for this message */
+    val canStop: Boolean? = null,
+) {
     /** id of the msg.user this status is about (ref, or replyTo from older senders) */
     val about: String? get() = ref ?: replyTo
 }
+
+@Serializable
+data class Progress(val done: Int, val total: Int)
+
+/** [ref] = id of the msg.user to stop working on. */
+@Serializable
+data class StopBody(val ref: String)
 
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)

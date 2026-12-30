@@ -70,6 +70,6 @@ object Cards {
 /** Whether all of the answer has more than its short spoken version and [choices]: longer, or something to open or tap. */
 val MsgAgentBody.hasCards: Boolean
     get() {
-        val under = choices
+        val under = choices + listOfNotNull(later)
         return hasMore || Cards.of(text).any { it is Card.Link || it is Card.Buttons && it.buttons.any { b -> b !in under } }
     }

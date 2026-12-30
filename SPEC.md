@@ -78,7 +78,8 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 |---|---|---|
 | `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?, takes?}]`. `takes` lists the attachment kinds an agent understands; without it the phone offers none. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
 | `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, attachments?, shows?, replyTo?, device?: "watch"|"phone", wishes?}`. Watch transcribes on device by default; audio optional. |
-| `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?}` |
+| `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?, progress?: {done, total}, canStop?}` |
+| `stop` | device → bridge | `{ref}`. Stop working on that `msg.user`. |
 | `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind: "image"|"video"|"audio"|"file"|"link"|"card", id?, name?, mime?, size?, width?, height?, durationMs?, thumb?, url?, title?, text?}], summary, urgent?, via?, problem?: {steps, url?, label?, fix?: "agent"|"retry"}}`. `summary` is plain text, never empty, ≤ 120 chars, for the notification and watch. |
 | `urgent.stop` | phone ↔ watch | `{}`. The call was answered or put off on the other device. |
 | `msg.read` | phone ↔ watch | `{ids}`. The person read these `msg.agent`s on the other device. |
@@ -111,6 +112,7 @@ Rules
 - The header is readable to the relay but not changeable. `v`, `id`, `pair`, `from` and `type` are associated data of the encrypted body, and `h` in the body proves `agent`, `thread` and `ts` (packages/relay/README.md). A receiver drops a message whose proof is wrong. A sender of `h` also ends the encrypted text with a line break, so a receiver that finds the line break but no `h` knows that the proof was taken off, and drops the message. Versions before `h` send neither, so a body without it counts until that side has sent its first one with `h`; from then on, and until the next pairing, it is dropped too. Only `setup.*` still counts without, because it names no agent and is how the phone updates a computer that went back to an older version. Messages to and from a connector agent have no such proof: the relay reads or writes those itself.
 - One AI can write from several places: the paired computer, and its maker's servers through the relay's MCP address. The phone shows them as one agent. `via` (at most 24 characters, for example `Duet`) says where a message came from when that isn't the computer; it is a label to show, not proof of who sent it. `replyTo` on a `msg.user` names the `msg.agent` or `ask` it answers, and the phone sends it to whoever wrote that one. Without `replyTo` it goes to the agent on the computer.
 - `wake: true` asks the relay to wake a phone that isn't listening. The bridge sets it only on something the person should see now (a finished answer, a question, a new request for their OK), because Google slows down an app whose urgent pushes show nothing. The push itself says only that there is mail. `wake` isn't encrypted or authenticated, so it must never decide anything but whether to push. The relay also wakes for `msg.agent` and `ask` without it, for older bridges.
+- `progress` counts the steps of the plan the agent made itself, and is left out when it has none; nobody estimates it. `canStop: true` says that `stop` works for this message, so an older bridge gets no Stop button. `stop` ends only the message it names. One that is already finished stays as it is. The bridge ends a stopped message with a `msg.agent` that says so and `status: done`, never with a `problem` or an error. What the agent did before stays done.
 - `urgent` on a `msg.agent` says in at most 80 characters why it can't wait. The phone then rings like a call, with Answer and Later, but only for agents the person has allowed to, at most 3 times in 24 hours and at least 10 minutes apart, whoever sends. The phone enforces that. Otherwise, and on a phone that doesn't know `urgent`, it is a normal message. The sender may count too, so that it can tell the agent. The phone passes `urgent` to the watch only when it rings itself. Answer or Later on either of them stops the other with `urgent.stop`.
 - `msg.read` names messages by the envelope `id` they had between phone and watch, 200 at most, so the phone passes a message on to the watch under the id it keeps it by. The receiver stops showing them as new and takes down their notifications. It may come twice, before the message itself, or for messages the receiver never had, which it ignores. The phone repeats the latest ones when a watch asks for the agents, because the watch may have been out of reach. It never goes to the relay.
 - `problem` on a `msg.agent` means that the agent has no answer: something went wrong. Only the phone sets it, on what it sends to the watch, and it drops the field from any message it receives. `summary` says what happened, `steps` (1 to 5) what to do about it, `url` with `label` the web page where that is done. `fix` names what one tap can do instead: `agent` opens this agent's page in the phone app, `retry` sends the question again. `segments` is empty, because an error is never read aloud. The device shows it as a card of its own, not as something the agent said. `text` says the same for a device that doesn't know `problem`.
@@ -157,11 +159,40 @@ Rules
   | Button | A tap |
   |---|---|
   | `[4:30](reply:)` | sends its own label as the person's next message |
+  | `[Later](reply:later)` | only from the phone to the watch, under the options of an `ask`: sends its label like the others, and the phone then keeps the question open and shows it on the watch again before it expires |
   | `[Pasta](timer:600)` | starts a timer of that many seconds, 1 to 86400 |
   | `[Dr. Lee](tel:+15550100)` | opens the dialer with the number filled in |
   | `[Corner Bakery](geo:0,0?q=Corner%20Bakery%2C%20Main%20St)` | opens the map there |
 
   Nothing happens without a tap. The device shows the time, number or place it will use next to the label, because an answer can carry text the agent read somewhere else. A device that doesn't know an address shows the label as plain text, and never opens any other kind of address.
+- **Screens:** an agent can put one page to look at and fill in at the end of its reply: a fenced block with the word `screen`, for example
+
+  ````
+  ```screen
+  # Dinner
+  [Guests](number:4?min=1&max=12)
+  [At](time:19:00)
+  [Table](pick:Inside | Outside)
+  - [ ] High chair
+  [Book it](reply:) [Not now](reply:)
+  ```
+  ````
+
+  Inside is ordinary markdown, plus these lines. Each stands alone on its line:
+
+  | Line | What it is |
+  |---|---|
+  | `[Guests](number:4?min=1&max=12&step=1&unit=people)` | a number to turn, starting at 4. Without the rest: 0 to 100 in steps of 1. At most 1000 steps |
+  | `[At](time:19:00)` | a time to turn, in 24 hours |
+  | `[Table](pick:Inside \| Outside)` | 2 to 12 answers, one of them chosen (a plain `|`, without the backslash this table needs) |
+  | `- [ ] High chair` | something to tick, `[x]` when it starts ticked |
+  | `[Backup](progress:60)` | a bar that is 60 % full. Only to look at |
+  | `![Front](file:<id>)` | one of the message's `attachments`. The bridge writes this for a picture the agent named by its path |
+  | `[Book it](reply:)` | sends everything on the screen, with this label at the end. Without one, a screen with something to fill in gets a button "Send" |
+
+  The device draws all of it itself, in its own look: a screen holds no code, colors, sizes or addresses to load. Nothing leaves before the person presses a button. What was filled in then goes back as the `text` of a `msg.user` with `replyTo`, in the words the person saw, one line each: `Guests: 4 people`, `At: 7:00 PM`, `Table: Inside`, `☐ High chair` or `☑ High chair`, `Book it`. So every agent understands it, and the chat shows exactly what was sent.
+
+  `screen` in `shows` means that the person switched this on for that agent, and the bridge tells an agent about screens only then. A block that arrives anyway, a second one in the same reply, and one with a mistake in it are shown as ordinary text. The block is never read aloud.
 - Pictures on the web arrive as links the person can tap. A device never loads one by itself, because an address can carry private text away.
 
 ## 4. Integrations (many paths, side by side)
