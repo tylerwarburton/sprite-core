@@ -20,6 +20,13 @@ export interface AgentTurn {
   onText?: (delta: string) => void;
 }
 
+export type OnStatus = (s: Pick<StatusBody, "note" | "progress"> & { state: "thinking" | "working" }) => void;
+
+/** Steps of the agent's own plan, from whatever its tool calls their state. Nothing without a plan. */
+export function planProgress(states: unknown[]): Pick<StatusBody, "progress"> {
+  return states.length ? { progress: { done: states.filter((s) => s === "completed").length, total: states.length } } : {};
+}
+
 /** Something an agent wants to do on this computer. `text` is all of it. */
 export interface ActionRequest { title: string; summary: string; text: string }
 /** nobody: there is no phone that could answer */

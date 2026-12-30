@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveKey, encryptText, generateKeyPair, makeEnvelope, startRelay, ulid, type AgentMsgBody, type AskBody, type Relay, type StatusBody } from "@opencoms/relay";
-import { Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, parsePairingUrl } from "../src/index.js";
+import { type Adapter, Bridge, BodyCrypto, createPair, DeviceClient, FakeAdapter, parsePairingUrl } from "../src/index.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -43,6 +43,43 @@ async function until(f: () => boolean, ms = 3000) {
 }
 
 describe.each([false, true])("fake device <-> relay <-> bridge <-> fake agent (e2e=%s)", (secure) => {
+  it("stops what the person wants stopped, and nothing else", async () => {
+    let going: AbortSignal | undefined;
+    const slow = new FakeAdapter("fake", (t) => (t.text.startsWith("long") ? new Promise(() => (going = t.signal)) : `Heard ${t.history.map((h) => h.content).join("/")}`));
+    const { device } = await setup({ secure, adapters: [slow] });
+    const one = await device.send("msg.user", { text: "long" }, { agent: "fake", thread: "a" });
+    const status = await device.next<StatusBody>((e) => e.type === "status" && (e.body as StatusBody).state === "thinking");
+    expect(status.body).toMatchObject({ ref: one.id, canStop: true });
+    await device.send("stop", { ref: ulid() });
+    await device.send("stop", {});
+    await until(() => !!going);
+    expect(going!.aborted).toBe(false);
+    await device.send("stop", { ref: one.id });
+    const reply = await device.next<AgentMsgBody>((e) => e.type === "msg.agent");
+    expect(reply.body).toMatchObject({ text: "Stopped.", replyTo: one.id });
+    expect(reply.wake).toBeUndefined();
+    const done = await device.next<StatusBody>((e) => e.type === "status" && (e.body as StatusBody).state === "done");
+    expect(done.body).toEqual({ state: "done", ref: one.id });
+    expect(going!.aborted).toBe(true);
+    // the conversation goes on, and too late is not an error
+    expect((await device.chat("next", "fake", { thread: "a" })).body.text).toBe("Heard long/Stopped.");
+    await device.send("stop", { ref: one.id });
+    expect((await device.chat("again", "fake")).body.text).toBe("Heard");
+  });
+
+  it("keeps showing how far the plan is until the next step", async () => {
+    const agent = new FakeAdapter("fake");
+    (agent as Adapter).send = async (_t, on) => {
+      on({ state: "working", progress: { done: 1, total: 3 } });
+      on({ state: "working", note: "reading" });
+      return "Done.";
+    };
+    const { device } = await setup({ secure, adapters: [agent] });
+    await device.send("msg.user", { text: "go" }, { agent: "fake" });
+    const s = await device.next<StatusBody>((e) => e.type === "status" && (e.body as StatusBody).note === "reading");
+    expect(s.body.progress).toEqual({ done: 1, total: 3 });
+  });
+
   it("sends a new list when a group's agents were renamed, added or removed", async () => {
     const main = Object.assign(new FakeAdapter("claw"), { name: "Claw", primary: true });
     const [ginger, art] = [new FakeAdapter("claw:ginger"), new FakeAdapter("claw:art")];

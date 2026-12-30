@@ -64,6 +64,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     const t = setInterval(() => (--left ? out({ type: "system" }) : (clearInterval(t), out({ type: "result", result: "Task done." }))), 150);
     return;
   }
+  if (said === "plan" || said === "steps") {
+    const use = (name, input, id = name) => out({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+    const todos = (...s) => use("TodoWrite", { todos: s.map((status) => ({ content: "Secret step", status })) });
+    if (said === "plan") { todos("in_progress", "pending"); todos("completed", "in_progress"); todos("completed", "completed"); }
+    else { use("TaskCreate", {}, "a"); use("TaskCreate", {}, "b"); use("TaskUpdate", { taskId: "7", status: "in_progress" }); use("TaskUpdate", { taskId: "7", status: "completed" }); use("TaskUpdate", { taskId: "8", status: "deleted" }); }
+  }
   if (said === "tool") {
     text("Checking. ");
     ev({ type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
@@ -106,6 +112,29 @@ describe("Claude Code, kept running", () => {
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--include-partial-messages", "--replay-user-messages", "--append-system-prompt", "SYS",
     ]);
+  });
+
+  it("counts the steps of claude's plan, and doesn't say what they are", async () => {
+    const { a } = make();
+    const seen = async (text: string) => {
+      const s: unknown[] = [];
+      await a.send(turn(text), (x) => x.progress && s.push([x.progress.done, x.progress.total, x.note]));
+      return s;
+    };
+    expect(await seen("plan")).toEqual([[0, 2, undefined], [1, 2, undefined], [2, 2, undefined]]);
+    expect(await seen("steps")).toEqual([[0, 1, undefined], [0, 2, undefined], [0, 2, undefined], [1, 2, undefined], [1, 1, undefined]]);
+    expect(await seen("no plan")).toEqual([]);
+  });
+
+  it("goes on with the conversation after it was stopped", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    const ctl = new AbortController();
+    const hung = a.send(turn("hang", { signal: ctl.signal }), none);
+    setTimeout(() => ctl.abort(), 50);
+    await expect(hung).rejects.toThrow("cancelled");
+    expect(await a.send(turn("two"), none)).toBe("Answer 1 to two");
+    expect(starts()[1]).toContain("--resume");
   });
 
   it("gives claude pictures in the message and the path of any other file", async () => {

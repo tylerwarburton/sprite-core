@@ -89,9 +89,10 @@ export class ChatGptAdapter implements Adapter {
       const text = textWithFiles(m, (f) => seen.has(f) || isPdf(f));
       return { role: m.role, content: parts.length ? [...parts, { type: "input_text", text }] : text };
     });
+    const limit = AbortSignal.timeout(this.o.timeoutMs ?? 900_000);
     const res = await this.f()(`${RESOURCE}/responses`, {
       method: "POST",
-      signal: turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 900_000),
+      signal: turn.signal ? AbortSignal.any([turn.signal, limit]) : limit,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "text/event-stream" },
       body: JSON.stringify({ model, ...(c.effort ? { reasoning: { effort: c.effort } } : {}), instructions: turn.system, input, store: false, stream: true }),
     });
