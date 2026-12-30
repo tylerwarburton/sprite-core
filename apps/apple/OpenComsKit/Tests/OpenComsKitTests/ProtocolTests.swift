@@ -123,6 +123,12 @@ final class ProtocolTests: XCTestCase {
         let linked = try Envelope.decode(Shared.fixture("approvals-state-connections")).body(as: ApprovalsStateBody.self)
         XCTAssertEqual(linked.connections?.first?.servers.map(\.status), ["ok", "signin", "off"])
         XCTAssertEqual(linked.connections?.first?.servers.first?.tools, 12)
+        XCTAssertNil(linked.connections?.first?.add, "only shown")
+        let changed = try Envelope.decode(Shared.fixture("approvals-state-change")).body(as: ApprovalsStateBody.self)
+        XCTAssertEqual(changed.connections?.first?.change?.why, "exists")
+        XCTAssertEqual(changed.connections?.first?.servers.map(\.can), [["switch", "remove"], nil])
+        let added = try Envelope.decode(Shared.fixture("approvals-do-add")).body(as: ApprovalsDoBody.self)
+        XCTAssertEqual(added.server, NewConnection(name: "notes", url: "https://example.com/mcp", key: "k-1"))
 
         let urgent = try Envelope.decode(Shared.fixture("msg-agent-urgent")).body(as: MsgAgentBody.self)
         XCTAssertEqual(urgent.urgent, "The server is down")

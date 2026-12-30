@@ -5,6 +5,7 @@ import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,12 +42,24 @@ class ProtocolTest {
                     val s = env.bodyAs<VoiceStateBody>()
                     assertEquals(if (s.available) 3 else 0, s.speak.size)
                 }
-                Types.APPROVALS_DO -> assertEquals("a_1", env.bodyAs<ApprovalsDoBody>().session)
+                Types.APPROVALS_DO -> {
+                    val d = env.bodyAs<ApprovalsDoBody>()
+                    assertEquals("a_1", d.session)
+                    if (f.name == "approvals-do-add.json") {
+                        assertEquals(NewConnection("notes", "https://example.com/mcp", "k-1"), d.server)
+                        assertFalse("the key stays out of logs", "k-1" in "$d")
+                    }
+                }
                 Types.APPROVALS_STATE -> {
                     val s = env.bodyAs<ApprovalsStateBody>()
                     if (f.name == "approvals-state-connections.json") {
                         assertEquals(listOf("ready", "ready", "idle"), s.connections?.map { it.state })
                         assertEquals(listOf(AgentConnection("notes", "ok", 12, "some"), AgentConnection("my mail", "signin"), AgentConnection("old", "off")), s.connections?.first()?.servers)
+                    } else if (f.name == "approvals-state-change.json") {
+                        val c = s.connections!!.single()
+                        assertTrue(c.add)
+                        assertEquals(ConnectionChange("add", "notes", "failed", "exists"), c.change)
+                        assertEquals(listOf(listOf("switch", "remove"), emptyList()), c.servers.map { it.can })
                     } else if (s.tools.isNotEmpty()) {
                         assertNull(s.connections)
                         assertEquals(listOf(AgentTools("grok-build", "ready", listOf(AgentTool("notes__search", true), AgentTool("notes__delete", false)), acts = if (f.name == "approvals-state-acts.json") false else null, servers = if (f.name == "approvals-state-servers.json") listOf(ToolServer("notes", true)) else null)), s.tools)

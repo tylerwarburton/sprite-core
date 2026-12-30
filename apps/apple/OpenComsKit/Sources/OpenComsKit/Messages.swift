@@ -411,9 +411,9 @@ public struct ReachTool: Codable, Equatable, Sendable {
 // MARK: Approvals
 
 /// Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch
-/// its connected tools, or say whether it may act. `seen` stands for exactly what was shown.
+/// its connected tools, say whether it may act, or change its connections. `seen` stands for exactly what was shown.
 public struct ApprovalsDoBody: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case on, off, allow, deny, mode, tools, tool, acts }
+    public enum Action: String, Codable, Sendable { case on, off, allow, deny, mode, tools, tool, acts, add, `switch`, remove }
     /// How much an agent may do on the computer by itself.
     public enum Mode: String, Codable, Sendable { case ask, auto, full }
 
@@ -427,11 +427,14 @@ public struct ApprovalsDoBody: Codable, Equatable, Sendable {
     public var tool: String?
     /// on or off
     public var to: String?
+    /// add, switch and remove: which connection. The last two send only its name
+    public var server: NewConnection?
 
     public init(
         session: String, action: Action, id: String? = nil, seen: String? = nil, agent: String? = nil, mode: Mode? = nil,
-        tool: String? = nil, to: String? = nil
+        tool: String? = nil, to: String? = nil, server: NewConnection? = nil
     ) {
+        self.server = server
         self.session = session
         self.action = action
         self.id = id
@@ -526,6 +529,8 @@ public struct AgentConnection: Codable, Equatable, Sendable {
     public var tools: Int?
     /// some or all: the person's own settings let its tools run without asking
     public var unasked: String?
+    /// what the phone may do with it: switch, remove
+    public var can: [String]?
 }
 
 /// What an agent on the computer is connected to, as its own program says.
@@ -534,6 +539,34 @@ public struct AgentConnections: Codable, Equatable, Sendable {
     /// idle, looking, ready, failed or unknown (there is no way to ask this agent)
     public var state: String
     public var servers: [AgentConnection]
+    /// true: the phone may add one here
+    public var add: Bool?
+    public var change: ConnectionChange?
+}
+
+/// The last change of an agent's connections that the phone asked for.
+public struct ConnectionChange: Codable, Equatable, Sendable {
+    public var action: String
+    public var name: String
+    /// working, done or failed
+    public var state: String
+    /// failed: exists, address or agent
+    public var why: String?
+}
+
+/// A server the person adds to an agent. Never write it to a log: it can hold a key.
+public struct NewConnection: Codable, Equatable, Sendable {
+    public var name: String
+    public var url: String?
+    public var key: String?
+    public var header: String?
+
+    public init(name: String, url: String? = nil, key: String? = nil, header: String? = nil) {
+        self.name = name
+        self.url = url
+        self.key = key
+        self.header = header
+    }
 }
 
 public struct ApprovalsStateBody: Codable, Equatable, Sendable {

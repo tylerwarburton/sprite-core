@@ -1887,7 +1887,10 @@
             "mode",
             "tools",
             "tool",
-            "acts"
+            "acts",
+            "add",
+            "switch",
+            "remove"
           ]
         },
         "id": {
@@ -1922,6 +1925,36 @@
             "on",
             "off"
           ]
+        },
+        "server": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000,
+              "pattern": "^[\\x21-\\x7e]([\\x20-\\x7e]*[\\x21-\\x7e])?$"
+            },
+            "header": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          }
         }
       },
       "allOf": [
@@ -1957,7 +1990,10 @@
                   "mode",
                   "tools",
                   "tool",
-                  "acts"
+                  "acts",
+                  "add",
+                  "switch",
+                  "remove"
                 ]
               }
             }
@@ -2017,7 +2053,8 @@
               "action": {
                 "enum": [
                   "tool",
-                  "acts"
+                  "acts",
+                  "switch"
                 ]
               }
             }
@@ -2030,6 +2067,63 @@
           "else": {
             "properties": {
               "to": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "add",
+                  "switch",
+                  "remove"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "server"
+            ]
+          },
+          "else": {
+            "properties": {
+              "server": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "add"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "server": {
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "name": {
+                    "pattern": "^[A-Za-z0-9]{1,32}$"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "server": {
+                "properties": {
+                  "url": false,
+                  "key": false,
+                  "header": false
+                }
+              }
             }
           }
         }
@@ -2309,7 +2403,55 @@
                         "some",
                         "all"
                       ]
+                    },
+                    "can": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "switch",
+                          "remove"
+                        ]
+                      }
                     }
+                  }
+                }
+              },
+              "add": {
+                "const": true
+              },
+              "change": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "name",
+                  "state"
+                ],
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "add",
+                      "switch",
+                      "remove"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "state": {
+                    "enum": [
+                      "working",
+                      "done",
+                      "failed"
+                    ]
+                  },
+                  "why": {
+                    "enum": [
+                      "exists",
+                      "address",
+                      "agent"
+                    ]
                   }
                 }
               }
