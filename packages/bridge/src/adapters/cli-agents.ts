@@ -9,7 +9,7 @@ import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
 import { grokOffers, onlyLooks } from "./grok-offers.js";
-import { grokVersion, listGrokTools, toolNote, NO_ACTING, NO_ACTING_NOTE, toolRules } from "./grok-tools.js";
+import { grokVersion, listGrokServers, listGrokTools, needsServers, toolNote, NO_ACTING, NO_ACTING_NOTE, toolRules } from "./grok-tools.js";
 
 /**
  * GitHub's answer when the account may not use Copilot CLI: no plan, the CLI
@@ -150,6 +150,8 @@ export class CopilotAdapter implements Adapter {
   }
 }
 
+const SERVERS_MS = 10 * 60_000;
+
 /**
  * xAI Grok Build CLI (`grok -p`), signed in with the person's own Grok or
  * Cursor plan (`grok login`). Headless runs don't keep a session, so recent
@@ -187,7 +189,23 @@ export class GrokBuildAdapter implements Adapter {
 
   private async rules() {
     const allowed = this.allowedTools?.() ?? [];
-    return toolRules(allowed, allowed.length ? await (this.o.version ?? (() => grokVersion(this.o.bin)))() : undefined);
+    if (!allowed.length) return toolRules([], undefined);
+    const [version, servers] = await Promise.all([(this.o.version ?? (() => grokVersion(this.o.bin)))(), needsServers(allowed) ? this.servers() : []]);
+    return toolRules(allowed, version, servers);
+  }
+
+  private ask = (args: string[], timeoutMs = 40_000) => (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs });
+  private known?: { at: number; names: string[] };
+
+  /** Asking takes about 0.3 s, so not before every message. */
+  private async servers(): Promise<string[] | null> {
+    if (this.known && Date.now() - this.known.at < SERVERS_MS) return this.known.names;
+    const names = await listGrokServers((args) => this.ask(args, 10_000)).catch((e: Error) => {
+      (this.o.log ?? console.log)(`Grok: couldn't list its servers: ${e.message}`);
+      return null;
+    });
+    if (names) this.known = { at: Date.now(), names };
+    return names;
   }
 
   private looked = new Map<string, Promise<boolean>>();
@@ -204,7 +222,8 @@ export class GrokBuildAdapter implements Adapter {
   }
 
   listTools() {
-    return listGrokTools((args) => (this.o.runner ?? run)(this.o.bin ?? "grok", args, { cwd: this.o.cwd, env: GROK_ENV, timeoutMs: 40_000 }), this.o.log ?? console.log);
+    this.known = undefined; // the person may just have renamed one
+    return listGrokTools((args) => this.ask(args), this.o.log ?? console.log);
   }
 
   async toolsBlocked() {

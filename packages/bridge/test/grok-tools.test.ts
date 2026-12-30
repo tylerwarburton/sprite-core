@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allBut, listGrokTools, toolNote, toolRules } from "../src/adapters/grok-tools.js";
+import { allBut, listGrokTools, needsServers, toolNote, toolRules } from "../src/adapters/grok-tools.js";
 import { isRule, isToolName, isWhole, switched } from "../src/tool-rules.js";
 
 /** Grok's pattern language, as far as we use it: *, ? and [!abc]. */
@@ -33,7 +33,7 @@ describe("which connected tools Grok may use", () => {
     for (const v of [undefined, "2.0.24", "2.1.0", "3.0.0", "1.0.106"]) expect(toolRules(["kb__kb_search"], v)).toMatchObject({ args: closed, open: [], closed: expect.any(String) });
     expect(toolRules(["*", "kb__k*", "!kb__*", "kb", "kb__a)", ""], "2.0.25").args).toEqual(closed);
     const many = Array.from({ length: 400 }, (_, i) => `server${i}__tool_with_a_long_name_${i}`);
-    expect(toolRules(many, "2.0.25", 12_000)).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
+    expect(toolRules(many, "2.0.25", [], 12_000)).toMatchObject({ args: closed, open: [], closed: expect.stringContaining("Too many") });
   });
 
   it("opens a whole server, and nothing that only looks like it", () => {
@@ -47,9 +47,63 @@ describe("which connected tools Grok may use", () => {
     expect(toolRules(["kb__*"], "2.1.0")).toMatchObject({ blocked: "version", args: ["--deny", "MCPTool(*)"] });
   });
 
+  describe("a dash in a name", () => {
+    // Read letter by letter from grok 2.0.30's own refusals on Dec 30 2026: mobile-ai's hub_search is "mobile__ai-hub_search" there.
+    const seen = (server: string, tool: string) => `${server}-${tool}`.replace("-", "__");
+    const refusal = (rules: string[], known?: string[] | null) => refused(toolRules(rules, "2.0.30", known).args.filter((a) => a !== "--deny").map((a) => a.slice(8, -1)));
+    /** in the new and in the old spelling */
+    const both = (server: string, tool: string) => [seen(server, tool), `${server}__${tool}`];
+
+    it("spells the name like grok 2.0.30 does", () => {
+      expect(seen("mobile-ai", "hub_search")).toBe("mobile__ai-hub_search");
+      expect(seen("kb", "kb_stats")).toBe("kb__kb_stats");
+      expect(seen("mobileai_grok", "x")).toBe("mobileai_grok__x");
+    });
+
+    it("a whole server works, and the rest stays refused", () => {
+      const no = refusal(["mobile-ai__*", "!mobile-ai__hub_call", "!mobile-ai__hub-do", "kb__kb_get"], ["mobile-ai", "crm-x", "kb"]);
+      for (const n of [...both("mobile-ai", "hub_search"), ...both("mobile-ai", "new"), "kb__kb_get"]) expect(no(n), n).toBe(false);
+      for (const n of [...both("mobile-ai", "hub_call"), ...both("mobile-ai", "hub-do"), "mobile__ai-hub_do", ...both("crm-x", "list"), ...both("mobile", "x"), ...both("mobile", "air"), ...both("mobile-air", "x"), ...both("mobileai", "x"), ...both("mobile_ai", "x"), ...both("kb", "kb_note"), "user-Quo__send"]) expect(no(n), n).toBe(true);
+    });
+
+    it("a single tool works, and the rest stays refused", () => {
+      const no = refusal(["mobile-ai__hub_search"], ["mobile-ai", "kb"]);
+      for (const n of both("mobile-ai", "hub_search")) expect(no(n), n).toBe(false);
+      for (const n of [...both("mobile-ai", "hub_call"), ...both("mobile-ai", "hub_search2"), ...both("mobile-ai", "hub_searc"), ...both("mobile", "hub_search"), ...both("kb", "x")]) expect(no(n), n).toBe(true);
+    });
+
+    it("servers that look alike to grok stay closed", () => {
+      for (const known of [["mobile", "mobile-ai", "kb"], ["mobile-ai", "mobile-ai-two", "kb"]]) {
+        const rules = ["mobile-ai__*", "kb__*"];
+        const r = toolRules(rules, "2.0.30", known);
+        expect(r).toMatchObject({ open: ["all of kb"], shut: [{ server: "mobile-ai", why: "alike" }] });
+        expect(toolNote(r)).toContain("mobile-ai is off because its name is too much like another server's");
+        const no = refusal(rules, known);
+        for (const n of both("mobile-ai", "x")) expect(no(n), n).toBe(true);
+        expect(no("kb__get")).toBe(false);
+      }
+      // All of "mobile" would open "mobile-ai" too. One of its tools with a plain name can't.
+      expect(toolRules(["mobile__*"], "2.0.30", ["mobile", "mobile-ai"])).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [] });
+      expect(toolRules(["mobile__ai-x"], "2.0.30", ["mobile", "mobile-ai"]).open).toEqual([]);
+      const no = refusal(["mobile__get"], ["mobile", "mobile-ai"]);
+      expect(no("mobile__get")).toBe(false);
+      for (const n of both("mobile-ai", "get")) expect(no(n), n).toBe(true);
+      expect(toolRules(["my-mail__*", "my_mail__*"], "2.0.30", ["my-mail", "my_mail"]).shut, "these two aren't alike").toBeUndefined();
+    });
+
+    it("stays closed with two dashes, or when grok can't list its servers", () => {
+      const r = toolRules(["mobile-ai-grok__*", "mobile-ai-grok__x"], "2.0.30", ["mobile-ai-grok"]);
+      expect(r).toMatchObject({ args: ["--deny", "MCPTool(*)"], open: [], shut: [{ why: "dashes" }] });
+      expect(toolNote(r)).toContain("more than one dash");
+      expect(toolRules(["my-mail__x", "kb__*", "crm__list"], "2.0.30", null)).toMatchObject({ open: ["crm__list"], shut: [{ server: "kb", why: "unlisted" }, { server: "my-mail", why: "unlisted" }] });
+      expect(needsServers(["kb__kb_get", "!kb__x-y"])).toBe(false);
+      for (const x of ["my-mail__y", "kb__*", "kb__x-y"]) expect(needsServers([x]), x).toBe(true);
+    });
+  });
+
   it("sixteen whole servers fit, also in a Windows command", () => {
     const servers = ["kb", "mobile-ai", "crm", "postiz", "github", "gmail", "calendar", "drive", "figma", "notion", "stripe", "home-assistant", "playwright", "n8n", "beeper", "firecrawl"];
-    const r = toolRules([...servers.map((s) => `${s}__*`), ...servers.map((s) => `!${s}__delete_all`)], "2.0.25", 12_000);
+    const r = toolRules([...servers.map((s) => `${s}__*`), ...servers.map((s) => `!${s}__delete_all`)], "2.0.25", [], 12_000);
     expect(r.blocked).toBeUndefined();
     expect(r.args.join(" ").length).toBeLessThan(12_000);
   });

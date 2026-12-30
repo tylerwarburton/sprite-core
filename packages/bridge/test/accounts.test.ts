@@ -191,6 +191,28 @@ describe("CLI subscription agents", () => {
     expect(args[args.indexOf("--rules") + 1]).toContain("only these work here: kb__kb_search.");
   });
 
+  it("Grok: a server with a dash opens only when grok's own list has no other one like it", async () => {
+    let listed: string[] | null = ["my-mail", "kb"];
+    let args: string[] = [];
+    const runner = (async (_c: string, x: string[]) => {
+      if (x[0] === "inspect") return listed ? { code: 0, stdout: JSON.stringify({ mcpServers: listed.map((name) => ({ name })) }), stderr: "" } : { code: 1, stdout: "", stderr: "broken" };
+      return (args = x), { code: 0, stdout: "Hi", stderr: "" };
+    }) as any;
+    const said = async () => {
+      const a = new GrokBuildAdapter({ version: async () => "2.0.30", runner, log: () => {} });
+      a.allowedTools = () => ["my-mail__*"];
+      await a.send(turn(), () => {});
+      return args[args.indexOf("--rules") + 1]!;
+    };
+    expect(await said()).toContain("only these work here: all of my-mail");
+    listed = ["my-mail", "my"];
+    expect(await said()).toContain("none work here");
+    expect(args).toContain("MCPTool(*)");
+    listed = null;
+    expect(await said()).toContain("none work here");
+    expect(args).toContain("MCPTool(*)");
+  });
+
   it("Grok can't run commands or change files until the person allows it", async () => {
     const calls: string[][] = [];
     const a = new GrokBuildAdapter({ runner: runner(calls, "Sure.") });
