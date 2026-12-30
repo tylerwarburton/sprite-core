@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit
 class VoiceInputTest {
     private val partials = mutableListOf<String>()
     private val finals = mutableListOf<String?>()
-    private val voice = VoiceInput(ApplicationProvider.getApplicationContext<Context>(), { partials += it }, { finals += it }, {})
+    private val problems = mutableListOf<String>()
+    private val voice = VoiceInput(ApplicationProvider.getApplicationContext<Context>(), { partials += it }, { finals += it }, {}, onProblem = { problems += it })
 
     private fun words(text: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) }
     private fun recognizer() = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
@@ -53,6 +54,14 @@ class VoiceInputTest {
         voice.stop()
         shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
         assertEquals(listOf<String?>("hello there"), finals)
+    }
+
+    @Test fun `says so when the watch's own recognizer only fails`() {
+        voice.start(); idle()
+        repeat(3) { recognizer().triggerOnError(SpeechRecognizer.ERROR_NETWORK); shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
+        voice.stop(); idle()
+        assertEquals(1, problems.size)
+        assertEquals(listOf<String?>(""), finals)
     }
 
     @Test fun `the pause length is an Int, or Google's recognizer ignores it`() {

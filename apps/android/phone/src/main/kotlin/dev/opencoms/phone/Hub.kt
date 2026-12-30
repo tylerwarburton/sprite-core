@@ -337,12 +337,18 @@ class Hub(private val context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         open = { contact, onWords ->
             val center = VoiceCenter.get(context)
-            if (center.listenerFor(center.aiFor(contact)) == null) null
+            if (center.listenerNow(center.aiFor(contact)) == null) null
             else SpeechPress(open = { part, end, fail -> center.listen(contact, part, end, fail) }, onPartial = onWords, whole = center.whole(contact))
         },
-        why = { VoiceCenter.get(context).problem.value ?: Problems.voice(it.message) },
+        why = { e ->
+            val center = VoiceCenter.get(context)
+            val next = " Talk again and your phone listens by itself.".takeIf { center.listenerNow("") == null && dictationWorksAlone() }
+            (center.problem.value ?: Problems.voice(e.message)) + next.orEmpty()
+        },
         ear = PhoneEar(context),
     )
+
+    private fun dictationWorksAlone() = dictation.worksAlone
 
     /** Agents the paired bridge reported (agents.list.result). */
     private val _agents = MutableStateFlow(

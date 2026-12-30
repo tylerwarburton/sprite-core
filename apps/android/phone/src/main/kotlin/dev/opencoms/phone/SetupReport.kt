@@ -82,6 +82,8 @@ internal data class SetupReport(
     val listener: String? = null,
     /** the phone can turn speech into text by itself */
     val hearsAlone: Boolean = true,
+    /** Android on this phone can read aloud by itself */
+    val speaksAlone: Boolean = true,
     val voiceKeys: List<String> = emptyList(),
     val eleven: Boolean = false,
     val kokoro: Boolean = false,
@@ -118,6 +120,7 @@ internal data class SetupReport(
         }
         if (watches.isNotEmpty() && listener == null) add("No service turns speech into text, so the watch uses its own, which is weaker.")
         if (listener == null && !hearsAlone) add("This phone has no speech recognition of its own. Add a speech service in the app to talk to it.")
+        if (!speaksAlone) add("Android's own voice doesn't work on this phone, so nothing is read aloud when a voice service fails. Look at text-to-speech in Android's settings.")
         voiceProblem?.let { add("Voice: $it") }
         for (w in watches) when (val v = w.version) {
             is WatchVersion.Is -> if (v.about.version != phoneVersion) add("${w.name} has version ${v.about.version}, the phone $phoneVersion. Update the older one.")
@@ -147,7 +150,7 @@ internal data class SetupReport(
         )
         if (unusedKeys.isNotEmpty()) add("keys saved but not used, because the plan comes first: ${unusedKeys.joinToString()}")
         add("speech to text: ${listener ?: if (hearsAlone) "the phone's and the watch's own" else "the watch's own, none on the phone"}")
-        add("voice: keys saved for ${voiceKeys.joinToString().ifEmpty { "none" }}, ElevenLabs ${if (eleven) "on" else "off"}, Kokoro ${if (kokoro) "downloaded" else "not downloaded"}, last problem ${voiceProblem ?: "none"}")
+        add("voice: keys saved for ${voiceKeys.joinToString().ifEmpty { "none" }}, ElevenLabs ${if (eleven) "on" else "off"}, Kokoro ${if (kokoro) "downloaded" else "not downloaded"}, Android's own ${if (speaksAlone) "works" else "doesn't work"}, last problem ${voiceProblem ?: "none"}")
         add("new message on the watch: $watchAlerts")
         if (watches.isEmpty()) add("watch: none")
         for (w in watches) add("watch ${w.name}: ${watchLabel(w.link)}, OpenComs ${(w.version as? WatchVersion.Is)?.about?.version ?: "version unknown"}${buttons[w.name]?.let { ", buttons $it" }.orEmpty()}")
@@ -226,6 +229,7 @@ internal data class SetupReport(
                 unusedKeys = keys.filter { k -> contacts.none { it.id == k.vendor } }.map { Brands.of(it.vendor).name },
                 listener = voice.listenerFor("")?.name,
                 hearsAlone = hub.dictation.worksAlone,
+                speaksAlone = hub.tts.available,
                 voiceKeys = spoken.keys.filterValues { it.isNotBlank() }.keys.map { SpeechService.byId(it)?.name ?: it },
                 eleven = spoken.elevenOn,
                 kokoro = spoken.kokoro,

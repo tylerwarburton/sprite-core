@@ -45,6 +45,8 @@ class SpeechPipeline(
     private class Session(val fetch: Channel<Queued>, val play: Channel<Queued>, val waiting: AtomicInteger, val job: Job)
 
     private var session: Session? = null
+    /** The source was too slow for this reply, so the rest of it doesn't wait that long again. */
+    @Volatile private var slow = false
 
     /** append = queue after what's playing; otherwise interrupt it. */
     @Synchronized
@@ -69,6 +71,7 @@ class SpeechPipeline(
     }
 
     private fun open(): Session {
+        slow = false
         val fetch = Channel<Queued>(Channel.UNLIMITED)
         val play = Channel<Queued>(Channel.UNLIMITED)
         val waiting = AtomicInteger()
@@ -103,13 +106,15 @@ class SpeechPipeline(
     }
 
     private suspend fun play(q: Queued) {
-        val first = withTimeoutOrNull(firstAudioTimeoutMs) { q.audio.receiveCatching().getOrNull() }
+        val first = withTimeoutOrNull(if (slow) firstAudioTimeoutMs / 8 else firstAudioTimeoutMs) { q.audio.receiveCatching().getOrNull() }
         if (first == null) {
             q.audio.cancel()
+            if (q.problem == null) slow = true
             onFallback(q.problem ?: "no sound in time")
             builtIn(q.piece.text)
             return
         }
+        slow = false
         onFallback(null)
         out.write(first)
         for (chunk in q.audio) out.write(chunk)

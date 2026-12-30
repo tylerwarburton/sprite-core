@@ -92,6 +92,14 @@ public struct Glance: Codable, Equatable, Sendable {
 
     /// An answer as one run of plain words, short enough for a widget.
     static func words(_ markdown: String) -> String {
+        Emotions.summarize(Spoken.plain(markdown), max: 400)
+    }
+}
+
+/// Words that are said or heard instead of read and typed.
+public enum Spoken {
+    /// An answer without its marks, and without code and tables, unless there is nothing else.
+    public static func plain(_ markdown: String) -> String {
         let lines = RichBlock.parse(markdown).compactMap { block -> String? in
             switch block {
             case .text(let t), .heading(let t, _), .quote(let t): t
@@ -99,9 +107,8 @@ public struct Glance: Codable, Equatable, Sendable {
             case .code, .line: nil
             }
         }
-        let bare = (lines.isEmpty ? markdown : lines.joined(separator: " "))
+        return (lines.isEmpty ? markdown : lines.joined(separator: " "))
             .replacing(#/!?\[([^\]]*)\]\([^)]*\)/#) { $0.output.1 }
             .replacing(#/\*\*|__|`/#, with: "")
-        return Emotions.summarize(bare, max: 400)
     }
 }
