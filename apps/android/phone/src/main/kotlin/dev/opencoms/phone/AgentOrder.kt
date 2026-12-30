@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.opencoms.protocol.Protocol
 import kotlinx.coroutines.delay
@@ -136,6 +138,8 @@ internal fun Modifier.moves(r: Reorder, id: String): Modifier {
     val held = r.held == id
     return zIndex(if (held) 1f else 0f)
         .onPlaced { r.placed(id, it.positionInParent(), it.size.width, it.size.height) }
+        // Without a layout of its own in between, the place would already have the shift below in it.
+        .padding(0.dp)
         .graphicsLayer {
             if (r.horizontal) translationX = r.shift(id) else translationY = r.shift(id)
             if (held && r.horizontal) {

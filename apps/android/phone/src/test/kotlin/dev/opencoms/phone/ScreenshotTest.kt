@@ -941,7 +941,8 @@ class ScreenshotTest {
         assertEquals("a key on the phone doesn't come before the computer's agents", listOf("claude", "chatgpt", "grok", "openrouter"), order())
         shot("90-order-chat")
         openMenu("Settings"); tap("Agents"); shot("91-order-settings")
-        drag(rule.onNodeWithContentDescription("Move OpenRouter"), androidx.compose.ui.geometry.Offset(0f, -360f), "92-order-dragging")
+        // For a screen reader the handle belongs to its row, so the row has "Move up" and "Move down".
+        drag(rule.onNodeWithContentDescription("Move OpenRouter", useUnmergedTree = true), androidx.compose.ui.geometry.Offset(0f, -360f), "92-order-dragging")
         assertEquals(listOf("claude", "openrouter", "chatgpt", "grok"), order()); shot("93-order-dragged")
         press("Back"); press("Back")
         drag(rule.onAllNodesWithText("Claude").onFirst(), androidx.compose.ui.geometry.Offset(120f, 0f), "94-order-chat-dragging")
