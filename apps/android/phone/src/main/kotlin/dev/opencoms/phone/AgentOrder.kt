@@ -68,7 +68,7 @@ class AgentOrder(saved: String?, private val save: (String) -> Unit) {
 
 /** Dragging the things of a row or a list into another order. */
 @Stable
-internal class Reorder(private val axis: Orientation) {
+internal class Reorder(private val axis: Orientation, private val onMoved: () -> Unit = {}) {
     var held by mutableStateOf<String?>(null)
         private set
     private var order by mutableStateOf<List<String>?>(null)
@@ -108,8 +108,10 @@ internal class Reorder(private val axis: Orientation) {
             places[o]?.let { (from, size) -> from + size / 2 < (if (left) at - half else at + half) } ?: left
         }
         val next = others.take(before) + id + others.drop(before)
-        moving = next != now
+        if (next == now) return
+        moving = true
         order = next
+        onMoved()
     }
 
     /** The new order. It stays on the screen until [settled], when whoever keeps it has it. */
@@ -136,8 +138,8 @@ internal class Reorder(private val axis: Orientation) {
 }
 
 @Composable
-internal fun rememberReorder(axis: Orientation): Reorder {
-    val r = remember { Reorder(axis) }
+internal fun rememberReorder(axis: Orientation, onMoved: () -> Unit = {}): Reorder {
+    val r = remember { Reorder(axis, onMoved) }
     LaunchedEffect(r.held) {
         if (r.held == null) {
             delay(200)

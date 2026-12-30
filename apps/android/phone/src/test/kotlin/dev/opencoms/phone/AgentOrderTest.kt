@@ -35,19 +35,30 @@ class AgentOrderTest {
         assertEquals(listOf("claude", "openrouter"), open().sorted("openrouter", "claude"))
     }
 
-    @Test fun `dragging passes a neighbour at its middle and goes back the same way`() {
+    @Test fun `dragging passes a neighbour when the edge reaches its middle and goes back the same way`() {
         val r = Reorder(Orientation.Vertical)
         val all = listOf("a", "b", "c")
-        all.forEachIndexed { i, id -> r.placed(id, Offset(0f, i * 100f), 300, 100) }
-        r.start("a", all)
-        r.move(Offset(0f, 90f)); assertEquals(all, r.of(all) { it })
+        fun laidOut() = r.of(all) { it }.forEachIndexed { i, id -> r.placed(id, Offset(0f, i * 100f), 300, 100) }
+        laidOut(); r.start("a", all)
+        r.move(Offset(0f, 40f)); assertEquals(all, r.of(all) { it })
         r.move(Offset(0f, 20f)); assertEquals(listOf("b", "a", "c"), r.of(all) { it })
-        r.placed("b", Offset.Zero, 300, 100); r.placed("a", Offset(0f, 100f), 300, 100)
-        assertEquals("it stays under the finger", 10f, r.shift("a"))
-        r.move(Offset(0f, -120f)); assertEquals(all, r.of(all) { it })
-        r.move(Offset(0f, 500f)); assertEquals(listOf("b", "c", "a"), r.drop())
+        r.move(Offset.Zero); assertEquals("the old places don't move it back", listOf("b", "a", "c"), r.of(all) { it })
+        laidOut(); assertEquals("it stays under the finger", -40f, r.shift("a"))
+        r.move(Offset(0f, -20f)); assertEquals(all, r.of(all) { it })
+        laidOut(); r.move(Offset(0f, 500f)); assertEquals(listOf("b", "c", "a"), r.drop())
         // Someone new meanwhile comes last.
         assertEquals(listOf("b", "c", "a", "d"), r.of(all + "d") { it })
         r.settled(); assertEquals(all, r.of(all) { it })
+    }
+
+    @Test fun `a wide one passes a small neighbour without going all the way over it`() {
+        var moved = 0
+        val r = Reorder(Orientation.Horizontal) { moved++ }
+        r.placed("wide", Offset.Zero, 300, 50); r.placed("small", Offset(300f, 0f), 50, 50)
+        r.start("wide", listOf("wide", "small"))
+        r.move(Offset(20f, 0f)); assertEquals(0, moved)
+        r.move(Offset(10f, 0f)); assertEquals(1, moved)
+        r.placed("small", Offset.Zero, 50, 50); r.placed("wide", Offset(50f, 0f), 300, 50)
+        r.move(Offset(1f, 0f)); assertEquals("it stays there", listOf("small", "wide"), r.drop()); assertEquals(1, moved)
     }
 }
