@@ -38,7 +38,7 @@ class ScreenSwitch(saved: String?, private val save: (String) -> Unit) {
 
 /** An answer from an agent with a key on this phone. A page in it is for the eyes only. */
 internal fun answerOf(raw: String, replyTo: String?, screens: Boolean): MsgAgentBody {
-    val tidy = MsgAgentBody(raw, emptyList(), "").tidyScreens(screens)
+    val tidy = MsgAgentBody(raw, emptyList(), summary = "").tidyScreens(screens)
     val whole = Emotions.reply(tidy.text, replyTo = replyTo)
     if (tidy.screen == null) return whole
     return Emotions.reply(tidy.withoutScreen.text, replyTo = replyTo).copy(text = whole.text)

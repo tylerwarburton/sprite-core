@@ -698,7 +698,8 @@ class Hub(private val context: Context) {
         val p = pending[id]
         val agent = p?.let { relayAgentFor(it.character) }
         scope.launch {
-            if (p != null && agent != null && relay.send(Envelope.make(Types.STOP, StopBody(id), from = Senders.PHONE, pair = relay.pair, agent = agent.id))) return@launch
+            val pair = relay.pair
+            if (p != null && agent != null && pair != null && relay.send(Envelope.make(Types.STOP, StopBody(id), from = Senders.PHONE, pair = pair, agent = agent.id))) return@launch
             // Over already, or the computer can't be reached.
             val s = if (p == null) StatusStates.DONE else StatusStates.WORKING
             if (node != null) items.value.firstOrNull { it.id == id }?.let { q -> watchSender.send(status(q.agent, s, id, "Can't reach your computer".takeIf { p != null }), node) }

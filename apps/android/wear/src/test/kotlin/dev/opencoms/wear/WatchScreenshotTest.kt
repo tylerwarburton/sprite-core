@@ -931,7 +931,7 @@ class WatchScreenshotTest {
     }
 
     private val dinner = "Shall I book it?\n\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12&unit=people)\n[At](time:19:00)\n[Table](pick:Inside | Outside)\n- [ ] High chair\n[Book it](reply:) [Not now](reply:)\n```"
-    private fun built(text: String) { claude(AgentState()); claude(AgentState(last = dev.opencoms.protocol.MsgAgentBody(text, r.segments.take(1), "", replyTo = "q"), lastId = "m" + text.hashCode())) }
+    private fun built(text: String) { claude(AgentState()); claude(AgentState(last = dev.opencoms.protocol.MsgAgentBody(text, r.segments.take(1), summary = "", replyTo = "q"), lastId = "m" + text.hashCode())) }
 
     /** A page the agent put together: opened with a tap, filled in with the dial, and sent back as words. */
     private fun builtScreen(prefix: String) {

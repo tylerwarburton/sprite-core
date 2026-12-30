@@ -215,7 +215,7 @@ private fun Title(h: MdBlock.Heading) {
 @Composable
 private fun ValueLine(label: String, value: String, accent: Color, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(Surface).clickable(onClickLabel = "Change", onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(CardGray).clickable(onClickLabel = "Change", onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -227,7 +227,7 @@ private fun ValueLine(label: String, value: String, accent: Color, onClick: () -
 @Composable
 private fun TickLine(label: String, on: Boolean, accent: Color, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(Surface).toggleable(on, role = Role.Checkbox, onValueChange = onChange).padding(horizontal = 12.dp, vertical = 6.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(CardGray).toggleable(on, role = Role.Checkbox, onValueChange = onChange).padding(horizontal = 12.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) { stateDescription = if (on) "Done" else "Not done" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -253,7 +253,7 @@ private fun Bar(p: Screen.Progress, accent: Color) {
             Text(p.label, Modifier.weight(1f), color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${p.percent}%", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
-        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(Surface)) {
+        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(CardGray)) {
             Box(Modifier.fillMaxWidth(p.percent / 100f).height(8.dp).clip(CircleShape).background(accent))
         }
     }
