@@ -61,8 +61,7 @@ class SpeechServicesTest {
         assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready, elevenOn = false, listener = "elevenlabs"))
         // Unlinked since: back to the usual one.
         assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready - "grok", elevenOn = true, listener = "grok"))
-        // Switched off for speaking, ElevenLabs still listens when nothing else can, but only with a key on this phone.
-        assertEquals(ElevenSpeech, VoicePlan.listenerFor("claude", ready - "grok", elevenOn = false, elevenKey = true))
+        // Switched off, ElevenLabs doesn't listen by itself.
         assertNull(VoicePlan.listenerFor("claude", ready - "grok", elevenOn = false))
         assertEquals(listOf(GrokSpeech, ElevenSpeech), VoicePlan.listeners(ready))
     }

@@ -162,7 +162,7 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
             }
         }
         if (used == null && hub.dictation.worksAlone) {
-            Text("Until you add one, your phone and watch use their own, which makes more mistakes. The company behind it, often Google, may get the sound.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp))
+            Text("Until you pick one, your phone and watch use their own, which makes more mistakes. The company behind it, often Google, may get the sound.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp))
         }
         if (used != null) {
             val check = checks[used.id]

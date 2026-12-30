@@ -415,6 +415,21 @@ class VoiceScreenTest {
         assertEquals(ElevenSpeech, center.speakerNow("claude"))
     }
 
+    /** Switched off, it costs nothing: the device speaks and listens, until ElevenLabs is picked for listening alone. */
+    @Test fun elevenLabsOffIsOffForListeningToo() {
+        val center = VoiceCenter.get(app)
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), listener = "elevenlabs"))
+        assertEquals(ElevenSpeech, center.listenerNow("claude"))
+        center.turnEleven(false)
+        assertEquals(listOf(null, null), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        center.chooseListener(ElevenSpeech)
+        assertEquals(listOf(null, ElevenSpeech), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        open()
+        rule.onNodeWithText("Only listens").assertExists()
+        center.turnEleven(true)
+        assertEquals(listOf(ElevenSpeech, ElevenSpeech), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+    }
+
     @Test fun kokoroSpeaksWhileElevenLabsListens() {
         voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), kokoro = true))
         val center = VoiceCenter.get(app)

@@ -73,13 +73,12 @@ object VoicePlan {
         pick(ai, options(ready, elevenOn), choice)
 
     /**
-     * The same for listening, which not every service can do. [listener] was picked for all of it. The ElevenLabs
-     * switch is about voices: with a key on this phone ([elevenKey]) it still listens when nothing else can.
+     * The same for listening, which not every service can do. [listener] was picked for all of it, and
+     * counts even while the ElevenLabs switch is off.
      */
-    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null, listener: String? = null, elevenKey: Boolean = false): SpeechService? =
+    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null, listener: String? = null): SpeechService? =
         listeners(ready).firstOrNull { it.id == listener }
             ?: pick(ai, options(ready, elevenOn).filter { it.listens }, choice)
-            ?: ElevenSpeech.takeIf { elevenKey && it.id in ready }
 
     /** Everything linked that can do speech to text. */
     fun listeners(ready: Set<String>): List<SpeechService> = SpeechService.all.filter { it.listens && it.id in ready }
@@ -156,7 +155,8 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     /** One of the user's own AIs, whose voice speaks the test when it isn't about a certain AI. */
     fun testAi(hub: Hub): String = hub.contacts().firstOrNull { it.id != Hub.DEMO }?.let { aiFor(it.id) } ?: "claude"
 
-    fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on) }
+    /** Off is off for speaking and listening. Picked for speech to text afterwards, it only listens. */
+    fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on, listener = it.listener.takeIf { l -> on || l != ElevenSpeech.id }) }
 
     /** ElevenLabs replaces its standard voices now and then, so the list is read again when it's shown. */
     suspend fun refreshVoices() {
@@ -191,13 +191,13 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
 
     fun listenerFor(ai: String): SpeechService? =
-        _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
+        _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai], it.listener) }
 
     /** The one to use for the next words: a service that turned us away has a rest. */
     fun speakerNow(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready() - resting.ids, it.elevenOn, it.choices[ai]) }
 
     fun listenerNow(ai: String): SpeechService? =
-        _settings.value.let { VoicePlan.listenerFor(ai, ready() - resting.ids, it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
+        _settings.value.let { VoicePlan.listenerFor(ai, ready() - resting.ids, it.elevenOn, it.choices[ai], it.listener) }
 
     fun chooseListener(service: SpeechService) = change { it.copy(listener = service.id) }
 
