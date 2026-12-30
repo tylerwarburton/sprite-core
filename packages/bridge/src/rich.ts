@@ -45,7 +45,7 @@ export interface RichOptions {
 /** A reply for a device that shows markdown and files. */
 export function toRichMsg(raw: string, o: RichOptions, replyTo?: string): AgentMsgBody {
   const attachments: Attachment[] = [];
-  const attached = eachOutsideCode(raw, (part) =>
+  const attach = (part: string, onScreen = false) =>
     part.replace(PICTURE, (_all, name: string, spaced: string | undefined, bare: string | undefined) => {
       const ref = (spaced ?? bare)!;
       // A picture on the web becomes a link to tap: loading it by itself would let a reply send text away in the address.
@@ -54,14 +54,16 @@ export function toRichMsg(raw: string, o: RichOptions, replyTo?: string): AgentM
       if (!path) return name;
       try {
         if (attachments.length >= MAX_ATTACHMENTS) throw new Error("a message holds 10 files");
-        attachments.push(o.files.offer(path, name));
-        return "";
+        const file = o.files.offer(path, name);
+        attachments.push(file);
+        // On a screen it has its place; anywhere else it stands under the text.
+        return onScreen ? `![${name}](file:${file.id})` : "";
       } catch (e) {
         o.log?.(`couldn't send ${path}: ${(e as Error).message}`);
         return `${name || "A file"} (couldn't be sent: ${(e as Error).message})`;
       }
-    }),
-  );
+    });
+  const attached = eachOutsideCode(raw, attach, (block) => (SCREEN.test(block) ? attach(block, true) : block));
   let text = attached.replace(MARKER, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   const spoken = parseEmotions(plain(opening(raw)));
   let segments = spoken.segments.filter((s) => s.text);
@@ -81,9 +83,12 @@ export function toRichMsg(raw: string, o: RichOptions, replyTo?: string): AgentM
   return body;
 }
 
-/** Leaves ``` blocks and `code` alone, so an example of markdown stays an example. */
-function eachOutsideCode(md: string, f: (part: string) => string): string {
-  return md.split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => (i % 2 ? p : f(p))).join("");
+/** A page the agent built (SPEC.md, "Screens"). */
+const SCREEN = /^[ \t]*```[ \t]*screen[ \t]*$/m;
+
+/** Leaves ``` blocks and `code` alone unless `code` says otherwise, so an example of markdown stays an example. */
+function eachOutsideCode(md: string, f: (part: string) => string, code = (part: string) => part): string {
+  return md.split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => (i % 2 ? code(p) : f(p))).join("");
 }
 
 /** Sentences of the opening while it is being written. Stops at the first thing that isn't read aloud. */

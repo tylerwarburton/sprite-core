@@ -245,6 +245,17 @@ describe("rich replies", () => {
     expect([...u.push("[The docs](https://x.y) say so."), ...u.flush()].map((p) => p.text)).toEqual(["The docs say so."]);
   });
 
+  it("sends a screen as it is, with the pictures it names", () => {
+    writeFileSync(join(dir, "front.png"), "PNG");
+    const md = "How many are coming?\n\n```screen\n# Dinner\n[Guests](number:4)\n![Front](front.png)\n![Menu](https://x.y/a.png)\n```";
+    const b = rich(md);
+    const id = b.attachments![0]!.id;
+    expect(b.text).toBe(`How many are coming?\n\n\`\`\`screen\n# Dinner\n[Guests](number:4)\n![Front](file:${id})\n[Menu](https://x.y/a.png)\n\`\`\``);
+    expect(b.segments.map((s) => s.text)).toEqual(["How many are coming?"]);
+    // other code stays as it was written
+    expect(rich("See:\n```\n![Front](front.png)\n```").attachments).toBeUndefined();
+  });
+
   const remote = { id: "chatgpt" };
   const local = { id: "claude-code", localFiles: { cwd: "/" } };
 
@@ -252,6 +263,11 @@ describe("rich replies", () => {
     expect(builtInNote(remote, SHOWS)).not.toContain("buttons");
     expect(builtInNote(remote, [...SHOWS, "reply"])).toContain("(reply:)");
     expect(builtInNote(remote, [...SHOWS, "reply"])).not.toContain("tel:");
+  });
+
+  it("tells an agent about screens only when the person wants them", () => {
+    expect(builtInNote(remote, [...SHOWS, "reply"])).not.toContain("```screen");
+    expect(builtInNote(remote, [...SHOWS, "reply", "screen"])).toContain("```screen");
   });
 
   it("tells an agent it can send files only when it can", () => {
