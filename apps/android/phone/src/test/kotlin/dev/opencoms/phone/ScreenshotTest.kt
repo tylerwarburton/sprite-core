@@ -84,6 +84,10 @@ import dev.opencoms.protocol.WatchButton
 import dev.opencoms.protocol.WatchButtons
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -1169,14 +1173,66 @@ class ScreenshotTest {
         rule.onNodeWithText("Send a test hello").assertExists()
     }
 
-    @Test fun updates() {
-        // The page looks online for a newer app, and the real answer would replace the one below.
+    /** The page looks online for a newer app, and the real answer would replace the one here. */
+    private fun newerApp() {
         hub.updates.javaClass.getDeclaredField("http").apply { isAccessible = true }
             .set(hub.updates, OkHttpClient.Builder().addInterceptor { throw IOException("offline") }.build())
-        paired(); show()
-        watches(watch(version = "0.0.9", build = 0))
         val file = AppFile("https://x", "", 1)
         force(hub.updates, "_release", AppRelease("9.9.9", 1_000_000, file, file))
+        force(hub.updates, "_install", Install.Idle)
+    }
+
+    private fun mayInstall(yes: Boolean) = shadowOf(ApplicationProvider.getApplicationContext<OpenComsApp>().packageManager).setCanRequestPackageInstalls(yes)
+
+    /** Offline, so the download that started ends with this. */
+    private fun assertUpdateStarted() {
+        repeat(100) {
+            if (hub.updates.install.value is Install.Failed) return
+            Thread.sleep(20); settle()
+        }
+        throw AssertionError("no update started: ${hub.updates.install.value}")
+    }
+
+    /** "Update" in the menu starts it. The rest of that row opens Settings. */
+    @Test fun updateFromTheMenu() {
+        paired(); show(); newerApp(); mayInstall(true); settle()
+        press("Menu"); menu("97-menu-update")
+        tap("Settings"); rule.onNodeWithText("Update available").assertExists()
+        assertEquals("only looking around starts nothing", Install.Idle, hub.updates.install.value)
+        press("Back"); openMenu("Update")
+        assertUpdateStarted(); settle(); shot("97-menu-update-started")
+        rule.onNodeWithText("Updates").assertExists()
+        press("Back"); rule.onNodeWithContentDescription("Message Claude").assertExists()
+        // A problem isn't an update.
+        force(hub.updates, "_release", null); force(hub.updates, "_install", Install.Idle)
+        watches(watch(version = "9.9.9", build = 1_000_000)); settle()
+        press("Menu"); rule.onNodeWithText("Update").assertDoesNotExist()
+        tap("Check"); rule.onNodeWithText("Updates").assertExists()
+        assertEquals(Install.Idle, hub.updates.install.value)
+    }
+
+    /** Android asks once on a page of its own. After a yes there, nobody has to press again. */
+    @Test fun updateGoesOnAfterAndroidsQuestion() {
+        paired(); newerApp(); mayInstall(false)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        }
+        rule.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) { OpenComsTheme { UpdateScreen(hub, {}, now = true) } } }
+        settle()
+        val shadow = shadowOf(ApplicationProvider.getApplicationContext<OpenComsApp>())
+        assertTrue(generateSequence { shadow.nextStartedActivity }.any { it.action == android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES })
+        assertEquals(Install.Idle, hub.updates.install.value)
+        fun backFromAndroid() { rule.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.STARTED; owner.lifecycle.currentState = Lifecycle.State.RESUMED }; settle() }
+        backFromAndroid(); assertEquals("a no stays a no", Install.Idle, hub.updates.install.value)
+        tap("Update phone"); mayInstall(true); backFromAndroid()
+        assertUpdateStarted()
+        force(hub.updates, "_install", Install.Idle)
+    }
+
+    @Test fun updates() {
+        newerApp()
+        paired(); show()
+        watches(watch(version = "0.0.9", build = 0))
         hub.computer.onState(SetupStateBody("s_1", "ok", "0.1.2", "DESKTOP-1", update = SetupUpdate("waiting", "0.1.3")))
         settle(); shot("21-home-update")
         openMenu("Settings")

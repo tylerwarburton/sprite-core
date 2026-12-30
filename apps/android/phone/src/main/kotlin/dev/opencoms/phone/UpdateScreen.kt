@@ -16,6 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
@@ -54,11 +58,27 @@ internal fun rememberParts(hub: Hub): Parts {
 }
 
 @Composable
-internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
+internal fun UpdateScreen(hub: Hub, onBack: () -> Unit, now: Boolean = false) {
     val context = LocalContext.current
     val parts = rememberParts(hub)
     val install by hub.updates.install.collectAsStateWithLifecycle()
     val setup by hub.computer.state.collectAsStateWithLifecycle()
+    // Android's own page opens over this one, and the update goes on once OpenComs may do it.
+    var asked by remember { mutableStateOf(false) }
+    fun start() {
+        if (install == Install.Confirming) return
+        if (hub.updates.allowed()) return hub.updates.installPhone()
+        asked = true
+        hub.updates.askPermission(context)
+    }
+    LifecycleResumeEffect(Unit) {
+        if (asked) {
+            asked = false
+            if (hub.updates.allowed()) hub.updates.installPhone()
+        }
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(Unit) { if (now) start() }
     LaunchedEffect(Unit) {
         hub.updates.check(now = true)
         hub.watches.askAgain()
@@ -75,9 +95,7 @@ internal fun UpdateScreen(hub: Hub, onBack: () -> Unit) {
             when (val i = install) {
                 is Install.Downloading -> DownloadBar(i.part)
                 Install.Confirming -> BigButton("Installing…", enabled = false) {}
-                else -> BigButton("Update phone") {
-                    if (hub.updates.allowed()) hub.updates.installPhone() else hub.updates.askPermission(context)
-                }
+                else -> BigButton("Update phone") { start() }
             }
             val hint = (install as? Install.Failed)?.note
                 ?: if (hub.updates.allowed()) null else "Android asks once if OpenComs may install its own updates."
