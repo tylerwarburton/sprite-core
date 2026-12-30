@@ -424,7 +424,7 @@ export interface ApprovalsDoBody {
   agent?: string;
   /** mode: what it may do from now on */
   mode?: AgentMode;
-  /** tool: a `name` from that agent's `tools`, and whether the agent may use it. acts: only `to` */
+  /** tool: a `name` from that agent's `tools`, or "<server>__*" for one of its `servers` as a whole, and whether the agent may use it. acts: only `to` */
   tool?: string;
   to?: "on" | "off";
 }
@@ -436,6 +436,11 @@ export interface AgentTools {
   state: "idle" | "looking" | "ready" | "failed";
   /** `name` is the agent's own exact name, server and tool. The ones that are on are always there, also while idle */
   tools: { name: string; on: boolean }[];
+  /**
+   * the servers these tools belong to, each with a switch of its own. on: all of it may be used, also tools it adds later,
+   * except the ones that are off in `tools`. Absent from a bridge that switches single tools only
+   */
+  servers?: { name: string; on: boolean }[];
   /** none can be used now, whatever is on. version: this version of the agent wasn't checked yet. many: too many are on */
   blocked?: "version" | "many";
   /** whether it may run commands and change files on the computer, without asking. Absent: the computer has no switch for that */

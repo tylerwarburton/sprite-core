@@ -351,6 +351,10 @@ data class AgentModeInfo(
 @Serializable
 data class AgentTool(val name: String, val on: Boolean)
 
+/** One server (a connected app) as a whole. On: all its tools may be used, also ones it adds later, except those switched off one by one. */
+@Serializable
+data class ToolServer(val name: String, val on: Boolean)
+
 /** The connected tools of an agent that can't stop to ask. It may use only the ones that are on. */
 @Serializable
 data class AgentTools(
@@ -362,6 +366,8 @@ data class AgentTools(
     val blocked: String? = null,
     /** whether it may run commands and change files on the computer, without asking; null when the computer has no switch for that */
     val acts: Boolean? = null,
+    /** null when the computer switches single tools only */
+    val servers: List<ToolServer>? = null,
 )
 
 @Serializable

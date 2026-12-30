@@ -482,6 +482,12 @@ public struct AgentTool: Codable, Equatable, Sendable {
     public var on: Bool
 }
 
+/// One server (a connected app) as a whole. On: all its tools may be used, except those switched off one by one.
+public struct ToolServer: Codable, Equatable, Sendable {
+    public var name: String
+    public var on: Bool
+}
+
 /// The connected tools of an agent that can't stop to ask. It may use only the ones that are on.
 public struct AgentTools: Codable, Equatable, Sendable {
     public var agent: String
@@ -492,6 +498,8 @@ public struct AgentTools: Codable, Equatable, Sendable {
     public var blocked: String?
     /// whether it may run commands and change files on the computer without asking; nil when there is no switch for that
     public var acts: Bool?
+    /// nil when the computer switches single tools only
+    public var servers: [ToolServer]?
 }
 
 public struct ApprovalsStateBody: Codable, Equatable, Sendable {

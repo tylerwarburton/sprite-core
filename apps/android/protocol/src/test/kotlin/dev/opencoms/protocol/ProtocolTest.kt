@@ -39,7 +39,7 @@ class ProtocolTest {
                 Types.APPROVALS_STATE -> {
                     val s = env.bodyAs<ApprovalsStateBody>()
                     if (s.tools.isNotEmpty()) {
-                        assertEquals(listOf(AgentTools("grok-build", "ready", listOf(AgentTool("notes__search", true), AgentTool("notes__delete", false)), acts = if (f.name == "approvals-state-acts.json") false else null)), s.tools)
+                        assertEquals(listOf(AgentTools("grok-build", "ready", listOf(AgentTool("notes__search", true), AgentTool("notes__delete", false)), acts = if (f.name == "approvals-state-acts.json") false else null, servers = if (f.name == "approvals-state-servers.json") listOf(ToolServer("notes", true)) else null)), s.tools)
                     } else if (s.modes.isEmpty()) {
                         val a = s.open.single()
                         assertEquals(listOf("sam@example.com"), a.to)
