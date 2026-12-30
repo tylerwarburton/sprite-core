@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -85,7 +86,11 @@ open class StorePicturesTest {
 
     private fun settle() { repeat(3) { rule.mainClock.advanceTimeBy(700); rule.waitForIdle() } }
     private fun show() { rule.setContent { OpenComsTheme { PhoneRoot(hub, null) {} } }; settle() }
-    private fun tap(text: String) { rule.bring(rule.onAllNodesWithText(text).onFirst()).performClick(); settle() }
+    /** An agent at the top of the chat that isn't chosen has no words, only its logo. */
+    private fun tap(text: String) {
+        val all = rule.onAllNodesWithText(text).takeIf { it.fetchSemanticsNodes().isNotEmpty() } ?: rule.onAllNodesWithContentDescription(text)
+        rule.bring(all.onFirst()).performClick(); settle()
+    }
     private fun press(label: String) { rule.onNodeWithContentDescription(label, substring = true).performClick(); settle() }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/${if (letters) "letters" else "store"}-phone-$name.png")
 
@@ -119,7 +124,7 @@ open class StorePicturesTest {
     @Test fun inbox() {
         fun left(agent: String, text: String, kind: InboxKind, ts: Long, unread: Boolean, ask: AskBody? = null) =
             hub.inbox.add(ChatItem("i${next++}", "pc:$agent", false, text, "computer", ts = ts, kind = kind, reply = Emotions.reply(text), ask = ask), unread)
-        show(); press("Inbox") // first, or the chat behind it would count as reading Claude's messages
+        show(); press("Menu"); tap("Inbox") // first, or the chat behind it would count as reading Claude's messages
         val hotel = "The hotel wants an answer today. Should I book it?"
         left("openclaw", "Backups ran fine this week.", InboxKind.NOTE, at(18, 5, 1), false)
         left("chatgpt", "Your trip plan is ready: four days, two museums a day, and one free afternoon.", InboxKind.TASK_DONE, at(16, 40, 1), false)
@@ -183,7 +188,7 @@ open class StorePicturesTest {
         )
         hub.models.onState(ModelsStateBody("m_1", listOf(AgentModels("claude-code", "sonnet", "low", list))))
         hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "auto", listOf("ask", "auto", "full"))))); settle()
-        press("Settings"); tap("Agents"); tap("Claude"); shot("agent")
+        press("Menu"); tap("Settings"); tap("Agents"); tap("Claude"); shot("agent")
         tap("Model"); shot("models")
         rule.onNodeWithText("Sonnet 5.6").assertExists()
     }
@@ -202,7 +207,7 @@ open class StorePicturesTest {
         c.shelf.save(r); c.shelf.sound("a").writeText("s")
         force(c, "_on", true)
         force(c, "_all", listOf(r))
-        show(); press("Settings"); tap("Recorder")
+        show(); press("Menu"); tap("Recorder")
         tap("Picnic plans"); shot("recording")
         rule.onNodeWithText("Picnic plans").assertExists()
     }

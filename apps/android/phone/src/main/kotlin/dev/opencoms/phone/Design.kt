@@ -299,7 +299,7 @@ internal fun Pill(text: String, color: Color) {
 
 // ---------------------------------------------------------------- icons
 
-internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, PAUSE, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER, RECORD, PIN, MORE, PENCIL, GRID, CODE, STOP }
+internal enum class Glyph { BACK, NEXT, CHECK, PLUS, SEND, PLAY, PAUSE, WATCH, PHONE, MENU, COPY, BARS, INBOX, CLOSE, CAMERA, PICTURE, FILE, LINK, SHARE, AGAIN, MIC, COMPUTER, RECORD, PIN, MORE, PENCIL, GRID, CODE, STOP, DRAG, COG }
 
 /** Line icons on a 24-unit grid, one stroke weight. */
 @Composable
@@ -396,6 +396,16 @@ private fun DrawScope.drawGlyph(g: Glyph, color: Color) {
             drawPath(poly(5.94f, 13f, 12f, 21.5f, 18.06f, 13f), color, style = line)
             drawCircle(color, 2.2f * u, Offset(12f * u, 9.5f * u))
         }
+        Glyph.COG -> {
+            drawCircle(color, 3f * u, Offset(12f * u, 12f * u), style = line)
+            drawCircle(color, 6.6f * u, Offset(12f * u, 12f * u), style = line)
+            for (i in 0..7) {
+                val a = Math.toRadians(i * 45.0 + 22.5)
+                val (x, y) = kotlin.math.cos(a).toFloat() to kotlin.math.sin(a).toFloat()
+                drawLine(color, Offset((12f + 6.8f * x) * u, (12f + 6.8f * y) * u), Offset((12f + 9.4f * x) * u, (12f + 9.4f * y) * u), 3f * u, StrokeCap.Round)
+            }
+        }
+        Glyph.DRAG -> for (x in listOf(8.5f, 15.5f)) for (y in listOf(6f, 12f, 18f)) drawCircle(color, 1.6f * u, Offset(x * u, y * u))
         Glyph.MORE -> for (x in listOf(5f, 12f, 19f)) drawCircle(color, 1.8f * u, Offset(x * u, 12f * u))
         Glyph.GRID -> for (x in listOf(7.5f, 16.5f)) for (y in listOf(7.5f, 16.5f)) drawCircle(color, 3f * u, Offset(x * u, y * u), style = line)
         Glyph.CODE -> {

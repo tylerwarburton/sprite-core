@@ -90,18 +90,11 @@ import dev.opencoms.protocol.withWait
 import kotlinx.coroutines.delay
 import dev.opencoms.ui.AiBadge
 
-private fun watchColor(all: List<Watch>?) = when (all?.firstOrNull()?.link) {
-    WatchLink.NEARBY, WatchLink.ONLINE -> Good
-    WatchLink.NO_APP, WatchLink.LOST -> Warn
-    WatchLink.SILENT, WatchLink.CHECKING, null -> Muted
-}
-
 @Composable
-internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}) {
+internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, onInbox: () -> Unit, onSettings: () -> Unit, onAdd: () -> Unit, onWatch: () -> Unit, onVoice: () -> Unit, onView: (Attachment) -> Unit, onAgent: (String) -> Unit = {}, onSignIn: (String) -> Unit = {}, openAsk: String? = null, onAskOpened: () -> Unit = {}, onRecorder: () -> Unit = {}, onCalls: () -> Unit = {}, replyTo: String? = null, onReplying: () -> Unit = {}, top: TopStyle = TopStyle.MENU) {
     val items by hub.items.collectAsStateWithLifecycle()
     val messages by hub.inbox.items.collectAsStateWithLifecycle()
     val busy by hub.busy.collectAsStateWithLifecycle()
-    val watches by hub.watches.all.collectAsStateWithLifecycle()
     val conns by hub.connections.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val relayState by hub.relay.state.collectAsStateWithLifecycle()
@@ -110,7 +103,8 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     // Its name, and where each agent runs, can arrive after the agents.
     val setup by hub.computer.state.collectAsStateWithLifecycle()
     val writers = remember(messages) { messages.map { it.contactId }.toSet() }
-    val contacts = remember(conns, agents, relayState, writers, setup) { hub.contacts() }
+    val order by hub.agentOrder.vendors.collectAsStateWithLifecycle()
+    val contacts = remember(conns, agents, relayState, writers, setup, order) { hub.contacts() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
     var reporting by remember { mutableStateOf<ChatItem?>(null) }
@@ -172,26 +166,20 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
     val (here, elsewhere) = asks.partition { Hub.PC + it.agent == contact.id }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(
-            "OpenComs",
-            left = { IconButton(Glyph.MENU, "Settings", onSettings, dot = if (rememberParts(hub).notable) Brand else null) },
-            right = {
-                Row {
-                    if (recorderOn) IconButton(Glyph.RECORD, "Recorder", onRecorder)
-                    IconButton(Glyph.INBOX, "Inbox", onInbox, dot = if (unread.isNotEmpty()) Brand else null)
-                    IconButton(Glyph.WATCH, "Watch: ${watchLabel(watches)}", onWatch, dot = watchColor(watches))
-                }
-            },
-        )
-        RecordingPill(hub.recorder, onRecorder)
         var menu by remember { mutableStateOf(false) }
         val tune = chatModels(hub, contact, look = menu)
         val linked = contact.id != Hub.DEMO && !Hub.isConnector(contact.id.removePrefix(Hub.PC))
-        AgentPicker(contacts, contact.id, unread, ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd)
+        HomeTop(top, messages.count { !it.read && it.contactId in unread }, rememberParts(hub).notable, recorderOn, onInbox, onRecorder, onSettings) { room ->
+            AgentPicker(contacts, contact.id, unread, tune?.info?.takeIf { linked }?.line(), ::mood, onSelect = { selected = it }, onMenu = { menu = true }.takeIf { linked }, onAdd = onAdd, modifier = room, onArrange = {
+                // Without a choice the first one's chat is open. Moving them must not open another.
+                selected = contact.id
+                hub.arrange(it)
+            })
+        }
+        RecordingPill(hub.recorder, onRecorder)
         LaunchedEffect(contact.id, relayState) { if (linked && tune == null && relayState == RelayState.ONLINE) hub.models.refresh() }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (linked && tune != null) ModelLine(tune.info) { menu = true }
-            // The menu hangs below this, in the middle, wherever the agent is in the row.
+            // The menu hangs below the row, in the middle, wherever the agent is in the row.
             Box(Modifier.width(MENU_WIDTH)) {
                 AgentMenu(
                     hub, pickerGroups(contacts).first { g -> g.any { it.id == contact.id } }, contact, tune, unread, menu, onClose = { menu = false },
@@ -206,6 +194,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
 
         ApprovalBanner(elsewhere.filter { it.isOpen }) { reading = it.id }
         AgentNewsBanner(hub, onAgent, onSignIn)
+        WatchNotice(hub, onWatch)
         CallsQuestion(hub, onCalls)
 
         val thread = items.filter { it.agent == contact.id }
