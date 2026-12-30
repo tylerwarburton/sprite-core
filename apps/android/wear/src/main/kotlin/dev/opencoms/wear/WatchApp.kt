@@ -58,6 +58,7 @@ import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UnsupportedBody
 import dev.opencoms.protocol.bySentence
 import dev.opencoms.protocol.hushed
+import dev.opencoms.protocol.later
 import dev.opencoms.protocol.short
 import dev.opencoms.ui.ScreenShelf
 import dev.opencoms.ui.open
@@ -548,7 +549,7 @@ class WatchHub(private val context: Context) {
     /** [about]: the message it answers, where that isn't up to Reply. */
     fun sendText(agentId: String, text: String, about: String? = null) {
         val clean = text.trim()
-        val replyTo = _replying.getAndUpdate { null }?.takeIf { it.agent == agentId }?.id ?: about
+        val replyTo = _replying.getAndUpdate { null }?.takeIf { it.agent == agentId }?.id ?: about ?: _states.value[agentId]?.let { s -> s.lastId.takeIf { s.last?.later != null && s.last.via == null } }
         if (clean.isEmpty()) {
             setState(agentId) { it.copy(status = "Didn't catch that. Hold and talk.", thinking = false) }
             return
@@ -573,7 +574,7 @@ class WatchHub(private val context: Context) {
     }
 
     private fun question(agentId: String, text: String, replyTo: String?) =
-        Envelope.make(Types.MSG_USER, MsgUserBody(text = text, replyTo = replyTo, shows = Protocol.SHOWS), from = Senders.WATCH, agent = agentId)
+        Envelope.make(Types.MSG_USER, MsgUserBody(text = text, replyTo = replyTo, shows = Protocol.SHOWS + Protocol.SCREEN), from = Senders.WATCH, agent = agentId)
 
     private fun asking(agentId: String, text: String) {
         setState(agentId) { it.copy(status = "“${text.take(60)}”", thinking = true, stopId = null, progress = null, asked = SystemClock.elapsedRealtime()) }

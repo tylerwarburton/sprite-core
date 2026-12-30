@@ -83,7 +83,12 @@ internal fun ScreenPage(fill: ScreenFill, pictures: Map<String, ImageBitmap>, ac
             Turn(fill, only, screen.title, screen.buttons.firstOrNull() ?: "Send", accent, d, clock) { send(screen.buttons.firstOrNull()) }
             return@Box
         }
-        if (turning == null) DialTo { px ->
+        // The list isn't there behind the dial, for touch and for a screen reader.
+        turning?.let {
+            Turn(fill, it, it.label, "Set", accent, d, clock) { turning = null }
+            return@Box
+        }
+        DialTo { px ->
             if (scroll.maxValue in 1 until Int.MAX_VALUE) scroll.dispatchRawDelta(px)
             // Never on to the next agent in the middle of filling something in.
             true
@@ -102,8 +107,7 @@ internal fun ScreenPage(fill: ScreenFill, pictures: Map<String, ImageBitmap>, ac
             val buttons = screen.buttons.ifEmpty { if (screen.fields.isEmpty()) emptyList() else listOf(null) }
             buttons.forEachIndexed { i, b -> ActionPill(b ?: "Send", d, if (i == 0) accent else PillGray, if (i == 0) OnAccent else Color.White) { send(b) } }
         }
-        if (turning == null) PositionIndicator(scroll)
-        turning?.let { Turn(fill, it, it.label, "Set", accent, d, clock) { turning = null } }
+        PositionIndicator(scroll)
     }
 }
 

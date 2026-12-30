@@ -234,8 +234,8 @@ class DirectBackend(private val vendor: Vendor, private val conn: Connection) : 
     override val label = vendor.name
     override val kind = vendor.id
 
-    override suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String): String = withContext(Dispatchers.IO) {
-        val system = PhoneNote.withWishes(PhoneNote.of(conn.model), wishes)
+    override suspend fun reply(character: Character, history: List<Turn>, text: String, fromWatch: Boolean, wishes: String, screens: Boolean): String = withContext(Dispatchers.IO) {
+        val system = PhoneNote.withWishes(PhoneNote.of(conn.model, screens), wishes)
         val url = vendor.baseUrl + if (vendor.style == ApiStyle.ANTHROPIC) "/messages" else "/chat/completions"
         // On a connection of its own: one kept from before may have died with the last network, and would only be waited for.
         val headers = (if (vendor.style == ApiStyle.ANTHROPIC) anthropicHeaders(conn.apiKey) else bearer(conn.apiKey)) + ("Connection" to "close")

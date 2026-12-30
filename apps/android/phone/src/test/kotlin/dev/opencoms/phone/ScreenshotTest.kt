@@ -1695,6 +1695,32 @@ class ScreenshotTest {
         rule.onNodeWithText("Answer").assertExists()
     }
 
+    /** A page an agent built, in its chat, filled in and sent back as words. */
+    @Test fun builtScreen() {
+        paired()
+        val r = answerOf("Shall I book it?\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12&unit=people)\n[At](time:19:00)\n[Table](pick:Inside | Outside)\n- [ ] High chair\n[Seats taken](progress:60)\n[Book it](reply:) [Not now](reply:)\n```", "a", screens = true)
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:claude", true, "Dinner tonight?", "phone"), ChatItem("b", "pc:claude", false, r.text, "computer", reply = r)))
+        show(); shot("100-screen")
+        press("Guests: more"); press("Guests: more"); tap("Outside"); tap("High chair")
+        rule.onNodeWithText("6 people").assertExists(); shot("101-screen-filled")
+        tap("Book it")
+        assertEquals("Guests: 6 people\nAt: 7:00 PM\nTable: Outside\n☑ High chair\nBook it", hub.items.value.last { it.fromUser }.text)
+    }
+
+    /** A long job says how far it is and can be ended. */
+    @Test fun jobToStop() {
+        chatting()
+        force(hub, "_doing", mapOf("pc:claude" to Hub.Doing("running tests", System.currentTimeMillis() - 83_000, "c", dev.opencoms.protocol.Progress(3, 5))))
+        show(); rule.onNodeWithText("Step 4 of 5", substring = true, useUnmergedTree = true).assertExists(); rule.onNodeWithText("Stop").assertExists(); shot("102-job")
+    }
+
+    @Test fun screensSwitch() {
+        var on by mutableStateOf(false)
+        rule.setContent { OpenComsTheme { Page({}) { ScreensChoice(on, picture = true) { on = it }; ScreensChoice(!on, picture = false) {} } } }
+        settle(); shot("103-screens-switch")
+        rule.onAllNodesWithText("Interactive screens").onFirst().performClick(); settle(); assertTrue(on)
+    }
+
     /** Samsung's larger text setting on a narrow phone. */
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
     @Test fun largeText() {

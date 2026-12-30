@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -186,10 +187,20 @@ private fun MessagePage(
             Pill(it, Bad)
             Spacer(Modifier.height(12.dp))
         }
-        if (message.text.isNotBlank()) SelectionContainer { RichText(message.text, Color(brand.accent), Modifier.fillMaxWidth()) }
-        if (message.attachments.isNotEmpty()) {
+        if (message.text.isNotBlank()) {
+            // The answer goes into its chat, where the reply will come.
+            val send: ((String) -> Unit)? = contact?.takeIf { onReply != null }?.let { c ->
+                { text: String ->
+                    hub.sendFromPhone(c.id, text, replyTo = message.id.takeIf { message.via != null })
+                    onReply?.invoke()
+                    Unit
+                }
+            }
+            CompositionLocalProvider(LocalReply provides send) { SelectionContainer { AnswerText(message, Color(brand.accent), hub.files, Modifier.fillMaxWidth()) } }
+        }
+        if (message.beside.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            Attachments(hub.files, message.attachments, onView)
+            Attachments(hub.files, message.beside, onView)
         }
         if (message.ask != null) Choices(hub, message, Modifier.padding(top = 20.dp))
         Spacer(Modifier.height(24.dp))

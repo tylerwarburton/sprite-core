@@ -69,6 +69,7 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
             ApprovalSwitch(hub)
             OpenClawAgents(hub)
         } else if (info != null) ModelCard(v.name, info, "") { tuning = it }
+        ScreensCard(hub, v.id)
         if (onReach != null) ReachCard(hub, v, onReach)
     }) {
         if (one) {
