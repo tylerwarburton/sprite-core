@@ -13,7 +13,7 @@ import type { ApprovalDesk } from "./approvals.js";
 import type { ModelDesk } from "./models.js";
 import type { SetupHost } from "./setup.js";
 import { scrub } from "./log-file.js";
-import { Hands, readAnswer, type DeviceAction, type DeviceAnswer } from "./hands.js";
+import { Hands, NEW_CHAT, readAnswer, type DeviceAction, type DeviceAnswer } from "./hands.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -85,7 +85,7 @@ export class Bridge {
   /** what agents are working on now, by the id of the message, so a `stop` can end it */
   private running = new Map<string, { ctl: AbortController; agent?: string }>();
   /** the messages being answered, newest last, and what the device they came from lets the agent do */
-  private asked = new Map<string, { agent: string; thread: string; can: string[] }>();
+  private asked = new Map<string, { agent: string; thread: string; can: string[]; startOver?: true }>();
   private hands = new Hands((agent, a) => this.onDevice(agent, a));
   private mayUse = new Map<string, boolean>();
   /** what the device was asked to do, until it says what became of it */
@@ -325,6 +325,11 @@ export class Bridge {
     if (!now) return { state: "nobody" };
     const [ref, { thread, can }] = now;
     if (!can.length) return { state: "off" };
+    if (a.action === NEW_CHAT) {
+      // Only once the reply is out: the phone draws its line under the last message.
+      now[1].startOver = true;
+      return { state: "done" };
+    }
     if (!can.includes(a.action)) return { state: "cant" };
     const env = makeEnvelope({ pair: this.o.pair, from: "bridge", type: "device.do", body: { ref, ...a }, agent, thread });
     const answer = await new Promise<DeviceAnswer>((resolve) => {
@@ -639,6 +644,7 @@ export class Bridge {
         sending = sending.then(() => status(s));
       })]);
       this.running.delete(env.id);
+      const startOver = this.asked.get(env.id)?.startOver;
       this.asked.delete(env.id);
       const finished = Date.now();
       // The last sentence only travels in the final message, which follows at once.
@@ -650,6 +656,7 @@ export class Bridge {
       const said = msg.text || msg.summary;
       this.remember(thread, text, last.mail.length ? reply : said, files);
       await this.send("msg.agent", msg, { agent: agentId, thread }, true);
+      if (startOver) await this.newChat(adapter.id);
       await status({ state: "done" });
       this.post(mail, adapter.id, thread);
       this.o.setup?.answered(adapter.vendor);

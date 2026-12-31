@@ -96,6 +96,20 @@ it("offers nothing until the person allows it, and nothing again when they take 
   expect(turns.map((t) => t.system.includes("(timer:"))).toEqual([true, false, true]);
 });
 
+it("starts a new chat once the reply is out", async () => {
+  const { say, phone, did, turns } = await setup(async (a) => (await use(a.hands!()!, "start_new_chat")).text);
+  const order: string[] = [];
+  phone.onEnvelope((e) => void (["msg.agent", "thread.new.result"].includes(e.type) && order.push(e.type)));
+  const fresh = phone.next<{ thread: string }>((e) => e.type === "thread.new.result");
+  expect((await say(["timer"])).text).toBe("Done.");
+  const { thread } = (await fresh).body;
+  expect(order).toEqual(["msg.agent", "thread.new.result"]);
+  await say(["timer"]);
+  expect(turns.map((t) => t.thread)).toEqual(["t", thread]);
+  expect(turns[1]!.history).toEqual([]);
+  expect(did, "nothing for the device to do").toHaveLength(0);
+});
+
 it("never uses an unencrypted pairing", async () => {
   const { say, phone } = await setup(timer, false);
   expect((await say(["timer"])).text).toBe("no tools");

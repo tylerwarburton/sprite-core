@@ -18,6 +18,9 @@ export const HANDS = "phone_and_watch";
 /** The key goes to an agent's program in this variable, because other programs can read its arguments. */
 export const HANDS_KEY = "OPENCOMS_DEVICE_KEY";
 
+/** The one thing that happens on this computer, so it never goes to a device. */
+export const NEW_CHAT = "new_chat";
+
 export const PAGES = ["connect", "settings", "wifi", "bluetooth", "sound", "display", "battery", "notifications", "location", "apps", "storage", "date", "accessibility"] as const;
 
 const label = z.string().trim().min(1).max(80).optional().describe("A short name");
@@ -31,6 +34,7 @@ const TOOLS = {
   open_page: { action: "open", description: "Open a settings page on the user's phone, or connect: the page to add a connection for you.", input: { page: z.enum(PAGES) } },
   add_event: { action: "event", description: "Fill in a calendar entry on the user's phone. They save it.", input: { title: z.string().trim().min(1).max(200), start: when.describe("Local time, 2027-01-05T19:00, or 2027-01-05 for a whole day"), end: when.optional(), place: z.string().trim().min(1).max(200).optional(), notes: z.string().trim().min(1).max(2000).optional() } },
   write_text: { action: "text", description: "Fill in a text message on the user's phone. They send it.", input: { text: z.string().trim().min(1).max(2000), to: z.string().regex(/^\+?[0-9][0-9 ().-]{1,30}$/).optional().describe("A phone number you know. Without it they pick who gets it") } },
+  start_new_chat: { action: NEW_CHAT, description: "Forget this conversation and start a new chat, only when the user asks for it. It starts after your reply.", input: {} },
   look_at_device: { action: "look", description: "See the user's battery, volume, next alarm, time zone and which OpenComs page is open.", input: {} },
 } as const;
 
