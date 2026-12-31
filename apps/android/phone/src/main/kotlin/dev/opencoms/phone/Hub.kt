@@ -446,6 +446,8 @@ class Hub(private val context: Context) {
         screen = { showing.value?.let { id -> "Chat with ${contacts().firstOrNull { it.id == id }?.name ?: "an agent"}" } ?: "OpenComs" },
     ) { title, open -> notifier.allowed.also { if (it) notifier.notify(DEVICE + title, title, "Tap to do it", open) } }
 
+    private val controls = PhoneControls(context, speaking = { tts.playing.value != null }, open = hands::open)
+
     /** An agent wants to do something here, or on the watch when it is being talked to from there. */
     private fun onDeviceDo(env: Envelope) {
         if (env.from != Senders.BRIDGE || !relay.secure || !gate.first(env.id)) return
@@ -464,8 +466,9 @@ class Hub(private val context: Context) {
         }
     }
 
-    private fun doHere(env: Envelope) {
-        val did = hands.act(env.id, env.agent.orEmpty(), env.bodyAs())
+    private suspend fun doHere(env: Envelope) {
+        val d = env.bodyAs<DeviceDoBody>()
+        val did = if (d.action in PhoneControls.DOES) DeviceDidBody(env.id, controls.act(d)) else hands.act(env.id, env.agent.orEmpty(), d)
         Log.i(TAG, "${env.agent} used the phone: ${did.state}")
         tellComputer(env, did)
     }

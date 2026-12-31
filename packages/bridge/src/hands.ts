@@ -39,6 +39,9 @@ const TOOLS = {
   },
   add_event: { action: "event", description: "Fill in a calendar entry on the user's phone. They save it.", input: { title: z.string().trim().min(1).max(200), start: when.describe("Local time, 2027-01-05T19:00, or 2027-01-05 for a whole day"), end: when.optional(), place: z.string().trim().min(1).max(200).optional(), notes: z.string().trim().min(1).max(2000).optional() } },
   write_text: { action: "text", description: "Fill in a text message on the user's phone. They send it.", input: { text: z.string().trim().min(1).max(2000), to: z.string().regex(/^\+?[0-9][0-9 ().-]{1,30}$/).optional().describe("A phone number you know. Without it they pick who gets it") } },
+  play_music: { action: "music", description: "Play, pause or skip music on the user's phone.", input: { press: z.enum(["play", "pause", "next", "previous"]), find: z.string().trim().min(1).max(200).optional().describe("Only with play: a song, artist or kind of music") } },
+  set_volume: { action: "volume", description: "Set how loud music and your voice are on the user's phone.", input: { percent: z.number().int().min(0).max(100) } },
+  do_not_disturb: { action: "quiet", description: "Switch Do Not Disturb on the user's phone on or off.", input: { on: z.boolean() } },
   start_new_chat: { action: NEW_CHAT, description: "Forget this conversation and start a new chat, only when the user asks for it. It starts after your reply.", input: {} },
   look_at_device: { action: "look", description: "See the user's battery, volume, next alarm, time zone and which OpenComs page is open.", input: {} },
 } as const;
@@ -135,6 +138,8 @@ export class Hands {
         const { url, ...rest } = input;
         // The name and header are nothing without an address.
         const fields = "fixed" in t ? { ...t.fixed, ...(url ? { url, ...rest } : {}) } : input;
+        // The other keys go to whatever is playing.
+        if (t.action === "music" && input.press !== "play") delete input.find;
         const a = await this.act(agent, { ...fields, action: t.action });
         // An app from before the page could be filled in says it's done, because all it did was open it.
         const text = a.state === "done" && "fixed" in t && url ? "The page is open, but empty. Tell them the name and address to type." : said(a);

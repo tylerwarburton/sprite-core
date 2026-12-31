@@ -1,12 +1,20 @@
 package dev.opencoms.phone
 
+import android.app.NotificationManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.opencoms.protocol.DeviceDidBody
 import dev.opencoms.protocol.DeviceDoBody
 import dev.opencoms.protocol.Envelope
@@ -58,8 +66,27 @@ internal fun DeviceUseCard(hub: Hub, vendor: String) {
     val agents by hub.agents.collectAsState()
     val mine = agents.filter { it.usesDevice == true && (it.vendor ?: it.kind) == vendor }.map { Hub.PC + it.id }
     if (mine.isEmpty()) return
+    val on = mine.all { set[it] ?: ScreenSwitch.AT_FIRST }
     Spacer(Modifier.height(16.dp))
     CardGroup {
-        SwitchRow("Use this phone and watch", "Timers, alarms, directions, settings, drafts", mine.all { set[it] ?: ScreenSwitch.AT_FIRST }) { hub.deviceUse.turn(mine, it) }
+        SwitchRow("Use this phone and watch", "Timers, alarms, music, directions, settings, drafts", on) { hub.deviceUse.turn(mine, it) }
+        if (on) QuietRow()
     }
+}
+
+/** Android asks for this one on a page of its own. Without it the agent opens Do Not Disturb, and the person switches it. */
+@Composable
+private fun QuietRow() {
+    val context = LocalContext.current
+    fun allowed() = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+    var ok by remember { mutableStateOf(allowed()) }
+    LifecycleResumeEffect(Unit) {
+        ok = allowed()
+        onPauseOrDispose {}
+    }
+    if (ok) return
+    RowDivider()
+    ListRow("Do Not Disturb", "Let OpenComs switch it for you", {
+        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+    }) { RowStatus(false) }
 }

@@ -61,14 +61,19 @@ class DeviceHands(
     fun act(id: String, agent: String, d: DeviceDoBody): DeviceDidBody {
         if (d.action == "look") return DeviceDidBody(id, DeviceDidBody.DONE, look())
         val intent = (if (d.action == "open" && d.page == "connect") connect?.takeIf { d.canFillIn() }?.invoke(id, agent, d) else d.intent()) ?: return DeviceDidBody(id, DeviceDidBody.CANT)
-        val here = front
-        if (here == null) return DeviceDidBody(id, if (offer(d.title(), intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) DeviceDidBody.WAITING else DeviceDidBody.CANT)
+        val state = open(d.title(), intent)
+        return DeviceDidBody(id, if (state == DeviceDidBody.DONE && (d.action == "event" || d.action == "text" || d.url != null)) DeviceDidBody.WAITING else state)
+    }
+
+    /** Opens it, or offers it for a tap while the app isn't on screen. Says which, as in [DeviceDidBody.state]. */
+    fun open(title: String, intent: Intent): String {
+        val here = front ?: return if (offer(title, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) DeviceDidBody.WAITING else DeviceDidBody.CANT
         return try {
             here.startActivity(intent)
-            DeviceDidBody(id, if (d.action == "event" || d.action == "text" || d.url != null) DeviceDidBody.WAITING else DeviceDidBody.DONE)
+            DeviceDidBody.DONE
         } catch (e: Exception) {
-            Log.w("OpenComs", "no app for ${d.action}", e)
-            DeviceDidBody(id, DeviceDidBody.CANT)
+            Log.w("OpenComs", "no app for ${intent.action}", e)
+            DeviceDidBody.CANT
         }
     }
 

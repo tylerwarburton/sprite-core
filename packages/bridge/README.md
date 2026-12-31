@@ -299,7 +299,7 @@ change. An agent that can't know its model (ChatGPT, OpenRouter, Ollama...) also
 ## Using the phone and watch
 
 Claude Code and Codex can start a timer, set an alarm, open directions or a settings page, fill in a calendar entry or a
-text, fill in the page that adds an MCP server (never the key), see the battery, volume and next alarm, and start a new chat when asked in any words (`src/hands.ts`). The person switches this on for each agent in the phone
+text, fill in the page that adds an MCP server (never the key), play, pause and skip music, set the volume, switch Do Not Disturb, see the battery, volume and next alarm, and start a new chat when asked in any words (`src/hands.ts`). The person switches this on for each agent in the phone
 app; until then the agent isn't told and gets no tools. The tools are an MCP server on 127.0.0.1 that starts with the
 bridge. Each agent's program gets its own key for it, in an environment variable. An agent can use the device only while it
 answers a message from there, only over an encrypted pairing, and hears whether it was really done. SPEC.md §3, "Doing
