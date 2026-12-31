@@ -952,6 +952,22 @@ class WatchScreenshotTest {
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun screenOnSmallWatch() = builtScreen("small-")
 
+    /** Every agent's screens are in its own color. */
+    private fun inColor(name: String) {
+        val kind = name.lowercase()
+        force("_contacts", listOf(Contact("pc:$kind", name, kind))); show()
+        val body = dev.opencoms.protocol.MsgAgentBody(dinner, listOf(dev.opencoms.protocol.Segment("Shall I book it?")), summary = "", replyTo = "q")
+        force("_states", mapOf("pc:$kind" to AgentState())); settle(); force("_states", mapOf("pc:$kind" to AgentState(last = body, lastId = "m1"))); settle()
+        shot("51-color-$kind-answer")
+        rule.onNodeWithText("Dinner").performClick(); settle(); shot("51-color-$kind-screen")
+        rule.onNodeWithText("Guests").performClick(); settle(); shot("51-color-$kind-dial")
+    }
+    @Test fun colorOfChatGpt() = inColor("ChatGPT")
+    @Test fun colorOfGrok() = inColor("Grok")
+    @Test fun colorOfGemini() = inColor("Gemini")
+    @Test fun colorOfCopilot() = inColor("Copilot")
+    @Test fun colorOfOpenClaw() = inColor("OpenClaw")
+
     /** One value and nothing else: straight to the dial. */
     @Test fun onlyADial() {
         show(); built("How warm?\n```screen\n# Heating\n[Heating](number:21?min=15&max=26&step=0.5&unit=°C)\n```")

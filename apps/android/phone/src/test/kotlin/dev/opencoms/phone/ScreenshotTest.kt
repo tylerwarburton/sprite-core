@@ -1826,6 +1826,21 @@ class ScreenshotTest {
         assertEquals("Guests: 6 people\nAt: 7:00 PM\nTable: Outside\n☑ High chair\nBook it", hub.items.value.last { it.fromUser }.text)
     }
 
+    /** Every agent's screens are in its own color. */
+    private fun inColor(name: String) {
+        val kind = name.lowercase()
+        paired()
+        force(hub, "_agents", listOf(AgentInfo(kind, name, kind, kind, true, kind, "subscription")))
+        val r = answerOf("Shall I book it?\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12&unit=people)\n[Table](pick:Inside | Outside)\n- [x] High chair\n[Seats taken](progress:60)\n[Book it](reply:) [Not now](reply:)\n```", "a", screens = true)
+        force(hub.inbox, "_chats", listOf(ChatItem("a", "pc:$kind", true, "Dinner tonight?", "phone"), ChatItem("b", "pc:$kind", false, r.text, "computer", reply = r)))
+        show(); rule.onNodeWithText("4 people").assertExists(); shot("104-color-$kind")
+    }
+    @Test fun colorOfChatGpt() = inColor("ChatGPT")
+    @Test fun colorOfGrok() = inColor("Grok")
+    @Test fun colorOfGemini() = inColor("Gemini")
+    @Test fun colorOfCopilot() = inColor("Copilot")
+    @Test fun colorOfOpenClaw() = inColor("OpenClaw")
+
     /** A long job says how far it is and can be ended. */
     @Test fun jobToStop() {
         chatting()

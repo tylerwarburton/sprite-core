@@ -56,8 +56,7 @@ class BrandsTest {
     }
 
     /** 4.5:1 is what text needs to be read by almost everyone (WCAG). */
-    @Test
-    fun everyCardInAnAisOwnColoursCanBeRead() {
+    private fun contrast(a: Long, b: Long): Double {
         fun light(c: Long): Double {
             val (r, g, b) = listOf(16, 8, 0).map { shift ->
                 val v = (c shr shift and 0xFF) / 255.0
@@ -65,7 +64,23 @@ class BrandsTest {
             }
             return 0.2126 * r + 0.7152 * g + 0.0722 * b
         }
-        fun contrast(a: Long, b: Long) = (maxOf(light(a), light(b)) + 0.05) / (minOf(light(a), light(b)) + 0.05)
+        return (maxOf(light(a), light(b)) + 0.05) / (minOf(light(a), light(b)) + 0.05)
+    }
+
+    /** Buttons and values in chats and on the screens agents build: dark words on the colour, and the colour on the dark card. */
+    @Test
+    fun everyAccentCanBeReadInTheApps() {
+        for (kind in BrandMarks.byBrand.keys + listOf("hermes", "ollama", "lmstudio", "opencode", "kimi", "someone")) {
+            val accent = Brands.of(kind).accent
+            for ((what, other) in listOf("button" to 0xFF0E1116, "value" to 0xFF181D25)) {
+                val c = contrast(accent, other)
+                assertTrue(c >= 4.5, "$what of $kind: $c")
+            }
+        }
+    }
+
+    @Test
+    fun everyCardInAnAisOwnColoursCanBeRead() {
         for (kind in BrandMarks.byBrand.keys + "someone") {
             val look = Brands.of(kind).look
             for ((what, pair) in listOf("text" to (look.ink to look.back), "small text" to (look.muted to look.back), "button" to (look.onAccent to look.accent))) {
