@@ -78,12 +78,14 @@ test('the page stays light', () => {
 
 test('the videos page has its files, its credits, and no videos in the repository', () => {
   const page = read('ads/index.html'), script = read('ads/ads.js');
-  for (const [, f] of page.matchAll(/(?:src|href)="((?:\.\.\/)?[\w/.-]+\.(?:css|js|svg))"/g)) if (f !== 'list.js') assert.ok(existsSync(at('ads/' + f)), f);
+  for (const [, f] of page.matchAll(/(?:src|href)="((?:\.\.\/)?[\w/.-]+\.(?:css|js|svg))(?:\?v=\d+)?"/g)) assert.ok(existsSync(at('ads/' + f)), f);
   for (const [, f] of read('ads/ads.css').matchAll(/url\(([^)]+)\)/g)) assert.ok(existsSync(at('ads/' + f)), f);
   assert.match(page, /name="robots" content="noindex"/); // not for search engines while logos wait for their owners
   assert.match(page, /not affiliated with or endorsed by/);
   assert.match(page, /Alexander Nakarada.*CC BY 4\.0/);
   assert.match(page, /Early test version/);
   assert.doesNotMatch(page + script, /innerHTML|OpenComms|\bthe (first|only)\b/i);
-  assert.deepEqual(read('ads/.gitignore').trim().split('\n'), ['media/', 'list.js']);
+  assert.deepEqual(read('ads/.gitignore').trim().split('\n'), ['media/', 'list.json']);
+  assert.match(script, /cache: 'no-cache'/); // the list is asked for again each time, so a swapped video shows
+  assert.match(script, /muted = true/); // a link to one video starts it, without sound where the browser says no
 });
