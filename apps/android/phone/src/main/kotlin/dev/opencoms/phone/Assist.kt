@@ -95,6 +95,10 @@ internal object Assist {
     fun kept(context: Context, name: String?): Uri? =
         name?.let { File(folder(context), File(it).name) }?.takeIf { it.isFile }?.let(Uri::fromFile)
 
+    fun forget(shot: Uri?) {
+        shot?.path?.let { File(it).delete() }
+    }
+
     /** Who the button talks to: whoever the person talked to last, or else the first in their list. */
     fun contact(contacts: List<Hub.Contact>, chats: List<ChatItem>): String =
         chats.lastOrNull { said -> said.fromUser && contacts.any { it.id == said.agent } }?.agent ?: contacts.firstOrNull()?.id ?: Hub.DEMO

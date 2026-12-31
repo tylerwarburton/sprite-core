@@ -53,7 +53,6 @@ import dev.opencoms.protocol.screen
 import dev.opencoms.protocol.withoutScreen
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * One AI on the whole screen: tap to talk, tap to send. The widgets open it, also on the
@@ -101,6 +100,7 @@ class TalkActivity : ComponentActivity() {
         contactId.value = if (listen) Assist.contact(hub.talkers(), hub.items.value) else intent.getStringExtra(EXTRA_CONTACT).orEmpty()
         if (contactId.value == Hub.DEMO) {
             // No AI connected yet: that starts in the main app.
+            forgetScreen()
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return
@@ -135,14 +135,15 @@ class TalkActivity : ComponentActivity() {
         if (isChangingConfigurations) return
         hub.dictation.drop()
         dropScreen()
+        forgetScreen()
+    }
+
+    private fun forgetScreen() {
+        Assist.forget(screenshot.value)
+        screenshot.value = null
     }
 
     private fun dropScreen() = hub.files.drafts.value[Assist.TRAY].orEmpty().forEach { hub.files.remove(Assist.TRAY, it.key) }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (isFinishing) screenshot.value?.path?.let { File(it).delete() }
-    }
 
     @Composable
     private fun Screen() {
@@ -190,16 +191,7 @@ class TalkActivity : ComponentActivity() {
             waiting = note == null || note?.fix == Dictation.Fix.WAIT,
             dictation = hub.dictation,
             onStart = ::start,
-            onSend = {
-                val about = replyTo.value
-                val screen = hub.files.take(Assist.TRAY)
-                val shot = screenshot.value
-                // Once it went along, it says nothing about the next question.
-                if (screen.isNotEmpty()) screenshot.value = null
-                hub.dictation.send(nothing = { replyTo.value = about; screenshot.value = shot; hub.files.giveBack(Assist.TRAY, screen) }) { words -> hub.sendFromPhone(contact.id, words, screen, about) }
-                // Only one message answers the sender. The next one goes to the computer.
-                replyTo.value = null
-            },
+            onSend = { send(contact.id) },
             onCancel = hub.dictation::drop,
             onTap = tap@{
                 if (now != null) return@tap
@@ -226,6 +218,28 @@ class TalkActivity : ComponentActivity() {
         )
         // It comes while the person talks. What was said waits in the chat.
         if (ask != null) Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(listOf(ask)) { hub.dictation.stop() } }
+    }
+
+    internal fun send(contact: String) {
+        val about = replyTo.value
+        val screen = hub.files.take(Assist.TRAY)
+        val shot = screenshot.value
+        // Once it went along, it says nothing about the next question.
+        if (screen.isNotEmpty()) screenshot.value = null
+        hub.dictation.send(nothing = {
+            // Nothing was said, so it's as before, unless the person left.
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) Assist.forget(shot) else {
+                replyTo.value = about
+                screenshot.value = shot
+                hub.files.giveBack(Assist.TRAY, screen)
+            }
+        }) { words ->
+            hub.sendFromPhone(contact, words, screen, about)
+            // The chat has a copy of its own.
+            if (screen.isNotEmpty()) Assist.forget(shot)
+        }
+        // Only one message answers the sender. The next one goes to the computer.
+        replyTo.value = null
     }
 
     private fun start() {
