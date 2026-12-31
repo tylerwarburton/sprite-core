@@ -1,0 +1,4 @@
+<resources>
+    <!-- The assistant button (Assist.kt) -->
+    <bool name="assist">false</bool>
+</resources>

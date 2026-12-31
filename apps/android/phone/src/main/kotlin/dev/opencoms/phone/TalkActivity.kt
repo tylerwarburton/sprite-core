@@ -3,6 +3,7 @@ package dev.opencoms.phone
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,6 +53,7 @@ import dev.opencoms.protocol.screen
 import dev.opencoms.protocol.withoutScreen
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * One AI on the whole screen: tap to talk, tap to send. The widgets open it, also on the
@@ -61,6 +66,10 @@ class TalkActivity : ComponentActivity() {
     private val hidden = mutableStateOf<String?>(null)
     /** The message from outside this chat that the person chose to answer (ChatItem.via). */
     private val replyTo = mutableStateOf<String?>(null)
+    /** What was on screen when the assistant button was held. It goes along only if the person taps for it. */
+    private val screenshot = mutableStateOf<Uri?>(null)
+    /** The assistant button was held, so listening starts as soon as this is on screen. */
+    private var listen = false
 
     /** Requests the person put off here. They stay in the chat and in the notifications. */
     private val later = mutableStateListOf<String>()
@@ -72,6 +81,8 @@ class TalkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         open(intent)
+        // Turning or unfolding the phone isn't holding the button again.
+        if (savedInstanceState != null) listen = false
         setContent { OpenComsTheme { Screen() } }
     }
 
@@ -84,7 +95,10 @@ class TalkActivity : ComponentActivity() {
 
     private fun open(intent: Intent) {
         val before = contactId.value
-        contactId.value = intent.getStringExtra(EXTRA_CONTACT).orEmpty()
+        dropScreen() // one that came back unsent after the person left
+        listen = intent.getBooleanExtra(EXTRA_ASSIST, false)
+        screenshot.value = Assist.kept(this, intent.getStringExtra(EXTRA_SCREEN))
+        contactId.value = if (listen) Assist.contact(hub.talkers(), hub.items.value) else intent.getStringExtra(EXTRA_CONTACT).orEmpty()
         if (contactId.value == Hub.DEMO) {
             // No AI connected yet: that starts in the main app.
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -104,7 +118,10 @@ class TalkActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Finishing when no AI is connected: then there is no chat to show.
-        if (!isFinishing) hub.onShown(contactId.value)
+        if (isFinishing) return
+        hub.onShown(contactId.value)
+        if (listen) start()
+        listen = false
     }
 
     override fun onPause() {
@@ -115,7 +132,16 @@ class TalkActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         // One that was sent isn't its business any more. Unfolding the phone isn't leaving.
-        if (!isChangingConfigurations) hub.dictation.drop()
+        if (isChangingConfigurations) return
+        hub.dictation.drop()
+        dropScreen()
+    }
+
+    private fun dropScreen() = hub.files.drafts.value[Assist.TRAY].orEmpty().forEach { hub.files.remove(Assist.TRAY, it.key) }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) screenshot.value?.path?.let { File(it).delete() }
     }
 
     @Composable
@@ -142,6 +168,8 @@ class TalkActivity : ComponentActivity() {
                 ApprovalPage(ask, answering[ask.id], onBack = { later += ask.id }) { hub.approvals.answer(ask, it) }
             }
         }
+        val drafts by hub.files.drafts.collectAsStateWithLifecycle()
+        val shown = drafts[Assist.TRAY]?.firstOrNull()
         val page: (@Composable () -> Unit)? =
             if (now == null && reply?.reply?.screen != null) ({ ScreenOf(reply, Color(Brands.of(contact.kind, contact.name).accent), hub.files) }) else null
         TalkScreen(
@@ -164,7 +192,11 @@ class TalkActivity : ComponentActivity() {
             onStart = ::start,
             onSend = {
                 val about = replyTo.value
-                hub.dictation.send(nothing = { replyTo.value = about }) { words -> hub.sendFromPhone(contact.id, words, replyTo = about) }
+                val screen = hub.files.take(Assist.TRAY)
+                val shot = screenshot.value
+                // Once it went along, it says nothing about the next question.
+                if (screen.isNotEmpty()) screenshot.value = null
+                hub.dictation.send(nothing = { replyTo.value = about; screenshot.value = shot; hub.files.giveBack(Assist.TRAY, screen) }) { words -> hub.sendFromPhone(contact.id, words, screen, about) }
                 // Only one message answers the sender. The next one goes to the computer.
                 replyTo.value = null
             },
@@ -187,6 +219,10 @@ class TalkActivity : ComponentActivity() {
             onReply = { hub.tts.stop(); hub.sendFromPhone(contact.id, it, replyTo = reply?.takeIf { r -> r.via != null }?.id) },
             page = page,
             to = items.firstOrNull { it.id == replyTo.value }?.via?.let { Hub.writer(contact.name, it) },
+            screen = screenshot.value?.takeIf { "image" in contact.takes }?.let { uri ->
+                { ShowScreen(shown != null) { if (it) hub.files.add(Assist.TRAY, listOf(uri), contact.takes) else dropScreen() } }
+            },
+            canSend = shown == null || shown.files != null,
         )
         // It comes while the person talks. What was said waits in the chat.
         if (ask != null) Box(Modifier.safeDrawingPadding().padding(horizontal = PageEdge)) { ApprovalBanner(listOf(ask)) { hub.dictation.stop() } }
@@ -205,11 +241,22 @@ class TalkActivity : ComponentActivity() {
         const val EXTRA_CONTACT = "contact"
         const val EXTRA_SHOW_REPLY = "show_reply"
         const val EXTRA_REPLY_TO = "reply_to"
+        const val EXTRA_ASSIST = "assist"
+        const val EXTRA_SCREEN = "screen"
     }
 }
 
+/** What was on screen before may be private, so it goes along only when asked for, each time. */
 @Composable
-internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, dictation: Dictation, onStart: () -> Unit, onSend: () -> Unit, onCancel: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, waiting: Boolean = false, page: (@Composable () -> Unit)? = null) {
+internal fun ShowScreen(on: Boolean, onChange: (Boolean) -> Unit) =
+    SoftButton(
+        if (on) "Your screen goes along" else "Show my screen",
+        Modifier.semantics { toggleableState = ToggleableState(on) },
+        glyph = if (on) Glyph.CHECK else Glyph.PICTURE, color = if (on) Good else Ink,
+    ) { onChange(!on) }
+
+@Composable
+internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, dictation: Dictation, onStart: () -> Unit, onSend: () -> Unit, onCancel: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, waiting: Boolean = false, page: (@Composable () -> Unit)? = null, screen: (@Composable () -> Unit)? = null, canSend: Boolean = true) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
     val listening = mood == "listening"
@@ -248,12 +295,13 @@ internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, probl
                     }
                 }
             }
+            if (screen != null) Box(Modifier.padding(top = 8.dp)) { screen() }
             // Short and in the middle: the cameras of a Z Flip are at the bottom right.
             if (listening) {
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundButton(Glyph.CLOSE, "Cancel", Card, Ink, 52.dp, onClick = onCancel)
                     VoiceWave(dictation, accent, Modifier.padding(horizontal = 14.dp).width(104.dp).height(40.dp))
-                    RoundButton(Glyph.SEND, "Send", accent, Bg, 52.dp, onClick = onSend)
+                    RoundButton(Glyph.SEND, "Send", accent, Bg, 52.dp, enabled = canSend, onClick = onSend)
                 }
             } else {
                 if (problem != null) Text(problem, color = if (waiting) Muted else Warn, fontSize = 16.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))

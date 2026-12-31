@@ -96,6 +96,25 @@
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.talk" />
 
+        <!-- The phone's assistant button, if the person gives it to OpenComs (Assist.kt). -->
+        <service
+            android:name=".AssistService"
+            android:enabled="@bool/assist"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:process=":assist">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/assist" />
+        </service>
+        <service
+            android:name=".AssistSessionService"
+            android:enabled="@bool/assist"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:process=":assist" />
+
         <activity
             android:name=".UrgentActivity"
             android:excludeFromRecents="true"
