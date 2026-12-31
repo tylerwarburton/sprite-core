@@ -144,6 +144,7 @@ class RelayLinkTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         acceptSockets = false
         val link = link()
+        link.awaitOnline() // by polling: a socket that is still opening would take the message
         DebugLog.turn(context, true)
         try {
             val body = ApprovalsDoBody("a_1", "add", agent = "codex", server = NewConnection("notes", "https://example.com/s/SECRET-1", "SECRET-2", "X-Key"))
