@@ -42,6 +42,8 @@ test('the dial can be stopped, and holds still for people who ask for less motio
 
 test('a hidden play button stays hidden, or it covers the video', () => assert.match(css, /\[hidden\]\{display:none!important\}/));
 
+test('closing one film never clears the next one', () => assert.match(js, /box\.onclose = \(\) => \{ if \(box\.open\) return;/));
+
 test('nothing private, and nothing we may not claim', () => {
   const words = html + js;
   assert.doesNotMatch(words.replaceAll('contact@opencoms.app', ''), /workers\.dev|[\w.]+@(?!example\.com)[\w-]+\.\w+/i);

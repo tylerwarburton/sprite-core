@@ -129,7 +129,7 @@ const box = $('#demo-box'), film = box.querySelector('video'), blocked = $('#blo
 document.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => { blocked.hidden = true; film.hidden = false; film.src = `media/${b.dataset.demo}.mp4?v=2`; box.showModal(); film.play().catch(() => {}); });
 film.onerror = () => { if (film.hasAttribute('src')) { film.hidden = true; blocked.hidden = false; } };
 box.onclick = e => { if (e.target !== film) box.close(); };
-box.onclose = () => { film.pause(); film.removeAttribute('src'); film.load(); };
+box.onclose = () => { if (box.open) return; film.pause(); film.removeAttribute('src'); film.load(); }; // comes late: the next film may be open already
 const launch = $('.film video'), start = $('#start');
 start.onclick = () => { start.hidden = true; launch.play().catch(() => {}); };
 launch.onplay = () => { start.hidden = true; };
