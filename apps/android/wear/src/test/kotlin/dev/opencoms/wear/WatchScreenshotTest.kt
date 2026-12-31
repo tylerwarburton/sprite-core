@@ -10,6 +10,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.SystemClock
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -251,6 +253,43 @@ class WatchScreenshotTest {
         rule.onNodeWithText("Claude replied", useUnmergedTree = true).assertExists()
         // back on the same agent as before
         resting = false; settle(); sees("Hold to talk to ChatGPT")
+    }
+
+    /** The screen is the watch's biggest use of battery: lit in use, and not much longer. */
+    @Test fun screenStaysOnOnlyInUse() {
+        var resting by mutableStateOf(false)
+        var front by mutableStateOf(true)
+        lateinit var view: View
+        rule.setContent {
+            view = LocalView.current
+            MaterialTheme { WatchScreen(hub, null, listening, null, 0f, onPageAgent = {}, onPressStart = {}, onPressEnd = {}, resting = resting, front = front) }
+        }
+        fun wait(seconds: Int) { rule.mainClock.advanceTimeBy(seconds * 1_000L); settle() }
+        fun lit(why: String) = assertTrue(why, view.keepScreenOn)
+        fun dark(why: String) = assertFalse(why, view.keepScreenOn)
+        settle(); lit("just opened")
+        wait(21); dark("nobody touched it")
+        next(); lit("a swipe"); wait(12); lit("still"); wait(10); dark("the swipe is long over")
+        rule.onRoot().performTouchInput { swipeRight(durationMillis = 100) }; settle(); wait(21); dark("back on Claude")
+
+        listening = true; settle(); wait(100); lit("while talking")
+        listening = false; claude(AgentState(thinking = true)); wait(50); lit("while waiting")
+        wait(15); dark("a slow answer comes with a buzz")
+
+        val long = "It rains until noon, then the sun comes out. ".repeat(14)
+        claude(AgentState(last = Emotions.reply(long), lastId = "a")); wait(30); lit("reading a long answer")
+        wait(20); dark("read by now")
+        rule.onRoot().performTouchInput { click(center) }; settle(); wait(30); lit("a touch means still reading")
+        front = false; settle(); dark("something else is on top")
+        front = true; settle(); dark("coming back is no touch")
+
+        force("_playing", Speaker.Playing("pc:claude", "talking", 0), hub.speaker); settle(); wait(120); lit("while it speaks")
+        resting = true; settle(); dark("the wrist is turned away")
+        resting = false; settle(); lit("it still speaks")
+        force<Speaker.Playing?>("_playing", null, hub.speaker); settle(); wait(12); lit("just after the last word")
+        wait(60); dark("over")
+        claude(AgentState())
+        claude(AgentState(last = Emotions.reply("Yes."), lastId = "b")); wait(8); dark("a short one that nobody asked for")
     }
 
     /** Off, there is no recorder. On, it's the last page before settings. */
@@ -520,6 +559,22 @@ class WatchScreenshotTest {
         rule.onNodeWithText("Later").assertDoesNotExist()
         assertEquals(null, hub.ringing.value)
     }
+
+    private fun takeOver(prefix: String) {
+        var done = ""
+        rule.setContent {
+            MaterialTheme { TakeOver(dev.opencoms.protocol.Brands.of("claude"), "Claude", "The report is ready. Two numbers look wrong, do you want to see them before I send it to Sam?", "Open", { done = "open" }, { done = "later" }) }
+        }
+        settle(); sees("Claude"); sees("Later"); shot("${prefix}31-message")
+        rule.onNodeWithText("Open").performClick(); settle()
+        assertEquals("open", done)
+    }
+
+    /** With the app closed a message has the whole screen, too. */
+    @Test fun messageTakesOver() = takeOver("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun messageTakesOverSmallWatch() = takeOver("small-")
 
     /** With the app open a call takes the whole screen. */
     @Test fun ringing() = call("")

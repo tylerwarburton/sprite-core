@@ -66,7 +66,7 @@ internal fun ReachCard(hub: Hub, v: Vendor, onReach: (String) -> Unit) {
         val mine = remember(agents, conns, setup, relay) { hub.contacts().filter { it.kind == v.id }.map { it.id } }
         if (mine.isNotEmpty()) {
             RowDivider(16.dp)
-            SwitchRow("Let it ring you", "Only when it's urgent, at most 3 times a day", mine.all { it in allowed }) { on ->
+            SwitchRow("Let it ring you", "Only when it's urgent", mine.all { it in allowed }) { on ->
                 mine.forEach { hub.urgent.allow(it, on) }
                 if (on) allowCalls(context, hub)
             }

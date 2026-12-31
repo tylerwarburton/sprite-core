@@ -46,6 +46,8 @@ import androidx.lifecycle.lifecycleScope
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.ui.AiBadge
+import dev.opencoms.ui.Log
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,7 +84,10 @@ class Urgent(private val context: Context, private val notifier: Notifier, priva
     fun mayRing(contactId: String, now: Long = System.currentTimeMillis()): Boolean {
         if (contactId !in _allowed.value) return false
         val rang = prefs.getString(K_RANG, "")!!.split(",").mapNotNull { it.toLongOrNull() }.filter { now - it in 0 until DAY_MS }
-        if (rang.size >= Protocol.URGENT_PER_DAY || rang.any { now - it < Protocol.URGENT_GAP_MS }) return false
+        if (rang.size >= Protocol.URGENT_PER_DAY || rang.count { now - it < Protocol.URGENT_BURST_MS } >= Protocol.URGENT_BURST) {
+            Log.i("OpenComsUrgent", "$contactId rang too often, so this one is a normal message")
+            return false
+        }
         prefs.edit().putString(K_RANG, (rang + now).joinToString(",")).commit()
         return true
     }
@@ -112,6 +117,7 @@ class Urgent(private val context: Context, private val notifier: Notifier, priva
         val later = PendingIntent.getBroadcast(context, 3, Intent(context, UrgentLater::class.java), flags)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(Widgets.logoBitmap(context, Brands.of(contact.kind, contact.name)))
             .setContentTitle(contact.name)
             .setContentText(why)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -127,6 +133,8 @@ class Urgent(private val context: Context, private val notifier: Notifier, priva
             .build()
         // Repeats the sound and the vibration until it goes away.
         n.flags = n.flags or Notification.FLAG_INSISTENT
+        // Only a new notification opens the call's screen, not a change to the one before.
+        notifier.cancel(TAG)
         NotificationManagerCompat.from(context).notify(TAG, 0, n)
     }
 
@@ -177,7 +185,14 @@ class UrgentActivity : ComponentActivity() {
                 UrgentScreen(contact?.kind, contact?.name ?: "Agent", why.value, onLater = ::later, onAnswer = ::answer)
             }
         }
-        lifecycleScope.launch {
+    }
+
+    private var ringing: Job? = null
+
+    /** From now, also when another call takes this one's place. */
+    private fun closeWhenOver() {
+        ringing?.cancel()
+        ringing = lifecycleScope.launch {
             // Answer closes it by itself, after unlocking.
             withTimeoutOrNull(Urgent.RING_MS) { hub.urgent.stopped.drop(1).first { !answering } }
             if (!answering) finish()
@@ -192,6 +207,8 @@ class UrgentActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         contactId.value = intent.getStringExtra(EXTRA_CONTACT).orEmpty()
         why.value = intent.getStringExtra(EXTRA_WHY).orEmpty()
+        answering = false
+        closeWhenOver()
         if (intent.getBooleanExtra(EXTRA_ANSWER, false)) answer()
     }
 

@@ -118,8 +118,14 @@ class ButtonCenter(private val context: Context, private val scope: CoroutineSco
     }
 }
 
+/** Works on every watch, with any number of buttons. */
+private const val FACE_HINT = "To open OpenComs from any watch face, hold the face, edit it and put Talk in a free spot. Or add the OpenComs tile and swipe to it."
+private const val UNLOCK_STEPS = "1. Connect the watch to your computer with Wireless debugging.\n2. Run this command there.\n3. Open OpenComs on the watch."
+private const val UNLOCK_ALLOWS = "This lets OpenComs change protected settings on the watch and open over other apps. It only changes the one for this button. It stays on through updates until you undo it."
+
 internal fun actionLabel(action: String, b: WatchButton): String = when (action) {
-    ButtonActions.TALK -> "Talk"
+    ButtonActions.OPEN -> "Open OpenComs"
+    ButtonActions.TALK -> if (b.face) "Open OpenComs and talk" else "Talk"
     ButtonActions.REPLAY -> "Play or stop the answer"
     ButtonActions.NEXT -> "Next agent"
     ButtonActions.PREVIOUS -> "Previous agent"
@@ -127,58 +133,109 @@ internal fun actionLabel(action: String, b: WatchButton): String = when (action)
     else -> b.normal
 }
 
+/** What the button page of a watch shows: everything that works without the unlock. */
+internal fun WatchButtons?.regular() = this?.buttons.orEmpty().filter { !it.developer && !it.locked }
+
+/** Samsung's middle button, for people who can connect the watch to a computer. An older watch app only says it's locked. */
+internal fun WatchButtons?.developer() = this?.buttons.orEmpty().filter { it.developer || it.locked }
+
 /** One watch: where its buttons are and what each does in OpenComs. */
 @Composable
 internal fun WatchButtonsScreen(center: ButtonCenter, watch: Watch, onForget: () -> Unit = {}, onBack: () -> Unit) {
     val all by center.all.collectAsStateWithLifecycle()
     val choices by center.choices.collectAsStateWithLifecycle()
-    val buttons = all[watch.id]?.buttons.orEmpty()
+    val buttons = all[watch.id].regular()
     val mine = choices[watch.id] ?: ButtonChoices()
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val button = buttons.firstOrNull { it.id == picking }
     val back: () -> Unit = { if (button != null) picking = null else onBack() }
     BackHandler(onBack = back)
     Page(back, title = button?.name ?: watch.name) {
-        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-            ButtonIcon(buttons.map { it.at }, Muted, 168.dp, lit = if (button != null) listOf(button.at) else buttons.filter { mine.of(it) != ButtonActions.NORMAL }.map { it.at })
-        }
+        ButtonPicture(buttons, button, mine)
         if (button == null) {
             val version = (watch.version as? WatchVersion.Is)?.let { " · Version ${it.about.version}" }.orEmpty()
             Text(watchLabel(watch.link) + version, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(20.dp))
-            if (buttons.isEmpty()) Heading("No buttons yet", "Open OpenComs on the watch once while it's connected to this phone.")
-            else CardGroup {
-                buttons.forEachIndexed { i, b ->
-                    if (i > 0) RowDivider()
-                    ListRow(b.name, actionLabel(mine.of(b), b), onClick = { if (!b.fixed) picking = b.id }, leading = { ButtonIcon(listOf(b.at), Ink) }) {
-                        if (b.locked && mine.of(b) != ButtonActions.NORMAL) {
-                            Pill("Set up", Warn)
-                            Spacer(Modifier.size(8.dp))
-                        }
-                        if (!b.fixed) Icon(Glyph.NEXT, Muted, 18.dp)
-                    }
-                }
-            }
-            if (watch.link == WatchLink.LOST) {
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Forget this watch", Bad, onForget) }
-            }
+            if (all[watch.id] == null) Heading("No buttons yet", "Open OpenComs on the watch once while it's connected to this phone.")
+            else if (buttons.isNotEmpty()) ButtonList(buttons, mine) { picking = it }
+            Spacer(Modifier.height(20.dp))
+            Text(FACE_HINT, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+            if (watch.link == WatchLink.LOST) ForgetWatch(onForget)
+        } else ActionList(button, mine.of(button)) { center.choose(watch.id, button.id, it) }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun ForgetWatch(onForget: () -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Forget this watch", Bad, onForget) }
+}
+
+@Composable
+private fun ButtonPicture(buttons: List<WatchButton>, picked: WatchButton?, mine: ButtonChoices) =
+    Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+        ButtonIcon(buttons.map { it.at }.distinct(), Muted, 168.dp, lit = if (picked != null) listOf(picked.at) else buttons.filter { !it.locked && mine.of(it) != ButtonActions.NORMAL }.map { it.at })
+    }
+
+@Composable
+private fun ButtonList(buttons: List<WatchButton>, mine: ButtonChoices, onPick: (String) -> Unit) = CardGroup {
+    buttons.forEachIndexed { i, b ->
+        if (i > 0) RowDivider()
+        ListRow(b.name, actionLabel(mine.of(b), b), onClick = { if (!b.fixed) onPick(b.id) }, leading = { ButtonIcon(listOf(b.at), Ink) }) {
+            if (!b.fixed) Icon(Glyph.NEXT, Muted, 18.dp)
+        }
+    }
+}
+
+@Composable
+private fun ActionList(button: WatchButton, now: String, onChoose: (String) -> Unit) = CardGroup {
+    button.actions.forEachIndexed { i, a ->
+        if (i > 0) RowDivider()
+        ListRow(
+            actionLabel(a, button), if (a == ButtonActions.TALK && !button.face) "Press to talk, press again to send" else null,
+            onClick = { onChoose(a) }, leading = { Tick(a == now) },
+        ) {}
+    }
+}
+
+/** Under Developer: Samsung's middle button, both the unlock and what the button does. */
+@Composable
+internal fun MiddleButtonScreen(center: ButtonCenter, watches: List<Watch>, onBack: () -> Unit) {
+    val all by center.all.collectAsStateWithLifecycle()
+    val choices by center.choices.collectAsStateWithLifecycle()
+    val having = all.mapValues { (_, has) -> has.developer() }.filterValues { it.isNotEmpty() }
+    var watch by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    val button = having[watch]?.firstOrNull { it.id == picking && !it.locked }
+    val back: () -> Unit = { if (button != null) picking = null else onBack() }
+    BackHandler(onBack = back)
+    Page(back, title = button?.name ?: "Middle button") {
+        val mine = choices[watch] ?: ButtonChoices()
+        if (button != null) {
+            ButtonPicture(listOf(button), button, mine)
+            ActionList(button, mine.of(button)) { center.choose(watch!!, button.id, it) }
         } else {
-            val now = mine.of(button)
-            CardGroup {
-                ButtonActions.all.forEachIndexed { i, a ->
-                    if (i > 0) RowDivider()
-                    ListRow(
-                        actionLabel(a, button), if (a == ButtonActions.TALK) "Press to talk, press again to send" else null,
-                        onClick = { center.choose(watch.id, button.id, a) }, leading = { Tick(a == now) },
-                    ) {}
+            val (locked, open) = having.entries.partition { (_, b) -> b.any { it.locked } }
+            for ((id, buttons) in open) {
+                val name = watches.firstOrNull { it.id == id }?.name?.takeIf { having.size > 1 }
+                for ((label, some) in listOf("On the watch face" to buttons.filter { it.face }, "In OpenComs" to buttons.filter { !it.face })) if (some.isNotEmpty()) {
+                    SectionLabel(listOfNotNull(name, label).joinToString(" · "))
+                    ButtonList(some, choices[id] ?: ButtonChoices()) { watch = id; picking = it }
                 }
             }
-            if (button.locked && now != ButtonActions.NORMAL) {
+            if (locked.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
-                Heading("One step left", "Samsung keeps this button locked. Run this once on the computer your watch is connected to, then open OpenComs on the watch.")
+                Heading("Unlock it once", "Samsung keeps this button for itself. After this you choose here what it does.")
+                Spacer(Modifier.height(16.dp))
+                Text(UNLOCK_STEPS, color = Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(16.dp))
                 CommandBox(ButtonSetup.COMMAND)
+                Spacer(Modifier.height(16.dp))
+                Text(UNLOCK_ALLOWS, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth())
+            } else {
+                SectionLabel("Undo the unlock")
+                CommandBox(ButtonSetup.UNDO)
             }
         }
         Spacer(Modifier.height(24.dp))

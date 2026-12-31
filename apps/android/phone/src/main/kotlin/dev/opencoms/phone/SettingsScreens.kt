@@ -39,7 +39,7 @@ import dev.opencoms.protocol.SetupReach
 import dev.opencoms.ui.AiBadge
 
 /** The pages behind Settings. What only helps to find a fault, or takes some knowing, belongs on [DEVELOPER]. */
-internal enum class SettingsPage { AGENTS, VOICE, CALLS, DEVICES, RECORDER, PRIVACY, DEVELOPER, UPDATES, DETAILS, DEBUG, CHATS, ANSWERS }
+internal enum class SettingsPage { AGENTS, VOICE, CALLS, DEVICES, RECORDER, PRIVACY, DEVELOPER, UPDATES, DETAILS, DEBUG, CHATS, ANSWERS, UNLOCK }
 
 /** Short on purpose: each row says how things are, and everything to change is a page further. */
 @Composable
@@ -227,6 +227,8 @@ internal fun DevicesScreen(hub: Hub, onBack: () -> Unit, onWatch: () -> Unit, on
 @Composable
 internal fun DeveloperScreen(hub: Hub, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onRestart: () -> Unit) {
     val logging by hub.debug.on.collectAsStateWithLifecycle()
+    val buttons by hub.watchButtons.all.collectAsStateWithLifecycle()
+    val middle = buttons.values.flatMap { it.developer() }
     Page(onBack, title = "Developer") {
         Spacer(Modifier.height(12.dp))
         CardGroup {
@@ -235,6 +237,10 @@ internal fun DeveloperScreen(hub: Hub, onBack: () -> Unit, onOpen: (SettingsPage
             Go("Connection details", "Where each agent runs, and usage", Glyph.BARS) { onOpen(SettingsPage.DETAILS) }
             RowDivider()
             Go("Other chats", "Let agents elsewhere message you", Glyph.LINK) { onOpen(SettingsPage.CHATS) }
+            if (middle.isNotEmpty()) {
+                RowDivider()
+                Go("Watch's middle button", if (middle.none { it.locked }) "Unlocked" else "Locked by Samsung", Glyph.WATCH) { onOpen(SettingsPage.UNLOCK) }
+            }
         }
         Spacer(Modifier.height(16.dp))
         CardGroup { Go("Run setup again", null, Glyph.AGAIN, onClick = onRestart) }

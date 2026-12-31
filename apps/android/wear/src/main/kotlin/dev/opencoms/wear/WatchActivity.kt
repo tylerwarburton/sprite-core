@@ -148,6 +148,7 @@ class WatchActivity : ComponentActivity() {
 
     /** The wrist is turned away: the app stays, on a dark screen that changes once a minute. */
     private val resting = mutableStateOf(false)
+    private val front = mutableStateOf(true)
     private val minute = mutableIntStateOf(0)
 
     /** Goes up when the person opens the app without saying where to: then what waits for them comes first. */
@@ -225,6 +226,7 @@ class WatchActivity : ComponentActivity() {
                         onRecord = ::record,
                         onRecording = ::showRecording,
                         resting = resting.value,
+                        front = front.value,
                         minute = minute.intValue,
                         entered = entered.intValue,
                     )
@@ -363,6 +365,7 @@ class WatchActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        front.value = true
         opened = entering && !sentTo
         if (opened) entered.intValue++
         entering = false
@@ -371,6 +374,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        front.value = false
         rest()
         super.onPause()
     }
@@ -380,6 +384,7 @@ class WatchActivity : ComponentActivity() {
         if (hub.foreground) return
         buttons.onQuick = { down -> if (!asking) press(KnownWatches.QUICK, down) }
         buttons.open(this)
+        if (buttons.talkNow()) window.decorView.post { if (!asking) talkPress.down() }
         hub.foreground = true
         // Someone who opens the app gets it on the first page instead.
         if (!opened) {
@@ -397,7 +402,7 @@ class WatchActivity : ComponentActivity() {
         hub.foreground = false
         hub.stopLooking()
         buttons.onQuick = null
-        buttons.giveQuickBack()
+        buttons.route()
         tooLong?.cancel()
         // The screen went off, or another app came up: what was said until now still counts.
         if (listening.value) finishTalking()
@@ -544,6 +549,8 @@ fun WatchScreen(
     wanted: Pair<String, Long>? = null,
     /** The wrist is turned away. */
     resting: Boolean = false,
+    /** Nothing else is on top. */
+    front: Boolean = true,
     minute: Int = 0,
     /** Changes when the person opens the app. */
     entered: Int = 0,
@@ -668,8 +675,8 @@ fun WatchScreen(
         if (ask == null) focus.requestFocus()
     }
     LaunchedEffect(turns, pages) { turns.collect { goTo(turner.target + it) } }
-    // Neither a finger that holds still nor a side button keeps the screen on, and nothing does while you wait for
-    // an answer and hear it.
+    // The screen takes more battery than anything else here. It stays on while you talk, wait for an answer, hear it or
+    // read it, and for a moment after a touch. Then the watch's own time begins.
     val thinking = shown != null && states[shown.id]?.thinking == true
     var patient by remember { mutableStateOf(false) }
     LaunchedEffect(thinking) {
@@ -677,16 +684,34 @@ fun WatchScreen(
         if (thinking) delay(SCREEN_WAIT_MS)
         patient = false
     }
-    // The watch's own time is short for reading and choosing. Only a touch or a turn counts, not every raise of the wrist.
+    // Only a touch or a turn counts, not every raise of the wrist. Also after the last spoken word.
     var touches by remember { mutableIntStateOf(0) }
     var inUse by remember { mutableStateOf(false) }
-    LaunchedEffect(touches, entered) {
+    LaunchedEffect(touches, entered, playing == null) {
         inUse = true
         delay(SCREEN_TOUCH_MS)
         inUse = false
     }
-    LaunchedEffect(resting) { if (resting) inUse = false }
-    val stayOn = listening || patient || playing != null || call != null || inUse
+    // Which agent's answer is on screen, and how long it takes to read. A touch means still reading.
+    var answerTime by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val toRead = if (ask != null) SCREEN_ASK_MS else answerTime?.takeIf { it.first == shown?.id }?.second ?: 0L
+    var reading by remember { mutableStateOf(false) }
+    LaunchedEffect(touches, toRead, ask?.id) {
+        reading = toRead > 0
+        delay(toRead)
+        reading = false
+    }
+    // Coming back begins anew.
+    LaunchedEffect(resting, front) {
+        if (resting || !front) {
+            inUse = false
+            reading = false
+        }
+    }
+    val update by hub.updates.step.collectAsStateWithLifecycle()
+    // A watch that goes to sleep would stop the download.
+    val updating = here == SETTINGS_PAGE && update.busy
+    val stayOn = front && !resting && (listening || patient || playing != null || call != null || inUse || reading || updating)
     DisposableEffect(stayOn) {
         view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
@@ -839,7 +864,15 @@ fun WatchScreen(
                     live = live,
                     unsent = unsent.count { it.agent == contact.id },
                     onFace = { faces[contact.id] = it },
-                    onAnswer = { if (it) hub.reading = contact.id else if (hub.reading == contact.id) hub.reading = null },
+                    onAnswer = { ms ->
+                        if (ms != null) {
+                            hub.reading = contact.id
+                            answerTime = contact.id to ms
+                        } else {
+                            if (hub.reading == contact.id) hub.reading = null
+                            if (answerTime?.first == contact.id) answerTime = null
+                        }
+                    },
                     replying = replying?.let { it.agent == contact.id && it.id == st.lastId } == true,
                     onReply = { hub.replyToThis(contact.id, toggle = true) }.takeIf { st.last?.via != null && st.lastId != null },
                     onPhone = openChat,
@@ -907,8 +940,11 @@ fun WatchScreen(
 /** A slower answer still comes, with the screen off ([Waiting]). */
 private const val SCREEN_WAIT_MS = 60_000L
 
-/** After the last touch, long enough to never go dark in use. Then the watch's own screen timeout begins, so an app left open doesn't stay lit. */
-internal const val SCREEN_TOUCH_MS = 2 * 60_000L
+/** After a touch, on top of the watch's own screen timeout. Two minutes was too much: holding the screen on took a tenth of a day's battery. */
+internal const val SCREEN_TOUCH_MS = 20_000L
+
+/** To read a request and decide. */
+private const val SCREEN_ASK_MS = 45_000L
 
 /** How long after opening the app the messages page may still come up by itself. */
 private const val ENTER_MS = 1_000L

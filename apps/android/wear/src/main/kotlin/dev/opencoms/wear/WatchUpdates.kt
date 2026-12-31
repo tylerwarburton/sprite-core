@@ -13,8 +13,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import dev.opencoms.ui.Log
-import dev.opencoms.protocol.AppFile
+import dev.opencoms.protocol.AppDownload
 import dev.opencoms.protocol.AppRelease
+import dev.opencoms.protocol.WrongFile
 import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -23,12 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 sealed interface UpdateStep {
     data object Idle : UpdateStep
@@ -37,30 +36,13 @@ sealed interface UpdateStep {
     data class Failed(val note: String) : UpdateStep
 }
 
+internal val UpdateStep.busy get() = this is UpdateStep.Downloading || this == UpdateStep.Installing
+
 /** What the update button says, or null when there is nothing to update. */
 internal fun updateLabel(step: UpdateStep, release: AppRelease?, build: Int): String? = when (step) {
     is UpdateStep.Downloading -> "Downloading ${(step.part * 100).toInt()}%"
     UpdateStep.Installing -> "Installing…"
     is UpdateStep.Failed, UpdateStep.Idle -> release?.takeIf { it.build > build }?.let { "Update to ${it.version}" }
-}
-
-internal class WrongFile : IOException("not the published file")
-
-/** Copies exactly the published file, or throws. */
-internal fun copyChecked(from: InputStream, to: OutputStream, file: AppFile, onPart: (Float) -> Unit) {
-    val hash = MessageDigest.getInstance("SHA-256")
-    val buf = ByteArray(64 * 1024)
-    var done = 0L
-    while (true) {
-        val n = from.read(buf)
-        if (n < 0) break
-        done += n
-        if (done > file.size) throw WrongFile()
-        to.write(buf, 0, n)
-        hash.update(buf, 0, n)
-        onPart(done.toFloat() / file.size)
-    }
-    if (hash.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw WrongFile()
 }
 
 private class RecordingBegan : IOException("a recording began meanwhile")
@@ -75,14 +57,18 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
 
     @Volatile private var checkedAt = 0L
 
+    /** The app is 34 MB, so one version is fetched once, however often its install is tried. */
+    private val downloads = AppDownload(File(context.cacheDir, "update"))
+
     /** Looks at most every few hours, or every minute when the person is on the page that shows it. */
     fun check(now: Boolean = false) {
         if (BuildConfig.PLAY) return // Google Play updates that build, and doesn't allow an app to do it itself
         if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < if (now) 60_000L else 6 * 3_600_000L) return
         scope.launch(Dispatchers.IO) {
             try {
-                open(AppRelease.LATEST, null).use { _release.value = AppRelease.parse(it.readBytes().decodeToString()) }
+                open(AppRelease.LATEST, null).body.use { _release.value = AppRelease.parse(it.readBytes().decodeToString()) }
                 checkedAt = System.currentTimeMillis()
+                if (_release.value?.let { it.build <= BuildConfig.BUILD } == true) downloads.clear()
             } catch (e: Exception) {
                 Log.i(TAG, "couldn't look for updates: ${e.message}")
             }
@@ -90,7 +76,7 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
     }
 
     fun install() {
-        val r = _release.value ?: return
+        val r = _release.value?.takeIf { it.build > BuildConfig.BUILD } ?: return
         if (_step.value is UpdateStep.Downloading || _step.value == UpdateStep.Installing) return
         if (recording()) { _step.value = UpdateStep.Failed(RecorderCore.UPDATE_LATER); return }
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -100,7 +86,10 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
         _step.value = UpdateStep.Downloading(0f)
         scope.launch(Dispatchers.IO) {
             try {
-                overWifi { download(r.watch, it) }
+                val app = downloads.kept(r.watch) ?: overWifi { net ->
+                    downloads.get(r.watch, open = { have -> open(r.watch.url, net, have) }) { _step.value = UpdateStep.Downloading(it) }
+                }
+                handOver(app)
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
                 _step.value = UpdateStep.Failed(if (e is RecordingBegan) RecorderCore.UPDATE_LATER else if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
@@ -121,7 +110,7 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
     }
 
     /** The app is 30 MB: over Bluetooth that takes minutes, so Wi-Fi first and Bluetooth only without it. */
-    private suspend fun overWifi(use: (Network?) -> Unit) {
+    private suspend fun <T> overWifi(use: (Network?) -> T): T {
         val net = context.getSystemService(ConnectivityManager::class.java)
         val found = CompletableDeferred<Network?>()
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -131,40 +120,41 @@ class WatchUpdates(private val context: Context, private val scope: CoroutineSco
         val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         net.requestNetwork(wifi, cb, WIFI_WAIT_MS)
-        try {
-            use(found.await())
+        return try {
+            val network = found.await()
+            Log.i(TAG, if (network != null) "downloading over Wi-Fi" else "no Wi-Fi, downloading another way")
+            use(network)
         } finally {
             net.unregisterNetworkCallback(cb)
         }
     }
 
-    private fun open(url: String, network: Network?): InputStream {
+    private fun open(url: String, network: Network?, have: Long = 0): AppDownload.Answer {
         val c = (network?.openConnection(URL(url)) ?: URL(url).openConnection()) as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 30_000
         c.useCaches = false
-        if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
-        return c.inputStream
+        if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+        val resumed = have > 0 && c.responseCode == 206
+        if (c.responseCode != 200 && !resumed) throw IOException("HTTP ${c.responseCode}")
+        return AppDownload.Answer(c.inputStream, resumed)
     }
 
-    /** Streams the app straight into Android's installer, and only hands it over once it is exactly the published file. */
-    private fun download(file: AppFile, network: Network?) {
-        Log.i(TAG, if (network != null) "downloading over Wi-Fi" else "no Wi-Fi, downloading another way")
+    /** Gives the checked file to Android's installer. */
+    private fun handOver(app: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            setSize(file.size)
+            setSize(app.length())
             // An app may replace itself without a question, once Android trusts it to.
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             try {
-                open(file.url, network).use { from ->
-                    session.openWrite("app", 0, file.size).use { out ->
-                        copyChecked(from, out, file) { _step.value = UpdateStep.Downloading(it) }
-                        session.fsync(out)
-                    }
+                session.openWrite("app", 0, app.length()).use { out ->
+                    app.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
                 }
                 if (recording()) throw RecordingBegan()
                 _step.value = UpdateStep.Installing

@@ -49,12 +49,16 @@ it("leaves a phone alone that confirms, and wakes one whose connection died unno
   expect(pusher.sent.map((s) => s.payload.id)).toEqual([lost.id]);
 });
 
-it("lets few messages ring", () => {
+it("lets several messages ring in a row, but not on and on", () => {
   const { hub } = setup(true);
   const pair = { id: "p_1" } as unknown as PairRecord;
   const min = 60_000;
-  const at = [0, 5, 11, 22, 33, 24 * 60, 24 * 60 + 11].map((m) => hub.spendUrgent(pair, m * min));
-  expect(at).toEqual([true, false, true, true, false, true, true]);
+  const at = [0, 0, 1, 2, 3, 4, 9, 10, 10, 11].map((m) => hub.spendUrgent(pair, m * min));
+  expect(at).toEqual([true, true, true, true, true, false, false, true, true, true]);
+  const other = { id: "p_2" } as unknown as PairRecord;
+  const day = Array.from({ length: 31 }, (_, i) => hub.spendUrgent(other, i * 5 * min));
+  expect(day).toEqual([...Array<boolean>(30).fill(true), false]);
+  expect(hub.spendUrgent(other, 24 * 60 * min)).toBe(true);
 });
 
 it("stores progress only when a connected phone doesn't confirm it", async () => {

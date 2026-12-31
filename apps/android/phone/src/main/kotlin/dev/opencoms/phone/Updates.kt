@@ -11,9 +11,10 @@ import android.os.Build
 import android.provider.Settings
 import dev.opencoms.ui.Log
 import dev.opencoms.protocol.AboutBody
-import dev.opencoms.protocol.AppFile
+import dev.opencoms.protocol.AppDownload
 import dev.opencoms.protocol.AppRelease
 import dev.opencoms.protocol.SetupStateBody
+import dev.opencoms.protocol.WrongFile
 import dev.opencoms.ui.RecorderCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,8 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 // ---------------------------------------------------------------- what to show
@@ -121,6 +122,9 @@ class Updates(private val context: Context, private val scope: CoroutineScope, p
     private val http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     @Volatile private var checkedAt = 0L
 
+    /** One version is fetched once, however often its install is tried. */
+    private val downloads = AppDownload(File(context.cacheDir, "update"))
+
     /** Looks at most every few hours, unless the person asks. */
     fun check(now: Boolean = false) {
         if (BuildConfig.PLAY) return // Google Play updates that build, and doesn't allow an app to do it itself
@@ -131,6 +135,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope, p
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                     _release.value = AppRelease.parse(r.body!!.string())
                     checkedAt = System.currentTimeMillis()
+                    if (_release.value?.let { it.build <= BuildConfig.BUILD } == true) downloads.clear()
                 }
             } catch (e: Exception) {
                 Log.i(TAG, "couldn't look for updates: ${e.message}")
@@ -146,13 +151,15 @@ class Updates(private val context: Context, private val scope: CoroutineScope, p
     }
 
     fun installPhone() {
-        val r = _release.value ?: return
+        val r = _release.value?.takeIf { it.build > BuildConfig.BUILD } ?: return
         if (_install.value is Install.Downloading) return
         if (recording()) { _install.value = Install.Failed(RecorderCore.UPDATE_LATER); return }
         _install.value = Install.Downloading(0f)
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { download(r.phone) }
+                withContext(Dispatchers.IO) {
+                    handOver(downloads.get(r.phone, open = { have -> open(r.phone.url, have) }) { _install.value = Install.Downloading(it) })
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
                 _install.value = Install.Failed(if (e is RecordingBegan) RecorderCore.UPDATE_LATER else if (e is WrongFile) "The download was damaged. Try again." else "The download didn't finish. Try again.")
@@ -160,41 +167,31 @@ class Updates(private val context: Context, private val scope: CoroutineScope, p
         }
     }
 
-    private class WrongFile : IOException("not the published file")
     private class RecordingBegan : IOException("a recording began meanwhile")
 
-    /** Streams the app straight into Android's installer, and only hands it over once it is exactly the published file. */
-    private fun download(file: AppFile) {
+    private fun open(url: String, have: Long): AppDownload.Answer {
+        val r = http.newCall(Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()).execute()
+        if (r.isSuccessful) return AppDownload.Answer(r.body!!.byteStream(), resumed = have > 0 && r.code == 206)
+        r.close()
+        throw IOException("HTTP ${r.code}")
+    }
+
+    /** Gives the checked file to Android's installer. */
+    private fun handOver(app: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            setSize(file.size)
+            setSize(app.length())
             // An app may replace itself without a question, once Android trusts it to.
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             try {
-                val hash = MessageDigest.getInstance("SHA-256")
-                http.newCall(Request.Builder().url(file.url).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                    session.openWrite("app", 0, file.size).use { out ->
-                        val input = r.body!!.byteStream()
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            done += n
-                            if (done > file.size) throw WrongFile()
-                            out.write(buf, 0, n)
-                            hash.update(buf, 0, n)
-                            _install.value = Install.Downloading(done.toFloat() / file.size)
-                        }
-                        session.fsync(out)
-                    }
+                session.openWrite("app", 0, app.length()).use { out ->
+                    app.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
                 }
-                if (hash.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw WrongFile()
                 if (recording()) throw RecordingBegan()
                 _install.value = Install.Confirming
                 session.commit(resultTo(id))

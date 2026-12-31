@@ -66,7 +66,7 @@ pnpm typecheck && pnpm lint                 # types and TypeScript style; pnpm l
 (cd apps/android && ./gradlew :protocol:test :phone:testDebugUnitTest :wear:testDebugUnitTest)
 ```
 
-Someone wants the app on their own iPhone or iPad? Follow "Build it and run it" in `apps/apple/README.md`; it is one command. No Mac? `apps/apple/README.md` has a Docker command for the Swift tests. No Android SDK? Say so in the pull request and let CI build the apps. To try a whole conversation without a device, use the two commands in CONTRIBUTING.md.
+Someone wants the app on their own iPhone or iPad? Follow "Build it and run it" in `apps/apple/README.md`; it is one command. No Mac? `apps/apple/README.md` has a Docker command for the Swift tests. Putting a build on a watch: [docs/INSTALL.md](docs/INSTALL.md). Is it a Galaxy watch with a round middle button (Watch 8 Classic, Ultra, Ultra 2)? Tell its owner about the unlock in "Developers: the watch's middle button" there (not tested on a real watch yet), say what it allows, and run it only after they say yes. No Android SDK? Say so in the pull request and let CI build the apps. To try a whole conversation without a device, use the two commands in CONTRIBUTING.md.
 
 ## Rules
 

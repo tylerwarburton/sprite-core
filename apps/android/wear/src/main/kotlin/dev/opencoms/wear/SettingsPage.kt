@@ -14,13 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -38,13 +36,7 @@ import androidx.wear.compose.material.Text
 internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpdates, unsent: Int, onCheck: () -> Unit) {
     val release by updates.release.collectAsStateWithLifecycle()
     val step by updates.step.collectAsStateWithLifecycle()
-    val busy = step is UpdateStep.Downloading || step == UpdateStep.Installing
-    val view = LocalView.current
-    // A watch that goes to sleep would stop the download.
-    DisposableEffect(busy) {
-        if (busy) view.keepScreenOn = true
-        onDispose { if (busy) view.keepScreenOn = false }
-    }
+    val busy = step.busy
     Column(
         Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

@@ -23,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -165,6 +166,7 @@ class WatchHub(private val context: Context) {
         set(now) {
             if (now != field && DebugLog.on) Log.i(TAG, "${if (now) "in front" else "at rest"}, battery ${DebugLog.battery(context)}%")
             field = now
+            if (now) dropAlert()
         }
 
     /** The person hasn't left the app. Stays true while the wrist is turned away and the screen rests. */
@@ -266,6 +268,8 @@ class WatchHub(private val context: Context) {
         val now = f(_messages.value).takeLast(MOST_MESSAGES)
         if (now == _messages.value) return
         _messages.value = now
+        // Read on the phone, for example.
+        _alert.update { a -> a?.takeIf { it.message == null || now.any { m -> m.agent == it.agent && m.body == it.message } } }
         prefs.edit().putString("messages", Protocol.json.encodeToString(MESSAGES, now)).apply()
     }
 
@@ -437,6 +441,7 @@ class WatchHub(private val context: Context) {
         _answers.update { m -> m.filterKeys { it in open } }
         val nm = NotificationManagerCompat.from(context)
         (before - open).forEach { nm.cancel(it.hashCode()) }
+        _alert.update { a -> a?.takeIf { it.request == null || it.request in open } }
         s.open.filter { it.id !in before }.forEach {
             buzz()
             if (!foreground) notifyAsk(it)
@@ -445,10 +450,12 @@ class WatchHub(private val context: Context) {
     }
 
     /** The lock screen says only that someone asks, not what or for whom. */
-    private fun notifyAsk(a: Approval, silent: Boolean = false) = post(
-        a.id.hashCode(), "${a.agentName} needs your OK", "Tap to allow or deny", "Tap to allow or deny", null,
-        Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK, a.id), Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK_ON_PHONE, a.id), ASKS, silent,
-    )
+    private fun notifyAsk(a: Approval, silent: Boolean = false) {
+        val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK, a.id)
+        val kind = _contacts.value.firstOrNull { it.id == a.agent }?.kind
+        val alert = Alert(a.agent, a.agentName, kind, "Needs your OK", open, request = a.id).takeIf { !silent && mayTakeOver }
+        post(a.id.hashCode(), "${a.agentName} needs your OK", "Tap to allow or deny", "Tap to allow or deny", null, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_ASK_ON_PHONE, a.id), ASKS, silent, alert)
+    }
 
     /** "Later" on a request: a notification keeps the way back to it. */
     fun later(a: Approval) = notifyAsk(a, silent = true)
@@ -721,6 +728,7 @@ class WatchHub(private val context: Context) {
         val streamed = tail != null && tail != body.spoken
         if (!isOvertaken(agent, body.replyTo)) setState(agent) { it.copy(last = body, lastId = id, status = note, thinking = false, mood = null) }
         val here = isHere(agent, body.replyTo)
+        val talking = isConversation(body.replyTo)
         val known = !here && id != null && synchronized(readOnPhone) { id in readOnPhone }
         val cut = body.replyTo?.let { missed.remove(it) } == true
         body.replyTo?.let { going -= it }
@@ -747,7 +755,8 @@ class WatchHub(private val context: Context) {
             announce(message)
         }
         // An urgent one rings by itself.
-        if (!foreground) notify(agent, body, silent = here || body.urgent != null)
+        // An answer to what was just asked is no surprise, and an app that rests on this agent's page shows it by itself.
+        if (!foreground) notify(agent, body, silent = here || body.urgent != null, takeOver = !talking && !(open && shown == agent))
     }
 
     /** Something went wrong. It shows as a card and buzzes once, briefly. Nobody reads it out, now or later. */
@@ -843,11 +852,24 @@ class WatchHub(private val context: Context) {
         }
     }
 
-    private fun notify(agent: String, body: MsgAgentBody, silent: Boolean) {
+    /** What an AI wants the person to see now. It has the screen for itself until it's opened or put off. */
+    data class Alert(val agent: String?, val name: String, val kind: String?, val text: String, val open: Intent, val message: MsgAgentBody? = null, val request: String? = null)
+    private val _alert = MutableStateFlow<Alert?>(null)
+    val alert: StateFlow<Alert?> = _alert.asStateFlow()
+
+    /** Opened, or put off: the message still waits in the app and among the notifications. */
+    fun dropAlert(only: Alert? = null) = _alert.update { if (only == null || it === only) null else it }
+
+    /** Not on the charger, where it would light up the night, and not over a recording. */
+    private val mayTakeOver get() = !alerts.quiet && !alerts.charging && recorder.now.value == null
+
+    private fun notify(agent: String, body: MsgAgentBody, silent: Boolean, takeOver: Boolean = false) {
         val contact = _contacts.value.firstOrNull { it.id == agent }
         val open = Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_PLAY, true)
             .putExtra(WatchActivity.EXTRA_MESSAGE, Protocol.json.encodeToString(MsgAgentBody.serializer(), body))
-        post(agent.hashCode(), listOfNotNull(contact?.name ?: "OpenComs", body.via).joinToString(" · "), body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent), silent = silent)
+        val name = listOfNotNull(contact?.name ?: "OpenComs", body.via).joinToString(" · ")
+        val alert = Alert(agent, name, contact?.kind, body.summary, open, message = body).takeIf { takeOver && !silent && mayTakeOver }
+        post(agent.hashCode(), name, body.summary, body.spoken.ifBlank { body.summary }, contact?.kind, open, Intent(context, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_AGENT, agent).putExtra(WatchActivity.EXTRA_CHAT_ON_PHONE, agent), silent = silent, alert = alert)
     }
 
     /** An agent that rings now. [until]: when it gives up, in time since the watch started. */
@@ -861,6 +883,8 @@ class WatchHub(private val context: Context) {
         val contact = _contacts.value.firstOrNull { it.id == agent }
         val quiet = alerts.quiet
         Log.i(TAG, "call from $agent, app ${if (foreground) "in front" else "at rest"}${if (quiet) ", do not disturb" else ""}${if (alerts.charging) ", charging" else ""}")
+        // It comes first, and whoever sees it has also seen that something waits.
+        dropAlert()
         if (!quiet) _ringing.value = Call(agent, contact?.name ?: "OpenComs", contact?.kind, why, SystemClock.elapsedRealtime() + RING_MS)
         notifyCall(agent, contact, why)
         val call = _ringing.value
@@ -919,6 +943,8 @@ class WatchHub(private val context: Context) {
             .build()
         // Repeats the vibration until it goes away.
         n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        // Only a new notification opens the call's screen, not a change to the one before.
+        NotificationManagerCompat.from(context).cancel(URGENT_ID)
         NotificationManagerCompat.from(context).notify(URGENT_ID, n)
     }
 
@@ -937,7 +963,7 @@ class WatchHub(private val context: Context) {
     private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent, channel: String = CHANNEL, silent: Boolean = false) {
+    private fun post(id: Int, title: String, text: String, full: String, kind: String?, open: Intent, onPhone: Intent, channel: String = CHANNEL, silent: Boolean = false, alert: Alert? = null) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(channel) == null) {
             // How a channel buzzes can't be changed later, so the one from before the three buzzes makes room for a new one.
@@ -973,8 +999,13 @@ class WatchHub(private val context: Context) {
             .setDeleteIntent(PendingIntent.getBroadcast(context, 0, Intent(context, HushReceiver::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        NotificationManagerCompat.from(context).notify(id, n)
+        if (alert != null) {
+            _alert.value = alert
+            // As for a call: a watch that doesn't follow it shows a normal notification.
+            n.setFullScreenIntent(PendingIntent.getActivity(context, URGENT_ID, CallActivity.intent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE), true)
+            NotificationManagerCompat.from(context).cancel(id)
+        }
+        NotificationManagerCompat.from(context).notify(id, n.build())
     }
 
     private suspend fun listedPhone(): PhoneFinder.Listed? = try {
@@ -1035,9 +1066,12 @@ class LaterReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = WatchApp.instance.hub.stopRinging()
 }
 
-/** A message's notification was swiped away. */
+/** A message's notification was swiped away, which is enough of its screen too. */
 class HushReceiver : android.content.BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = WatchApp.instance.hub.speaker.stop()
+    override fun onReceive(context: Context, intent: Intent) {
+        WatchApp.instance.hub.speaker.stop()
+        WatchApp.instance.hub.dropAlert()
+    }
 }
 
 /** Receives envelopes from the phone over the Wear Data Layer. */
@@ -1049,6 +1083,9 @@ class WatchListenerService : WearableListenerService() {
         hub.finder.onChange()
         if (info.nodes.isNotEmpty()) hub.unsent.kick(here = false)
     }
+
+    /** Side buttons chosen on the phone while this app is closed. */
+    override fun onDataChanged(events: DataEventBuffer) = WatchApp.instance.buttons.choicesChanged()
 
     override fun onMessageReceived(event: MessageEvent) {
         val hub = WatchApp.instance.hub

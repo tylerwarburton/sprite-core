@@ -275,8 +275,10 @@ describe("remote MCP", () => {
     const c = await mcpClient(p.mcpUrl);
     expect(c.getInstructions()).toContain("notify_me");
     const ring = async () => ((await c.callTool({ name: "notify_me", arguments: { text: "Disk is full.", urgent: "The server is down" } })).content as { text: string }[])[0]!.text;
-    expect(JSON.parse(await ring()).urgent).toContain("ring");
-    expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBe("The server is down");
+    for (let i = 0; i < 5; i++) {
+      expect(JSON.parse(await ring()).urgent).toContain("asked the phone to ring");
+      expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBe("The server is down");
+    }
     expect(JSON.parse(await ring()).urgent).toContain("normal message");
     expect((await d.next((m) => m.type === "msg.agent")).body.urgent).toBeUndefined();
     await c.close();

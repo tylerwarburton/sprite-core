@@ -54,7 +54,7 @@ You need JDK 17 and the Android SDK (platform 36), which Android Studio installs
 ./gradlew :phone:assembleDebug :wear:assembleDebug
 ```
 
-(`gradlew.bat` on Windows.) The screen tests draw the real screens without a device and save them in `phone/build/shots` and `wear/build/shots`. Putting your build on a phone or watch: [docs/INSTALL.md](docs/INSTALL.md).
+(`gradlew.bat` on Windows.) The screen tests draw the real screens without a device and save them in `phone/build/shots` and `wear/build/shots`. Putting your build on a phone or watch: [docs/INSTALL.md](docs/INSTALL.md). On a Galaxy watch with a round middle button, [one more command](docs/INSTALL.md#developers-the-watchs-middle-button) lets that button open OpenComs (not tested on a real watch yet).
 
 A build of your own has a low version number, so Android refuses to install it over a downloaded one. Uninstall that first (this forgets the pairing).
 

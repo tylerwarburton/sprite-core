@@ -80,6 +80,6 @@ class RecorderCoreTest {
 
     private companion object {
         val FILE = AppFile("https://example.com/a.apk", "00", 1)
-        val RELEASE = AppRelease("0.1.999", 999, FILE, FILE)
+        val RELEASE = AppRelease("0.1.999", Int.MAX_VALUE, FILE, FILE)
     }
 }

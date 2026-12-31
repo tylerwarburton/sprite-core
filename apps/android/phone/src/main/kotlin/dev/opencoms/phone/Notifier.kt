@@ -12,11 +12,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import dev.opencoms.protocol.AiBrand
 
 /** Tells the person about something while the app isn't on screen. */
 class Notifier(private val context: Context) {
     enum class Channel(val id: String, val label: String) {
-        MESSAGES("messages", "Messages"),
+        MESSAGES("messages.buzz", "Messages"),
         APPROVALS("approvals", "Needs your OK"),
         COMPUTER("computer", "Your computer"),
     }
@@ -25,15 +26,15 @@ class Notifier(private val context: Context) {
         get() = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** Same [id] again replaces the earlier one. A tap runs [open]. [silent]: something else makes the noise. [watchToo]: the watch app doesn't know about it. */
+    /** Same [id] again replaces the earlier one. A tap runs [open]. [silent]: something else makes the noise. [watchToo]: the watch app doesn't know about it. [from]: whose logo it shows. */
     @SuppressLint("MissingPermission") // allowed
-    fun notify(id: String, title: String, text: String, open: Intent, channel: Channel = Channel.MESSAGES, silent: Boolean = false, watchToo: Boolean = false) {
+    fun notify(id: String, title: String, text: String, open: Intent, channel: Channel = Channel.MESSAGES, silent: Boolean = false, watchToo: Boolean = false, from: AiBrand? = null) {
         if (!allowed) return
-        context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(channel.id, channel.label, NotificationManager.IMPORTANCE_HIGH))
+        createChannel(channel)
         val tap = PendingIntent.getActivity(context, id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(from?.let { Widgets.logoBitmap(context, it) })
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -50,6 +51,20 @@ class Notifier(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id, 0, n)
     }
 
+    private fun createChannel(channel: Channel) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        // How a channel buzzes can't be changed later, so messages got a new one. What the person had set stays.
+        val before = if (channel == Channel.MESSAGES) nm.getNotificationChannel(OLD_MESSAGES) else null
+        nm.createNotificationChannel(
+            NotificationChannel(channel.id, channel.label, before?.importance ?: NotificationManager.IMPORTANCE_HIGH).apply {
+                if (channel != Channel.MESSAGES) return@apply
+                vibrationPattern = BUZZES
+                if (before != null) setSound(before.sound, before.audioAttributes)
+            },
+        )
+        if (before != null) nm.deleteNotificationChannel(OLD_MESSAGES)
+    }
+
     fun cancel(id: String) = NotificationManagerCompat.from(context).cancel(id, 0)
 
     /** Takes away the notifications whose id starts with [prefix], except [keep]. */
@@ -58,6 +73,10 @@ class Notifier(private val context: Context) {
             .mapNotNull { it.tag }.filter { it.startsWith(prefix) && it !in keep }.forEach(::cancel)
 
     companion object {
+        private const val OLD_MESSAGES = "messages"
+        /** Buzz, buzz, buzz, as on the watch: an AI writes. */
+        internal val BUZZES = longArrayOf(0, 180, 170, 180, 170, 180)
+
         const val EXTRA_CONTACT = "contact"
         const val EXTRA_ASK = "ask"
 
