@@ -260,7 +260,7 @@ internal fun SideHint(brand: AiBrand, others: List<AiBrand>) {
     )
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f))
-            .semantics { contentDescription = "Drag along the left edge for volume, along the right edge to switch AI" },
+            .semantics { contentDescription = "Drag along the left edge for volume, along the right edge to switch agent" },
         contentAlignment = Alignment.Center,
     ) {
         val d = maxHeight

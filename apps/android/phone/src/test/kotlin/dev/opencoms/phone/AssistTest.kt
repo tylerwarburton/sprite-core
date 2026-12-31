@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import android.Manifest
 import android.app.Application
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.XmlResourceParser
@@ -86,6 +87,15 @@ class AssistTest {
     @Test @Config(sdk = [30]) fun `not where it would take the speech recognition along`() {
         assertNull(offered())
         assertNull(Assist.isOn(app))
+    }
+
+    @Test fun `the Google Play build doesn't offer it, whatever the phone can do`() {
+        val roles = shadowOf(app.getSystemService(RoleManager::class.java))
+        roles.addAvailableRole(RoleManager.ROLE_ASSISTANT)
+        assertEquals(false, Assist.isOn(app, play = false))
+        roles.addHeldRole(RoleManager.ROLE_ASSISTANT)
+        assertEquals(true, Assist.isOn(app, play = false))
+        assertNull(Assist.isOn(app, play = true))
     }
 
     @Suppress("UNCHECKED_CAST")
