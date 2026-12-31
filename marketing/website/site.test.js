@@ -87,5 +87,10 @@ test('the videos page has its files, its credits, and no videos in the repositor
   assert.doesNotMatch(page + script, /innerHTML|OpenComms|\bthe (first|only)\b/i);
   assert.deepEqual(read('ads/.gitignore').trim().split('\n'), ['media/', 'list.json']);
   assert.match(script, /cache: 'no-cache'/); // the list is asked for again each time, so a swapped video shows
+  const framed = read('ads/embed.html'); // the page other sites show in a frame: it carries the credit itself
+  assert.match(framed, /name="robots" content="noindex"/);
+  assert.match(framed, /Alexander Nakarada.*CC BY 4\.0/);
+  assert.match(page, /id="save" download/);
+  assert.equal(page.slice(page.indexOf('id="one"'), page.indexOf('<footer')).match(/class="btn/g).length, 4); // one video: the video, Download, Copy link, All videos, and the sound button. No more words
   assert.match(script, /muted = true/); // a link to one video starts it, without sound where the browser says no
 });

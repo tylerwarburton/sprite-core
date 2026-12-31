@@ -30,6 +30,14 @@ ffmpeg -i big.mp4 -vf scale=1280:-2 -r 30 -crf 28 -preset slow -pix_fmt yuv420p 
 python3 tools/ads.py <campaign folder>     # the folder with plan/videos.py and masters/; fills ads/media/ and ads/list.json
 ```
 
+One video's page is the video and three buttons: Download, Copy link, All videos. Keep it that bare. To show a video on another site, frame `ads/embed.html#turn-to-set`: only the video, with one line of music credit under it, starting muted where the other site doesn't allow sound:
+
+```html
+<iframe src="https://opencoms.app/ads/embed.html#turn-to-set" width="360" height="666" style="border:0;max-width:100%" allow="autoplay; fullscreen" allowfullscreen></iframe>   <!-- wide videos: 640 by 386 -->
+```
+
+The downloaded files carry the music credit in their details. The server has to let other sites frame `ads/embed.html` (and only that page).
+
 Serve `ads/` with the rest. The videos show logos whose owners haven't all said yes, so `ads/media/` and `ads/list.json` are made at publishing time and stay out of this repository. A better video keeps its name and so its link: run the tool again and upload. The list marks each video, so visitors get the new one. After a change to `ads.css` or `ads.js`, raise the `?v=` number in `ads/index.html`.
 
 ## Rules for the public site
