@@ -293,7 +293,7 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
                     val tok = Secrets.unwrap(old.token)
                     val body = buildJsonObject { old.push?.let { put("pushToken", it) } }.toString()
                     val gone = tok == null || runCatching {
-                        val (code, text) = http("POST", "${old.url}/v0/pairs/${old.pair}/leave", body, tok)
+                        val (code, text) = http("POST", currentAddress("${old.url}/v0/pairs/${old.pair}/leave"), body, tok)
                         // An older relay doesn't know "leave" yet, which isn't the same as not knowing the pairing.
                         code in 200..299 || code == 401 || code == 404 && "unknown pairing" in text
                     }.getOrDefault(false)
@@ -339,7 +339,7 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
     @Volatile var onSignIn: () -> Unit = {}
 
     @Serializable
-    private data class PairResp(val bridgeOnline: Boolean? = null)
+    private data class PairResp(val pair: String? = null, val bridgeOnline: Boolean? = null)
 
     /** Is the computer connected to the relay? Null when nobody could say. */
     suspend fun computerThere(): Boolean? = withContext(Dispatchers.IO) {
@@ -404,6 +404,23 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
         }
     }
 
+    /** The relay's former address and its own one now. Tests put theirs here. */
+    internal var addresses = FORMER_RELAY to PROJECT_RELAY
+
+    /** It is the same relay, so nobody pairs again. Only once it answers there and knows this pairing; until then, each new connection asks again. */
+    private fun move() {
+        val (former, now) = addresses
+        val p = pair ?: return
+        if (relayUrl != former) return
+        val known = runCatching {
+            val (code, text) = http("GET", "$now/v0/pairs/$p", null, token, readTimeoutMs = 6_000)
+            code in 200..299 && Protocol.json.decodeFromString(PairResp.serializer(), text).pair == p
+        }.getOrDefault(false)
+        if (!known || pair != p) return
+        prefs.edit().putString(K_URL, now).apply()
+        Log.i(TAG, "moved to the relay's own address")
+    }
+
     @Volatile private var wsFails = 0
 
     /**
@@ -415,6 +432,7 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
         wsFails = 0
         var polls = 0
         while (scope.isActive) {
+            move()
             val url = relayUrl ?: return
             val p = pair ?: return
             if (wsFails < 2) {

@@ -4,7 +4,7 @@ name = "opencoms-relay"
 main = "worker.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
-# relay.opencoms.app was added in the dashboard. Phones paired before it use the workers.dev address, so that stays on.
+# relay.opencoms.app was added in the dashboard. Pairings from before it move there by themselves, but until none are left the workers.dev address stays on.
 workers_dev = true
 
 [[durable_objects.bindings]]

@@ -247,6 +247,9 @@ public final class Companion {
         case .proven:
             pairing?.proven = true
             if let pairing { save(pairing) }
+        case .moved(let to):
+            pairing?.relayUrl = to
+            if let pairing { save(pairing) }
         case .message(let e): receive(e)
         }
     }
