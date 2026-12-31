@@ -75,3 +75,15 @@ test('the page stays light', () => {
   for (const [f, max] of [['launch', 4], ['approve', 1.5], ['messages', 1.5], ['record', 1.5], ['setup', 1.5]]) assert.ok(statSync(at(`media/${f}.mp4`)).size < max * 1e6, `${f}: make it smaller`);
   assert.match(html, /<video controls playsinline preload="none"/);
 });
+
+test('the videos page has its files, its credits, and no videos in the repository', () => {
+  const page = read('ads/index.html'), script = read('ads/ads.js');
+  for (const [, f] of page.matchAll(/(?:src|href)="((?:\.\.\/)?[\w/.-]+\.(?:css|js|svg))"/g)) if (f !== 'list.js') assert.ok(existsSync(at('ads/' + f)), f);
+  for (const [, f] of read('ads/ads.css').matchAll(/url\(([^)]+)\)/g)) assert.ok(existsSync(at('ads/' + f)), f);
+  assert.match(page, /name="robots" content="noindex"/); // not for search engines while logos wait for their owners
+  assert.match(page, /not affiliated with or endorsed by/);
+  assert.match(page, /Alexander Nakarada.*CC BY 4\.0/);
+  assert.match(page, /Early test version/);
+  assert.doesNotMatch(page + script, /innerHTML|OpenComms|\bthe (first|only)\b/i);
+  assert.deepEqual(read('ads/.gitignore').trim().split('\n'), ['media/', 'list.js']);
+});

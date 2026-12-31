@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenComs videos</title>
+<meta name="description" content="Short videos of OpenComs: your AI agents, on your wrist.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffca25">
+<meta property="og:title" content="OpenComs videos">
+<meta property="og:description" content="Your AI agents, on your wrist.">
+<meta property="og:image" content="https://opencoms.app/img/share.jpg">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="ads.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="../">OpenComs</a>
+  <a class="btn" href="../#setup">Download it free</a>
+</header>
+<main id="all">
+  <h1>Watch it work.</h1>
+  <div id="groups"><p class="empty">No videos here yet.</p></div>
+</main>
+<main id="one" hidden>
+  <div class="frame"><video id="film" controls playsinline preload="metadata"></video></div>
+  <div class="about">
+    <h1 id="title"></h1>
+    <p id="line"></p>
+    <div class="row"><button type="button" class="btn" id="copy">Copy link</button><a class="btn line" href="#">All videos</a></div>
+  </div>
+</main>
+<footer>
+  <p>Product names and logos belong to their owners. OpenComs is not affiliated with or endorsed by them. Everything asked and answered in the videos is an example. Early test version.</p>
+  <p>Music: “Favorite” by Alexander Nakarada (<a href="https://creatorchords.com">creatorchords.com</a>), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened, volume changed.</p>
+</footer>
+<script src="list.js"></script>
+<script src="ads.js"></script>
+</body>
+</html>

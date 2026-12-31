@@ -1,0 +1,36 @@
+@font-face{font-family:"Archivo Expanded";font-weight:800;font-display:swap;src:url(../fonts/Archivo-Expanded.woff2)}
+@font-face{font-family:"Inter Display";font-weight:500;font-display:swap;src:url(../fonts/InterDisplay-Medium.woff2)}
+@font-face{font-family:"Inter Display";font-weight:600;font-display:swap;src:url(../fonts/InterDisplay-SemiBold.woff2)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:#ffca25;color:#101114;font:500 17px/1.45 "Inter Display",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 24px}
+.brand{font:800 22px/1 "Archivo Expanded",sans-serif;text-decoration:none}
+.btn{display:inline-block;font:600 16px/1 "Inter Display",sans-serif;padding:14px 20px;border-radius:999px;background:#101114;color:#fff;border:2px solid #101114;text-decoration:none;cursor:pointer}
+.btn.line{background:none;color:#101114}
+.btn:focus-visible,a:focus-visible,video:focus-visible{outline:3px solid #101114;outline-offset:3px}
+main{flex:1;padding:24px;max-width:1280px;width:100%;margin:0 auto}
+h1{font:800 clamp(40px,8vw,96px)/.95 "Archivo Expanded",sans-serif;letter-spacing:-.02em;margin:24px 0 40px}
+h2{font:800 clamp(24px,3.4vw,40px)/1 "Archivo Expanded",sans-serif;margin:56px 0 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:20px}
+.grid.wide{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.card{display:block;text-decoration:none}
+.card img{display:block;width:100%;height:auto;border-radius:18px;background:#101114;aspect-ratio:9/16;object-fit:cover;transition:transform .2s}
+.wide .card img{aspect-ratio:16/9}
+.card:hover img{transform:translateY(-4px)}
+.card b{display:block;font-weight:600;margin-top:10px;line-height:1.25}
+.card small{font-size:14px;opacity:.7}
+#one{display:grid;grid-template-columns:auto minmax(0,1fr);gap:48px;align-items:center}
+#one.wide{grid-template-columns:1fr}
+.frame{display:flex;justify-content:center}
+video{display:block;border-radius:24px;background:#101114;max-height:78vh;max-width:100%;aspect-ratio:9/16}
+#one.wide video{aspect-ratio:16/9;max-height:66vh}
+#one h1{font-size:clamp(32px,5vw,64px);margin:0 0 20px}
+#line{font-size:20px;max-width:32em;margin:0 0 28px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+footer{padding:32px 24px;font-size:14px;max-width:1280px;margin:0 auto;width:100%}
+footer p{margin:0 0 6px;opacity:.75}
+@media(max-width:760px){#one{grid-template-columns:1fr;gap:24px}video{max-height:70vh}header .btn{padding:11px 16px;font-size:15px}}
+@media(prefers-reduced-motion:reduce){.card img{transition:none}}
