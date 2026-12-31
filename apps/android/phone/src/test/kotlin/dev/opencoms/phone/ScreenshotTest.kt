@@ -66,6 +66,7 @@ import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.ReachTool
 import dev.opencoms.protocol.Segment
+import dev.opencoms.protocol.NewChat
 import dev.opencoms.protocol.NoteStateBody
 import dev.opencoms.protocol.Place
 import dev.opencoms.protocol.Problems
@@ -81,6 +82,7 @@ import dev.opencoms.protocol.SetupUpdate
 import dev.opencoms.protocol.SetupVendorInfo
 import dev.opencoms.protocol.SignInInfo
 import dev.opencoms.protocol.StatusBody
+import dev.opencoms.protocol.ThreadNewResultBody
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.UsageLimit
 import dev.opencoms.protocol.VendorUsage
@@ -1137,6 +1139,39 @@ class ScreenshotTest {
         rule.onNodeWithText("Thinking").assertDoesNotExist(); rule.onNodeWithText("Permission").assertDoesNotExist()
         tap("Model"); tap("gpt-oss:20b"); assertEquals("gpt-oss:20b", hub.models.choosing.value["ollama"]?.model)
         hub.models.clear(); hub.approvals.clear()
+    }
+
+    /** One tap, or the same words said to any agent. What was said before stays above the line. */
+    @Test fun newChat() {
+        chatting(); show()
+        force(hub, "_busy", emptySet<String>())
+        tap("Claude"); menu("87-menu-new-chat")
+        tap("New chat")
+        val asked = hub.items.value.last { it.fromUser }
+        assertEquals("pc:claude" to NewChat.WORDS, asked.agent to asked.text)
+        val said = Envelope.make(Types.MSG_AGENT, Emotions.reply("New chat started.", replyTo = asked.id), from = Senders.BRIDGE, agent = "claude")
+        hub.onRelayEnvelope(said)
+        val line = Envelope.make(Types.THREAD_NEW_RESULT, ThreadNewResultBody("t_2", "claude"), from = Senders.BRIDGE, agent = "claude")
+        hub.onRelayEnvelope(line.copy(from = "mcp"))
+        assertTrue("only the computer can say so", hub.items.value.none { it.newChat != null })
+        hub.onRelayEnvelope(line); hub.onRelayEnvelope(line); settle()
+        rule.onNodeWithText("New chat").assertExists(); shot("88-new-chat")
+        assertEquals("t_2", hub.items.value.first { it.id == said.id }.newChat)
+        assertEquals("the old chat stays", "a", hub.items.value.first().id)
+    }
+
+    /** An agent this phone asks itself starts over here, and the sentence is never the answer to its question. */
+    @Test fun newChatWithoutAComputer() {
+        val now = System.currentTimeMillis()
+        force(hub.inbox, "_chats", listOf(
+            ChatItem("a", Hub.DEMO, true, "Hi", "phone"),
+            ChatItem("q", Hub.DEMO, false, "Which one?", "phone", ask = AskBody("q_1", "Which one?", null, true, now + 60_000)),
+        ))
+        hub.sendFromPhone(Hub.DEMO, "Hey Claude, start a new chat.")
+        val all = hub.items.value
+        assertEquals("New chat started.", all.last().text)
+        assertTrue(all.last().newChat != null && all.first { it.id == "q" }.answer == null)
+        assertTrue(all.thisChat(Hub.DEMO).isEmpty())
     }
 
     /** An agent stands still until the answer, so a request shows whatever is open. */

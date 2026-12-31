@@ -1,0 +1,15 @@
+{
+  "about": "What a person may say to start a new chat, and what only sounds like it. The computer and the phone both check it.",
+  "yes": [
+    "Start a new chat", "start a new chat.", "Start a new chat, please!", "Hey Claude, start a new chat.", "Okay, Chat GPT, start a new conversation",
+    "Please start a new chat", "Can you start a new chat?", "Could you please start a fresh chat with me", "Let's start a new chat", "Let’s just start a new conversation now",
+    "I want to start a new chat", "I'd like you to start a new chat", "Start new chat", "New chat", "A new conversation, please", "Begin a brand new conversation",
+    "Open a new chat", "Clear the chat", "Clear your chat", "clear chat", "Reset this conversation", "Start a new chat with Grok"
+  ],
+  "no": [
+    "", "Don't start a new chat", "OK don't start a new chat", "Never start a new chat", "How do I start a new chat?", "Is it possible to start a new chat?",
+    "What happens when I start a new chat?", "Did you start a new chat?", "I started a new chat", "Why did you start a new chat", "Start a new chat about dinner",
+    "Start a new chat and tell me the weather", "Add a button that says start a new chat", "Start a new chat app", "The new chat is nice", "Write a test for new chat",
+    "Start over", "Start a new session", "Open a new thread", "Clear the chat table in the database", "Reset the server", "Translate: start a new chat", "chat", "new"
+  ]
+}
