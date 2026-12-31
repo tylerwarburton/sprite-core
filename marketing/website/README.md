@@ -24,13 +24,13 @@ ffmpeg -i big.mp4 -vf scale=1280:-2 -r 30 -crf 28 -preset slow -pix_fmt yuv420p 
 
 ## The videos page
 
-`ads/` is a page of its own, https://opencoms.app/ads/, with every finished video. `ads/#turn-to-set` shows one video by itself, so each has a link to send. The page isn't linked from the front page and asks search engines to stay away.
+`ads/` is a page of its own, https://opencoms.app/ads/, with every finished video. `ads/#turn-to-set` shows one video by itself and starts it, so each has a link to send. Where the browser won't start sound, it plays muted with a "Tap for sound" button. The page isn't linked from the front page and asks search engines to stay away.
 
 ```bash
-python3 tools/ads.py <campaign folder>     # the folder with plan/videos.py and masters/; fills ads/media/ and ads/list.js
+python3 tools/ads.py <campaign folder>     # the folder with plan/videos.py and masters/; fills ads/media/ and ads/list.json
 ```
 
-Serve `ads/` with the rest. The videos show logos whose owners haven't all said yes, so `ads/media/` and `ads/list.js` are made at publishing time and stay out of this repository.
+Serve `ads/` with the rest. The videos show logos whose owners haven't all said yes, so `ads/media/` and `ads/list.json` are made at publishing time and stay out of this repository. A better video keeps its name and so its link: run the tool again and upload. The list marks each video, so visitors get the new one. After a change to `ads.css` or `ads.js`, raise the `?v=` number in `ads/index.html`.
 
 ## Rules for the public site
 

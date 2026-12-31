@@ -24,7 +24,8 @@ h2{font:800 clamp(24px,3.4vw,40px)/1 "Archivo Expanded",sans-serif;margin:56px 0
 .card small{font-size:14px;opacity:.7}
 #one{display:grid;grid-template-columns:auto minmax(0,1fr);gap:48px;align-items:center}
 #one.wide{grid-template-columns:1fr}
-.frame{display:flex;justify-content:center}
+.frame{display:flex;justify-content:center;position:relative}
+#sound{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:#ffca25;color:#101114;border-color:#ffca25;box-shadow:0 4px 18px rgba(0,0,0,.35)}
 video{display:block;border-radius:24px;background:#101114;max-height:78vh;max-width:100%;aspect-ratio:9/16}
 #one.wide video{aspect-ratio:16/9;max-height:66vh}
 #one h1{font-size:clamp(32px,5vw,64px);margin:0 0 20px}
