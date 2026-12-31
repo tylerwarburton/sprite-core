@@ -207,14 +207,17 @@ Rules
   | `timer` | `seconds` (1 to 86400), `label?` | starts it |
   | `alarm` | `time` (`07:30`, 24 hours), `label?` | sets it for the next time it is that late |
   | `navigate` | `to` | opens the way there in the map |
-  | `open` | `page` | opens a settings page, by a name from the list in `types.ts`, or `connect`: the page in OpenComs to add a connection for this agent |
+  | `open` | `page` | opens a settings page, by a name from the list in `types.ts` |
+  | `open` | `page: "connect"`, `url?`, `name?`, `header?` | opens the page in OpenComs to add a connection for this agent, with these filled in. The person checks them, types the key and presses Add |
   | `event` | `title`, `start`, `end?`, `place?`, `notes?` | opens a filled-in calendar entry. The person saves it |
   | `text` | `text`, `to?` | opens a filled-in text message. The person sends it |
   | `look` | | changes nothing. `look` in the answer says what the device knows about itself |
 
   Times are the device's own. `ref` names the `msg.user` being answered. The device does something only when the message came sealed from the bridge over a pairing with a checked proof, `ref` is a message the person sent from here that has no final answer yet, and that agent is still allowed to. It does each envelope `id` once, and answers `late` to one older than a minute, so a timer never starts long after it was asked for. The relay and connector agents can't send it.
 
-  Every `device.do` gets a `device.did` with its `id` as `ref`. `waiting` means that it is ready and the person presses the last button: always for `event` and `text`, and for anything the device may not open by itself just then, which it offers as a notification. The agent hears the difference, so that it never says something is done when it isn't. A bridge that hears nothing for 20 seconds tells the agent that the device didn't answer.
+  Every `device.do` gets a `device.did` with its `id` as `ref`. `waiting` means that it is ready and the person presses the last button: always for `event` and `text`, for `connect` with something filled in, and for anything the device may not open by itself just then, which it offers as a notification. The agent hears the difference, so that it never says something is done when it isn't. A bridge that hears nothing for 20 seconds tells the agent that the device didn't answer.
+
+  `url`, `name` and `header` follow the rules of `add` in `approvals.do`, and a device answers `cant` if one of them breaks these. There is no field for a key: the agent never asks for one and never gets to see it. The page says which agent filled it in and shows the whole address, because an agent can be wrong or be misled by something it read. Nothing is looked up or connected before the person presses Add. A phone that doesn't know these fields opens the empty page and answers `done`, so `done` after a `url` tells the bridge that nothing was filled in.
 
   No action calls or sends anything to anyone, reads another app, takes a key, unpairs, deletes a chat or changes what an agent may do. Those stay with the person. A device that doesn't know an action or page answers `cant`.
 - Pictures on the web arrive as links the person can tap. A device never loads one by itself, because an address can carry private text away.

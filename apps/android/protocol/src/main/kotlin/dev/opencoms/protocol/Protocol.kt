@@ -210,6 +210,10 @@ data class DeviceDoBody(
     val to: String? = null,
     /** open: one of [PAGES] */
     val page: String? = null,
+    /** open "connect": what to fill in, as in [NewConnection]. Never a key */
+    val url: String? = null,
+    val name: String? = null,
+    val header: String? = null,
     /** event */
     val title: String? = null,
     /** event: "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day */

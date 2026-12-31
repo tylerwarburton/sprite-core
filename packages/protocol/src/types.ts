@@ -130,7 +130,7 @@ export const DEVICE_PAGES = [
 ] as const;
 export type DevicePage = (typeof DEVICE_PAGES)[number];
 
-/** One thing to do. There is deliberately no field for an app, an address to load or a command. */
+/** One thing to do. There is deliberately no field for an app, an address to load, a command or a key. */
 export type DeviceDoBody = {
   /** id of the msg.user the agent is answering */
   ref: string;
@@ -138,7 +138,9 @@ export type DeviceDoBody = {
   | { action: "timer"; /** 1 to 86400 */ seconds: number; label?: string }
   | { action: "alarm"; /** 24 hours, "07:30", the device's own time zone */ time: string; label?: string }
   | { action: "navigate"; /** a place or street address */ to: string }
-  | { action: "open"; page: DevicePage }
+  | { action: "open"; page: Exclude<DevicePage, "connect"> }
+  /** With `url` the page comes filled in, for the person to check, add the key and press Add. Limits as in NewConnection */
+  | { action: "open"; page: "connect"; url?: string; /** only with url */ name?: string; /** only with url */ header?: string }
   | { action: "event"; title: string; /** "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day */ start: string; end?: string; place?: string; notes?: string }
   | { action: "text"; text: string; /** a phone number. Without it the person picks who gets it */ to?: string }
   | { action: "look" }

@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAD23","from":"bridge","type":"device.do","agent":"claude","body":{"ref":"01JFAAAAAAAAAAAAAAAAAAAAH0","action":"open","page":"connect","name":"notes","url":"https://mcp.example.com/mcp","key":"k"}}
