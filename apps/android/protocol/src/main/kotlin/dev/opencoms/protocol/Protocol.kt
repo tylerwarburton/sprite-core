@@ -53,6 +53,7 @@ object Types {
     const val ASK = "ask"
     const val ANSWER = "answer"
     const val THREAD_NEW = "thread.new"
+    const val THREAD_NEW_RESULT = "thread.new.result"
     const val PING = "ping"
     const val PONG = "pong"
 
@@ -494,6 +495,10 @@ data class NoteGetBody(val agent: String)
 /** [note]: what OpenComs tells this agent by itself, word for word; null = it can't be told anything, or isn't there */
 @Serializable
 data class NoteStateBody(val agent: String, val note: String? = null)
+
+/** The agent has a new chat. Comes after the last message of the old one, and maybe twice. */
+@Serializable
+data class ThreadNewResultBody(val thread: String, val agent: String? = null)
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

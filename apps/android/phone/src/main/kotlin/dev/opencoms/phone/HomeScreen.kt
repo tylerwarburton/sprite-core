@@ -87,6 +87,7 @@ import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.FileShelf
+import dev.opencoms.protocol.NewChat
 import dev.opencoms.protocol.withWait
 import kotlinx.coroutines.delay
 import dev.opencoms.ui.AiBadge
@@ -188,6 +189,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                         menu = false
                         selected = it
                     },
+                    onNewChat = { menu = false; hub.sendFromPhone(contact.id, NewChat.WORDS) },
                     onMore = { menu = false; onAgent(contact.kind) }.takeIf { Vendors.byId(contact.kind) != null },
                 )
             }
@@ -271,6 +273,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                         } else Bubble(item, contact.name, accent, hub.files, onView, onReply = { chosen = item.id }.takeIf { split && item.via != null }, onReport = { hub.dictation.stop(); reporting = item }.takeIf { contact.id != Hub.DEMO }) { item.reply?.let { hub.tts.speak(it, character, agent = item.agent) } }
                     }
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
+                    if (item.newChat != null) NewChatLine()
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
                 if (waiting) item(key = "typing") { TypingDots(accent, contact.name, if (here.any { it.isOpen }) "Waiting for you" else doingWords(doing[contact.id]), doing[contact.id]?.progress, doing[contact.id]?.stopId?.let { id -> { hub.stop(id) } }) }
@@ -296,6 +299,16 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
             ReportPage(it, contact.kind, contact.name, onBack = { reporting = null })
             ApprovalBanner(asks.filter { a -> a.isOpen }) { a -> reading = a.id }
         }
+    }
+}
+
+/** The agent knows nothing from above this line. */
+@Composable
+private fun NewChatLine() {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f).height(1.dp).background(Hairline))
+        Text("New chat", color = Muted, fontSize = 14.sp)
+        Box(Modifier.weight(1f).height(1.dp).background(Hairline))
     }
 }
 

@@ -78,7 +78,7 @@ private enum class Part { MODEL, THINKING, PERMISSION }
 
 /** A second tap on an agent: the others behind it, and what can be changed about it. Only what it really offers. */
 @Composable
-internal fun AgentMenu(hub: Hub, group: List<Hub.Contact>, contact: Hub.Contact, tune: ChatModels?, unread: Set<String>, open: Boolean, onClose: () -> Unit, onPick: (String) -> Unit, onMore: (() -> Unit)?) {
+internal fun AgentMenu(hub: Hub, group: List<Hub.Contact>, contact: Hub.Contact, tune: ChatModels?, unread: Set<String>, open: Boolean, onClose: () -> Unit, onPick: (String) -> Unit, onNewChat: () -> Unit, onMore: (() -> Unit)?) {
     val models by hub.models.state.collectAsStateWithLifecycle()
     val approvals by hub.approvals.state.collectAsStateWithLifecycle()
     val choosing by hub.approvals.choosing.collectAsStateWithLifecycle()
@@ -113,6 +113,7 @@ internal fun AgentMenu(hub: Hub, group: List<Hub.Contact>, contact: Hub.Contact,
                         for (c in group) AgentChoice(c, models?.agents?.firstOrNull { Hub.PC + it.agent == c.id }?.modelName(), c.id == contact.id, c.id in unread) { onPick(c.id) }
                         RowDivider(16.dp)
                     }
+                    ValueRow("New chat", "", true, onNewChat)
                     if (tune != null) {
                         val info = tune.info
                         ValueRow("Model", info.modelName() ?: tune.usual(Tune.MODEL).orEmpty(), info.models.size > 1) { part = Part.MODEL }

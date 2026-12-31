@@ -77,6 +77,26 @@ class InboxTest {
         assertFalse("Done." in file.readText())
     }
 
+    @Test fun `a new chat begins where the last message ended, and the old one stays`() {
+        val a = open()
+        fun mine(id: String) = ChatItem(id, "grok", true, id, "phone")
+        a.add(mine("slow")); a.add(mine("old")); a.add(from("claude", "other"))
+        a.add(from("grok", "started"))
+        a.startOver("grok", "t_1")
+        assertTrue(a.chats.value.thisChat("grok").isEmpty())
+        a.add(mine("new"))
+        // The relay may say it again, much later.
+        a.startOver("grok", "t_1")
+        a.add(ChatItem("late", "grok", false, "Done.", "phone", reply = Emotions.reply("Done.", replyTo = "slow")))
+        a.add(ChatItem("answer", "grok", false, "Yes.", "phone", reply = Emotions.reply("Yes.", replyTo = "new")))
+        fun now(box: Inbox) = box.chats.value.thisChat("grok").map { it.id }
+        assertEquals(listOf("new", "answer"), now(a))
+        assertEquals("others go on", listOf("other"), a.chats.value.thisChat("claude").map { it.id })
+        a.delete("started")
+        assertEquals("deleting the message above the line keeps the line", listOf("new", "answer"), now(open()))
+        assertEquals(6, open().chats.value.size)
+    }
+
     @Test fun `a message the relay repeats counts once`() {
         val a = open()
         assertTrue(a.add(from("pc:claude", "1"), unread = true))

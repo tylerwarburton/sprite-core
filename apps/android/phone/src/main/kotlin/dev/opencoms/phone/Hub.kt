@@ -20,6 +20,7 @@ import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgAgentPartBody
 import dev.opencoms.protocol.MsgReadBody
 import dev.opencoms.protocol.MsgUserBody
+import dev.opencoms.protocol.NewChat
 import dev.opencoms.protocol.Problem
 import dev.opencoms.protocol.Problems
 import dev.opencoms.protocol.Progress
@@ -28,6 +29,7 @@ import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
 import dev.opencoms.protocol.StopBody
+import dev.opencoms.protocol.ThreadNewResultBody
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.Ulid
 import dev.opencoms.protocol.UnsupportedBody
@@ -80,6 +82,8 @@ data class ChatItem(
     val via: String? = null,
     /** what the person answered */
     val answer: String? = null,
+    /** The agent starts over after this message. Which chat begins here, so that hearing of it twice counts once. */
+    val newChat: String? = null,
 ) {
     fun isOpenQuestion(now: Long = System.currentTimeMillis()) = ask != null && answer == null && ask.expiresAt > now
 
@@ -89,6 +93,13 @@ data class ChatItem(
     companion object {
         const val PART = "part:"
     }
+}
+
+/** What was said to and by this agent since its last new chat. An answer to something from before belongs to the old one. */
+internal fun List<ChatItem>.thisChat(agent: String): List<ChatItem> {
+    val all = filter { it.agent == agent }
+    val before = all.take(all.indexOfLast { it.newChat != null } + 1).mapTo(HashSet()) { it.id }
+    return all.filter { i -> i.id !in before && i.reply?.replyTo?.let { it in before } != true }
 }
 
 /** What an AI said to the message with this id. */
@@ -548,6 +559,7 @@ class Hub(private val context: Context) {
                 scope.launch { tellWatchApprovals() }
             }
             Types.MODELS_STATE -> models.onState(env.bodyAs())
+            Types.THREAD_NEW_RESULT -> if (env.from == Senders.BRIDGE) inbox.startOver(characterForAgent(env.agent), env.bodyAs<ThreadNewResultBody>().thread)
             Types.NOTE_STATE -> wishes.onNote(env.bodyAs())
             Types.UNSUPPORTED -> {
                 computer.onHeard()
@@ -873,7 +885,8 @@ class Hub(private val context: Context) {
         // The agent waits for an answer to its question, so that is what the next words are. Not for one from outside this
         // chat: that would take over what is meant for the agent on the computer, so there the person picks Reply.
         val about = said.replyTo?.let(Asking::idOf)?.let { id -> items.value.lastOrNull { it.id == id && it.agent == agentId && !it.fromUser } }
-        val question = (about ?: items.value.lastOrNull { it.agent == agentId && !it.fromUser && !it.isPart && it.problem == null }?.takeIf { it.via == null || isConnector(agentId.removePrefix(PC)) })
+        val startsOver = about?.via == null && said.attachments.isNullOrEmpty() && !isConnector(agentId.removePrefix(PC)) && NewChat.isAsked(text)
+        val question = if (startsOver) null else (about ?: items.value.lastOrNull { it.agent == agentId && !it.fromUser && !it.isPart && it.problem == null }?.takeIf { it.via == null || isConnector(agentId.removePrefix(PC)) })
             ?.takeIf { it.isOpenQuestion() }
         val waits = if (question != null && fromWatch && Asking.isLater(text)) putOff(question) else null
         if (waits != null) {
@@ -899,8 +912,10 @@ class Hub(private val context: Context) {
         }
         // Written by the same AI somewhere else, so the one on the computer never hears of it.
         val away = about?.takeIf { it.via != null && it.askedBy != null }
-        val history = items.value.filter { it.agent == agentId && it.problem == null && it.via == null }.map { Turn(it.fromUser, it.text) }
+        val history = items.value.thisChat(agentId).filter { it.problem == null && it.via == null }.map { Turn(it.fromUser, it.text) }
         inbox.add(ChatItem(env.id, agentId, true, text, env.from, attachments = said.attachments.orEmpty(), askedBy = away?.askedBy, via = away?.via))
+        // The computer does it for its own agents. This phone does it for those it asks itself.
+        if (startsOver && !agentId.startsWith(PC)) return startOver(agentId, env.id, sourceNode, fromWatch)
         _busy.update { it + agentId }
         scope.launch {
             val relayAgent = if (away != null) null else relayAgentFor(agentId)
@@ -962,6 +977,14 @@ class Hub(private val context: Context) {
             _busy.update { it - agentId }
             if (fromWatch) watchSender.send(out, sourceNode) else if (!elsewhere(agentId)) tts.speak(body, Cast.byId(agentId), agent = agentId)
         }
+    }
+
+    private fun startOver(agentId: String, askedIn: String, node: String?, fromWatch: Boolean) {
+        val body = Emotions.reply(NewChat.STARTED, replyTo = askedIn)
+        val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId)
+        arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body), onWatch = fromWatch)
+        inbox.startOver(agentId, out.id)
+        if (fromWatch) scope.launch { watchSender.send(out, node) } else if (!elsewhere(agentId)) tts.speak(body, Cast.byId(agentId), agent = agentId)
     }
 
     /** Answers the question an agent asked with ask_me. False if it couldn't be sent, so the question stays open. */
