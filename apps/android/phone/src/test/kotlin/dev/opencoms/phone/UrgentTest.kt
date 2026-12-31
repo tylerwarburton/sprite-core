@@ -26,7 +26,6 @@ class UrgentTest {
     private var toldWatch = 0
     private val urgent by lazy { Urgent(app, Notifier(app)) { toldWatch++ } }
     private val claw = Hub.Contact("pc:openclaw", "Scout", "openclaw", "")
-    private val gap = Protocol.URGENT_GAP_MS
 
     @Before fun allowNotifications() = shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -37,19 +36,36 @@ class UrgentTest {
         assertFalse(urgent.mayRing("pc:claude"))
         assertEquals("kept after a restart", setOf(claw.id), Urgent(app, Notifier(app)).allowed.value)
         urgent.allow(claw.id, false)
-        assertFalse(urgent.mayRing(claw.id, System.currentTimeMillis() + gap))
+        assertFalse(urgent.mayRing(claw.id))
     }
 
-    @Test fun `three a day, ten minutes apart, for all agents together`() {
+    @Test fun `several in a row ring, but not on and on`() {
         urgent.allow(claw.id, true)
         urgent.allow("pc:claude", true)
         val t = 1_800_000_000_000
-        assertTrue(urgent.mayRing(claw.id, t))
-        assertFalse(urgent.mayRing("pc:claude", t + gap - 1))
-        assertTrue(urgent.mayRing("pc:claude", t + gap))
-        assertTrue(urgent.mayRing(claw.id, t + 2 * gap))
-        assertFalse(urgent.mayRing(claw.id, t + 3 * gap))
+        repeat(Protocol.URGENT_BURST) { assertTrue("call ${it + 1}", urgent.mayRing(if (it % 2 == 0) claw.id else "pc:claude", t + it * 1_000)) }
+        assertFalse("all agents together", urgent.mayRing(claw.id, t + 60_000))
+        assertTrue(urgent.mayRing(claw.id, t + Protocol.URGENT_BURST_MS))
+    }
+
+    @Test fun `there is an end to it for one day`() {
+        urgent.allow(claw.id, true)
+        val t = 1_800_000_000_000
+        repeat(Protocol.URGENT_PER_DAY) { assertTrue(urgent.mayRing(claw.id, t + it * Protocol.URGENT_BURST_MS)) }
+        assertFalse(urgent.mayRing(claw.id, t + Protocol.URGENT_PER_DAY * Protocol.URGENT_BURST_MS))
         assertTrue(urgent.mayRing(claw.id, t + 86_400_000))
+    }
+
+    @Test fun `a message shows who wrote and buzzes three times`() {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_LOW))
+        Notifier(app).notify(claw.id, "Scout", "The report is ready.", Notifier.openChat(app, claw.id), from = dev.opencoms.protocol.Brands.of("openclaw"))
+        val n = shade.getNotification(claw.id, 0)
+        assertNotNull(n.getLargeIcon())
+        val channel = nm.getNotificationChannel(n.channelId)
+        assertEquals(Notifier.BUZZES.toList(), channel.vibrationPattern.toList())
+        assertEquals("as the person had set it", NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertNull(nm.getNotificationChannel("messages"))
     }
 
     @Test fun `rings like a call and stops everywhere`() {

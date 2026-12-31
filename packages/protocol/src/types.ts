@@ -763,8 +763,9 @@ export const MAX_SUMMARY_CHARS = 120;
 /** Longest reason on an urgent message. */
 export const MAX_URGENT_CHARS = 80;
 /** The phone rings at most this often in 24 hours, whoever asks... */
-export const URGENT_PER_DAY = 3;
-/** ...and not again within this time. */
-export const URGENT_GAP_MS = 10 * 60_000;
+export const URGENT_PER_DAY = 30;
+/** And at most this often within URGENT_BURST_MS, so that a confused agent can't ring on and on. */
+export const URGENT_BURST = 5;
+export const URGENT_BURST_MS = 10 * 60_000;
 /** Wear OS Data Layer message path used between phone and watch. */
 export const WEAR_PATH = "/opencoms/v0/env";

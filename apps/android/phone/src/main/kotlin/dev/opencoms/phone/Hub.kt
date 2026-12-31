@@ -693,7 +693,7 @@ class Hub(private val context: Context) {
         introduce(question.agent)
         if (askOnWatch(question, time) || showing.value == question.agent) return
         val name = contacts().firstOrNull { it.id == question.agent }?.name ?: Brands.of(question.agent.removePrefix(PC)).name
-        notifier.notify(question.agent, named(name, question.via), question.text, Notifier.openChat(context, question.agent))
+        notifier.notify(question.agent, named(name, question.via), question.text, Notifier.openChat(context, question.agent), from = Brands.of(contacts().firstOrNull { it.id == question.agent }?.kind ?: question.agent.removePrefix(PC), name))
     }
 
     /** Work for agents with a key on this phone, by question. Completing one stops it. */
@@ -1003,7 +1003,7 @@ class Hub(private val context: Context) {
             val name = contact?.name ?: Brands.of(item.agent.removePrefix(PC)).name
             val from = named(name, item.via)
             val rings = urgent != null && contact != null && this.urgent.mayRing(item.agent)
-            notifier.notify(item.agent, from, item.reply?.summary?.ifBlank { null } ?: item.text, Notifier.openChat(context, item.agent), silent = rings)
+            notifier.notify(item.agent, from, item.reply?.summary?.ifBlank { null } ?: item.text, Notifier.openChat(context, item.agent), silent = rings, from = Brands.of(contact?.kind ?: item.agent.removePrefix(PC), name))
             if (rings) {
                 this.urgent.ring(contact!!.copy(name = from), urgent!!)
                 onRing()

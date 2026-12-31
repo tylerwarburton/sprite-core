@@ -53,7 +53,7 @@ internal fun CallsScreen(hub: Hub, onBack: () -> Unit) {
                 ListRow(c.name, onClick = { hub.urgent.allow(c.id, c.id !in allowed) }, leading = { AiBadge(Brands.of(c.kind), "idle", Modifier.size(44.dp)) }) { Tick(c.id in allowed) }
             }
         }
-        Note("Only when it's urgent, at most 3 times a day")
+        Note("Only when it's urgent")
         if (!watches.isNullOrEmpty()) WatchAlertChoices(hub.watchAlerts)
         if (callers.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))

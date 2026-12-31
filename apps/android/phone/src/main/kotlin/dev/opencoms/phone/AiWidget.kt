@@ -24,6 +24,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.widget.RemoteViewsCompat
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.protocol.Approval
@@ -428,6 +429,12 @@ internal object Widgets {
             brand.shownTag == null -> setImageViewResource(id, logo)
             else -> setImageViewBitmap(id, tagged(context, brand, logo))
         }
+    }
+
+    /** The AI's logo as a picture, for notifications. */
+    fun logoBitmap(context: Context, brand: AiBrand): Bitmap {
+        val logo = brand.mark?.let { logoRes(it.id) } ?: return monogram(brand)
+        return if (brand.shownTag == null) context.getDrawable(logo)?.toBitmap(192, 192) ?: monogram(brand) else tagged(context, brand, logo)
     }
 
     /** The logo with the same tag as in [dev.opencoms.ui.NameTag], which widgets can't draw. */

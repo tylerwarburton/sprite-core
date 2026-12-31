@@ -560,6 +560,22 @@ class WatchScreenshotTest {
         assertEquals(null, hub.ringing.value)
     }
 
+    private fun takeOver(prefix: String) {
+        var done = ""
+        rule.setContent {
+            MaterialTheme { TakeOver(dev.opencoms.protocol.Brands.of("claude"), "Claude", "The report is ready. Two numbers look wrong, do you want to see them before I send it to Sam?", "Open", { done = "open" }, { done = "later" }) }
+        }
+        settle(); sees("Claude"); sees("Later"); shot("${prefix}31-message")
+        rule.onNodeWithText("Open").performClick(); settle()
+        assertEquals("open", done)
+    }
+
+    /** With the app closed a message has the whole screen, too. */
+    @Test fun messageTakesOver() = takeOver("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun messageTakesOverSmallWatch() = takeOver("small-")
+
     /** With the app open a call takes the whole screen. */
     @Test fun ringing() = call("")
 
