@@ -74,6 +74,7 @@ Until the move to the new repository these are two separate apps:
 |---|---|---|
 | App ID | `dev.opencoms` | `io.github.tylerwarburton.app`, for good |
 | Key | `apps/android/debug.keystore`, public | the private key |
+| Icon | DEV across it (`src/debug/res`) | the plain one |
 
 Both can be on one phone, and nobody has to install the GitHub one again. But phone and
 watch have to come from the same place, or they can't talk to each other. A computer has
