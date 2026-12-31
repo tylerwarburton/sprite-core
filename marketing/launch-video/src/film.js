@@ -7,7 +7,7 @@ import { makeLaptop, laptopDesk, laptopSetup, fakeCode } from './laptop.js';
 import { makePlane } from './props.js';
 import { makeIcon } from './icon.js';
 import {
-  W, H, TALL, COL, FONT, MONO, clamp, lerp, prog, inOut, out, outQuint, into, back, spring, rnd,
+  W, H, TALL, TAPS, COL, FONT, MONO, clamp, lerp, prog, inOut, out, outQuint, into, back, spring, rnd,
   canvas, rounded, disc, ring, glow, shadow, words, burst, bars, opening,
 } from './lib.js';
 import TIMES from '../timeline.json';
@@ -24,7 +24,7 @@ const main = canvas(W, H), renderer = new THREE.WebGLRenderer({ antialias: true,
 renderer.setSize(W, H, false); renderer.setClearColor(0, 0);
 const world = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 200);
 let icon, hero, coralWatch, yellowWatch, phone, laptop, badges, plane, finger;
-let actors = [], starAt; // starAt: the height of the Highlight button
+let actors = [], starAt, yesAt; // starAt: the height of the Highlight button
 let g; // the picture being drawn; two at once while one scene opens over another
 
 export async function init() {
@@ -289,11 +289,23 @@ const scenes = {
       hero.setDial(0);
       let spots = {};
       const seconds = Math.max(0, t - C.recordTap), marked = t >= C.star;
+      if (TAPS) {
+        const sent = t >= C.recordTap + 0.12, back = t >= C.star;
+        hero.setScreen(x => { spots = watchScreen.question(x, { step: back ? 2 : sent ? 1 : 0, k: prog(t, back ? C.star : C.recordTap + 0.12, 0.35), pressed: prog(t, C.recordTap - 0.08, 0.08) * (1 - prog(t, C.recordTap + 0.1, 0.1)), t }); });
+        yesAt ??= watchScreen.question(hero.canvas.cloneNode().getContext('2d'), { step: 0, k: 1, pressed: 0, t: 0 }).yes;
+        tipAt(hero, t, tap(C.recordTap, yesAt[0] + 0.04, yesAt[1] + 0.03), C.recordTap - 0.1, C.recordTap + 0.2, 0.4);
+        return;
+      }
       hero.setScreen(x => { spots = on ? watchScreen.recording(x, { seconds, marks: marked ? 1 : 0, pressed: 1 - clamp(Math.abs(t - C.star) / 0.15), pop: marked ? 1 - prog(t, C.star, 0.9) : 0, t }) : watchScreen.recorder(x, prog(t, C.recordTap - 0.08, 0.08), t); });
       starAt ??= watchScreen.recording(hero.canvas.cloneNode().getContext('2d'), { seconds: 0, marks: 0, pressed: 0, pop: 0, t: 0 }).highlight[1];
       tipAt(hero, t, [...tap(C.recordTap, 0.56, 0.47), ...tap(C.star, 0.76, starAt)], C.recordTap - 0.1, C.star + 0.15, 0.4);
     },
     front(t) {
+      if (TAPS) {
+        words(g, 'Answer', by(130, 90), by(440, 330), 168, t, S.record + 0.2);
+        words(g, 'in one tap.', by(130, 90), by(612, 502), 168, t, S.record + 0.4, { color: coral });
+        return;
+      }
       words(g, 'Record', by(130, 90), by(440, 330), 168, t, S.record + 0.2);
       words(g, 'a meeting.', by(130, 90), by(612, 502), 168, t, S.record + 0.4, { color: coral });
       words(g, 'Star the part that matters.', by(138, 95), by(730, 606), 54, t, C.star - 0.35, { color: yellow, weight: 600, step: 0.06 });

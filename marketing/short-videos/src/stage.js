@@ -19,7 +19,7 @@ export const rnd = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; ret
 export const FORMATS = {
   wide: { W: 1920, H: 1080, cx: 1370, cy: 550, d: 820, p: 980, tx: 120, ty: 540, tw: 760, size: 144, align: 'left', valign: 'middle', sub: 50 },
   square: { W: 1080, H: 1080, cx: 540, cy: 735, d: 570, p: 770, tx: 540, ty: 70, tw: 960, size: 122, align: 'center', valign: 'top', sub: 42 },
-  tall: { W: 1080, H: 1920, cx: 540, cy: 1140, d: 830, p: 1180, tx: 540, ty: 215, tw: 960, size: 150, align: 'center', valign: 'top', sub: 52 },
+  tall: { W: 1080, H: 1920, cx: 540, cy: 1150, d: 890, p: 1180, tx: 540, ty: 215, tw: 960, size: 150, align: 'center', valign: 'top', sub: 52 },
 };
 
 export function makeStage(name, icon) {

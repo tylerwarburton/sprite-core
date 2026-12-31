@@ -1,10 +1,10 @@
 #!/bin/sh
-# Makes the finished video: ./render.sh [output.mp4] [--cast=letters|neutral] [--shape=tall] [--track=none]
+# Makes the finished video: ./render.sh [output.mp4] [--cast=letters|neutral] [--shape=tall] [--scene=tap] [--track=none]
 # FPS=30 halves the time. Frames go to a folder of their own in /tmp.
 set -e
 cd "$(dirname "$0")"
 out="opencoms-launch.mp4"; cast=""; track=""
-for a in "$@"; do case "$a" in --cast=*|--shape=*) cast="$cast $a" ;; --track=*) track="$a" ;; *) out="$a" ;; esac; done
+for a in "$@"; do case "$a" in --cast=*|--shape=*|--scene=*) cast="$cast $a" ;; --track=*) track="$a" ;; *) out="$a" ;; esac; done
 fps="${FPS:-60}"; jobs="${JOBS:-$(nproc)}"; frames="$(mktemp -d)"
 pids=""
 trap 'kill $pids 2>/dev/null || true; wait; rm -rf "$frames"' EXIT

@@ -18,16 +18,21 @@ const heard = (text, k) => { const n = Math.round(clamp(k) * text.length); retur
 /**
  * A talk with one agent. turns: [{ hold, from, ask, let, at, reply, len }]
  * hold: the finger goes down. ask is heard from `from` for `len` seconds. let: the finger goes up. at: the answer is there.
+ * `choices` on a turn: its answer comes with answers to tap. The next turn then has `tap: true`: at `hold` a finger taps the one that says `ask`.
  */
 export function talkPage(t, agent, turns) {
   const i = turns.findLastIndex(x => t >= x.hold), q = turns[i], before = i > 0 ? { stage: 'reply', reply: turns[i - 1].reply, was: 'reply' } : { was: 'logo' };
   if (!q) return { agent };
+  if (q.tap && t < q.hold + .12) { const p = turns[i - 1]; return { agent, stage: 'reply', said: p.ask, reply: p.reply, choices: p.choices }; }
+  if (q.tap) return t < q.at ? { agent, stage: 'you', said: q.ask, from: 'reply', reply: before.reply, k: part(t, q.hold + .12, .35) } : { agent, stage: 'reply', from: 'you', said: q.ask, k: part(t, q.at, .35), reply: q.reply };
   const level = .3 + .7 * Math.abs(Math.sin(t * 9) * Math.cos(t * 5.3)), listening = t < q.let;
   if (t < q.from + .15) return { agent, ...(i > 0 ? { stage: 'wait', from: 'reply', reply: before.reply, k: part(t, q.hold, .35) } : {}), listening, level };
   const you = { agent, stage: 'you', said: q.ask, from: i > 0 ? 'wait' : 'logo', k: part(t, q.from + .15, .35) };
   if (t < q.at) return { ...you, ...(listening ? { listening, level, saidShown: heard(q.ask, (t - q.from) / q.len) } : {}) };
-  return { agent, stage: 'reply', from: 'you', said: q.ask, k: part(t, q.at, .35), reply: q.reply };
+  return { agent, stage: 'reply', from: 'you', said: q.ask, k: part(t, q.at, .35), reply: q.reply, ...(q.choices && { choices: q.choices }) };
 }
+/** A button lights up under the finger that taps an answer. */
+const tapped = (t, turns) => Object.fromEntries(turns.filter(q => q.tap).map(q => [q.ask.toLowerCase(), part(t, q.hold - .06, .08) * (1 - part(t, q.hold + .1, .1))]));
 
 export const screens = ctx => {
   const watch = s => drawWatch(ctx, s, show), phone = s => drawPhone(ctx, s, show), w = ctx.canvas.width, h = ctx.canvas.height;
@@ -36,7 +41,7 @@ export const screens = ctx => {
     ctx, w, h,
     /** The page the dial is on, 0 to 3, also between two. */
     faces: page => watch({ pages: pages(), page }),
-    talk: (t, agent, turns) => watch({ pages: pages(talkPage(t, agent, turns)), page: AGENTS.indexOf(agent), t }),
+    talk: (t, agent, turns) => watch({ pages: pages(talkPage(t, agent, turns)), page: AGENTS.indexOf(agent), t, press: tapped(t, turns) }),
     messages: (from, t) => watch({ pages: [{ type: 'messages', from: from.filter(m => m.shown > 0) }, ...pages()], page: 0, t }),
     ask: (agent, ask, press, t) => watch({ pages: pages(), page: AGENTS.indexOf(agent), ask: ask.shown > 0 ? ask : null, press: { allow: press }, t }),
     recorder: (recording, press) => watch({ pages: [...pages(), { type: 'recorder' }], page: AGENTS.length, recording, press }),

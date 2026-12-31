@@ -493,16 +493,41 @@ const SCREENS = {
    */
   home(env, s) {
     const { x } = env, now = agentOf(s.agent ?? 'claude');
-    let y = topBar(env, 'OpenComs', { menu: { dot: s.update }, right: [...(s.recorder ? [{ icon: 'record' }] : []), { icon: 'inbox', dot: s.unread && Brand }, { icon: 'watch', dot: Good }] });
+    // HomeTop.kt and AgentPicker.kt: the menu, then the agents. The chosen one says its name, the others are only their logo.
+    let y = TOP + 8;
+    const cy = y + 32;
+    icon(x, 'menu', 38, cy, 22, Ink); hit(env, 'menu', 38, cy);
+    if (s.update || s.unread) { disc(x, 53, cy - 9, 6, Bg); disc(x, 53, cy - 9, 4, Brand); }
+    hit(env, 'inbox', 38, cy);
     const list = s.agents ?? ['claude', 'chatgpt', 'grok', 'openclaw'];
-    list.forEach((id, i) => {
-      const a = agentOf(id), cx = L + 34 + i * 76, on = id === (s.agent ?? 'claude');
-      layer(x, on ? 1 : 0.5, 1, cx, y + 36, () => badge(x, a, cx, y + 36, 64, on && s.typing ? 'thinking' : 'idle', env.t, env.logos));
-      text(x, a.name, cx - 38, y + 66, 76, type(12, { line: 20, weight: on ? 500 : 400, align: 'center', color: on ? Ink : Muted }));
-      if (on) round(x, cx - 7, y + 88, 14, 3, 1.5, Brand);
-      hit(env, id, cx, y + 36);
+    // the row scrolls until the chosen one is all there (`rowAt` 0..1 lets it get there)
+    const before = list.indexOf(s.agent ?? 'claude'), nameW = widthOf(x, now.name, strong(16, { spacing: 0 })) + 92;
+    let al = 66 - Math.max(0, 66 + Math.max(0, before) * 56 + nameW + 8 - W) * (s.rowAt ?? 1);
+    clipped(x, (p) => p.rect(62, y, W - 62, 64), () => {
+      list.forEach((id) => {
+        const a = agentOf(id), on = id === (s.agent ?? 'claude');
+        if (!on) {
+          // one that has scrolled half away is left out, so no sliver of it stands beside the menu
+          if (al >= 62) layer(x, 0.6, 1, al + 26, cy, () => badge(x, a, al + 26, cy, 48, 'idle', env.t, env.logos));
+          hit(env, id, al + 26, cy);
+          al += 56;
+          return;
+        }
+        const o = strong(16, { line: 20, spacing: 0 }), nw = widthOf(x, a.name, o), w = 4 + 48 + 8 + nw + 4 + 12 + 16, line = s.line;
+        round(x, al, cy - 28, w, 56, 28, Card);
+        badge(x, a, al + 28, cy, 48, s.typing ? 'thinking' : 'idle', env.t, env.logos);
+        text(x, a.name, al + 60, cy - (line ? 19 : 10), nw + 2, o);
+        if (line) text(x, line, al + 60, cy + 2, 136, type(13, { line: 17, color: Muted, spacing: 0.1, lines: 1 }));
+        x.save(); x.strokeStyle = Ink; x.lineWidth = 1.6; x.lineCap = 'round'; x.lineJoin = 'round';
+        const ax = al + 60 + nw + 10, ay = cy - (line ? 9 : 0);
+        x.beginPath(); x.moveTo(ax - 3.5, ay - 2); x.lineTo(ax, ay + 2); x.lineTo(ax + 3.5, ay - 2); x.stroke(); x.restore();
+        hit(env, id, al + w / 2, cy);
+        al += w + 4;
+      });
+      ring(x, al + 26, cy, 19.25, 1.5, Hairline);
+      icon(x, 'plus', al + 26, cy, 18, Muted); hit(env, 'add', al + 26, cy);
     });
-    y += 100;
+    y += 72;
     // InputBar: `files` = this agent takes them; `add` 0..1 = Camera, Photos, Files; `picture(ctx, w, h)` = a picked one, `tile` 0..1
     const tray = 92 * (s.add ?? 0), pick = s.picture ? 84 * (s.tile ?? 1) : 0, tall = 56 + tray + pick, foot = END - 12 - tall, line = END - 12 - 56, at = s.files ? 54 : 20;
     round(x, L, foot, IN, tall, 28, Card);
@@ -531,8 +556,8 @@ const SCREENS = {
       if (s.ask) b = approvalCard(env, b, s.ask) - 10;
       if (s.typing) { round(x, L, b - 40, 74, 40, [20, 20, 20, 6], Card); for (let i = 0; i < 3; i++) disc(x, L + 23 + i * 14, b - 20, 4, alpha(now.accent, 0.35 + 0.5 * Math.max(0, Math.sin(env.t * 6 - i)))); b -= 50; }
       for (const m of [...(s.chat ?? [])].reverse()) {
-        const max = Math.min(IN, m.me ? 300 : 340) - 32, k = m.shown ?? 1, only = { title: m.title, text: m.text, table: m.table, rows: m.rows };
-        const o = type(16, { line: 22 }), tw = m.table ? max : Math.min(max, Math.max(...(m.text ?? '').split('\n').map((l) => widthOf(x, l, o))) + 1);
+        const max = Math.min(IN, m.me ? 300 : 340) - 32, k = m.shown ?? 1, only = { title: m.title, text: m.text, table: m.table, rows: m.rows, screen: m.screen };
+        const o = type(16, { line: 22 }), tw = m.table || m.screen ? max : Math.min(max, Math.max(...(m.text ?? '').split('\n').map((l) => widthOf(x, l, o))) + 1);
         const th = rich(env, only, 0, 0, max, now.accent, false), h = th + 22 + (m.me ? 0 : 28), w = Math.max(tw, m.me ? 0 : 120) + 32;
         const tag = m.watch ? 20 : 0, pic = m.picture ? 270 / 1.5 + 4 : 0, doc = m.file ? 65 + 4 : 0;
         if (tag) { layer(x, k, 1, 0, 0, () => { const q = type(12, { line: 16, color: Muted }), qw = widthOf(x, 'From watch', q); text(x, 'From watch', R - 4 - qw, b - 16, 100, q); icon(x, 'watch', R - 14 - qw, b - 8, 12, Muted); }); }
@@ -714,7 +739,83 @@ function rich(env, m, l, t, max, accent, on = true) {
       y += 33.25;
     });
   }
+  if (m.screen) y = screenView(env, m.screen, l, y + (y > t ? 12 : 0), max, accent, on);
   return y - t;
+}
+
+/**
+ * ScreenViews.kt, ScreenView: the page an agent built, in its message. `parts` and `buttons`; `shown` 0..1 lets it appear part by part.
+ * A part is `{ title }`, `{ label, value, slide }` with `slide` 0..1, `{ label, pick: [...], on }`, `{ tick, on }` or `{ label, percent }`.
+ * Returns where it ends.
+ */
+function screenView(env, sc, l, t, w, accent, on) {
+  const { x } = env, parts = sc.parts ?? [];
+  let y = t;
+  const head = (p, value) => {
+    if (on) { text(x, p.label, l, y, w - 90, type(16, { line: 21, lines: 1 })); if (value != null) text(x, value, l, y - 1, w, type(18, { line: 23, weight: 700, align: 'right', spacing: 0, color: accent })); }
+    y += 23;
+  };
+  parts.forEach((p, i) => {
+    if (i) y += 10;
+    const k = clamp((sc.shown ?? 1) * (parts.length + 1) - i), from = y;
+    if (on) { x.save(); x.globalAlpha *= k; }
+    if (p.title) { if (on) text(x, p.title, l, y, w, type(19, { line: 26, weight: 600 })); y += 26; }
+    else if (p.pick) {
+      head(p);
+      y += 8;
+      let pl = l;
+      p.pick.forEach((s, n) => {
+        const o = type(15, { weight: 500, spacing: 0.1, color: n === p.on ? Bg : Ink }), pw = widthOf(x, s, o) + 36;
+        if (on) { round(x, pl, y, pw, 48, 24, n === p.on ? accent : Hairline); touched(env, `pick${n}`, pl, y, pw, 48, 24); text(x, s, pl, y + 12, pw, { ...o, align: 'center' }); }
+        pl += pw + 8;
+      });
+      y += 48;
+    } else if (p.tick) {
+      const v = +p.on || 0;
+      if (on) {
+        touched(env, `tick${i}`, l, y, w, 48, 12);
+        disc(x, l + 12, y + 24, 12, Hairline);
+        if (v > 0) { disc(x, l + 12, y + 24, 12 * v, accent); layer(x, v, 1, 0, 0, () => icon(x, 'check', l + 12, y + 24, 14, Bg)); }
+        const o = type(16, { line: 21, color: v > 0.5 ? Muted : Ink, lines: 1 });
+        text(x, p.tick, l + 36, y + 13.5, w - 36, o);
+        if (v > 0) { x.fillStyle = Muted; x.fillRect(l + 36, y + 24.5, widthOf(x, p.tick, o) * v, 1.3); }
+      }
+      y += 48;
+    } else if (p.percent != null) {
+      head(p, `${Math.round(p.percent)}%`);
+      if (on) { round(x, l, y + 6, w, 8, 4, Hairline); if (p.percent > 0) round(x, l, y + 6, Math.max(8, (w * p.percent) / 100), 8, 4, accent); }
+      y += 14;
+    } else {
+      head(p, p.value);
+      if (on) {
+        // Material 3 Slider between the two signs
+        const a = l + 48, b = l + w - 48, at = lerp(a + 2, b - 2, clamp(p.slide ?? 0.5)), cy = y + 24;
+        text(x, '−', l, cy - 14, 48, type(24, { line: 28, align: 'center', spacing: 0 }));
+        text(x, '+', l + w - 48, cy - 14, 48, type(24, { line: 28, align: 'center', spacing: 0 }));
+        touched(env, `less${i}`, l, y, 48, 48, 24); touched(env, `more${i}`, l + w - 48, y, 48, 48, 24);
+        if (at - 6 > a) round(x, a, cy - 8, at - 6 - a, 16, [8, 2, 2, 8], accent);
+        if (b > at + 6) round(x, at + 6, cy - 8, b - at - 6, 16, [2, 8, 8, 2], Hairline);
+        disc(x, b - 6, cy, 2, accent);
+        round(x, at - 2, cy - 22, 4, 44, 2, accent);
+        hit(env, `slide${i}`, at, cy);
+      }
+      y += 48;
+    }
+    if (on) x.restore();
+    void from;
+  });
+  const buttons = sc.buttons ?? ['Send'];
+  if (buttons.length) {
+    y += 14;
+    let bl = l;
+    buttons.forEach((s, n) => {
+      const o = type(16, { weight: 600, spacing: 0, color: n ? Ink : Bg }), bw = widthOf(x, s, o) + 44;
+      if (on) { round(x, bl, y, bw, 48, 24, n ? Hairline : accent); touched(env, n ? `button${n}` : 'send', bl, y, bw, 48, 24); text(x, s, bl, y + 12, bw, { ...o, align: 'center' }); }
+      bl += bw + 8;
+    });
+    y += 48 + 4;
+  }
+  return y;
 }
 
 /** ApprovalScreens.kt, ApprovalCard, with its lower edge at [b]. Returns its upper edge. */

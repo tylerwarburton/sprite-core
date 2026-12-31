@@ -22,6 +22,8 @@ const phone = (state, width, x, y) => `<div class="phone" style="width:${width}p
 
 const AGENTS = ["claude", "chatgpt", "grok", "openclaw"];
 const face = (agent) => ({ pages: AGENTS.map((a) => ({ agent: a })), page: AGENTS.indexOf(agent) });
+const one = (agent, state, t = 0) => ({ pages: [{ agent, stage: "reply", reply: "", ...state }], page: 0, t });
+const FORM = [{ label: "Guests", value: "6 people" }, { label: "At", value: "7:00 PM" }, { label: "Table", value: "Outside" }];
 const mail = { from: "Mail", title: "Send an email", to: "sam@example.com", about: "Email about Saturday's drive",
   text: "Hi Sam, are we still on for Saturday at 9? I'll bring the coffee if you bring the map." };
 const inbox = [
@@ -34,18 +36,27 @@ const inbox = [
 
 const ART = {
   faces: () => watch(face("claude"), 480, 540, 680) + watch(face("chatgpt"), 310, 200, 1095) + watch(face("grok"), 310, 540, 1095) + watch(face("openclaw"), 310, 880, 1095),
-  answer: () => watch({ pages: [{ agent: "claude", stage: "reply", reply: "Two things left today: a dentist visit at 3, and dinner with Sam at 7.", phone: true }] }, 720, 540, 890),
+  answer: () => watch({ pages: [{ agent: "claude", stage: "reply", reply: "Two things left today: a dentist visit at 3, and dinner with Sam at 7.", phone: true }] }, 840, 540, 890),
   dial: () => watch(face("claude"), 250, 145, 880) + watch(face("chatgpt"), 250, 935, 880) + watch(face("grok"), 520, 540, 880),
   allow: () => watch({ ask: mail }, 490, 290, 800) + watch({ ask: { ...mail, scroll: 1 } }, 490, 790, 960),
   inbox: () => phone({ screen: "inbox", days: inbox }, 640, 220, 420),
-  setup: () => `<div class="term"><b>&gt;</b> npx opencoms</div>` + phone({ screen: "scan", agent: "claude" }, 440, 320, 625),
+  // Screens to tap, turn and tick (ScreenPage.kt). An agent only builds one when its "Interactive screens" switch is on.
+  turn: () => watch(one("claude", { screen: { turn: { label: "At", value: "7:00", under: "PM", n: 12, lit: 8 } } }), 290, 190, 1130) + watch(one("claude", { screen: { title: "Dinner", parts: FORM, buttons: ["Book it"] } }), 290, 890, 1130)
+    + watch(one("claude", { screen: { turn: { label: "Guests", value: 6, under: "people", n: 12, lit: 6 } } }), 640, 540, 790),
+  tick: () => watch(one("chatgpt", { screen: { title: "Shopping", parts: [{ tick: "Milk", on: 1 }, { tick: "Bread", on: 1 }, { tick: "Coffee beans" }], buttons: [], scroll: 0 } }), 840, 540, 890),
+  stop: () => watch(one("codex", { stage: "wait", job: { done: 3, total: 5 } }, 1.3), 840, 540, 890),
+  later: () => watch(one("claude", { stage: "reply", reply: "Deploy the new version now?", choices: ["Yes", "No"], later: true }), 840, 540, 890),
+  built: () => phone({ screen: "home", agent: "claude", agents: ["claude", "chatgpt"], chat: [{ me: true, text: "Dinner on Friday?" }, { text: "Shall I book it?", screen: { parts: [{ title: "Dinner" }, { label: "Guests", value: "6 people", slide: 0.45 }, { label: "At", value: "7:00 PM", slide: 0.79 }, { label: "Table", pick: ["Inside", "Outside"], on: 1 }], buttons: ["Book it", "Not now"] } }] }, 520, 70, 400)
+    + watch(one("claude", { screen: { title: "Dinner", parts: FORM, buttons: ["Book it"] } }), 420, 800, 1010),
+  colors: () => [["claude", 290, 690], ["chatgpt", 790, 690], ["grok", 290, 1090], ["openclaw", 790, 1090]].map(([a, x, y]) => watch(one(a, { screen: { turn: { label: "Guests", value: 4, under: "people", n: 12, lit: 4 } } }), 380, x, y)).join(""),
+  setup: () => `<div class="term"><b>&gt;</b> npx opencoms</div>` + phone({ screen: "scan", agent: "claude" }, 440, 320, 700),
 };
 
 const page = (c) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/marketing/app-screens/fonts.css"><style>
 *{box-sizing:border-box;margin:0}
 body{width:1080px;height:1350px;position:relative;overflow:hidden;color:#0d1117;font-family:"Inter Display",Inter,sans-serif;
   background:${c.color}}
-h1{font-size:92px;line-height:1.06;font-weight:700;letter-spacing:-.022em}
+h1{font-size:108px;line-height:1.04;font-weight:800;letter-spacing:-.022em}
 .top{position:absolute;left:80px;right:80px;top:84px}
 .sub{font-size:38px;line-height:1.35;color:#0d1117d9;margin-top:24px;font-family:Inter,sans-serif}
 .brand{display:flex;align-items:center;gap:20px;font-size:42px;font-weight:600;margin-bottom:36px}
@@ -54,7 +65,7 @@ h1{font-size:92px;line-height:1.06;font-weight:700;letter-spacing:-.022em}
 .watch canvas{width:100%;height:100%;border-radius:50%;display:block}
 .phone{position:absolute;border-radius:58px;overflow:hidden;border:9px solid #232a35;background:#0d1117;box-shadow:0 36px 70px #0006}
 .phone canvas{width:100%;display:block}
-.term{position:absolute;left:80px;right:80px;top:470px;padding:30px 40px;border-radius:24px;background:#05080c;color:#fff;
+.term{position:absolute;left:80px;right:80px;top:540px;padding:30px 40px;border-radius:24px;background:#05080c;color:#fff;
   font:500 46px "JetBrains Mono","DejaVu Sans Mono",monospace}
 .term b{color:#ffca25}
 .kicker{color:#0d1117cc}

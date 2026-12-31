@@ -256,4 +256,102 @@ export const REELS = [
         : (Q => A.coverTalk({ agent: 'chatgpt', t, listening: t > 6.4 && t < 7.7, level: .4 + .6 * Math.abs(Math.sin(t * 9)), words: t < 6.5 ? 'I found three. The 2019 is the best deal. Want me to write to the seller?' : Q.slice(0, Math.max(3, heard(t, Q, 6.5, 7.5))) }))('Yes. Ask if it is still for sale.'),
     }],
   }),
+
+  // Screens to tap, turn and tick (pull request 280). Each agent's "Interactive screens" switch is off at first; questions with two answers, Later and Stop need no switch.
+  (() => {
+    const clicks = [3.5, 4, 4.5, 5], ASK = 'Dinner on Friday. How many?', n = t => 2 + clicks.filter(c => t >= c).length;
+    return reel({
+      id: 'turn-to-set', dur: 10.5, slides: [[0, SLIDES.claude], [2.75, NIGHT], [7.4, GREEN]],
+      words: [[.1, 2.6, 'It asks', 'how many.'], [2.9, 5.9, 'Turn the dial.'], [6, 7.3, 'Tap Set.'], [7.6, 10, 'Booked.', 'No typing.']],
+      sounds: [[7.6, 'chord'], [7.7, 'voice', 1.6]],
+      shots: [{
+        from: 0, on: 'dial', clicks, taps: [{ at: 2.5, spot: 'open', beside: SMALL }, { at: 6.6, spot: 'set', beside: SMALL }],
+        screen: (A, t, press) => {
+          const lastClick = clicks.filter(c => t >= c).pop(), turn = { label: 'Guests', value: n(t), under: 'people', n: 12, lit: n(t), bump: lastClick ? 1 - part(t, lastClick, .25) : 0 };
+          if (t < 6.85) return A.watch({ ...one('claude', { stage: 'reply', reply: ASK, open: 'Guests', screen: t > 2.6 ? { turn, shown: out(part(t, 2.62, .24)) * (1 - part(t, 6.75, .1)) } : null }), press: { open: press('open'), set: press('set') } });
+          return t < 7.5 ? A.watch({ ...one('claude', { stage: 'you', said: 'Guests: 6' }), t }) : A.reply('claude', 'Booked. A table for six, Friday at 7.', 'Guests: 6', part(t, 7.5, .35));
+        },
+      }],
+    });
+  })(),
+
+  (() => {
+    const ticks = [3.3, 4.3, 5.3], LIST = ['Milk', 'Bread', 'Coffee beans'];
+    return reel({
+      id: 'tick-off', dur: 9.5, slides: [[0, SLIDES.chatgpt], [2.8, PLUM], [6.2, NIGHT]],
+      words: [[.1, 2.7, 'Your list.', 'On your wrist.'], [2.9, 6.1, 'Tap. Tap. Tap.'], [6.4, 9, 'Hands stay', 'on the cart.']],
+      shots: [{
+        from: 0, on: 'allow', taps: [{ at: 2.3, spot: 'open', beside: SMALL }, ...ticks.map((at, i) => ({ at, spot: 'tick' + i, beside: [.2, .04] }))],
+        screen: (A, t, press) => A.watch({
+          ...one('chatgpt', { stage: 'reply', reply: 'Three things for the weekend.', open: 'Shopping', screen: t > 2.4 ? { title: 'Shopping', parts: LIST.map((tick, i) => ({ tick, on: out(part(t, ticks[i] + .05, .25)) })), buttons: [], shown: out(part(t, 2.42, .24)) } : null }),
+          press: { open: press('open'), ...Object.fromEntries(LIST.map((_, i) => ['tick' + i, press('tick' + i)])) },
+        }),
+      }],
+    });
+  })(),
+
+  (() => {
+    const SAID = 'Rename all 300 holiday photos.', steps = [2.6, 3.8, 5];
+    return reel({
+      id: 'stop-it', dur: 10, slides: [[0, SLIDES.codex], [2.4, NIGHT], [6.5, ROSE]],
+      words: [[.1, 2.3, 'A long job?'], [2.6, 5.4, 'Watch it go.', 'Step by step.'], [5.5, 6.4, 'Wrong folder?'], [6.7, 9.5, 'Tap Stop.', 'It stops.']],
+      sounds: [[6.8, 'tone']],
+      shots: [{
+        from: 0, on: 'talk', taps: [{ at: 6.4, spot: 'stop', beside: SMALL }],
+        screen: (A, t, press) => t < 6.6
+          ? A.watch({ ...one('codex', { stage: 'you', said: SAID, job: t > 1.2 ? { done: steps.reduce((a, c) => a + ease(part(t, c, .5)), 0), total: 5 } : null }), t, press: { stop: press('stop') } })
+          : A.reply('codex', 'Stopped.', SAID, part(t, 6.6, .35)),
+      }],
+    });
+  })(),
+
+  (() => {
+    const Q = 'Deploy the new version now?';
+    return reel({
+      id: 'later', dur: 11, slides: [[0, ORANGE], [3, TEAL], [6.2, ORANGE], [8.3, GREEN]],
+      words: [[.1, 1.5, 'Claude asks.'], [1.6, 2.9, 'Bad moment?'], [3.2, 6, 'Tap Later.', 'It waits.'], [6.4, 8.2, 'It asks again.'], [8.5, 10.5, 'One tap.', 'Done.']],
+      sounds: [[.3, 'bell'], [6.3, 'bell'], [8.5, 'chord']],
+      shots: [{
+        from: 0, on: 'record', taps: [{ at: 2.9, spot: 'later', beside: SMALL }, { at: 8.2, spot: 'yes', beside: SMALL }],
+        screen: (A, t, press) => {
+          const ask = k => A.watch({ ...one('claude', { stage: 'reply', from: 'logo', k, reply: Q, choices: ['Yes', 'No'], later: true }), press: { later: press('later'), yes: press('yes') } });
+          return t < 3.1 ? ask(part(t, .25, .35)) : t < 6.2 ? A.watch(one('claude', { stage: 'logo', from: 'reply', k: part(t, 3.1, .35), reply: Q })) : t < 8.4 ? ask(part(t, 6.2, .35)) : t < 9 ? A.watch({ ...one('claude', { stage: 'you', said: 'Yes' }), t }) : A.reply('claude', 'Deploying now. I\'ll tell you when it\'s live.', 'Yes', part(t, 9, .35));
+        },
+      }],
+    });
+  })(),
+
+  (() => {
+    const clicks = [5.1, 5.5, 5.9], hour = t => 18 + clicks.filter(c => t >= c).length * .5, at = t => { const h = hour(t); return [`${Math.floor(h) - 12}:${h % 1 ? '30' : '00'}`, Math.floor(h) - 11]; };
+    return reel({
+      id: 'ai-built-screen', dur: 12.5, slides: [[0, BLUE], [2.2, NIGHT], [8.9, GREEN]],
+      words: [[.1, 2.1, 'Your AI', 'builds the screen.'], [2.4, 4.3, 'You just tap.'], [4.4, 6.9, 'Or turn.'], [7, 8.8, 'Send it back.'], [9.1, 12, 'Booked.', 'You said nothing.']],
+      sounds: [[9.1, 'chord'], [9.2, 'voice', 1.8]],
+      shots: [{
+        from: 0, on: 'allow', clicks, taps: [{ at: 2.1, spot: 'open', beside: SMALL }, { at: 4.4, spot: 'value1', beside: [.2, .04] }, { at: 6.7, spot: 'set', beside: SMALL }, { at: 8.3, spot: 'send', beside: SMALL }],
+        screen: (A, t, press) => {
+          if (t > 8.55) return t < 9.1 ? A.watch({ ...one('claude', { stage: 'you', said: 'Guests: 4\nAt: 7:30 PM\nBook it' }), t }) : A.reply('claude', 'Booked. Four people, 7:30, inside.', '', part(t, 9.1, .35));
+          const [value, lit] = at(t), lastClick = clicks.filter(c => t >= c).pop(), turning = t > 4.55 && t < 6.9;
+          const form = { title: 'Dinner', parts: [{ label: 'Guests', value: '4 people' }, { label: 'At', value: `${value} PM` }, { label: 'Table', value: 'Inside' }], buttons: ['Book it'], scroll: ease(part(t, 7.2, .7)), shown: out(part(t, 2.22, .24)) };
+          const screen = t < 2.2 ? null : turning ? { turn: { label: 'At', value, under: 'PM', n: 12, lit, bump: lastClick ? 1 - part(t, lastClick, .25) : 0 } } : form;
+          return A.watch({ ...one('claude', { stage: 'reply', reply: 'Shall I book it?', open: 'Dinner', screen }), press: Object.fromEntries(['open', 'value1', 'set', 'send'].map(n => [n, press(n)])) });
+        },
+      }],
+    });
+  })(),
+
+  reel({
+    id: 'slide-on-phone', dur: 10, slides: [[0, SLIDES.claude], [2.4, NIGHT], [7.2, GREEN]],
+    words: [[.1, 2.3, 'Same screen.', 'On your phone.'], [2.6, 5.2, 'Slide.'], [5.3, 7.1, 'Pick.'], [7.4, 9.5, 'Book it.']],
+    sounds: [[7.5, 'chord']],
+    shots: [{
+      from: 0, on: 'phone', at: 'end', taps: [{ at: 3, until: 4.6, spot: 'slide1' }, { at: 5.7, spot: 'pick1', beside: SMALL }, { at: 7.2, spot: 'send', beside: SMALL }],
+      screen: (A, t, press) => {
+        const g = Math.round(mix(4, 6, ease(part(t, 3.2, 1.2)))), slide = mix(.27, .45, ease(part(t, 3.2, 1.2)));
+        const card = { parts: [{ title: 'Dinner' }, { label: 'Guests', value: `${g} people`, slide }, { label: 'At', value: '7:00 PM', slide: .79 }, { label: 'Table', pick: ['Inside', 'Outside'], on: t > 5.8 ? 1 : 0 }], buttons: ['Book it', 'Not now'] };
+        const sent = t > 7.35;
+        return A.phone({ screen: 'home', agent: 'claude', t, typing: sent && t < 8.2, chat: [{ me: true, text: 'Dinner on Friday?' }, { text: 'Shall I book it?', screen: card }, ...(sent ? [{ me: true, text: `Guests: 6 people\nAt: 7:00 PM\nTable: Outside\nBook it`, shown: out(part(t, 7.35, .3)) }] : []), ...(t > 8.2 ? [{ text: 'Booked. Six people, Friday at 7, outside.', shown: out(part(t, 8.2, .35)) }] : [])], press: { pick1: press('pick1'), send: press('send') } });
+      },
+    }],
+  }),
 ];

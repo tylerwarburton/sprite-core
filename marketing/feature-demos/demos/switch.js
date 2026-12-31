@@ -7,7 +7,7 @@ const moves = strokes(turns);
 
 export default {
   id: 'switch', title: 'Switch agents with the dial', duration: 13, end: 10.8, colors: ['#8FE3D0', '#3CBFA6'],
-  captions: [[0.2, 2.5, 'All your agents on one watch.'], [2.6, 3.65, names[1], 'One turn'], [3.7, 4.75, names[2], 'Another turn'], [4.8, 7.2, names[3], 'One page for each agent'], [7.4, 10.9, 'Turn. Talk.', 'That’s all there is to it.']],
+  captions: [[0.2, 2.5, 'All your agents on one watch.'], [2.6, 3.65, names[1]], [3.7, 4.75, names[2]], [4.8, 7.2, names[3]], [7.4, 10.9, 'Turn. Talk.']],
   sounds: ticks(turns),
   frame(s, t) {
     const { page, dial } = dialed(turns, t);

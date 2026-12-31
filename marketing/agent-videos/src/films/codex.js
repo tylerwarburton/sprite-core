@@ -1,5 +1,5 @@
 // A job for Codex that takes a while. The person walks off, and the answer waits on the watch.
-import { INK, WHT, YEL, beside, page, part, rings, stand, talk, words } from '../story.js';
+import { INK, WHT, YEL, beside, ease, page, part, rings, stand, talk, words } from '../story.js';
 const Q = 'Fix the failing login test.', A = 'Fixed. The test expected the old error text. All 48 tests pass.', PAGES = ['claude', 'chatgpt', 'grok', 'codex'];
 export default {
   id: 'codex', dur: 20, end: 18, color: '#3E6FE0', maker: 'OpenAI',
@@ -14,7 +14,7 @@ export default {
     if (buzz) for (const s of [0, Math.PI]) for (let i = 0; i < 3; i++) { S.g.strokeStyle = WHT; S.g.lineWidth = 11; S.g.lineCap = 'round'; S.g.beginPath(); S.g.arc(S.cx, S.cy, S.d * (.6 + i * .055), s - .3, s + .3); S.g.stroke(); }
     stand(t, S, D, { hold: [[2.4, 4.6], [9.9, 10.05]], phone: [14, 15.95], shake: buzz });
     const inbox = { pages: [{ type: 'messages', from: [{ agent: 'codex', count: 1, shown: part(t, 8.6, .3) }] }, ...PAGES.map(agent => ({ agent }))], page: 0, press: { codex: part(t, 9.84, .08) } };
-    D.watch.screen(t >= 16 ? page('codex') : t < 6 ? talk(t, { agent: 'codex', q: Q, a: A, press: 2.4, ask: 2.7, asked: 4.1, let: 4.6, answer: 99 }) : t < 8.6 ? { asleep: { agent: 'codex', note: 'Thinking…', time: `2:${10 + Math.floor(part(t, 6.2, 2.2) * 28)} PM` } } : t < 10.05 ? inbox : page('codex', { stage: 'reply', from: 'logo', k: part(t, 10.05, .35), reply: A }));
+    D.watch.screen(t >= 16 ? page('codex') : t < 4.9 ? talk(t, { agent: 'codex', q: Q, a: A, press: 2.4, ask: 2.7, asked: 4.1, let: 4.6, answer: 99 }) : t < 6 ? page('codex', { stage: 'you', said: Q, job: { done: ease(part(t, 5.3, .5)), total: 4 } }, { t }) : t < 8.6 ? { asleep: { agent: 'codex', note: 'Thinking…', time: `2:${10 + Math.floor(part(t, 6.2, 2.2) * 28)} PM` } } : t < 10.05 ? inbox : page('codex', { stage: 'reply', from: 'logo', k: part(t, 10.05, .35), reply: A }));
     D.watch.tap(t, [.58, .84], 2.4, 4.6); D.watch.tap(t, 'codex', 9.9, 10.05);
     D.phone.screen({ screen: 'home', agent: 'codex', agents: PAGES, t, chat: [{ me: true, text: Q, watch: true }, { text: A, shown: part(t, 14.6, .3) }] });
     return () => {

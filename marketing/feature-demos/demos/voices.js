@@ -18,7 +18,7 @@ const steps = [[0, main('Cedar · borrowed from ChatGPT')], [claude + D, (d) => 
 export default {
   id: 'voices', title: 'A voice for each agent', duration: 25.4, end: 23.2, colors: ['#DDF0A6', '#A5CC4B'],
   captions: [
-    [0.2, 2.5, 'Give each agent a voice.'], [2.7, 5.3, 'Kokoro is free.', 'It runs on your phone.'], [5.6, 11.1, 'Tap a voice to hear it.', 'Keep the one you like.'],
+    [0.2, 2.5, 'Give each agent a voice.'], [2.7, 5.3, 'Kokoro is free.', 'It runs on your phone.'], [5.6, 11.1, 'Tap a voice to hear it.'],
     [11.4, 14.1, 'Some bring their own.', 'With an API key, billed separately.'], [14.8, 23.3, 'Now you hear who’s talking.'],
   ],
   sounds: [[claude, 'tap'], [kokoro, 'tap'], [bella, 'tap'], [bella + 0.35, 'high'], [michael, 'tap'], [michael + 0.35, 'low'], [out, 'tap'], [leave, 'whoosh'], ...ticks(turns), ...says.map(([t], i) => [t, ['low', 'middle', 'high'][i]])],

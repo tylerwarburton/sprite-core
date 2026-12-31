@@ -8,7 +8,7 @@ const allow = 8.5;
 
 export default {
   id: 'approve', title: 'Approve a request', duration: 14, end: 11.8, colors: ['#A5E6A0', '#56C271'],
-  captions: [[0.2, 1.9, 'Your agent wants to send an email.'], [2, 4.2, 'Your watch asks you.'], [4.3, 7.6, 'Read it.', 'Turn the dial to see the rest.'], [7.7, 9.5, 'Allow or deny.'], [9.6, 11.9, 'Done.', 'You didn’t need your phone.']],
+  captions: [[0.2, 1.9, 'Your agent wants to send an email.'], [2, 4.2, 'Your watch asks you.'], [4.3, 7.6, 'Read it.', 'Turn the dial to see the rest.'], [7.7, 9.5, 'Allow or deny.'], [9.6, 11.9, 'Done.']],
   sounds: [[2, 'buzz'], [4.45, 'tick'], [4.7, 'tick'], [4.95, 'tick'], [6.05, 'tick'], [6.3, 'tick'], [6.55, 'tick'], [allow, 'tap'], [9.6, 'done']],
   make() {
     const at = onWatch({ pages: [{ agent: mail }], ask: { ...ask, scroll: 1 } }, 'allow');

@@ -1,6 +1,6 @@
 # Short videos
 
-Eight clips of 5 to 9 seconds for social posts, and [23 quick reels](#quick-reels). One idea each, in three shapes: wide (1920 x 1080), square (1080 x 1080) and tall (1080 x 1920, clear of the parts that TikTok, Reels and Shorts cover). The finished videos are too big for the repository, so they are made from this folder.
+Eight clips of 5 to 9 seconds for social posts, and [29 quick reels](#quick-reels). One idea each, in three shapes: wide (1920 x 1080), square (1080 x 1080) and tall (1080 x 1920, clear of the parts that TikTok, Reels and Shorts cover). The finished videos are too big for the repository, so they are made from this folder.
 
 | Video | Seconds | What happens | Words |
 |---|---|---|---|
@@ -26,6 +26,9 @@ Upright first, 8 to 14 seconds, one small feature or one question each. They als
 | Watch to phone | `open-on-phone`, `from-watch` |
 | On the phone | `phone-allow`, `trust`, `model`, `one-app`, `update`, `cover-screen` |
 | The recorder, marked experimental | `who-said`, `safe-stop` |
+| Screens to tap, turn and tick | `turn-to-set`, `tick-off`, `stop-it`, `later`, `ai-built-screen`, `slide-on-phone` |
+
+The screens to tap haven't run on a real watch yet, and an agent only builds one once its "Interactive screens" switch is on. It is off at first, so say "turn it on" in the caption. Stop, Later and two-answer questions need no switch. iPhone and iPad don't show these screens yet.
 
 Each one is a short list in `src/reels.js`: slides, words, shots, taps. `src/reel.js` explains the fields and draws them.
 
