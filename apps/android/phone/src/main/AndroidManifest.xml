@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To wait for a connection before a recording is written down (TranscribeJob). -->
@@ -146,6 +147,11 @@
 
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
 
+        <!-- The library behind the Kokoro voice reports its use to Microsoft from the app's start. Without this it can't. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
         <!-- Lends one file at a time to the app that opens it. -->
         <provider
             android:name="androidx.core.content.FileProvider"
