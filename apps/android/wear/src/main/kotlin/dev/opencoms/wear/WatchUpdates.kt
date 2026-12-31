@@ -37,6 +37,8 @@ sealed interface UpdateStep {
     data class Failed(val note: String) : UpdateStep
 }
 
+internal val UpdateStep.busy get() = this is UpdateStep.Downloading || this == UpdateStep.Installing
+
 /** What the update button says, or null when there is nothing to update. */
 internal fun updateLabel(step: UpdateStep, release: AppRelease?, build: Int): String? = when (step) {
     is UpdateStep.Downloading -> "Downloading ${(step.part * 100).toInt()}%"

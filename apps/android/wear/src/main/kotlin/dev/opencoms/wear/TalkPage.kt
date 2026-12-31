@@ -113,8 +113,8 @@ internal fun TalkPage(
     onPhone: (() -> Unit)? = null,
     /** Whether the logo fills the screen, for what is drawn on top of it. */
     onFace: (Boolean) -> Unit = {},
-    /** Whether an answer is on screen. */
-    onAnswer: (Boolean) -> Unit = {},
+    /** How long the answer on screen takes to read, null when there is none. */
+    onAnswer: (Long?) -> Unit = {},
     /** The next words answer the message on screen, which came from outside this chat. */
     replying: Boolean = false,
     /** Turns [replying] on and off. Null when the message came from the agent on the computer: it hears everything anyway. */
@@ -227,7 +227,8 @@ internal fun TalkPage(
     LaunchedEffect(stage, listening) { if (stage != Stage.LOGO) chatting = true else if (!listening) chatting = false }
     LaunchedEffect(stage == Stage.LOGO) { onFace(stage == Stage.LOGO) }
     val ink = faceInk(brand)
-    LaunchedEffect(stage == Stage.REPLY) { onAnswer(stage == Stage.REPLY) }
+    val toRead = (readingTimeMs(text) + pictures.size * 5_000L).takeIf { stage == Stage.REPLY }
+    LaunchedEffect(toRead) { onAnswer(toRead) }
     val letGo = when {
         released -> if (live) "Sending…" else "Weak signal, sending…"
         replying -> "Replying. Let go to send"
