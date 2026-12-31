@@ -67,8 +67,13 @@ class PolicyLinkTest {
     /** Google Play wants the policy inside the app. */
     @Test fun thePrivacyPageOpensThePolicy() {
         val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
+        // Like the other screen tests: the clock only moves when told to, or the test waits for it forever.
+        rule.mainClock.autoAdvance = false
         rule.setContent { OpenComsTheme { PrivacyScreen(app.hub, onBack = {}) } }
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("Privacy policy").performClick()
-        assertEquals("https://opencoms.app/privacy/", shadowOf(app).nextStartedActivity.dataString)
+        rule.mainClock.advanceTimeBy(500)
+        val opened = generateSequence { shadowOf(app).nextStartedActivity }.mapNotNull { it.dataString }.toList()
+        assertEquals(listOf("https://opencoms.app/privacy/"), opened)
     }
 }
