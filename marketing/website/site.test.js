@@ -82,6 +82,8 @@ test('the videos page has its files, its credits, and no videos in the repositor
   const page = read('ads/index.html'), script = read('ads/ads.js');
   for (const [, f] of page.matchAll(/(?:src|href)="((?:\.\.\/)?[\w/.-]+\.(?:css|js|svg))(?:\?v=\d+)?"/g)) assert.ok(existsSync(at('ads/' + f)), f);
   for (const [, f] of read('ads/ads.css').matchAll(/url\(([^)]+)\)/g)) assert.ok(existsSync(at('ads/' + f)), f);
+  assert.match(read('ads/ads.css'), /body\.single\{[^}]*overflow:hidden/); assert.match(script, /classList\.toggle\('single', !!ad\)/); // one video never scrolls
+  assert.match(page.slice(page.indexOf('id="one"'), page.indexOf('<footer')), /<small>Music: “Favorite” by Alexander Nakarada, <a href="https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"[^>]*>CC BY 4\.0<\/a> · Not affiliated with or endorsed by/); // the credit stays where the music plays
   assert.match(page, /name="robots" content="noindex"/); // not for search engines while logos wait for their owners
   assert.match(page, /not affiliated with or endorsed by/);
   assert.match(page, /Alexander Nakarada.*CC BY 4\.0/);

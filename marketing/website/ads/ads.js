@@ -22,7 +22,7 @@ async function start() { // with sound where the browser allows it, otherwise mu
 function show() {
   const ad = ads.find(a => a.id === decodeURIComponent(location.hash.slice(1)));
   if (framed) { if (ad) { film.poster = file(ad, 'webp'); film.src = file(ad, 'mp4'); film.title = ad.title; el('more').href = './#' + ad.id; start(); } return; }
-  el('all').hidden = !!ad; el('one').hidden = !ad; sound.hidden = true;
+  el('all').hidden = !!ad; el('one').hidden = !ad; sound.hidden = true; document.body.classList.toggle('single', !!ad);
   if (!ad) { film.pause(); film.removeAttribute('src'); film.load(); document.title = 'OpenComs videos'; return; }
   el('one').className = ad.wide ? 'wide' : '';
   film.poster = file(ad, 'webp'); film.src = file(ad, 'mp4');
