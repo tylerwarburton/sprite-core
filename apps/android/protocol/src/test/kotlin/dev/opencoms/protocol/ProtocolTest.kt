@@ -47,7 +47,7 @@ class ProtocolTest {
                     assertEquals("a_1", d.session)
                     if (f.name == "approvals-do-add.json") {
                         assertEquals(NewConnection("notes", "https://example.com/mcp", "k-1"), d.server)
-                        assertFalse("the key stays out of logs", "k-1" in "$d")
+                        assertFalse("k-1" in "$d", "the key stays out of logs")
                     }
                 }
                 Types.APPROVALS_STATE -> {
