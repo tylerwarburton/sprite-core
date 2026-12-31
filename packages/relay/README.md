@@ -81,13 +81,13 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `POST /v0/pairs/:pair/envelopes` | both | one envelope or an array → `{accepted, rejected, bridgeOnline \| deviceOnline}` |
 | `GET /v0/pairs/:pair/envelopes?wait=25` | both | long poll (max 55 s) → `{envelopes}` |
 | `POST /v0/pairs/:pair/ack` `{ids}` | both | remove handled envelopes from your mailbox |
-| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/connections` |
+| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/sign-ins` |
 | `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
 | `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |
 | `POST /v0/pairs/:pair/mcp-url` | both | replace that address → `{mcpUrl}`; the old one stops working at once |
-| `GET /v0/pairs/:pair/connections` | device | agents that signed in without a key → `{url, requests: [{id, name, host, number, expiresAt}], connections: [{id, name, host, createdAt, lastAt}]}` (times in ms). `url` is the address to give to an agent. A relay from before this answers `404` |
-| `POST /v0/pairs/:pair/connections` `{id, allow}` or `{id, remove: true}` | device | answer a request, or remove an agent → the same list; `404` when there is no such one any more |
+| `GET /v0/pairs/:pair/sign-ins` | device | agents that signed in without a key → `{url, requests: [{id, name, host, expiresAt}], connections: [{id, name, host, createdAt, lastAt}]}` (times in ms). `url` is the address to give to an agent. A relay from before this answers `404` |
+| `POST /v0/pairs/:pair/sign-ins` `{id, allow: true, number}`, `{id, allow: false}` or `{id, remove: true}` | device | allow a request with the number from the browser, refuse it, or remove an agent → the same list; `403` for a wrong number (the third one is a no), `404` when there is no such one any more |
 | `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its name, key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
 | `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
 
@@ -159,9 +159,14 @@ curl -H "Authorization: Bearer <that text>" https://<relay>/v0/reports
 
 `<PUBLIC_URL>/mcp/<pair>`, with no key in it, is the better address for clients
 that can sign in (OAuth 2.1 with PKCE and dynamic client registration; the `401`
-points to the metadata). The browser shows a number, the phone shows the same
-one with the agent's name and the site it goes back to, and only the phone can
-allow it: the bridge's token can't. Each agent has its own tokens (an hour, then
+points to the metadata). The browser shows a number, and the person types it on
+the phone. Only the phone can allow an agent, only with that number, and the
+bridge's token can't. The agent's name and site are what it says about itself,
+so they prove nothing. The pairing's id is hard to guess but no secret, so
+asking is limited: four wait at once (two from one network), a waiting one is
+never pushed out, 15 an hour (five from one network), and none for an hour after
+three refusals. A refresh token that turns up after it was replaced ends that
+connection. Each agent has its own tokens (an hour, then
 renewed; kept as hashes), gone after 90 days without use. Up to 20 per pairing.
 
 Each pairing has a

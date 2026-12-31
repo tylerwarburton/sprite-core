@@ -288,7 +288,7 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect(a.request).toMatchObject({ name: "Claude", host: "claude.ai" });
     expect((await callTools(p.mcpUrl)).status).toBe(200);
     const [c] = await a.connections();
-    expect((await api(`/v0/pairs/${p.pair}/connections`, { token: p.deviceToken, body: { id: c!.id, remove: true } })).status).toBe(200);
+    expect((await api(`/v0/pairs/${p.pair}/sign-ins`, { token: p.deviceToken, body: { id: c!.id, remove: true } })).status).toBe(200);
     expect((await callTools(a.url, a.agent.kept!.access_token)).status).toBe(401);
     expect((await fetch(`${base}/.well-known/oauth-protected-resource/mcp/p_nothere1234`)).status).toBe(404);
   });

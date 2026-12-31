@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_CONNECTIONS, REQUEST_TTL_MS, UNUSED_CONNECTION_MS } from "../src/oauth.js";
+import { ASKS_PER_HOUR, ASKS_PER_HOUR_PER_NETWORK, MAX_CONNECTIONS, REFUSALS_PER_HOUR, REQUEST_TTL_MS, routeOAuth, UNUSED_CONNECTION_MS } from "../src/oauth.js";
 import WebSocket from "ws";
 import { generateKeyPair, MemoryPusher, startRelay, type Relay } from "../src/index.js";
 import { Agent, callTools, openPage, signIn } from "./sign-in.js";
@@ -48,7 +48,7 @@ describe("agents sign in instead of having a key in the address", () => {
     expect((await callTools(p.mcpUrl)).status).toBe(200);
 
     const [first] = await a.connections();
-    await api(`/v0/pairs/${p.pair}/connections`, { token: p.deviceToken, body: { id: first!.id, remove: true } });
+    await api(`/v0/pairs/${p.pair}/sign-ins`, { token: p.deviceToken, body: { id: first!.id, remove: true } });
     expect((await callTools(a.url, a.agent.kept!.access_token)).status).toBe(401);
     expect((await refresh(p, a.agent, a.agent.kept!.refresh_token!)).json.error).toBe("invalid_grant");
     expect((await callTools(b.url, b.agent.kept!.access_token)).status).toBe(200);
@@ -85,8 +85,8 @@ describe("agents sign in instead of having a key in the address", () => {
   async function signInUntilCode(p: Awaited<ReturnType<typeof pairUp>>, agent: Agent) {
     const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: agent.clientMetadata })).json;
     const page = await openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: agent.redirectUrl, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
-    const { requests } = (await api(`/v0/pairs/${p.pair}/connections`, { token: p.deviceToken })).json;
-    await api(`/v0/pairs/${p.pair}/connections`, { token: p.deviceToken, body: { id: requests[0].id, allow: true } });
+    const { requests } = (await api(`/v0/pairs/${p.pair}/sign-ins`, { token: p.deviceToken })).json;
+    await api(`/v0/pairs/${p.pair}/sign-ins`, { token: p.deviceToken, body: { id: requests[0].id, allow: true, number: page.number } });
     const code = new URL((await page.wait()).to!).searchParams.get("code")!;
     return (await form(`${relay.url}/oauth/${p.pair}/token`, { grant_type: "authorization_code", code, client_id, code_verifier: "not it" })).json;
   }
@@ -96,7 +96,7 @@ describe("agents sign in instead of having a key in the address", () => {
     const agent = new Agent();
     const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: agent.clientMetadata })).json;
     const ask = () => openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: agent.redirectUrl, state: "s", code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
-    const path = `/v0/pairs/${p.pair}/connections`;
+    const path = `/v0/pairs/${p.pair}/sign-ins`;
     const page = await ask();
     const [r] = (await api(path, { token: p.deviceToken })).json.requests;
     await api(path, { token: p.deviceToken, body: { id: r.id, allow: false } });
@@ -109,7 +109,7 @@ describe("agents sign in instead of having a key in the address", () => {
     later(REQUEST_TTL_MS + 1000);
     expect(await slow.wait()).toEqual({ state: "gone" });
     expect((await api(path, { token: p.deviceToken })).json.requests).toEqual([]);
-    expect((await api(path, { token: p.deviceToken, body: { id: late.id, allow: true } })).status).toBe(404);
+    expect((await api(path, { token: p.deviceToken, body: { id: late.id, allow: true, number: slow.number } })).status).toBe(404);
   });
 
   it("tells the phone at once, and wakes a sleeping one only for the first", async () => {
@@ -128,19 +128,79 @@ describe("agents sign in instead of having a key in the address", () => {
     ws.close();
   });
 
-  it("keeps an allowed request while others flood it, and takes no endless state", async () => {
+  /** Someone who knows the pairing: opens the page as [name]. */
+  async function stranger(p: { pair: string }, name = "Claude", state = "s") {
+    const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: new Agent(name).clientMetadata })).json;
+    return openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, state, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
+  }
+
+  it("lets nobody in without the number from the browser", async () => {
     const p = await pairUp();
-    const agent = new Agent();
-    const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: agent.clientMetadata })).json;
-    const ask = (state: string) => openPage(new URL(`${relay.url}/oauth/${p.pair}/authorize?${new URLSearchParams({ response_type: "code", client_id, state, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`));
-    const path = `/v0/pairs/${p.pair}/connections`;
-    const page = await ask("s");
+    const path = `/v0/pairs/${p.pair}/sign-ins`;
+    const page = await stranger(p);
     const [r] = (await api(path, { token: p.deviceToken })).json.requests;
-    await api(path, { token: p.deviceToken, body: { id: r.id, allow: true } });
-    for (let i = 0; i < 12; i++) await ask("s");
-    expect((await page.wait()).state).toBe("allowed");
-    expect((await api(path, { token: p.deviceToken })).json.requests).toHaveLength(5);
-    expect((await ask("s".repeat(4001))).res.status).toBe(400);
+    const wrong = page.number === "1000" ? "1001" : "1000";
+    for (const number of [undefined, Number(page.number), wrong]) {
+      expect(await page.wait()).toEqual({ state: "waiting" });
+      expect((await api(path, { token: p.deviceToken, body: { id: r.id, allow: true, number } })).status).toBe(403);
+    }
+    // Three wrong ones are a no, also with the right one after it.
+    expect((await page.wait()).state).toBe("denied");
+    expect((await api(path, { token: p.deviceToken, body: { id: r.id, allow: true, number: page.number } })).status).toBe(404);
+    // A phone from before the number was typed is told there is no such thing here.
+    expect((await api(`/v0/pairs/${p.pair}/connections`, { token: p.deviceToken })).status).toBe(404);
+  });
+
+  it("never lets a flood push out one that waits, and keeps a reloaded page to one request", async () => {
+    const p = await pairUp();
+    const path = `/v0/pairs/${p.pair}/sign-ins`;
+    const old = await stranger(p, "Mine");
+    const mine = await stranger(p, "Mine");
+    expect(await old.wait()).toEqual({ state: "gone" });
+    expect((await stranger(p, "Other")).res.status).toBe(200);
+    for (let i = 0; i < 8; i++) expect((await stranger(p, `Flood ${i}`)).res.status).toBe(429);
+    const { requests } = (await api(path, { token: p.deviceToken })).json;
+    expect(requests.map((r: { name: string }) => r.name)).toEqual(["Mine", "Other"]);
+    await api(path, { token: p.deviceToken, body: { id: requests[0].id, allow: true, number: mine.number } });
+    for (let i = 0; i < 8; i++) await stranger(p, "Mine");
+    expect((await mine.wait()).state).toBe("allowed");
+    expect((await stranger(p, "Mine", "s".repeat(4001))).res.status).toBe(400);
+  });
+
+  it("asks only so often in an hour, and stops after a few refusals", async () => {
+    const p = await pairUp();
+    for (let i = 0; i < ASKS_PER_HOUR_PER_NETWORK; i++) expect((await stranger(p)).res.status).toBe(200);
+    expect((await stranger(p)).res.status).toBe(429);
+    later(61 * 60_000);
+    expect((await stranger(p)).res.status).toBe(200);
+
+    const q = await pairUp();
+    const path = `/v0/pairs/${q.pair}/sign-ins`;
+    for (let i = 0; i < REFUSALS_PER_HOUR; i++) {
+      expect((await stranger(q)).res.status).toBe(200);
+      const [r] = (await api(path, { token: q.deviceToken })).json.requests;
+      await api(path, { token: q.deviceToken, body: { id: r.id, allow: false } });
+    }
+    expect((await stranger(q)).res.status).toBe(429);
+    later(61 * 60_000);
+    expect((await stranger(q)).res.status).toBe(200);
+  });
+
+  it("holds many networks together to a few waiting and a few an hour", async () => {
+    const p = await pairUp();
+    const pair = relay.store.pairs.get(p.pair)!;
+    const { client_id } = (await api(`/oauth/${p.pair}/register`, { body: new Agent().clientMetadata })).json;
+    const query = new URLSearchParams({ response_type: "code", client_id, code_challenge: "x".repeat(43), code_challenge_method: "S256" });
+    const from = async (ip: string) => (await routeOAuth("https://r.example", pair, { method: "GET", what: "authorize", query, ip, text: async () => "" }, () => {}, () => {})).status;
+    for (let i = 0; i < 4; i++) expect(await from(`203.0.113.${i}`)).toBe(200);
+    expect(await from("203.0.113.9")).toBe(429);
+    expect(JSON.stringify(pair)).not.toContain("203.0.113");
+    let came = 4;
+    for (let i = 10; i < 40; i++) {
+      pair.connect!.requests = [];
+      if ((await from(`203.0.113.${i}`)) === 200) came++;
+    }
+    expect(came).toBe(ASKS_PER_HOUR);
   });
 
   it("never sends the person to an address the agent didn't register", async () => {
@@ -163,7 +223,7 @@ describe("agents sign in instead of having a key in the address", () => {
     expect((await openPage(new URL(`${relay.url}/oauth/${q.pair}/authorize?client_id=${client_id}&redirect_uri=http://localhost:1/cb`))).res.status).toBe(400);
   });
 
-  it("renews tokens, also when the answer got lost, and ends an agent that stayed away", async () => {
+  it("renews tokens, also when the answer got lost, and ends one whose old token turns up again", async () => {
     const p = await pairUp();
     const a = await signIn(api, p);
     const old = a.agent.kept!;
@@ -172,8 +232,17 @@ describe("agents sign in instead of having a key in the address", () => {
     expect((await refresh(p, a.agent, old.refresh_token!)).status).toBe(200); // lost on the way
     const got = (await refresh(p, a.agent, old.refresh_token!)).json;
     expect((await callTools(a.url, got.access_token)).status).toBe(200);
-    // It arrived, so the one before is over.
+    // It arrived, so the one before is over. If it turns up now, somebody has a copy: both have to ask again.
     expect((await refresh(p, a.agent, old.refresh_token!)).json.error).toBe("invalid_grant");
+    expect((await callTools(a.url, got.access_token)).status).toBe(401);
+    expect((await refresh(p, a.agent, got.refresh_token)).json.error).toBe("invalid_grant");
+    expect(await a.connections()).toEqual([]);
+  });
+
+  it("ends an agent that stayed away", async () => {
+    const p = await pairUp();
+    const a = await signIn(api, p);
+    const got = (await refresh(p, a.agent, a.agent.kept!.refresh_token!)).json;
     later(UNUSED_CONNECTION_MS + 1000);
     expect((await refresh(p, a.agent, got.refresh_token)).json.error).toBe("invalid_grant");
   });
@@ -181,8 +250,12 @@ describe("agents sign in instead of having a key in the address", () => {
   it("has room for so many, and unlinking the phone ends them all", async () => {
     const p = await pairUp();
     const a = await signIn(api, p);
-    for (let i = 0; i < MAX_CONNECTIONS; i++) await signIn(api, p);
+    for (let i = 0; i < MAX_CONNECTIONS; i++) {
+      later(61 * 60_000); // only a few may ask in an hour
+      await signIn(api, p);
+    }
     expect(await a.connections()).toHaveLength(MAX_CONNECTIONS);
+    later(61 * 60_000);
     const last = await signIn(api, p);
     await api(`/v0/pairs/${p.pair}/leave`, { token: p.deviceToken, body: {} });
     expect((await callTools(last.url, last.agent.kept!.access_token)).status).toBe(401);

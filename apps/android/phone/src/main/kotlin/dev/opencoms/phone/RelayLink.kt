@@ -323,13 +323,15 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
 
     /** Agents that sign in without a key. Null from a relay that can't do that yet. */
     suspend fun signIns(): Result<SignInList?> = signIns(null)
-    suspend fun answerSignIn(id: String, allow: Boolean): Result<SignInList?> = signIns(buildJsonObject { put("id", id); put("allow", allow) }.toString())
+    /** [number]: what the person's browser shows; null: don't let it in. A wrong one fails with [WrongNumber]. */
+    suspend fun answerSignIn(id: String, number: String?): Result<SignInList?> = signIns(buildJsonObject { put("id", id); put("allow", number != null); number?.let { put("number", it) } }.toString())
     suspend fun removeSignIn(id: String): Result<SignInList?> = signIns(buildJsonObject { put("id", id); put("remove", true) }.toString())
 
     private suspend fun signIns(body: String?): Result<SignInList?> = withContext(Dispatchers.IO) {
         runCatching {
-            val (code, text) = http(if (body == null) "GET" else "POST", "${relayUrl!!}/v0/pairs/${pair!!}/connections", body, token)
+            val (code, text) = http(if (body == null) "GET" else "POST", "${relayUrl!!}/v0/pairs/${pair!!}/sign-ins", body, token)
             if (code == 404 && body == null) return@runCatching null
+            if (code == 403) throw WrongNumber()
             if (code !in 200..299) error("the relay said $code")
             Protocol.json.decodeFromString(SignInList.serializer(), text).let { it.copy(url = currentAddress(it.url)) }
         }

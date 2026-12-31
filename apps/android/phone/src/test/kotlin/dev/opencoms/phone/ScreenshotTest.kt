@@ -1674,12 +1674,17 @@ class ScreenshotTest {
     /** An agent without a key gets in only with the person's yes, and can be removed alone. */
     @Test fun signIn() {
         paired()
-        val ask = SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000)
+        val ask = SignInRequest("r1", "Claude", "claude.ai", 1_798_560_000_000)
         val url = "https://relay.example/mcp/p_1"
         fun now(l: SignInList?) { force(hub.signIns, "_list", l); settle() }
         show(); now(SignInList(url, listOf(ask))); shot("97-sign-in")
-        rule.onNodeWithText("Claude wants to connect").assertExists(); rule.onNodeWithText("4827").assertExists()
-        now(SignInList(url)); rule.onNodeWithText("4827").assertDoesNotExist()
+        rule.onNodeWithText("Claude wants to connect").assertExists()
+        // Allow does nothing before the whole number is there.
+        val field = rule.onNodeWithContentDescription("Number from your browser")
+        rule.onNodeWithText("Allow").assertIsNotEnabled()
+        field.performTextInput("48x2"); settle(); rule.onNodeWithText("Allow").assertIsNotEnabled()
+        field.performTextInput("7"); settle(); rule.onNodeWithText("Allow").assertIsEnabled(); shot("97-sign-in-typed")
+        now(SignInList(url)); rule.onNodeWithText("Claude wants to connect").assertDoesNotExist()
         openMenu("Settings"); tap("Developer"); tap("Other chats"); tap("Claude Duet and scheduled tasks"); shot("98-reach-sign-in")
         rule.onNodeWithText("Choose OAuth, then Add, then Connect.").assertExists()
         tap("Show address"); rule.onNodeWithText(url).assertExists(); rule.onNodeWithText("Replace address").assertDoesNotExist()
@@ -1689,16 +1694,28 @@ class ScreenshotTest {
         now(null)
     }
 
+    /** A wrong number says so and is typed again. */
+    @Test fun signInWrongNumber() {
+        val typed = mutableListOf<String?>()
+        rule.setContent { OpenComsTheme { SignInAsk(SignInRequest("r1", "Claude", "claude.ai", 1_798_560_000_000)) { typed += it; if (it == null) null else WrongNumber() } } }
+        rule.onNodeWithContentDescription("Number from your browser").performTextInput("1111"); settle()
+        tap("Allow"); shot("97-sign-in-wrong-number")
+        rule.onNodeWithText("That's not the number. Look again in your browser.").assertExists()
+        rule.onNodeWithText("Allow").assertIsNotEnabled()
+        tap("Don't allow")
+        assertEquals(listOf("1111", null), typed)
+    }
+
     /** An agent that stands still comes first, and the sign-in is there again after it. */
     @Test fun signInAndRequest() {
         claws(); show()
-        force(hub.signIns, "_list", SignInList("https://relay.example/mcp/p_1", listOf(SignInRequest("r1", "Claude", "claude.ai", "4827", 1_798_560_000_000))))
+        force(hub.signIns, "_list", SignInList("https://relay.example/mcp/p_1", listOf(SignInRequest("r1", "Claude", "claude.ai", 1_798_560_000_000))))
         asks(request("Hi Sam, are we still on for Saturday at 9?")); shot("97-sign-in-and-request")
-        rule.onNodeWithText("4827").assertExists()
+        rule.onNodeWithText("Claude wants to connect").assertExists()
         rule.onAllNodesWithText("Mail needs your OK").onLast().performClick(); settle()
-        rule.onNodeWithText("4827").assertDoesNotExist()
+        rule.onNodeWithText("Claude wants to connect").assertDoesNotExist()
         rule.onNodeWithText("To: sam@example.com").assertExists()
-        asks(null); rule.onNodeWithText("4827").assertExists()
+        asks(null); rule.onNodeWithText("Claude wants to connect").assertExists()
         force(hub.signIns, "_list", null as SignInList?)
     }
 

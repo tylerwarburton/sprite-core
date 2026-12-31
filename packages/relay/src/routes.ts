@@ -141,10 +141,13 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
   }
 
   // Who may use the address without a key. Only the phone says so: an agent on the computer could allow itself.
-  if (action === "connections" && side === "device" && (method === "GET" || method === "POST")) {
+  // Phones from before the number was typed ask for "connections". They get 404 and keep using the address with a key.
+  if (action === "sign-ins" && side === "device" && (method === "GET" || method === "POST")) {
     if (method === "POST") {
-      if (!answerConnection(pair, (await req.json()) as object | undefined)) return answer(404, { error: "no such request, it may have expired" });
+      const done = answerConnection(pair, (await req.json()) as object | undefined);
+      if (done === "gone") return answer(404, { error: "no such request, it may have expired" });
       h.save();
+      if (done === "wrong number") return answer(403, { error: done });
     }
     return answer(200, connections(pair, h.plainMcpUrl(pair)));
   }

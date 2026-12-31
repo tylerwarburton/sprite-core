@@ -366,7 +366,7 @@ export class PairRoom extends DurableObject<Env> {
     // ---- signing in for the address without a key ----
     const signIn = oauthPath(url.pathname);
     if (signIn) {
-      const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, text: () => readText(req) }, () => this.savePair(), (first) => this.hub.askPhone(pair, first));
+      const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, ip: req.headers.get("cf-connecting-ip") ?? "", text: () => readText(req) }, () => this.savePair(), (first) => this.hub.askPhone(pair, first));
       return a.html === undefined ? json(a.status, a.body, a.headers) : new Response(a.html, { status: a.status, headers: { ...a.headers, "content-type": "text/html; charset=utf-8" } });
     }
 
