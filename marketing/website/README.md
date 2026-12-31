@@ -2,7 +2,7 @@
 
 Keep it short: big words and pictures, no small text that says the same again.
 
-One page, plain HTML, CSS and JavaScript, no build step. Open `index.html` in a browser. It belongs at https://opencoms.app. Serve `index.html`, `site.css`, `site.js`, `fonts/`, `img/`, `logos/` and `media/`, nothing else. From `logos/` only the files marked `ok:1` in `site.js` are needed.
+One page, plain HTML, CSS and JavaScript, no build step. Open `index.html` in a browser. It belongs at https://opencoms.app. Serve `index.html`, `site.css`, `site.js`, `fonts/`, `img/`, `logos/` and `media/`, nothing else.
 
 ## Swap things
 
@@ -14,7 +14,7 @@ One page, plain HTML, CSS and JavaScript, no build step. Open `index.html` in a 
 | Agents on the big watch's dial | `order` in `site.js`. Each needs `face`, `ask`, `say` and `ring` in the list above it, and a `--field-` color for the page in `site.css`. |
 | What the watches and phone show | `site.js`. The screens are drawn by the page, so they stay sharp. |
 | Agents and sample conversations | the list at the top of `site.js` |
-| Real logos or letters | `LOGOS` at the top of `site.js`: `cleared` (the default), `all` or `letters`. |
+| Real logos or letters | `LOGOS` at the top of `site.js`: `all` (the live site), `cleared` or `letters`. |
 
 `tools/share.mjs` makes the picture shown with a link to the site again. To make a video small enough:
 
@@ -42,7 +42,8 @@ Serve `ads/` with the rest. The videos show logos whose owners haven't all said 
 
 ## Rules for the public site
 
-- Leave `LOGOS` on `cleared`. The version with every logo, videos included, is a private preview and stays out of this repository until the logo owners agree. When a vendor says yes, set `cleared: true` in `characters/logos/logos.json`, add `ok:1` to its line in `site.js`, make its videos again, and run `tools/share.mjs` for a new preview picture.
+- The live site shows every agent's logo, by the owner's decision of December 31, 2026. Not every vendor has said yes, so the finished videos, `media/launch.webp` and `img/share.jpg` with those logos stay out of this repository: the ones here have letters, and the ones with logos replace them when the site is uploaded. If a vendor asks for its logo to go, take `logo` out of its line in `site.js` and swap its videos.
+- After a change to `site.js`, a video or the share picture, raise their `?v=` numbers in `index.html` and `site.js`, or returning visitors keep the old ones.
 - If the address changes, change it in the head of `index.html`, or link previews stay empty.
 - If the repository or its branch has moved, change the GitHub links in `index.html`.
 - Try the claims again on a real watch, above all Allow and Deny.
