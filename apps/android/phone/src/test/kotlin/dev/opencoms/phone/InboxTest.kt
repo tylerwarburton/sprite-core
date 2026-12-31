@@ -93,6 +93,7 @@ class InboxTest {
         assertEquals(listOf("new", "answer"), now(a))
         assertEquals("others go on", listOf("other"), a.chats.value.thisChat("claude").map { it.id })
         a.delete("started")
+        a.startOver("grok", "t_1") // changes nothing, but saves at once: deleting saves in the background
         assertEquals("deleting the message above the line keeps the line", listOf("new", "answer"), now(open()))
         assertEquals(6, open().chats.value.size)
     }
