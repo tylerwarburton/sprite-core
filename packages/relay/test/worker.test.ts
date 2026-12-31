@@ -293,6 +293,21 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect((await fetch(`${base}/.well-known/oauth-protected-resource/mcp/p_nothere1234`)).status).toBe(404);
   });
 
+  it("stops a program that calls without end, and nobody else", async () => {
+    const p = await pairUp();
+    const q = await pairUp();
+    const call = (url: string, from: string) => fetch(url, { headers: { "cf-connecting-ip": from } });
+    const all = await Promise.all(Array.from({ length: 160 }, () => call(p.mcpUrl, "198.51.100.1")));
+    const stopped = all.filter((r) => r.status === 429);
+    // The limit is only roughly kept, on purpose.
+    expect(stopped.length).toBeGreaterThan(0);
+    expect(all.length - stopped.length).toBeGreaterThanOrEqual(100);
+    expect(stopped[0]!.headers.get("retry-after")).toBe("60");
+    expect((await call(p.mcpUrl, "198.51.100.2")).status).toBe(405);
+    expect((await call(q.mcpUrl, "198.51.100.1")).status).toBe(405);
+    expect((await api(`/v0/pairs/${p.pair}`, { token: p.deviceToken, from: "198.51.100.1" })).status).toBe(200);
+  });
+
   /** An agent's program asks for a stream after connecting, and again a second after one ends, for as long as it runs. */
   it("offers no stream, so an open agent doesn't come back every second", async () => {
     const p = await pairUp();

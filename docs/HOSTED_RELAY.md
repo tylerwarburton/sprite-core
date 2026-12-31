@@ -48,6 +48,12 @@ relay then gives no time.
 One pairing can send 3,000 messages a minute, of which 300 stored, and 20 MB
 can wait for each side. Asking for a pairing that doesn't exist writes nothing.
 
+An agent's address takes about 120 calls a minute from one network, then answers
+`429` before the pairing's object is asked. That saves running time and storage,
+and most programs give up on it. The calls still count toward the 100,000
+requests a day, because the Worker has to run to refuse them. Only the paid plan
+lifts that.
+
 One thing does cost Durable Object time: an open HTTP long-poll keeps its
 object awake. Phones should long-poll only while the app is on screen, and
 otherwise rely on WebSocket or the FCM push.
