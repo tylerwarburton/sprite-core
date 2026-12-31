@@ -85,7 +85,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:taskAffinity="dev.opencoms.talk" />
+            android:taskAffinity="${applicationId}.talk" />
 
         <activity
             android:name=".UrgentActivity"
@@ -93,7 +93,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
-            android:taskAffinity="dev.opencoms.urgent"
+            android:taskAffinity="${applicationId}.urgent"
             android:turnScreenOn="true" />
         <receiver android:name=".UrgentLater" android:exported="false" />
         <receiver android:name=".AskAgain" android:exported="false" />

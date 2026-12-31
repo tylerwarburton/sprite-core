@@ -59,6 +59,11 @@ for app in phone wear; do
     echo "::error title=Play build asks for too much::$app: ${play_manifest:-no merged manifest found}"
     exit 1
   fi
+  # Play keeps the ID of the first upload for good, and phone and watch only talk with the same one.
+  if ! grep -q 'package="io.github.tylerwarburton.app"' "$play_manifest"; then
+    echo "::error title=Wrong app ID in the Play build::$app: $play_manifest"
+    exit 1
+  fi
 done
 
 mkdir -p out
