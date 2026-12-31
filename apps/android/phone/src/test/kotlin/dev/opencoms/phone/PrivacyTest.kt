@@ -1,5 +1,6 @@
 package dev.opencoms.phone
 
+import android.content.pm.PackageManager
 import dev.opencoms.protocol.Attachment
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -8,6 +9,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 class PrivacyTest {
     private val answer = ChatItem("1", "pc:claude", false, "A bad answer", "computer")
@@ -33,5 +38,17 @@ class PrivacyTest {
         assertEquals(body, got.body.readUtf8())
         assertFalse(sendReport(body, url).isSuccess)
         server.shutdown()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NoReportsTest {
+    /** The policy says the app has no analytics. The voice library would add its own through the manifest. */
+    @Test fun noLibraryReportsWhatPeopleDo() {
+        val app = RuntimeEnvironment.getApplication()
+        val parts = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PROVIDERS).providers.orEmpty().map { it.name }
+        assertTrue("androidx.core.content.FileProvider" in parts)
+        assertEquals(emptyList<String>(), parts.filter { "Telemetry" in it || "analytics" in it.lowercase() })
     }
 }
