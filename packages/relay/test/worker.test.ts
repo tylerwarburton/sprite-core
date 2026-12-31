@@ -169,7 +169,7 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect(await make("192.0.2.2")).toBe(201);
   });
 
-  it("drops a pairing that never got a phone, but not one that did or whose computer is there", async () => {
+  it("drops a pairing without a phone, but not one that has one or whose computer is there", async () => {
     const make = async () => (await api("/v0/pairs", { body: { secure: false } })).json as { pair: string; bridgeToken: string };
     const known = async (p: { pair: string; bridgeToken: string }) => (await api(`/v0/pairs/${p.pair}`, { token: p.bridgeToken })).status;
     const [unused, connected, paired, left] = [await make(), await make(), await pairUp(), await pairUp()];
@@ -177,7 +177,7 @@ describe("hosted relay on Cloudflare Workers", () => {
     const b = openWs(connected.bridgeToken);
     await b.ready;
     await new Promise((r) => setTimeout(r, 7000));
-    expect(await Promise.all([unused, connected, paired, left].map(known))).toEqual([404, 200, 200, 200]);
+    expect(await Promise.all([unused, connected, paired, left].map(known))).toEqual([404, 200, 200, 404]);
     b.ws.close();
   }, 20_000);
 

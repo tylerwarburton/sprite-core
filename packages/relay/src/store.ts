@@ -24,7 +24,7 @@ export interface PairRecord {
   urgent?: number[];
   /** agents that signed in at the address without a key, and those that ask to */
   connect?: Connect;
-  /** Until a phone joins: when this pairing goes. Pairings without it (joined, or from before this existed) stay. */
+  /** When this pairing goes unless someone comes back. One from before this existed gets it at the next visit. */
   unclaimedUntil?: number;
 }
 
@@ -39,6 +39,8 @@ export const CODE_TTL_MS = 10 * 60 * 1000;
 export const UNUSED_TTL_MS = 24 * 60 * 60 * 1000;
 /** A computer that still waits for its first phone, counted from when it was last here. */
 export const WAITING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** A linked phone and computer that both stay away. */
+export const IDLE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 /** New pairings from one address. */
 export const NEW_PAIRS_PER_MINUTE = 10;
 export const TOO_MANY_PAIRS = "too many new pairings from this network, try again in a minute";
@@ -79,14 +81,15 @@ export function refreshCode(p: PairRecord) {
   keepWaiting(p);
 }
 
-/** The computer is here, so a pairing without a phone gets its full time again. True when that changed the record. */
-export function keepWaiting(p: PairRecord, now = Date.now(), ttl = WAITING_TTL_MS): boolean {
-  if (p.unclaimedUntil === undefined) return false;
-  p.unclaimedUntil = now + ttl;
+/** Someone is here, so the pairing gets its full time again. True when the record changed: a few percent of the time are not worth a write. */
+export function keepWaiting(p: PairRecord, now = Date.now(), ttl = p.devices.length ? IDLE_TTL_MS : WAITING_TTL_MS): boolean {
+  const until = now + ttl;
+  if (p.unclaimedUntil !== undefined && Math.abs(until - p.unclaimedUntil) < ttl / 30) return false;
+  p.unclaimedUntil = until;
   return true;
 }
 
-/** No phone ever joined and the computer hasn't been back. A pairing a phone once joined never gets here. */
+/** Nobody has been back in time. */
 export const isAbandoned = (p: PairRecord, now = Date.now()) => p.unclaimedUntil !== undefined && p.unclaimedUntil <= now;
 
 /** Constant-time string compare for secrets (tokens, codes, MCP secrets). Works on Node and Workers. */
@@ -104,7 +107,7 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
   p.devices.push(d);
   p.code = undefined;
   p.codeExpiresAt = undefined;
-  p.unclaimedUntil = undefined;
+  keepWaiting(p);
   return d;
 }
 
@@ -115,8 +118,11 @@ export function claimCode(p: PairRecord, code: string, device: { name: string; d
 export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: string): boolean {
   p.devices = p.devices.filter((d) => d !== device);
   const last = !p.devices.length;
-  // The next phone may be somebody else's.
-  if (last) p.connect = undefined;
+  if (last) {
+    // The next phone may be somebody else's.
+    p.connect = undefined;
+    keepWaiting(p);
+  }
   p.pushTokens = last ? [] : p.pushTokens.filter((t) => t !== pushToken);
   return last;
 }
@@ -174,7 +180,7 @@ export class Store {
     this.touch();
   }
 
-  /** Forget the pairings that never got a phone. [online]: the computer is connected now. */
+  /** Forget the pairings nobody came back to. [online]: the computer or phone is connected now. */
   dropAbandoned(online: (pairId: string) => boolean, now = Date.now()): string[] {
     const gone: string[] = [];
     for (const p of this.pairs.values()) {

@@ -57,7 +57,8 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
    (bridge token) issues a new one.
    One address can make 10 new pairings a minute, then gets a `429`. A pairing no phone
    joined goes after a day, or after 30 days without its computer once that has connected.
-   A pairing a phone has joined never expires, even when that phone leaves.
+   When its phone leaves, those 30 days start too. A pairing with a phone goes after a year in which
+   neither the phone nor the computer came back. One from before this rule gets it at its next visit.
 3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
    `devicePub` is required when `e=1`.
 4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.

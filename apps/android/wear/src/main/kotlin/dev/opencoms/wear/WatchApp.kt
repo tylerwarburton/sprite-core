@@ -112,6 +112,7 @@ class WatchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Brands.lettersOnly = BuildConfig.LETTERS_ONLY
         DebugLog.start(this)
         hub = WatchHub(this)
         hub.unsent.start()
