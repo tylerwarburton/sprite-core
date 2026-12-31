@@ -101,6 +101,8 @@ android {
                 override fun afterTest(test: TestDescriptor, result: TestResult) {
                     val s = (result.endTime - result.startTime) / 1000
                     if (s >= 10) println("${test.className}, ${test.name}: $s s")
+                    // "Uncaught exceptions before the test started" keeps the real one in here, and Gradle doesn't show it.
+                    result.exception?.suppressed?.forEach { println("${test.className}, ${test.name}: ${it.stackTraceToString().lines().take(20).joinToString("\n")}") }
                 }
             })
             it.systemProperty("roborazzi.test.record", "true")
