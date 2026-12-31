@@ -434,21 +434,34 @@ export interface SetupStateBody {
 export const AGENT_MODES = ["ask", "auto", "full"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
-/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, or say whether it may act. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, say whether it may act, or change its connections. */
 export interface ApprovalsDoBody {
   /** `session` from the latest approvals.state; the bridge refuses any other */
   session: string;
-  action: "on" | "off" | "allow" | "deny" | "mode" | "tools" | "tool" | "acts";
+  action: "on" | "off" | "allow" | "deny" | "mode" | "tools" | "tool" | "acts" | "add" | "switch" | "remove";
   /** allow and deny: which request, and its `seen` exactly as shown */
   id?: string;
   seen?: string;
-  /** mode, tools, tool and acts: which agent. tools also looks up its `connections` */
+  /** every action except on, off, allow and deny: which agent. tools also looks up its `connections` */
   agent?: string;
   /** mode: what it may do from now on */
   mode?: AgentMode;
-  /** tool: a `name` from that agent's `tools`, or "<server>__*" for one of its `servers` as a whole, and whether the agent may use it. acts: only `to` */
+  /** tool: a `name` from that agent's `tools`, or "<server>__*" for one of its `servers` as a whole, and whether the agent may use it. acts and switch: only `to` */
   tool?: string;
   to?: "on" | "off";
+  /** add, switch and remove: which connection. switch and remove send only its name */
+  server?: NewConnection;
+}
+
+/** A server the person adds to an agent. The key goes one way only: into that agent's own settings on the computer. */
+export interface NewConnection {
+  /** add: letters and digits only, so that every agent can use it */
+  name: string;
+  /** add: its web address. A command to start is never accepted from here */
+  url?: string;
+  /** add: sent to the server as `Authorization: Bearer <key>`, or as it is in `header` */
+  key?: string;
+  header?: string;
 }
 
 /** The connected (MCP) tools of an agent that can't stop to ask. It may use only the ones that are on. */
@@ -484,6 +497,8 @@ export interface AgentConnection {
   tools?: number;
   /** the person's own settings for this agent let some or all of its tools run without asking */
   unasked?: "some" | "all";
+  /** what the phone may do with it. Absent: nothing, for example because it comes from the person's account with the vendor */
+  can?: ("switch" | "remove")[];
 }
 
 /** What an agent on the computer is connected to, as its own program says. */
@@ -492,6 +507,16 @@ export interface AgentConnections {
   /** idle: not looked up since the bridge started. failed: its own program couldn't list them. unknown: there is no way to ask this agent */
   state: "idle" | "looking" | "ready" | "failed" | "unknown";
   servers: AgentConnection[];
+  /** the phone may add one here */
+  add?: true;
+  /** the last change asked for from the phone since the bridge started */
+  change?: {
+    action: "add" | "switch" | "remove";
+    name: string;
+    state: "working" | "done" | "failed";
+    /** failed: exists (there is one with this name), address (it can't be used), agent (the agent's own program refused it) */
+    why?: "exists" | "address" | "agent";
+  };
 }
 
 /** Something an agent wants to do that needs the person's OK. */

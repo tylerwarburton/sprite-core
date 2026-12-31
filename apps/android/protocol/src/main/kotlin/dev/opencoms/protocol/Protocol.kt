@@ -318,7 +318,7 @@ object AgentModes {
     const val FULL = "full"
 }
 
-/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, or say whether it may act. [seen] stands for exactly what was shown. */
+/** Turn deciding from the phone on or off, answer one request, choose an agent's mode, look up and switch its connected tools, say whether it may act, or change its connections. [seen] stands for exactly what was shown. */
 @Serializable
 data class ApprovalsDoBody(
     val session: String,
@@ -330,7 +330,22 @@ data class ApprovalsDoBody(
     /** a name from the agent's [AgentTools], and on or off */
     val tool: String? = null,
     val to: String? = null,
+    /** add, switch and remove: which connection. The last two send only its name */
+    val server: NewConnection? = null,
 )
+
+/** A server the person adds to an agent. [toString] leaves out what mustn't end up in a log. */
+@Serializable
+data class NewConnection(
+    /** letters and digits only when adding, so that every agent can use it */
+    val name: String,
+    val url: String? = null,
+    /** goes to the server as "Authorization: Bearer [key]", or as it is in [header] */
+    val key: String? = null,
+    val header: String? = null,
+) {
+    override fun toString() = "NewConnection($name)"
+}
 
 /** Something an agent wants to do that needs the person's OK. */
 @Serializable
@@ -399,6 +414,8 @@ data class AgentConnection(
     val tools: Int? = null,
     /** some or all: the person's own settings let them run without asking */
     val unasked: String? = null,
+    /** what the phone may do with it, switch and remove; empty for one from the person's account, for example */
+    val can: List<String> = emptyList(),
 )
 
 /** What an agent on the computer is connected to, as its own program says. */
@@ -408,6 +425,21 @@ data class AgentConnections(
     /** idle (not looked up yet), looking, ready, failed or unknown (there is no way to ask this agent) */
     val state: String,
     val servers: List<AgentConnection> = emptyList(),
+    /** the phone may add one here */
+    val add: Boolean = false,
+    val change: ConnectionChange? = null,
+)
+
+/** The last change of an agent's connections that the phone asked for. */
+@Serializable
+data class ConnectionChange(
+    /** add, switch or remove */
+    val action: String,
+    val name: String,
+    /** working, done or failed */
+    val state: String,
+    /** failed: exists, address or agent (its own program refused it) */
+    val why: String? = null,
 )
 
 @Serializable
