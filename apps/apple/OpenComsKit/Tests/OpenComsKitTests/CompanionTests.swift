@@ -107,7 +107,8 @@ struct CompanionTests {
         let c = try companion()
         c.activate()
         c.send("hello", to: "openclaw")
-        try await until(30) { c.items[0].unsent == true }
+        // The app itself gives up only after three tries of up to 20 s, and a slow simulator needs them.
+        try await until(70) { c.items[0].unsent == true }
         #expect(c.doing["openclaw"] == nil)
         c.resend(c.items[0])
         #expect(c.items[0].unsent == nil)
