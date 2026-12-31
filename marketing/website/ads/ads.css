@@ -35,8 +35,8 @@ footer p{margin:0 0 6px;opacity:.75}
 @media(max-width:760px){#one{padding-left:12px;padding-right:12px;height:calc(100dvh - 72px)}header{padding:14px 16px}header .btn,#one .btn{padding:11px 14px;font-size:15px}}
 @media(prefers-reduced-motion:reduce){.card img{transition:none}}
 /* embed.html: one video, filling a frame on another site */
-.embed{background:#101114;color:#fff;display:block;min-height:0;height:100vh;height:100dvh;overflow:hidden}
-.embed .frame{height:calc(100% - 26px);align-items:center}
+.embed{background:#101114;color:#fff;display:flex;flex-direction:column;min-height:0;height:100vh;height:100dvh;overflow:hidden}
+.embed .frame{flex:1;min-height:0;width:100%;align-items:center}
 .embed video{border-radius:0;max-height:100%;max-width:100%;height:100%;width:100%;aspect-ratio:auto;object-fit:contain}
-.embed small{display:block;height:26px;font-size:11px;line-height:26px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px;opacity:.8}
+.embed small{display:block;flex:none;font-size:11px;line-height:15px;text-align:center;padding:5px 8px;opacity:.8}
 .embed #sound{top:12px}
