@@ -54,8 +54,8 @@ export interface AskRecord {
 export interface HubState {
   getAsk(key: string): AskRecord | undefined;
   putAsk(key: string, a: AskRecord): void;
-  /** Drop asks that expired before `before`. */
-  pruneAsks(before: number): void;
+  /** Drop asks that expired before `before`. How many are left. */
+  pruneAsks(before: number): number;
   getInbox(pairId: string): Envelope[];
   setInbox(pairId: string, list: Envelope[]): void;
 }
@@ -71,6 +71,7 @@ export class MemoryHubState implements HubState {
   }
   pruneAsks(before: number) {
     for (const [k, a] of this.asks) if (a.expiresAt < before) this.asks.delete(k);
+    return this.asks.size;
   }
   getInbox(p: string) {
     return this.inbox.get(p) ?? [];
@@ -343,11 +344,11 @@ export class Hub {
 
   /** Drop what waited too long. True when something is still waiting. */
   sweep(pairId: string, now = Date.now()): boolean {
-    this.state.pruneAsks(now - 3600_000);
+    const asks = this.state.pruneAsks(now - 3600_000);
     const inbox = this.state.getInbox(pairId).filter((e) => now - e.ts < INBOX_TTL_MS);
     this.state.setInbox(pairId, inbox);
     // Reading a mailbox drops its old messages.
-    return [this.store.pending(pairId, "bridge"), this.store.pending(pairId, "device"), inbox].some((l) => l.length > 0);
+    return [this.store.pending(pairId, "bridge"), this.store.pending(pairId, "device"), inbox].some((l) => l.length > 0) || asks > 0;
   }
 
   /** With [agent], what is for others stays for them. */

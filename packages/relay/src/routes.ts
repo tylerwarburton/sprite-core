@@ -6,7 +6,7 @@
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import type { Hub } from "./hub.js";
 import { answerConnection, connections } from "./oauth.js";
-import { authInPair, claimCode, refreshCode, removeDevice, renewMcpSecret, type PairRecord, type Side } from "./store.js";
+import { authInPair, claimCode, keepWaiting, refreshCode, removeDevice, renewMcpSecret, type PairRecord, type Side } from "./store.js";
 
 export interface PairHost {
   hub: Hub;
@@ -69,6 +69,7 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
 
   const auth = authInPair(pair, req.token);
   if (!auth) return answer(401, { error: "bad token" });
+  if (keepWaiting(pair)) h.save();
   const { side } = auth;
   const other = otherSide(side);
   const online = () => ({ [`${other}Online`]: hub.isOnline(pair.id, other) });

@@ -111,6 +111,17 @@ const hash = (s: string) => b64u.enc(sha256(new TextEncoder().encode(s)));
 const connect = (pair: PairRecord): Connect => (pair.connect ??= { requests: [], list: [] });
 const open = (pair: PairRecord, now = Date.now()) => (pair.connect?.requests ?? []).filter((r) => r.expiresAt > now);
 
+/** Drop what is only kept to count requests, once it no longer counts. True when some is left. */
+export function tidyConnect(pair: PairRecord, now = Date.now()): boolean {
+  const c = pair.connect;
+  if (!c) return false;
+  c.requests = open(pair, now);
+  c.asked = (c.asked ?? []).filter((a) => now - a.at < HOUR);
+  c.refused = (c.refused ?? []).filter((t) => now - t < HOUR);
+  c.list = c.list.filter((x) => now - x.lastAt < UNUSED_CONNECTION_MS);
+  return c.requests.length + c.asked.length + c.refused.length > 0;
+}
+
 /** May this token use the pairing's tools? [save] is called when the record changed. */
 export function mayUseTools(pair: PairRecord, token: string | undefined, save: () => void, now = Date.now()): boolean {
   if (!token || !pair.connect) return false;

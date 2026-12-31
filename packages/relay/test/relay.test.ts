@@ -1,4 +1,5 @@
-import { claimCode, refreshCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
+import { claimCode, IDLE_TTL_MS, keepWaiting, newPairRecord, refreshCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
+import { tidyConnect } from "../src/oauth.js";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -381,15 +382,36 @@ describe("pairings nobody uses", () => {
     expect(s.pairs.size).toBe(0);
   });
 
-  it("stay forever once a phone joined, and when they are from before this rule", () => {
+  it("go 30 days after their phone left, and a year after anyone was there while they have one", () => {
     const s = new Store();
-    const [paired, left, old] = [s.createPair({ secure: false }), s.createPair({ secure: false }), s.createPair({ secure: false })];
+    const [paired, left] = [s.createPair({ secure: false }), s.createPair({ secure: false })];
     for (const p of [paired, left]) claimCode(p, p.code!, { name: "phone" });
     removeDevice(left, left.devices[0]!);
-    refreshCode(left);
+    expect(gone(s, WAITING_TTL_MS)).toEqual([left.id]);
+    expect(gone(s, IDLE_TTL_MS, true)).toEqual([]);
+    expect(gone(s, IDLE_TTL_MS)).toEqual([]);
+    expect(gone(s, 2 * IDLE_TTL_MS)).toEqual([paired.id]);
+  });
+
+  it("from before this rule stay until someone comes back, and get their time then", () => {
+    const s = new Store();
+    const old = s.createPair({ secure: false });
+    claimCode(old, old.code!, { name: "phone" });
     delete old.unclaimedUntil;
-    refreshCode(old);
-    expect(gone(s, 1000 * WAITING_TTL_MS)).toEqual([]);
+    expect(gone(s, 1000 * IDLE_TTL_MS)).toEqual([]);
+    expect(keepWaiting(old)).toBe(true);
+    expect(keepWaiting(old)).toBe(false); // no write for every visit
+    expect(gone(s, IDLE_TTL_MS)).toEqual([old.id]);
+  });
+
+  it("keep who asked to connect only as long as it counts", () => {
+    const p = newPairRecord({ secure: false });
+    const now = Date.now();
+    p.connect = { requests: [], list: [], asked: [{ at: now, from: "x" }], refused: [now] };
+    expect(tidyConnect(p, now + 1000)).toBe(true);
+    expect(p.connect.asked).toHaveLength(1);
+    expect(tidyConnect(p, now + 3_600_001)).toBe(false);
+    expect(p.connect).toMatchObject({ asked: [], refused: [] });
   });
 
   it("can't be made without end", async () => {

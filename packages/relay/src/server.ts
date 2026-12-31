@@ -4,7 +4,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Gate, network } from "./gate.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
-import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader } from "./oauth.js";
+import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "./oauth.js";
 import { MemoryPusher, type Pusher } from "./push.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "./routes.js";
 import { keepWaiting, NEW_PAIRS_PER_MINUTE, sameSecret, Store, TOO_MANY_PAIRS, type PairRecord } from "./store.js";
@@ -148,11 +148,15 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
       if (back) ws.send(JSON.stringify(back));
     });
     hub.attach(pairId, side, ws);
-    if (side === "bridge" && keepWaiting(store.pairs.get(pairId)!)) store.touch();
+    if (keepWaiting(store.pairs.get(pairId)!)) store.touch();
   }
 
-  const dropAbandoned = () => store.dropAbandoned((id) => hub.isOnline(id, "bridge")).forEach((id) => log(`pair ${id} never got a phone, removed`));
-  const cleaning = setInterval(dropAbandoned, 60 * 60_000);
+  const dropAbandoned = () => store.dropAbandoned((id) => hub.isOnline(id, "bridge") || hub.isOnline(id, "device")).forEach((id) => log(`nobody came back to pair ${id}, removed`));
+  const cleaning = setInterval(() => {
+    dropAbandoned();
+    for (const p of store.pairs.values()) tidyConnect(p);
+    store.touch();
+  }, 60 * 60_000);
   cleaning.unref();
 
   await new Promise<void>((resolve, reject) => {

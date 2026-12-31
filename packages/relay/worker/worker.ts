@@ -13,7 +13,7 @@ import { troubleFrom } from "../src/full.js";
 import { Gate, network } from "../src/gate.js";
 import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
-import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader } from "../src/oauth.js";
+import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "../src/oauth.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
 import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
@@ -187,9 +187,12 @@ class DoHubState implements HubState {
     this.put("ask:" + key, a);
   }
   pruneAsks(before: number) {
+    let left = 0;
     for (const r of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'ask:%'").toArray()) {
       if ((JSON.parse(r.v) as AskRecord).expiresAt < before) this.sql.exec("DELETE FROM kv WHERE k = ?", r.k);
+      else left++;
     }
+    return left;
   }
   getInbox() {
     return this.get<Envelope[]>("inbox") ?? [];
@@ -305,15 +308,20 @@ export class PairRoom extends DurableObject<Env> {
   async alarm() {
     const pair = this.pair;
     if (!pair) return;
-    if (this.hub.isOnline(pair.id, "bridge")) this.stillWaiting();
+    if (this.hub.isOnline(pair.id, "bridge") || this.hub.isOnline(pair.id, "device")) this.stillWaiting();
     if (isAbandoned(pair)) return this.forget();
     if (pair.unclaimedUntil !== undefined) await this.wakeBy(pair.unclaimedUntil + 1000);
-    if (this.hub.sweep(pair.id)) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
+    const asking = tidyConnect(pair);
+    this.savePair();
+    if (this.hub.sweep(pair.id) || asking) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
   }
 
-  /** The computer is here, waiting for its first phone. */
+  /** The computer or the phone is here, so the pairing gets its full time again. */
   private stillWaiting() {
-    if (this.pair && keepWaiting(this.pair, Date.now(), Number(this.env.WAITING_MS) || undefined)) this.savePair();
+    const p = this.pair;
+    if (!p || !keepWaiting(p, Date.now(), (!p.devices.length && Number(this.env.WAITING_MS)) || undefined)) return;
+    this.savePair();
+    this.ctx.waitUntil(this.wakeBy(p.unclaimedUntil! + 1000));
   }
 
   private async forget() {
@@ -373,7 +381,10 @@ export class PairRoom extends DurableObject<Env> {
     // ---- signing in for the address without a key ----
     const signIn = oauthPath(url.pathname);
     if (signIn) {
-      const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, ip: req.headers.get("cf-connecting-ip") ?? "", text: () => readText(req) }, () => this.savePair(), (first) => this.hub.askPhone(pair, first));
+      const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, ip: req.headers.get("cf-connecting-ip") ?? "", text: () => readText(req) }, () => {
+        this.savePair();
+        this.sweepLater();
+      }, (first) => this.hub.askPhone(pair, first));
       return a.html === undefined ? json(a.status, a.body, a.headers) : new Response(a.html, { status: a.status, headers: { ...a.headers, "content-type": "text/html; charset=utf-8" } });
     }
 
@@ -384,7 +395,7 @@ export class PairRoom extends DurableObject<Env> {
       if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "expected a WebSocket upgrade" });
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, [auth.side]);
-      if (auth.side === "bridge") this.stillWaiting();
+      this.stillWaiting();
       this.hub.flushTo(pair.id, auth.side, server);
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -392,7 +403,14 @@ export class PairRoom extends DurableObject<Env> {
     const host: PairHost = {
       hub: this.hub, mcpUrl,
       plainMcpUrl: (p) => plainMcpUrl(origin, p),
-      save: () => this.savePair(),
+      save: () => {
+        this.savePair();
+        // The last phone left: the time until this pairing goes is short now.
+        if (!pair.devices.length) {
+          this.stillWaiting();
+          this.ctx.waitUntil(this.wakeBy(pair.unclaimedUntil! + 1000));
+        }
+      },
       forget: () => {
         for (const ws of this.ctx.getWebSockets()) ws.close(4001, "unlinked");
         return this.forget();
