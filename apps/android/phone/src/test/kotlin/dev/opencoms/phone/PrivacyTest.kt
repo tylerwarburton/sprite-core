@@ -1,6 +1,10 @@
 package dev.opencoms.phone
 
 import android.content.pm.PackageManager
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.Attachment
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -8,10 +12,12 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class PrivacyTest {
@@ -50,5 +56,19 @@ class NoReportsTest {
         val parts = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PROVIDERS).providers.orEmpty().map { it.name }
         assertTrue("androidx.core.content.FileProvider" in parts)
         assertEquals(emptyList<String>(), parts.filter { "Telemetry" in it || "analytics" in it.lowercase() })
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PolicyLinkTest {
+    @get:Rule val rule = createComposeRule()
+
+    /** Google Play wants the policy inside the app. */
+    @Test fun thePrivacyPageOpensThePolicy() {
+        val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
+        rule.setContent { OpenComsTheme { PrivacyScreen(app.hub, onBack = {}) } }
+        rule.onNodeWithText("Privacy policy").performClick()
+        assertEquals("https://opencoms.app/privacy/", shadowOf(app).nextStartedActivity.dataString)
     }
 }
