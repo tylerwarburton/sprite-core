@@ -115,7 +115,7 @@ internal fun List<ChatItem>.answerTo(id: String) = lastOrNull { !it.fromUser && 
  */
 class Hub(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val watchSender = WatchSender(context)
+    internal val watchSender = WatchSender(context)
     private val prefs = context.getSharedPreferences("opencoms", Context.MODE_PRIVATE)
 
     /** Every message, kept when the app closes. */

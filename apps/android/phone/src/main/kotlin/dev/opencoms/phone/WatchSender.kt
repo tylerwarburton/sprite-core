@@ -46,9 +46,12 @@ internal class WatchSender(private val context: Context) {
         return sent
     }
 
-    suspend fun sendTo(node: String, env: Envelope) {
+    /** How a message gets to a watch. A test listens here. */
+    @Volatile internal var carry: suspend (node: String, env: Envelope) -> Unit = { node, env ->
         Wearable.getMessageClient(context).sendMessage(node, Protocol.WEAR_PATH, env.encode().toByteArray(Charsets.UTF_8)).await()
     }
+
+    suspend fun sendTo(node: String, env: Envelope) = carry(node, env)
 
     private companion object {
         const val TAG = "OpenComsHub"
