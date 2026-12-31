@@ -20,5 +20,9 @@
         tools:replace="android:usesCleartextTraffic">
         <service android:name=".PhoneRecorderService" tools:node="remove" />
         <receiver android:name=".InstallResultReceiver" tools:node="remove" />
+        <!-- No assistant button for now either (Assist.isOn): it gets a picture of the screen, which the privacy policy and
+             the data safety form have to say first. To bring it back, take out these two and the check in ci/build.sh. -->
+        <service android:name=".AssistService" tools:node="remove" />
+        <service android:name=".AssistSessionService" tools:node="remove" />
     </application>
 </manifest>
