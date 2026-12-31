@@ -150,7 +150,8 @@ export class RelayLink {
         const wait = opened || !this.refused ? this.backoff : Math.min(1000 * 2 ** this.refused, REFUSED_MAX_MS) * (0.75 + Math.random() / 2);
         this.backoff = Math.min(this.backoff * 2, 15_000);
         setTimeout(async () => {
-          this.o.relayUrl = (await this.o.move?.()) ?? this.o.relayUrl;
+          // Moving can wait, connecting can't: a full disk, for example, must not end the program here.
+          this.o.relayUrl = (await this.o.move?.().catch(() => undefined)) ?? this.o.relayUrl;
           if (this.closed) return resolve();
           await this.connect();
           if (!opened) resolve();

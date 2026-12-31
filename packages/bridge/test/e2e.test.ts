@@ -252,7 +252,7 @@ describe("bridge behaviour", () => {
     const { p, device } = await setup({ secure: false, startBridge: false });
     const now = relay.url.replace("127.0.0.1", "localhost");
     let to: string | undefined;
-    const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {}, move: async () => to });
+    const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {}, move: async () => { if (to === "fails") throw new Error("disk full"); return to; } });
     cleanups.push(() => link.close());
     await link.connect();
     const again = async () => {
@@ -265,6 +265,8 @@ describe("bridge behaviour", () => {
     to = now;
     expect(await again()).toContain("localhost");
     to = undefined;
+    expect(await again()).toContain("localhost");
+    to = "fails";
     expect(await again()).toContain("localhost");
     await link.send(makeEnvelope({ pair: p.pair, from: "bridge", type: "mood", body: { emotion: "happy" } }));
     expect((await device.next<{ emotion: string }>((e) => e.type === "mood")).body.emotion).toBe("happy");
