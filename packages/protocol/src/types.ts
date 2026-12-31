@@ -121,7 +121,7 @@ export interface StatusBody {
 }
 
 /** What an agent can ask a device to do, in msg.user `can`. SPEC.md, "Doing things on the device". */
-export const DEVICE_ACTIONS = ["timer", "alarm", "navigate", "open", "event", "text", "look"] as const;
+export const DEVICE_ACTIONS = ["timer", "alarm", "navigate", "open", "event", "text", "music", "volume", "quiet", "look"] as const;
 export type DeviceAction = (typeof DEVICE_ACTIONS)[number];
 
 /** Pages `open` can name. `connect` is the page in OpenComs to add a connection for this agent; the others are the device's own settings. */
@@ -143,6 +143,12 @@ export type DeviceDoBody = {
   | { action: "open"; page: "connect"; url?: string; /** only with url */ name?: string; /** only with url */ header?: string }
   | { action: "event"; title: string; /** "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day */ start: string; end?: string; place?: string; notes?: string }
   | { action: "text"; text: string; /** a phone number. Without it the person picks who gets it */ to?: string }
+  /** `find`: a song, an artist or a kind of music. Without it whatever was playing goes on */
+  | { action: "music"; press: "play"; find?: string }
+  | { action: "music"; press: "pause" | "next" | "previous" }
+  | { action: "volume"; /** 0 to 100, of music and spoken answers */ percent: number }
+  /** Do Not Disturb */
+  | { action: "quiet"; on: boolean }
   | { action: "look" }
 );
 

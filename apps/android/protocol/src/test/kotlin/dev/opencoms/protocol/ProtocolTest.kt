@@ -35,6 +35,9 @@ class ProtocolTest {
                     assertTrue(d.action in DeviceDoBody.ACTIONS, f.name)
                     if (d.action == "open") assertTrue(d.page in DeviceDoBody.PAGES)
                     if (d.page == "connect") assertEquals(listOf("notes", "https://mcp.example.com/mcp", "X-API-Key"), listOf(d.name, d.url, d.header))
+                    if (d.action == "music") assertEquals(listOf("play", "jazz"), listOf(d.press, d.find))
+                    if (d.action == "volume") assertEquals(40, d.percent)
+                    if (d.action == "quiet") assertEquals(true, d.on)
                     if (d.action == "event") assertEquals(listOf("Dinner with Sam", "2027-01-05T19:00", "2027-01-05T21:00", "Corner Bakery", "Bring the book"), listOf(d.title, d.start, d.end, d.place, d.notes))
                 }
                 Types.DEVICE_DID -> env.bodyAs<DeviceDidBody>().let { d ->

@@ -2915,6 +2915,93 @@
           "type": "object",
           "required": [
             "ref",
+            "action",
+            "press"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "music"
+            },
+            "press": {
+              "enum": [
+                "play",
+                "pause",
+                "next",
+                "previous"
+              ]
+            },
+            "find": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "required": [
+              "find"
+            ]
+          },
+          "then": {
+            "properties": {
+              "press": {
+                "const": "play"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "percent"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "volume"
+            },
+            "percent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "on"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "quiet"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
             "action"
           ],
           "properties": {
