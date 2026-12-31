@@ -96,6 +96,15 @@ private fun rememberPicture(file: File?, side: Int): ImageBitmap? {
     return got
 }
 
+/** One picture, as wide as there is room. Nothing while it isn't here. */
+@Composable
+internal fun PictureOf(files: ChatFiles, a: Attachment, modifier: Modifier) {
+    val (file, _) = rememberFile(files, a)
+    LaunchedEffect(a.id) { if (file == null) files.shelf.fetch(a) }
+    val shape = ((a.width ?: 4).toFloat() / (a.height ?: 3).coerceAtLeast(1)).coerceIn(0.62f, 3f)
+    rememberPicture(file, TILE_PX)?.let { Image(it, a.label, modifier.fillMaxWidth().aspectRatio(shape), contentScale = ContentScale.Crop) }
+}
+
 /** Pictures side by side, then a line for each other file. */
 @Composable
 internal fun Attachments(files: ChatFiles, list: List<Attachment>, onView: (Attachment) -> Unit) {

@@ -86,7 +86,7 @@ private fun Words(spans: List<Span>, accent: Color, color: Color = Ink, size: In
 }
 
 @Composable
-private fun Block(b: MdBlock, accent: Color) {
+internal fun Block(b: MdBlock, accent: Color) {
     when (b) {
         is MdBlock.Heading -> Words(b.spans, accent, size = when (b.level) { 1 -> 21; 2 -> 19; else -> 17 }, bold = true)
         is MdBlock.Paragraph -> Words(b.spans, accent)

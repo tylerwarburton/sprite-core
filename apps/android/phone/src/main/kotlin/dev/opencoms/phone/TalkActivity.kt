@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,8 @@ import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Markdown
 import dev.opencoms.protocol.MdBlock
+import dev.opencoms.protocol.screen
+import dev.opencoms.protocol.withoutScreen
 import dev.opencoms.ui.AiBadge
 import kotlinx.coroutines.launch
 
@@ -139,6 +142,8 @@ class TalkActivity : ComponentActivity() {
                 ApprovalPage(ask, answering[ask.id], onBack = { later += ask.id }) { hub.approvals.answer(ask, it) }
             }
         }
+        val page: (@Composable () -> Unit)? =
+            if (now == null && reply?.reply?.screen != null) ({ ScreenOf(reply, Color(Brands.of(contact.kind, contact.name).accent), hub.files) }) else null
         TalkScreen(
             contact,
             mood = when {
@@ -150,7 +155,7 @@ class TalkActivity : ComponentActivity() {
             words = when {
                 now != null -> now?.words.orEmpty()
                 // Next to a picture there may be no text: then what was said about it.
-                reply != null -> reply.text.ifBlank { reply.reply?.spoken.orEmpty() }
+                reply != null -> reply.reply?.withoutScreen?.text.takeIf { reply.reply?.screen != null } ?: reply.text.ifBlank { reply.reply?.spoken.orEmpty() }
                 else -> last?.takeIf { it.fromUser }?.via?.let { Hub.SENT_OUTSIDE }.orEmpty()
             },
             problem = note?.let { if (it.fix == Dictation.Fix.LINK) "${it.text} Open OpenComs, Settings, Voice." else it.text } ?: doingWords(doing[contact.id]),
@@ -180,6 +185,7 @@ class TalkActivity : ComponentActivity() {
                 }
             },
             onReply = { hub.tts.stop(); hub.sendFromPhone(contact.id, it, replyTo = reply?.takeIf { r -> r.via != null }?.id) },
+            page = page,
             to = items.firstOrNull { it.id == replyTo.value }?.via?.let { Hub.writer(contact.name, it) },
         )
         // It comes while the person talks. What was said waits in the chat.
@@ -203,7 +209,7 @@ class TalkActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, dictation: Dictation, onStart: () -> Unit, onSend: () -> Unit, onCancel: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, waiting: Boolean = false) {
+internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, problem: String?, dictation: Dictation, onStart: () -> Unit, onSend: () -> Unit, onCancel: () -> Unit, onTap: () -> Unit, onReply: ((String) -> Unit)? = null, to: String? = null, waiting: Boolean = false, page: (@Composable () -> Unit)? = null) {
     val brand = Brands.of(contact.kind, contact.name)
     val accent = Color(brand.accent)
     val listening = mood == "listening"
@@ -214,7 +220,7 @@ internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, probl
         val d = minOf(maxWidth, maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (words.isBlank()) {
+                if (words.isBlank() && page == null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         AiBadge(brand, mood, Modifier.size(d * 0.68f))
                         Text(brand.name, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
@@ -228,7 +234,12 @@ internal fun TalkScreen(contact: Hub.Contact, mood: String, words: String, probl
                         val plain = if (listening) words else (blocks.singleOrNull() as? MdBlock.Paragraph)?.spans?.joinToString("") { it.text }
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val size = if (words.length <= 60) 24 else 19
-                            if (plain == null) CompositionLocalProvider(LocalReply provides onReply) { RichText(words, accent, Modifier.fillMaxWidth().verticalScroll(scroll)) }
+                            if (plain == null || page != null) CompositionLocalProvider(LocalReply provides onReply) {
+                                Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (words.isNotBlank()) RichText(words, accent, Modifier.fillMaxWidth())
+                                    page?.invoke()
+                                }
+                            }
                             else Text(
                                 plain, color = Ink, fontSize = size.sp, lineHeight = (size * 1.35f).sp, textAlign = TextAlign.Center,
                                 modifier = Modifier.verticalScroll(scroll),

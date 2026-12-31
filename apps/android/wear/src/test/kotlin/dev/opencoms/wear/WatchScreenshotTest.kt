@@ -929,4 +929,74 @@ class WatchScreenshotTest {
         rule.mainClock.advanceTimeBy(20_000); settle(); sees(r.text)
         rule.mainClock.advanceTimeBy(12_000); settle(); sees("Hold to talk to Claude")
     }
+
+    private val dinner = "Shall I book it?\n\n```screen\n# Dinner\n[Guests](number:4?min=1&max=12&unit=people)\n[At](time:19:00)\n[Table](pick:Inside | Outside)\n- [ ] High chair\n[Book it](reply:) [Not now](reply:)\n```"
+    private fun built(text: String) { claude(AgentState()); claude(AgentState(last = dev.opencoms.protocol.MsgAgentBody(text, listOf(dev.opencoms.protocol.Segment(text.substringBefore("\n"))), summary = "", replyTo = "q"), lastId = "m" + text.hashCode())) }
+
+    /** A page the agent put together: opened with a tap, filled in with the dial, and sent back as words. */
+    private fun builtScreen(prefix: String) {
+        show(); built(dinner); shot("${prefix}40-screen-answer")
+        rule.onNodeWithText("Dinner").performClick(); settle()
+        sees("Guests"); sees("4 people"); shot("${prefix}41-screen")
+        rule.onNodeWithText("Guests").performClick(); settle()
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithContentDescription("More").performClick(); settle()
+        rule.onNodeWithContentDescription("6 people").assertIsDisplayed(); shot("${prefix}42-screen-dial")
+        rule.onNodeWithText("Set").performClick(); settle()
+        rule.onNodeWithText("At").performClick(); settle(); shot("${prefix}43-screen-time"); rule.onNodeWithText("Set").performClick(); settle()
+        rule.onNodeWithText("Table").performClick(); settle(); rule.onNodeWithContentDescription("More").performClick(); settle(); rule.onNodeWithContentDescription("Outside").assertIsDisplayed(); shot("${prefix}44-screen-pick")
+        rule.onNodeWithText("Set").performClick(); settle(); sees("6 people"); shot("${prefix}45-screen-filled")
+    }
+
+    @Test fun screen() = builtScreen("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun screenOnSmallWatch() = builtScreen("small-")
+
+    /** One value and nothing else: straight to the dial. */
+    @Test fun onlyADial() {
+        show(); built("How warm?\n```screen\n# Heating\n[Heating](number:21?min=15&max=26&step=0.5&unit=°C)\n```")
+        rule.onNodeWithText("Heating").performClick(); settle(); rule.onNodeWithContentDescription("21°C").assertIsDisplayed(); shot("46-dial")
+        rule.onNodeWithContentDescription("Less").performClick(); settle(); rule.onNodeWithContentDescription("20.5°C").assertIsDisplayed()
+    }
+
+    @Test fun tickOff() {
+        show(); built("Here is your list.\n```screen\n# Shopping\n- [x] Milk\n- [ ] Bread\n- [ ] Coffee beans\n[Done](reply:)\n```")
+        rule.onNodeWithText("Shopping").performClick(); settle()
+        rule.onNodeWithText("Bread").performClick(); settle(); shot("47-ticks")
+        val fill = hub.screens.open(hub.states.value["pc:claude"]!!.lastId, hub.states.value["pc:claude"]!!.last!!.let { dev.opencoms.protocol.Screen.of(it.text.substringAfter("```screen\n").substringBefore("\n```"))!! })
+        assertEquals(listOf(1, 1, 0), fill.screen.fields.map { fill[it] })
+    }
+
+    /** What an agent is doing: how far it is, and a way to end it. */
+    private fun job(prefix: String) {
+        show()
+        val since = android.os.SystemClock.elapsedRealtime() - 95_000
+        claude(AgentState(status = "Running tests", thinking = true, asked = since, stopId = "q", progress = dev.opencoms.protocol.Progress(3, 5)))
+        rule.onNodeWithText("Step 4 of 5", substring = true).assertIsDisplayed(); shot("${prefix}48-job")
+        rule.onNodeWithText("Stop").performClick(); settle()
+        // It says so, or that the phone is out of reach, as in this test.
+        assertTrue(hub.states.value["pc:claude"]!!.status.orEmpty().let { it.startsWith("Stopping") || it.startsWith("Can't reach") })
+        assertEquals("nobody started to talk", emptyList<String>(), events)
+        // Nothing to stop: a computer from before this, or an agent that can't.
+        claude(AgentState(status = "Thinking…", thinking = true, asked = since)); rule.onNodeWithText("Stop").assertDoesNotExist()
+    }
+
+    @Test fun jobToStop() = job("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun jobToStopOnSmallWatch() = job("small-")
+
+    /** A question an agent asks by itself. */
+    @Test fun questionThatCanWait() {
+        show(); claude(AgentState(last = Emotions.reply("Deploy the new version now?").let { it.copy(text = it.text + "\n\n[Yes](reply:) [No](reply:) [Later](reply:later)") }, lastId = "ask"))
+        sees("Yes"); sees("No"); sees("Later"); shot("50-question")
+    }
+
+    @Test fun oneClickOfTheDial() {
+        val at = dev.opencoms.protocol.Screen.Time("At", 0)
+        assertEquals(5, turned(at, 0, 1)); assertEquals(23 * 60 + 55, turned(at, 0, -1))
+        assertEquals("onto a round time first", 425, turned(at, 423, 1)); assertEquals(420, turned(at, 423, -1))
+        val pick = dev.opencoms.protocol.Screen.Pick("a", listOf("x", "y"))
+        assertEquals(1, turned(pick, 1, 1)); assertEquals(0, turned(pick, 0, -3))
+    }
 }

@@ -75,6 +75,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (said === "which one") { asked = { threadId, turnId }; return out({ id: 904, method: "item/tool/requestUserInput", params: { threadId, turnId, itemId: "i1", questions: [{ id: "q1", header: "Color", question: "Which?" }] } }); }
   if (said === "never mind") { out({ id: 903, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "c2", command: "ls" } }); return setTimeout(() => { ev("serverRequest/resolved", { requestId: 903 }); say("Went on.", "final_answer"); end(); }, 50); }
   if (said === "ask") { asked = { threadId, turnId }; return out({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId, turnId } }); }
+  if (said === "plan") ev("turn/plan/updated", { plan: [{ step: "One", status: "completed" }, { step: "Two", status: "inProgress" }, { step: "Three", status: "pending" }] });
   if (said === "work") {
     say("Let me look.", "commentary");
     for (const type of ["commandExecution", "webSearch"]) { ev("item/started", { item: { type } }); ev("item/completed", { item: { type } }); }
@@ -226,6 +227,12 @@ describe("Codex, kept open", () => {
     expect(calls("thread/start")).toEqual([]);
     expect(calls("thread/inject_items")).toEqual([{ threadId: "old-1", items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: expect.stringContaining("replace the earlier ones:\nNEW") }] }] }]);
     expect(calls("turn/start").map((p) => p.input[0].text)).toEqual(["hi", "next"]);
+  });
+
+  it("counts the steps of its plan", async () => {
+    const seen: unknown[] = [];
+    await setup().a.send(turn({ text: "plan" }), (s) => s.progress && seen.push(s.progress));
+    expect(seen).toEqual([{ done: 1, total: 3 }]);
   });
 
   it("says what it is doing, and stops saying so when that is over", async () => {

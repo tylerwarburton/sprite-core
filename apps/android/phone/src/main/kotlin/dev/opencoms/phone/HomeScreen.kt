@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalUriHandler
 import dev.opencoms.protocol.Fixes
 import dev.opencoms.protocol.Markdown
+import dev.opencoms.protocol.Progress
 import dev.opencoms.protocol.stepsBeside
 import android.Manifest
 import android.content.pm.PackageManager
@@ -272,7 +273,7 @@ internal fun HomeScreen(hub: Hub, openChat: String?, onChatOpened: () -> Unit, o
                     if (item.ask != null) Choices(hub, item, Modifier.padding(top = 8.dp))
                 }
                 items(here, key = { "ask:" + it.id }) { a -> ApprovalCard(a, answering[a.id], onRead = { reading = a.id }, onLess = less(a)) { hub.approvals.answer(a, it) } }
-                if (waiting) item(key = "typing") { TypingDots(accent, contact.name, if (here.any { it.isOpen }) "Waiting for you" else doingWords(doing[contact.id])) }
+                if (waiting) item(key = "typing") { TypingDots(accent, contact.name, if (here.any { it.isOpen }) "Waiting for you" else doingWords(doing[contact.id]), doing[contact.id]?.progress, doing[contact.id]?.stopId?.let { id -> { hub.stop(id) } }) }
             }
         }
         if (contact.id != Hub.DEMO) BuiltInVoiceNotice(contact.id, conns, onVoice)
@@ -500,7 +501,7 @@ private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles
                     .then(if (speaks) Modifier.clickable(onClickLabel = "Play aloud", onClick = onPlay) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
-                if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else RichText(item.text, accent)
+                if (mine || item.isPart) Text(item.text, color = Ink, fontSize = 16.sp, lineHeight = 22.sp) else AnswerText(item, accent, files)
                 if (speaks || report != null || onReply != null) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (speaks) {
@@ -517,7 +518,7 @@ private fun Bubble(item: ChatItem, name: String, accent: Color, files: ChatFiles
                 }
             }
         }
-        if (!mine && item.attachments.isNotEmpty()) Attachments(files, item.attachments, onView)
+        if (!mine && item.beside.isNotEmpty()) Attachments(files, item.beside, onView)
         if (item.text.isBlank()) report?.let { ReportLink(it) }
         if (item.origin == "watch") {
             Row(Modifier.padding(end = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -584,23 +585,35 @@ internal fun doingWords(doing: Hub.Doing?): String? {
             value = System.currentTimeMillis() - doing.asked
         }
     }
-    return withWait(doing.what, waited)
+    val step = doing.progress?.let { "Step ${(it.done + 1).coerceAtMost(it.total)} of ${it.total}" }
+    return withWait(step ?: doing.what, waited)
 }
 
 @Composable
-internal fun TypingDots(accent: Color, name: String, words: String? = null) {
+internal fun TypingDots(accent: Color, name: String, words: String? = null, progress: Progress? = null, onStop: (() -> Unit)? = null) {
     val t = rememberInfiniteTransition(label = "dots")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "p")
-    Row(
-        Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)).background(Card).padding(horizontal = 18.dp, vertical = 16.dp)
-            .semantics { contentDescription = "$name: ${words ?: "Thinking"}" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (i in 0..2) {
-            val d = ((p - i * 0.18f + 1f) % 1f)
-            val a = if (d < 0.5f) 1f - kotlin.math.abs(d - 0.25f) * 2.8f else 0.3f
-            Box(Modifier.size(8.dp).clip(CircleShape).background(accent.copy(alpha = a.coerceIn(0.3f, 1f))))
+    Row(Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)).background(Card).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(start = 18.dp, end = if (onStop == null) 18.dp else 8.dp).semantics { contentDescription = "$name: ${words ?: "Thinking"}" },
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (progress != null && progress.total > 0) Ring(progress.done.toFloat() / progress.total, accent)
+            else for (i in 0..2) {
+                val d = ((p - i * 0.18f + 1f) % 1f)
+                val a = if (d < 0.5f) 1f - kotlin.math.abs(d - 0.25f) * 2.8f else 0.3f
+                Box(Modifier.size(8.dp).clip(CircleShape).background(accent.copy(alpha = a.coerceIn(0.3f, 1f))))
+            }
+            if (words != null) Text(words, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
         }
-        if (words != null) Text(words, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
+        if (onStop != null) {
+            Row(
+                Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Stop $name", onClick = onStop).padding(start = 10.dp, end = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Glyph.STOP, Ink, 16.dp)
+                Text("Stop", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }

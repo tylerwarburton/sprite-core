@@ -70,7 +70,7 @@ internal fun AgentWishesScreen(hub: Hub, contactId: String, onBack: () -> Unit) 
     val agent = contactId.removePrefix(Hub.PC).takeIf { contactId.startsWith(Hub.PC) }
     LaunchedEffect(agent, relay) { agent?.let(hub.wishes::ask) }
     val told = agent?.let { notes[it] }
-    val note = if (agent != null) told?.note else conns.firstOrNull { it.vendor == contactId }?.let { PhoneNote.of(it.model) }
+    val note = if (agent != null) told?.note else conns.firstOrNull { it.vendor == contactId }?.let { PhoneNote.of(it.model, hub.screens.on(contactId)) }
     // An agent whose maker gave it instructions hears nothing from here.
     val deaf = told != null && told.note == null
     Page(onBack, title = name) {

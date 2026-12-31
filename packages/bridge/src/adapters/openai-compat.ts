@@ -101,7 +101,8 @@ export class OpenAICompatAdapter implements Adapter {
         return { role: m.role, content: parts.length ? [{ type: "text", text }, ...parts] : text };
       }),
     ];
-    const signal = turn.signal ?? AbortSignal.timeout(this.o.timeoutMs ?? 120_000);
+    const limit = AbortSignal.timeout(this.o.timeoutMs ?? 120_000);
+    const signal = turn.signal ? AbortSignal.any([turn.signal, limit]) : limit;
     // fetch gives up after 5 minutes without an answer, whatever the time limit says.
     const post = this.o.fetchImpl ?? ((this.o.timeoutMs ?? 0) > 300_000 ? patientFetch : fetch);
     const res = await post(`${this.o.baseUrl.replace(/\/$/, "")}/chat/completions`, {
