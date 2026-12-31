@@ -42,6 +42,7 @@ doesn't connect. So:
   `release-bridge.yml` in this repository is refused. Computers accept
   `tylerwarburton/sprite-core` and `tylerwarburton/OpenComs` (spelled exactly like that). Before moving anywhere else or renaming the
   workflow, ship a version that accepts both (`src/update/release.ts`).
+  From `tylerwarburton/OpenComs` they also accept a build of `main` without a tag, from version 0.1.33 on.
 - To stop a bad release, run `npm deprecate opencoms@<version> "<why>"`, then
   publish a higher version. Computers never go to a lower version.
 - Newer versions must keep reading the `config.json` that older ones wrote, and
