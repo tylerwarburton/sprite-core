@@ -292,4 +292,41 @@ describe("hosted relay on Cloudflare Workers", () => {
     expect((await callTools(a.url, a.agent.kept!.access_token)).status).toBe(401);
     expect((await fetch(`${base}/.well-known/oauth-protected-resource/mcp/p_nothere1234`)).status).toBe(404);
   });
+
+  it("stops a program that calls without end, and nobody else", async () => {
+    const p = await pairUp();
+    const q = await pairUp();
+    const call = (url: string, from: string) => fetch(url, { headers: { "cf-connecting-ip": from } });
+    const all = await Promise.all(Array.from({ length: 160 }, () => call(p.mcpUrl, "198.51.100.1")));
+    const stopped = all.filter((r) => r.status === 429);
+    // The limit is only roughly kept, on purpose.
+    expect(stopped.length).toBeGreaterThan(0);
+    expect(all.length - stopped.length).toBeGreaterThanOrEqual(100);
+    expect(stopped[0]!.headers.get("retry-after")).toBe("60");
+    expect((await call(p.mcpUrl, "198.51.100.2")).status).toBe(405);
+    expect((await call(q.mcpUrl, "198.51.100.1")).status).toBe(405);
+    expect((await api(`/v0/pairs/${p.pair}`, { token: p.deviceToken, from: "198.51.100.1" })).status).toBe(200);
+  });
+
+  /** An agent's program asks for a stream after connecting, and again a second after one ends, for as long as it runs. */
+  it("offers no stream, so an open agent doesn't come back every second", async () => {
+    const p = await pairUp();
+    const asked: string[] = [];
+    const client = new Client({ name: "test-agent", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(p.mcpUrl), {
+      fetch: async (url, init) => {
+        const res = await fetch(url, init);
+        asked.push(`${init?.method} ${res.status}`);
+        return res;
+      },
+    }));
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(asked.filter((a) => a.startsWith("GET"))).toEqual(["GET 405"]);
+    expect((await client.listTools()).tools).toHaveLength(6);
+    await client.close();
+    const gone = await fetch(p.mcpUrl, { method: "DELETE" });
+    expect([gone.status, gone.headers.get("allow")]).toEqual([405, "POST"]);
+    // Who isn't let in still learns that first.
+    expect((await fetch(`${p.mcpUrl}x`)).status).toBe(401);
+  });
 });

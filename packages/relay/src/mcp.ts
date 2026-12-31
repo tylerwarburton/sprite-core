@@ -10,6 +10,13 @@ export const EMOTIONS = ["idle", "listening", "thinking", "talking", "happy", "s
 const text = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o) }] });
 
 /**
+ * The answer to anything but POST, or undefined. We never send by ourselves, so there is no stream to GET and no
+ * session to DELETE. MCP's answer for that is 405. A stream that ends makes an agent ask again every second.
+ */
+export const onlyPost = (method: string | undefined) =>
+  method === "POST" ? undefined : { status: 405, headers: { allow: "POST" }, body: { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null } };
+
+/**
  * The six MCP tools of SPEC.md §4, bound to one pairing. The same tool set is
  * served by the bridge's local MCP server.
  */

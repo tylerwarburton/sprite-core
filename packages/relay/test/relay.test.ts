@@ -218,6 +218,14 @@ describe("routing", () => {
 });
 
 describe("remote MCP", () => {
+  it("has no stream to open and no session to end", async () => {
+    const p = await pairUp();
+    for (const method of ["GET", "DELETE"]) {
+      const res = await fetch(p.mcpUrl, { method, headers: { accept: "text/event-stream" } });
+      expect([method, res.status, res.headers.get("allow")]).toEqual([method, 405, "POST"]);
+    }
+  });
+
   async function mcpClient(url: string) {
     const client = new Client({ name: "test-agent", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
