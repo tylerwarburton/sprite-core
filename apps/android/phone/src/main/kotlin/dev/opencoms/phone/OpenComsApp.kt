@@ -4,6 +4,7 @@ import android.app.Application
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.OpenAnswer
 import dev.opencoms.protocol.OpenRequest
@@ -19,6 +20,7 @@ class OpenComsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Brands.lettersOnly = BuildConfig.LETTERS_ONLY
         DebugLog.start(this)
         hub = Hub(this)
         VoiceCenter.get(this).tellWatch()

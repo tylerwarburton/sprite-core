@@ -85,6 +85,9 @@ The Play build has no recorder for now. Google wants a video for each kind of ba
 service and a reason for the exact location, and only the recorder needs those. `src/release/AndroidManifest.xml`
 of phone and watch says how to bring it back; update the Play Console forms at the same time.
 
+If Google objects to the companies' logos inside the app: `opencoms.playLettersOnly=true` in
+`apps/android/gradle.properties` makes the Play build show names and letters. The GitHub build keeps the logos.
+
 At the move the GitHub build gets the same app ID and key as the Play build. Android
 never updates an app to a different key, so whoever uses the GitHub build then needs one
 reinstall, a new QR scan, and any typed keys again.

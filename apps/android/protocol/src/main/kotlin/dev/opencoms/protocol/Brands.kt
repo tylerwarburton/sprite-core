@@ -47,7 +47,7 @@ data class AiBrand(
 }
 
 object Brands {
-    /** For store and contest pictures, which may not show a vendor's logo without its permission: letters instead. The apps never set it. */
+    /** For store and contest pictures, which may not show a vendor's logo without its permission: letters instead. The Google Play build sets it from `opencoms.playLettersOnly` in gradle.properties. */
     @Volatile var lettersOnly = false
 
     private val table = listOf(

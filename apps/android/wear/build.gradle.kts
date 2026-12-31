@@ -55,11 +55,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "PLAY", "false")
+            buildConfigField("boolean", "LETTERS_ONLY", "false")
         }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
             buildConfigField("boolean", "PLAY", "true")
+            buildConfigField("boolean", "LETTERS_ONLY", "${providers.gradleProperty("opencoms.playLettersOnly").get().toBooleanStrict()}")
         }
     }
     compileOptions {
