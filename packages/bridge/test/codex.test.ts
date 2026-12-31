@@ -104,6 +104,21 @@ afterEach(() => {
   for (const a of open.splice(0)) a.close();
 });
 
+it("starts Codex again with the tools for the phone and watch once they're switched on, and goes on with the conversation", async () => {
+  const { a, calls, log } = setup();
+  await a.send(turn(), quiet);
+  a.hands = () => ({ url: "http://127.0.0.1:1/mcp", key: "secret-key" });
+  await a.send(turn({ text: "next" }), quiet);
+  await a.send(turn({ text: "again" }), quiet);
+  const [before, after, ...more] = log().filter((l) => l.start).map((l) => l.args.join(" "));
+  expect(more).toEqual([]);
+  expect(before).not.toContain("phone_and_watch");
+  expect(after).toContain('mcp_servers.phone_and_watch.url="http://127.0.0.1:1/mcp"');
+  expect(after).not.toContain("secret-key");
+  expect(calls("thread/start")).toHaveLength(1);
+  expect(calls("thread/resume")).toHaveLength(1);
+});
+
 describe("Codex, with a model and thinking chosen on the phone", () => {
   const told = (p: any) => [p.input[0].text.slice(0, 8), p.model, p.effort];
   it("lists its models, and says which it uses now", async () => {

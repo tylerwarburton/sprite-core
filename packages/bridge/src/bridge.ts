@@ -12,6 +12,7 @@ import type { ApprovalDesk } from "./approvals.js";
 import type { ModelDesk } from "./models.js";
 import type { SetupHost } from "./setup.js";
 import { scrub } from "./log-file.js";
+import { Hands, readAnswer, type DeviceAction, type DeviceAnswer } from "./hands.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -25,6 +26,10 @@ export interface BridgeOptions {
   defaultAgent?: string;
   /** the person's own words on how an agent should answer. Without it, a restart forgets them until the next message */
   wishes?: { get: (agent: string) => string | undefined; set: (agent: string, words: string) => void };
+  /** which agents may use the phone and watch, as last said by the phone. Without it, a restart forgets them until the next message */
+  hands?: { get: (agent: string) => boolean; set: (agent: string, on: boolean) => void };
+  /** how long the device gets to say what became of something */
+  deviceWaitMs?: number;
   /** A phone paired. `verified` is true once it proved it read our QR. */
   onDeviceJoined?: (info: { deviceName: string; devicePub: string | null; verified: boolean }) => void;
   /** our own public key, part of the pairing proof */
@@ -76,6 +81,12 @@ export class Bridge {
   private answering = 0;
   /** what agents are working on now, by the id of the message, so a `stop` can end it */
   private running = new Map<string, AbortController>();
+  /** the messages being answered, newest last, and what the device they came from lets the agent do */
+  private asked = new Map<string, { agent: string; thread: string; can: string[] }>();
+  private hands = new Hands((agent, a) => this.onDevice(agent, a));
+  private mayUse = new Map<string, boolean>();
+  /** what the device was asked to do, until it says what became of it */
+  private doing = new Map<string, (a: DeviceAnswer) => void>();
   /** when the last message came in or its answer went out, ms */
   lastActive = Date.now();
   private phoneSeen = 0;
@@ -133,6 +144,7 @@ export class Bridge {
       a.mode = () => desk.mode(a);
       a.onModeRefused = (mode, why) => desk.refused(a, mode, why);
     }
+    if (a.usesDevice) a.hands = () => (this.handsOn(a) ? this.hands.for(a.id) : undefined);
     const models = this.o.models;
     if (models) a.choice = () => models.choice(a);
     for (const [thread, id] of this.o.memory?.sessions?.[a.id] ?? []) if (!a.sessions?.has(thread)) a.sessions?.set(thread, id);
@@ -239,7 +251,8 @@ export class Bridge {
     return this.adapters.find((a) => a.vendor === vendor && a.usage)?.usage?.();
   }
 
-  start() {
+  async start() {
+    if (this.adapters.some((a) => a.usesDevice) && this.o.crypto.secure) await this.hands.start().catch((e) => this.log(`agents can't use the phone and watch: ${(e as Error).message}`));
     this.files?.tidy();
     // It can run for months, and what was sent is promised to go after a week.
     this.tidying = setInterval(() => this.files?.tidy(), 24 * 60 * 60_000).unref();
@@ -251,6 +264,7 @@ export class Bridge {
   }
   stop() {
     this.link.close();
+    this.hands.stop();
     this.outbox.stop();
     clearInterval(this.tidying);
     clearTimeout(this.joining?.timer);
@@ -266,7 +280,9 @@ export class Bridge {
 
   /** What an agent is told right now, before the person's own words. */
   private note(a: Adapter, model?: string) {
-    return builtInNote(a, this.rich ? this.shows : [], model);
+    // An agent with tools for these needs no buttons for them.
+    const shows = this.handsOn(a) ? this.shows.filter((s) => s !== "timer" && s !== "geo") : this.shows;
+    return builtInNote(a, this.rich ? shows : [], model);
   }
 
   private wishesFor(a: Adapter) {
@@ -281,6 +297,39 @@ export class Bridge {
     if (next === this.wishesFor(a)) return;
     this.wishes.set(a.id, next);
     this.o.wishes?.set(a.id, next);
+  }
+
+  private handsOn(a: Adapter) {
+    if (!this.mayUse.has(a.id)) this.mayUse.set(a.id, !!this.o.hands?.get(a.id));
+    return this.mayUse.get(a.id)!;
+  }
+
+  /** What the agent may do on the device this message came from. Only a phone that proved itself can allow anything. */
+  private hearCan(a: Adapter, can: unknown): string[] {
+    const list = a.usesDevice && this.o.crypto.secure && Array.isArray(can) ? can.map(String) : [];
+    if (list.length > 0 !== this.handsOn(a)) {
+      this.mayUse.set(a.id, list.length > 0);
+      this.o.hands?.set(a.id, list.length > 0);
+    }
+    return list;
+  }
+
+  /** An agent does something on the device it is being talked to from. */
+  private async onDevice(agent: string, a: DeviceAction): Promise<DeviceAnswer> {
+    const now = [...this.asked].filter(([, m]) => m.agent === agent).at(-1);
+    if (!now) return { state: "nobody" };
+    const [ref, { thread, can }] = now;
+    if (!can.length) return { state: "off" };
+    if (!can.includes(a.action)) return { state: "cant" };
+    const env = makeEnvelope({ pair: this.o.pair, from: "bridge", type: "device.do", body: { ref, ...a }, agent, thread });
+    const answer = await new Promise<DeviceAnswer>((resolve) => {
+      const timer = setTimeout(() => resolve({ state: "silent" }), this.o.deviceWaitMs ?? 20_000);
+      this.doing.set(env.id, (x) => (clearTimeout(timer), resolve(x)));
+      this.link.send(this.o.crypto.seal(env)).catch(() => {});
+    });
+    this.doing.delete(env.id);
+    this.log(`${agent} used the device (${a.action}): ${answer.state}`);
+    return answer;
   }
 
   private system(a: Adapter, model?: string) {
@@ -309,7 +358,7 @@ export class Bridge {
   }
 
   agents(): AgentInfo[] {
-    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}), ...(this.files && a.takes?.length ? { takes: a.takes } : {}) }));
+    return this.adapters.map((a) => ({ id: a.id, name: a.name, kind: a.kind, characterId: a.characterId, online: true, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.auth ? { auth: a.auth } : {}), ...(a.primary ? { primary: true } : {}), ...(this.files && a.takes?.length ? { takes: a.takes } : {}), ...(a.usesDevice && this.o.crypto.secure ? { usesDevice: true as const } : {}) }));
   }
 
   async send<B>(type: string, body: B, extra: { agent?: string; thread?: string; wake?: true } = {}, keep = false) {
@@ -437,6 +486,11 @@ export class Bridge {
         this.running.get(String((env.body as { ref?: unknown } | null)?.ref))?.abort();
         return;
       }
+      case "device.did": {
+        if (!this.o.crypto.secure) return this.log(`ignored ${env.type}`);
+        this.doing.get(String((env.body as { ref?: unknown } | null)?.ref))?.(readAnswer(env.body));
+        return;
+      }
       case "msg.user":
         this.answering++;
         try {
@@ -520,6 +574,7 @@ export class Bridge {
       const files = await this.fetchFiles(adapter, env.body);
       if (!text && !files.length) throw new Error("voice-only messages need on-watch transcription; no text received");
       this.hearWishes(adapter, env.body?.wishes);
+      this.asked.set(env.id, { agent: adapter.id, thread, can: this.hearCan(adapter, env.body?.can) });
       // At the end, so a command like /compact still comes first. The chat keeps the bare words.
       const marked = text && fromWatch(env.body) && !adapter.ownNote && adapter.kind !== "mock" ? `${text}\n\n${WATCH_MARK}` : text;
       const hist = this.history.get(thread) ?? [];
@@ -554,6 +609,7 @@ export class Bridge {
         sending = sending.then(() => status(s));
       })]);
       this.running.delete(env.id);
+      this.asked.delete(env.id);
       const finished = Date.now();
       // The last sentence only travels in the final message, which follows at once.
       await sending;
@@ -593,6 +649,7 @@ export class Bridge {
       await this.send("msg.agent", toAgentMsg(`<<<sad>>>I couldn't do that. ${note.slice(0, 200)}`, env.id), { agent: agentId, thread }, true);
     } finally {
       this.running.delete(env.id);
+      this.asked.delete(env.id);
     }
   }
 }

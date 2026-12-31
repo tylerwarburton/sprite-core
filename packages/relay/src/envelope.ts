@@ -52,10 +52,10 @@ export type AgentState = "received" | "thinking" | "working" | "done" | "error";
 export interface StatusBody { state: AgentState; note?: string; ref?: string; progress?: { done: number; total: number }; canStop?: true }
 export interface StopBody { ref: string }
 /** kind: claude | openai | grok | openrouter | openclaw | mcp | mock. primary: the main one of several agents behind the same vendor. takes: attachment kinds it understands. */
-export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean; takes?: string[] }
+export interface AgentInfo { id: string; name: string; kind: string; characterId: string; online: boolean; primary?: boolean; takes?: string[]; usesDevice?: true }
 export interface AgentsListResultBody { agents: AgentInfo[] }
 export interface AudioRef { mime: string; b64?: string; ref?: string }
-export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: Attachment[]; shows?: string[]; replyTo?: string; device?: "watch" | "phone"; wishes?: string }
+export interface UserMsgBody { text?: string; audio?: AudioRef; attachments?: Attachment[]; shows?: string[]; replyTo?: string; device?: "watch" | "phone"; wishes?: string; can?: string[] }
 export interface Segment { text: string; emotion?: string; audio?: AudioRef }
 /** A file is named here and fetched by id with file.get. */
 export interface Attachment { kind: "image" | "video" | "audio" | "file" | "link" | "card"; id?: string; name?: string; mime?: string; size?: number; title?: string; url?: string; [k: string]: unknown }

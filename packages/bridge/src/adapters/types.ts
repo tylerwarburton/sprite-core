@@ -1,4 +1,5 @@
 import type { Changer } from "../connect.js";
+import type { HandsAddress } from "../hands.js";
 import type { StatusBody } from "@opencoms/relay";
 import type { ChatFile } from "../files.js";
 import type { VendorUsage } from "../usage.js";
@@ -74,6 +75,10 @@ export interface Adapter {
   send(turn: AgentTurn, onStatus: (s: StatusBody) => void): Promise<string>;
   /** set by the bridge: the agent said something nobody was waiting for, e.g. a background job finished */
   onMessage?: (m: { thread: string; text: string }) => void;
+  /** it can use the phone and watch through the tools at `hands` */
+  readonly usesDevice?: true;
+  /** set by the bridge: where those tools are. Undefined while the person hasn't switched them on */
+  hands?: () => HandsAddress | undefined;
   /** set by the bridge: ask the person before doing something, and wait for the answer */
   askFirst?: (r: ActionRequest, signal: AbortSignal) => Promise<ActionAnswer>;
   /** the modes it can work in on this computer. Left out: the person can't choose */
