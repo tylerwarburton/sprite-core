@@ -102,7 +102,7 @@ function agentPage(env, p) {
     const foot = (s, cx, color) => label(x, s, cx, D * 0.865 - up, wear(D * 0.053, { color }));
     if (p.listening) foot(letGo, C, a.accent);
     else if (stage !== 'reply') {
-      const s = job?.total ? `Step ${Math.min(job.total, (job.done ?? 0) + 1)} of ${job.total}${job.time ? ' ' + job.time : ''}` : p.status ?? 'Thinking…';
+      const s = job?.total ? `Step ${Math.min(job.total, Math.floor(job.done ?? 0) + 1)} of ${job.total}${job.time ? ' ' + job.time : ''}` : p.status ?? 'Thinking…';
       const w = widthOf(x, s, wear(D * 0.053));
       const b = stage === 'you' ? D * 0.12 : 0;
       if (b) badge(x, a, C - (w + b) / 2 + b / 2, D * 0.865 - up, b, 'thinking', t, logos);
