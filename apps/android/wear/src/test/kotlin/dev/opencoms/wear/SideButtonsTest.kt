@@ -1,11 +1,13 @@
 package dev.opencoms.wear
 
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.ButtonActions
 import dev.opencoms.protocol.ButtonChoices
+import dev.opencoms.protocol.ButtonSetup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowSettings
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w219dp-h219dp-small-notlong-round-watch-xhdpi")
@@ -26,10 +29,10 @@ class SideButtonsTest {
     private fun ids(model: String, hasQuick: Boolean = false) = KnownWatches.buttons("samsung", model, emptyList(), hasQuick, true).map { it.id }
 
     @Test fun knownWatches() {
-        assertEquals(listOf("home", "quick", "back"), ids("SM-L500")) // Watch 8 Classic
-        assertEquals(listOf("home", "quick", "back"), ids("SM-L705F")) // Ultra
+        assertEquals(listOf("home", "quick", "back", "face1", "face2"), ids("SM-L500")) // Watch 8 Classic
+        assertEquals(listOf("home", "quick", "back", "face1", "face2"), ids("SM-L705F")) // Ultra
         assertEquals(listOf("home", "back"), ids("SM-L310")) // Watch 7
-        assertEquals(listOf("home", "quick", "back"), ids("SM-L999", hasQuick = true)) // not out yet
+        assertEquals(listOf("home", "quick", "back", "face1", "face2"), ids("SM-L999", hasQuick = true)) // not out yet
         assertEquals(listOf("home"), KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false).map { it.id })
         assertTrue(KnownWatches.buttons("samsung", "SM-L500", emptyList(), false, false)[1].locked)
         assertEquals(listOf("home", "back"), KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true, play = true).map { it.id })
@@ -109,13 +112,95 @@ class SideButtonsTest {
         assertEquals(own, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
     }
 
+    private fun press(kind: Int, count: Int = 1) =
+        Robolectric.buildService(QuickButtonService::class.java, Intent().putExtra(QuickButtonService.EVENT, kind).putExtra(QuickButtonService.COUNT, count)).startCommand(0, 1)
+
+    private fun started() = generateSequence { shadowOf(app).nextStartedActivity }.map { it.component?.className }.toList()
+    private fun passedOn() = generateSequence { shadowOf(app).nextStartedService }.filter { it.component?.packageName == "com.samsung.android.wear.shealth" }.map { it.getIntExtra(QuickButtonService.EVENT, -1) }.toList()
+
+    /** A Watch 8 Classic where OpenComs may change settings. */
+    private fun unlocked() {
+        ShadowBuild.setManufacturer("samsung")
+        ShadowBuild.setModel("SM-L500")
+        shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+        ShadowSettings.setCanDrawOverlays(true)
+        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, SideButtons.SAMSUNG_DEFAULT)
+    }
+
+    @Test fun onTheWatchFaceOnePressOpensAndTwoAreSamsungs() {
+        unlocked()
+        opened().pause()
+        assertTrue("stays ours", Settings.Global.getString(app.contentResolver, SideButtons.SETTING).endsWith("QuickButtonService"))
+        started(); passedOn()
+        press(QuickPresses.DOWN, 0); press(QuickPresses.UP, 0); press(QuickPresses.CLICK)
+        assertEquals(listOf(WatchActivity::class.java.name), started())
+        assertEquals(emptyList<Int>(), passedOn())
+        press(QuickPresses.MULTI, 2)
+        assertEquals(emptyList<String>(), started())
+        assertEquals("as if pressed once", listOf(QuickPresses.CLICK), passedOn())
+    }
+
+    /** ButtonSetup.COMMAND: the setting names us, but we may not change it. */
+    @Test fun aButtonPointedAtOpenComsWorksWithoutChangingSettings() {
+        val service = android.content.ComponentName(app, QuickButtonService::class.java).flattenToString()
+        assertEquals(service, ButtonSetup.SERVICE)
+        ShadowBuild.setManufacturer("samsung")
+        ShadowBuild.setModel("SM-L500")
+        ShadowSettings.setCanDrawOverlays(true)
+        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, service)
+        opened().pause()
+        assertFalse(app.buttons.all.any { it.locked })
+        started(); passedOn()
+        press(QuickPresses.CLICK); assertEquals(listOf(WatchActivity::class.java.name), started())
+        press(QuickPresses.MULTI, 2); assertEquals(listOf(QuickPresses.CLICK), passedOn())
+        assertEquals(service, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+    }
+
+    /** The phone says both presses are Samsung's: then the button isn't ours at all. */
+    @Test fun aButtonNobodyWantsGoesBack() {
+        unlocked()
+        app.buttons.choices = ButtonChoices(mapOf("face1" to ButtonActions.NORMAL))
+        opened().pause()
+        assertEquals(SideButtons.SAMSUNG_DEFAULT, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+    }
+
+    /** Android would swallow the press, so Samsung gets it. */
+    @Test fun withoutLeaveToOpenThePressIsPassedOn() {
+        unlocked()
+        ShadowSettings.setCanDrawOverlays(false)
+        opened().pause(); started(); passedOn()
+        press(QuickPresses.CLICK)
+        assertEquals(emptyList<String>(), started())
+        assertEquals(listOf(QuickPresses.CLICK), passedOn())
+    }
+
+    @Test fun aPressThatBeganInTheAppIsNotOneOnTheWatchFace() {
+        unlocked()
+        app.buttons.choices = ButtonChoices(mapOf("quick" to ButtonActions.REPLAY))
+        val screen = opened(); started()
+        press(QuickPresses.DOWN, 0)
+        screen.pause()
+        press(QuickPresses.CLICK)
+        assertEquals(emptyList<String>(), started())
+    }
+
+    @Test fun talkingStartsOnceAndOnlyForAPress() {
+        unlocked()
+        app.buttons.choices = ButtonChoices(mapOf("face1" to ButtonActions.TALK))
+        opened().pause()
+        assertFalse(app.buttons.talkNow())
+        press(QuickPresses.CLICK)
+        assertTrue(app.buttons.talkNow())
+        assertFalse(app.buttons.talkNow())
+    }
+
     /** The log is how we find out over adb what a real watch does. */
     @Test fun logsTheButtonsItFound() {
         ShadowBuild.setManufacturer("samsung")
         ShadowBuild.setModel("SM-L500")
         opened()
         val said = ShadowLog.getLogsForTag(SideButtons.TAG).map { it.msg }
-        assertTrue("$said", "SM-L500 has home=normal, quick=talk (locked), back=normal" in said)
+        assertTrue("$said", "SM-L500 has home=normal, quick=talk (locked), back=normal, face1=open (locked), face2=normal (locked)" in said)
     }
 
     @Test fun boundBottomButtonIsKeptAndSwipesStillLeave() {

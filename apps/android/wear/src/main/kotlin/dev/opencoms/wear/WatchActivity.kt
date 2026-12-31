@@ -380,6 +380,7 @@ class WatchActivity : ComponentActivity() {
         if (hub.foreground) return
         buttons.onQuick = { down -> if (!asking) press(KnownWatches.QUICK, down) }
         buttons.open(this)
+        if (buttons.talkNow()) window.decorView.post { if (!asking) talkPress.down() }
         hub.foreground = true
         // Someone who opens the app gets it on the first page instead.
         if (!opened) {
@@ -397,7 +398,7 @@ class WatchActivity : ComponentActivity() {
         hub.foreground = false
         hub.stopLooking()
         buttons.onQuick = null
-        buttons.giveQuickBack()
+        buttons.route()
         tooLong?.cancel()
         // The screen went off, or another app came up: what was said until now still counts.
         if (listening.value) finishTalking()

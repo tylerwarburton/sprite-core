@@ -1246,6 +1246,8 @@ class ScreenshotTest {
             WatchButton("home", "Top button", -30f, "Home", fixed = true),
             WatchButton("quick", "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK, locked = true),
             WatchButton("back", "Bottom button", 30f, "Go back"),
+            WatchButton("face1", "Middle button, one press", 0f, "Samsung workouts", ButtonActions.OPEN, locked = true, face = true),
+            WatchButton("face2", "Middle button, two presses", 0f, "Samsung workouts", locked = true, face = true),
         ))))
         show(); openMenu("Settings"); tap("Devices"); tap(name); shot("40-watch-with-buttons")
         tap("Buttons"); shot("41-watch-buttons")
@@ -1254,8 +1256,18 @@ class ScreenshotTest {
         press("Back"); rule.onNodeWithText("Next agent").assertExists()
         tap("Middle button"); shot("43-locked-button")
         rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
-        tap("Samsung shortcut"); rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
-        press("Back"); press("Back"); rule.onNodeWithText("$name connected").assertExists()
+        // nothing to pick before it's unlocked
+        rule.onNodeWithText("Talk").assertDoesNotExist()
+        press("Back")
+        val locked = hub.watchButtons.all.value.getValue(name).buttons
+        force(hub.watchButtons, "_all", mapOf(name to WatchButtons(locked.map { it.copy(locked = false) }))); settle(); shot("watch-buttons-unlocked")
+        rule.onNodeWithText("Open OpenComs").assertExists()
+        tap("Middle button, two presses"); shot("watch-face-action")
+        rule.onNodeWithText("Next agent").assertDoesNotExist()
+        tap("Open OpenComs and talk"); press("Back")
+        rule.onNodeWithText("Open OpenComs and talk").assertExists()
+        rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
+        press("Back"); rule.onNodeWithText("$name connected").assertExists()
         // out of reach: still all there, and it says so
         watches(watch(WatchLink.LOST, name = name)); settle(); shot("44-watch-away")
         rule.onNodeWithText("$name lost its connection").assertExists()

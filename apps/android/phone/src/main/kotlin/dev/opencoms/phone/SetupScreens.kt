@@ -679,7 +679,7 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
             Spacer(Modifier.height(24.dp))
             CardGroup {
                 ListRow(
-                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.size} on this watch",
+                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.count { !it.face }} on this watch",
                     onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) },
                 ) { Icon(Glyph.NEXT, Muted, 18.dp) }
                 RowDivider()

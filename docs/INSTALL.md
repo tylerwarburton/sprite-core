@@ -67,9 +67,12 @@ By hand:
   with that agent on screen, it's always read out, or it waits silently. Do Not Disturb on the watch wins. While messages wait, the
   first page shows the logo of everyone who left one: tap a logo to open and hear it. A message you read on the phone stops waiting
   on the watch, and the other way round.
-- Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
+- Watch: the side buttons can do things in OpenComs, and the middle one can open it from the watch face. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
-  `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
+  `adb shell "settings put global setting_action_button_press dev.opencoms/dev.opencoms.wear.QuickButtonService; appops set dev.opencoms SYSTEM_ALERT_WINDOW allow"`, then open OpenComs on the watch.
+  This sends the button's presses to OpenComs and lets it open over other apps. It lasts through updates and restarts.
+  From then on, one press on the watch face opens OpenComs and two open Samsung's workouts, until you choose otherwise. To undo it, or after
+  removing OpenComs, choose something for the button in the watch's **Settings > Buttons and gestures**.
 - Interactive screens (off at first): switch them on for an agent on its page in the phone app. It may then answer with a page to fill in: turn
   the dial for a number or a time, tick off a list, pick one of a few, and your answer goes back to it. Without this such a page shows as text.
 - A long job shows how far it is, if the agent keeps a plan, and **Stop** ends it. A question an agent asks by itself has its answers to tap
