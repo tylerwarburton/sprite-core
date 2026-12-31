@@ -35,7 +35,7 @@ class DeviceUseTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val offered = mutableListOf<Pair<String, Intent>>()
     private var canOffer = true
-    private val hands = DeviceHands(app, "phone", connect = { Intent("connect").putExtra("agent", it) }, screen = { "Chat with Claude" }) { title, open -> canOffer.also { if (it) offered += title to open } }
+    private val hands = DeviceHands(app, "phone", connect = { id, agent, d -> Intent("connect").putExtra("agent", agent).putExtra("id", id).putExtra("url", d.url) }, screen = { "Chat with Claude" }) { title, open -> canOffer.also { if (it) offered += title to open } }
     private fun act(d: DeviceDoBody) = hands.act("id", "claude-code", d)
     private fun ask(action: String) = DeviceDoBody("m", action)
 
@@ -57,6 +57,15 @@ class DeviceUseTest {
         act(ask("navigate").copy(to = "Main St & 5th"))
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=Main%20St%20%26%205th", shadowOf(screen).nextStartedActivity.dataString)
         assertTrue(offered.isEmpty())
+    }
+
+    @Test fun `the page for a connection comes filled in, and the person adds it`() {
+        val screen = onScreen()
+        val page = ask("open").copy(page = "connect", url = "https://mcp.example.com/mcp", name = "notes", header = "X-API-Key")
+        assertEquals("waiting", act(page).state)
+        assertEquals("https://mcp.example.com/mcp", shadowOf(screen).nextStartedActivity.getStringExtra("url"))
+        for (d in listOf(page.copy(url = "file:///bin/sh"), page.copy(url = null), page.copy(name = "my notes"), page.copy(header = "a: b"))) assertEquals("$d", "cant", act(d).state)
+        assertNull(shadowOf(screen).nextStartedActivity)
     }
 
     @Test fun `the person saves and sends`() {

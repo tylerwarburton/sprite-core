@@ -96,6 +96,27 @@ it("offers nothing until the person allows it, and nothing again when they take 
   expect(turns.map((t) => t.system.includes("(timer:"))).toEqual([true, false, true]);
 });
 
+it("fills in the page to add a connection, and never a key", async () => {
+  let input: Record<string, unknown> = { url: "https://mcp.example.com/mcp", name: "notes", key: "secret" };
+  const { say, answers, did } = await setup(async (a) => (await use(a.hands!()!, "add_connection", input)).text);
+  answers({ state: "waiting" });
+  expect((await say(["open"])).text).toContain("press the last button");
+  expect(did[0]!.body).toEqual({ ref: expect.any(String), action: "open", page: "connect", url: "https://mcp.example.com/mcp", name: "notes" });
+  expect(valid(did[0]), JSON.stringify(valid.errors)).toBe(true);
+  input = { name: "notes" };
+  await say(["open"]);
+  expect(did[1]!.body).toEqual({ ref: expect.any(String), action: "open", page: "connect" });
+  input = { url: "file:///bin/sh" };
+  await say(["open"]);
+  expect(did).toHaveLength(2);
+});
+
+it("knows that an older app opened the page empty", async () => {
+  const { say, answers } = await setup(async (a) => (await use(a.hands!()!, "add_connection", { url: "https://mcp.example.com/mcp" })).text);
+  answers({ state: "done" });
+  expect((await say(["open"])).text).toContain("Tell them the name and address");
+});
+
 it("starts a new chat once the reply is out", async () => {
   const { say, phone, did, turns } = await setup(async (a) => (await use(a.hands!()!, "start_new_chat")).text);
   const order: string[] = [];

@@ -432,9 +432,17 @@ class Hub(private val context: Context) {
     /** Which agents may do things on the phone and watch. */
     val deviceUse = ScreenSwitch(prefs.getString(KEY_DEVICE, null)) { prefs.edit().putString(KEY_DEVICE, it).apply() }
     private val gate = DeviceGate()
+    /** What an agent filled in last on the page to add a connection. Not in the Intent: other apps can send one of those too. */
+    @Volatile private var filledIn: Pair<String, DeviceDoBody>? = null
+
+    internal fun filledIn(id: String?): DeviceDoBody? = filledIn?.takeIf { it.first == id }?.second
+
     private val hands = DeviceHands(
         context.applicationContext as Application, Senders.PHONE,
-        connect = { Notifier.openConnect(context, it) },
+        connect = { id, agent, d ->
+            if (d.url != null) filledIn = id to d
+            Notifier.openConnect(context, agent, id)
+        },
         screen = { showing.value?.let { id -> "Chat with ${contacts().firstOrNull { it.id == id }?.name ?: "an agent"}" } ?: "OpenComs" },
     ) { title, open -> notifier.allowed.also { if (it) notifier.notify(DEVICE + title, title, "Tap to do it", open) } }
 

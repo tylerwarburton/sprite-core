@@ -80,14 +80,15 @@ class Notifier(private val context: Context) {
         const val EXTRA_CONTACT = "contact"
         const val EXTRA_ASK = "ask"
         const val EXTRA_CONNECT = "connect"
+        const val EXTRA_FILLED = "filled"
 
         /** Opens the app on this AI's chat. */
         fun openChat(context: Context, contactId: String): Intent =
             Intent(context, MainActivity::class.java).putExtra(EXTRA_CONTACT, contactId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        /** Opens the app on the page to add a connection for this agent of the computer. */
-        fun openConnect(context: Context, agent: String): Intent =
-            Intent(context, MainActivity::class.java).putExtra(EXTRA_CONNECT, agent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        /** Opens the app on the page to add a connection for this agent of the computer. [id]: where the hub finds what the agent filled in. */
+        fun openConnect(context: Context, agent: String, id: String): Intent =
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_CONNECT, agent).putExtra(EXTRA_FILLED, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** Opens the app on the page of a request that needs an OK. */
         fun openAsk(context: Context, id: String): Intent =
