@@ -44,10 +44,10 @@ object KnownWatches {
     const val FACE_TWO = "face2"
 
     private val home = WatchButton(HOME, "Top button", -30f, "Home", fixed = true)
-    private val quick = WatchButton(QUICK, "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK)
+    private val quick = WatchButton(QUICK, "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK, developer = true)
     private val back = WatchButton(BACK, "Bottom button", 30f, "Go back")
-    private val faceOne = WatchButton(FACE_ONE, "Middle button, one press", 0f, "Samsung workouts", ButtonActions.OPEN, face = true)
-    private val faceTwo = WatchButton(FACE_TWO, "Middle button, two presses", 0f, "Samsung workouts", face = true)
+    private val faceOne = WatchButton(FACE_ONE, "Middle button, one press", 0f, "Samsung workouts", ButtonActions.OPEN, face = true, developer = true)
+    private val faceTwo = WatchButton(FACE_TWO, "Middle button, two presses", 0f, "Samsung workouts", face = true, developer = true)
 
     /** Watch 8 Classic, Ultra and Ultra 2 have the round Quick button in the middle. */
     private val withQuick = listOf("SM-L50", "SM-L70", "SM-L71")
@@ -114,7 +114,7 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
     }
 
     private fun find(reported: List<WatchButton>) =
-        KnownWatches.buttons(Build.MANUFACTURER, Build.MODEL, reported, setting() != null, canTakeQuick() || setting() == mine, canOpen())
+        KnownWatches.buttons(Build.MANUFACTURER, Build.MODEL, reported, setting() != null, canTakeQuick(), canOpen())
 
     /** The phone chose something, maybe while the app was closed. */
     fun choicesChanged() {
@@ -184,9 +184,9 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
     }
 
     // ---- Samsung's Quick button. Its presses never reach an app as keys. The watch starts the service named in a
-    // setting instead. Either the person puts ours there once (ButtonSetup.COMMAND) and it stays. Or they let OpenComs
-    // change that setting (WRITE_SECURE_SETTINGS), and it does so while something is chosen for the button: for the
-    // watch face all the time, for OpenComs only while it's on screen. A press that stays Samsung's is passed on.
+    // setting instead. If its owner allowed it (ButtonSetup.COMMAND), OpenComs puts its own there while something is
+    // chosen for the button: for the watch face all the time, for OpenComs only while it's on screen. A press that
+    // stays Samsung's is passed on. This is the only setting OpenComs ever changes with that permission.
 
     private fun canTakeQuick() =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -286,7 +286,7 @@ class SideButtons(private val context: Context) : DataClient.OnDataChangedListen
         const val TAG = "OpenComsButtons"
         internal const val SETTING = ButtonSetup.SETTING
         private const val OPENING_MS = 5_000L
-        internal const val SAMSUNG_DEFAULT = "com.samsung.android.wear.shealth/com.samsung.android.wear.shealth.service.ActionButtonService"
+        internal const val SAMSUNG_DEFAULT = ButtonSetup.SAMSUNG
         private const val CHOICES = "choices"
         private const val BEFORE = "quick_before"
 

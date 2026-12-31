@@ -129,6 +129,7 @@ private sealed interface Screen {
     data object Devices : Screen
     data object Developer : Screen
     data object Chats : Screen
+    data object Unlock : Screen
     data object Details : Screen
     data class Voice(val from: Screen) : Screen
     /** [now]: the update starts by itself */
@@ -151,6 +152,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
     SettingsPage.DETAILS -> Screen.Details
     SettingsPage.DEBUG -> Screen.Debug
     SettingsPage.CHATS -> Screen.Chats
+    SettingsPage.UNLOCK -> Screen.Unlock
     SettingsPage.ANSWERS -> Screen.Answers
 }
 
@@ -193,7 +195,7 @@ internal fun PhoneRoot(
         is Screen.Watch -> s.from
         Screen.Settings, Screen.Inbox -> Screen.Home
         Screen.Agents, Screen.Devices, Screen.Developer, Screen.Privacy -> Screen.Settings
-        Screen.Details, Screen.Debug, Screen.Chats -> Screen.Developer
+        Screen.Details, Screen.Debug, Screen.Chats, Screen.Unlock -> Screen.Developer
         Screen.Answers -> Screen.Agents
         is Screen.AgentAnswers -> Screen.Answers
         is Screen.Voice -> s.from
@@ -313,6 +315,7 @@ internal fun PhoneRoot(
                 Screen.Answers -> WishesScreen(hub, back) { screen = Screen.AgentAnswers(it) }
                 is Screen.AgentAnswers -> AgentWishesScreen(hub, s.contact, back)
                 Screen.Chats -> OtherChatsScreen(hub, back) { screen = Screen.Reach(it, s) }
+                Screen.Unlock -> MiddleButtonScreen(hub.watchButtons, hub.watches.all.collectAsStateWithLifecycle().value.orEmpty(), back)
                 Screen.Developer -> DeveloperScreen(hub, back, { screen = settings(it, s) }) {
                     hub.setOnboarded(false)
                     screen = Screen.Welcome

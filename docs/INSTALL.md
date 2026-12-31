@@ -67,12 +67,13 @@ By hand:
   with that agent on screen, it's always read out, or it waits silently. Do Not Disturb on the watch wins. While messages wait, the
   first page shows the logo of everyone who left one: tap a logo to open and hear it. A message you read on the phone stops waiting
   on the watch, and the other way round.
-- Watch: the side buttons can do things in OpenComs, and the middle one can open it from the watch face. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
-  round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
-  `adb shell "settings put global setting_action_button_press dev.opencoms/dev.opencoms.wear.QuickButtonService; appops set dev.opencoms SYSTEM_ALERT_WINDOW allow"`, then open OpenComs on the watch.
-  This sends the button's presses to OpenComs and lets it open over other apps. It lasts through updates and restarts.
-  From then on, one press on the watch face opens OpenComs and two open Samsung's workouts, until you choose otherwise. To undo it, or after
-  removing OpenComs, choose something for the button in the watch's **Settings > Buttons and gestures**.
+- Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**.
+  It shows only the buttons that work on your watch.
+- Watch: to open OpenComs from the watch face, hold the face, edit it and put **Talk** in a free spot, or add the OpenComs tile. This works on every watch.
+- For developers: on a Galaxy watch with a round middle button (Watch 8 Classic, Ultra), that button can open OpenComs from the watch face. Samsung keeps it
+  locked, so it needs one command over adb: see **Settings > Developer > Watch's middle button** in the phone app, which also has its choices and the way to undo it. It lets
+  OpenComs change protected settings on the watch (it only changes the one for this button) and open over other apps. Undo it before you remove OpenComs.
+  The Google Play version doesn't have this.
 - Interactive screens (off at first): switch them on for an agent on its page in the phone app. It may then answer with a page to fill in: turn
   the dial for a number or a time, tick off a list, pick one of a few, and your answer goes back to it. Without this such a page shows as text.
 - A long job shows how far it is, if the agent keeps a plan, and **Stop** ends it. A question an agent asks by itself has its answers to tap

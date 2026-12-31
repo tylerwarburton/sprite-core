@@ -1251,30 +1251,51 @@ class ScreenshotTest {
         ))))
         show(); openMenu("Settings"); tap("Devices"); tap(name); shot("40-watch-with-buttons")
         tap("Buttons"); shot("41-watch-buttons")
-        tap("Top button"); rule.onNodeWithText("Middle button").assertExists()
+        // nothing to pick that wouldn't work, and no command
+        rule.onNodeWithText("Middle button").assertDoesNotExist()
+        tap("Top button"); rule.onNodeWithText("Bottom button").assertExists()
         tap("Bottom button"); tap("Next agent"); shot("42-pick-action")
         press("Back"); rule.onNodeWithText("Next agent").assertExists()
-        tap("Middle button"); shot("43-locked-button")
-        rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
-        // nothing to pick before it's unlocked
-        rule.onNodeWithText("Talk").assertDoesNotExist()
-        press("Back")
+        // unlocked or not, that button stays in Developer
         val locked = hub.watchButtons.all.value.getValue(name).buttons
-        force(hub.watchButtons, "_all", mapOf(name to WatchButtons(locked.map { it.copy(locked = false) }))); settle(); shot("watch-buttons-unlocked")
-        rule.onNodeWithText("Open OpenComs").assertExists()
-        tap("Middle button, two presses"); shot("watch-face-action")
-        rule.onNodeWithText("Next agent").assertDoesNotExist()
-        tap("Open OpenComs and talk"); press("Back")
-        rule.onNodeWithText("Open OpenComs and talk").assertExists()
-        rule.onNodeWithText(ButtonSetup.COMMAND).assertDoesNotExist()
+        force(hub.watchButtons, "_all", mapOf(name to WatchButtons(locked.map { it.copy(locked = false, developer = it.locked) }))); settle()
+        rule.onNodeWithText("Middle button").assertDoesNotExist()
         press("Back"); rule.onNodeWithText("$name connected").assertExists()
         // out of reach: still all there, and it says so
         watches(watch(WatchLink.LOST, name = name)); settle(); shot("44-watch-away")
         rule.onNodeWithText("$name lost its connection").assertExists()
         rule.onNodeWithText("Version $versionLabel").assertExists()
         tap("Buttons"); shot("45-buttons-away")
-        rule.onNodeWithText("Middle button").assertExists()
+        rule.onNodeWithText("Bottom button").assertExists()
         rule.onNodeWithText("Forget this watch").assertExists()
+        // a watch with nothing to change has no button page, and can still be forgotten
+        press("Back"); force(hub.watchButtons, "_all", mapOf(name to WatchButtons(listOf(WatchButton("home", "Main button", null, "Home", fixed = true))))); settle(); shot("46-no-buttons")
+        rule.onNodeWithText("Buttons").assertDoesNotExist()
+        rule.onNodeWithText("Forget this watch").assertExists()
+    }
+
+    /** The one button that needs a computer: a developer option, and only there for a watch that has it. */
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi")
+    @Test fun middleButtonIsADeveloperOption() {
+        paired()
+        fun has(vararg b: WatchButton) { force(hub.watchButtons, "_all", mapOf("w" to WatchButtons(b.toList()))); settle() }
+        val quick = WatchButton("quick", "Middle button", 0f, "Samsung shortcut", ButtonActions.TALK, locked = true, developer = true)
+        val one = WatchButton("face1", "Middle button, one press", 0f, "Samsung workouts", ButtonActions.OPEN, locked = true, face = true, developer = true)
+        val two = WatchButton("face2", "Middle button, two presses", 0f, "Samsung workouts", locked = true, face = true, developer = true)
+        show(); openMenu("Settings"); tap("Developer")
+        has(WatchButton("back", "Bottom button", 30f, "Go back"))
+        rule.onNodeWithText("Watch's middle button").assertDoesNotExist()
+        has(quick, one, two); tap("Watch's middle button"); shot("43-unlock")
+        rule.onNodeWithText(ButtonSetup.COMMAND).assertExists()
+        rule.onNodeWithText("Middle button, one press").assertDoesNotExist()
+        has(quick.copy(locked = false), one.copy(locked = false), two.copy(locked = false)); shot("43-unlocked")
+        rule.onNodeWithText(ButtonSetup.UNDO).assertExists()
+        rule.onNodeWithText("Open OpenComs").assertExists()
+        tap("Middle button, two presses"); shot("43-watch-face-action")
+        rule.onNodeWithText("Next agent").assertDoesNotExist()
+        tap("Open OpenComs and talk"); press("Back")
+        rule.onNodeWithText("Open OpenComs and talk").assertExists()
+        press("Back"); rule.onNodeWithText("Unlocked").assertExists()
     }
 
     /** However long the name and large the text, the title and the back button never touch. */

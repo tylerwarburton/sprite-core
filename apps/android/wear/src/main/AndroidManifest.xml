@@ -31,7 +31,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Only for Samsung's Quick button, and only if its owner allows it over adb (docs/INSTALL.md). The first lets a
-         press on the watch face open OpenComs, the second would let it take the button and give it back by itself. -->
+         press on the watch face open OpenComs, the second lets it take the button and give it back. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"

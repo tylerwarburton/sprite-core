@@ -675,16 +675,20 @@ internal fun WatchScreen(hub: Hub, onBack: () -> Unit, onboarding: Boolean, onFi
         }
         val only = watches.singleOrNull()?.takeIf { it.link != WatchLink.NO_APP }
         if (only != null) {
-            val has = buttons[only.id]?.buttons.orEmpty()
+            val has = buttons[only.id].regular()
+            // no page for a watch with nothing to change
+            val some = buttons[only.id] == null || has.any { !it.fixed }
             Spacer(Modifier.height(24.dp))
             CardGroup {
-                ListRow(
-                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.count { !it.face }} on this watch",
+                if (some) ListRow(
+                    "Buttons", if (has.isEmpty()) "Open OpenComs on the watch to see them" else "${has.count { !it.fixed }} you can change",
                     onClick = { buttonsOf = only.id }, leading = { ButtonIcon(has.map { it.at }, Ink) },
                 ) { Icon(Glyph.NEXT, Muted, 18.dp) }
-                RowDivider()
+                if (some) RowDivider()
                 PartRow("Watch app", watchStatus(only, versionLabel, BuildConfig.BUILD)) { Tile(Glyph.WATCH) }
             }
+            // Otherwise it's on the page of the buttons.
+            if (!some && only.link == WatchLink.LOST) ForgetWatch { hub.watches.forget(only.id) }
         }
         if (watches.size > 1) {
             Spacer(Modifier.height(24.dp))

@@ -52,20 +52,24 @@ data class WatchButton(
     val locked: Boolean = false,
     /** a press on the watch face or in another app, instead of in OpenComs */
     val face: Boolean = false,
+    /** needs [ButtonSetup.COMMAND], so the phone keeps it under Developer, also once that's done */
+    val developer: Boolean = false,
 ) {
     val actions get() = if (face) ButtonActions.onFace else ButtonActions.inApp
 }
 
 /**
- * What Samsung's middle button needs once: the watch sends its presses to OpenComs, which may then open itself over
- * the watch face. Both stay through updates and restarts. Choosing something for the button in Samsung's own
- * settings undoes the first.
+ * Samsung's middle button, a developer option that's off until its owner runs [COMMAND]. OpenComs may then change
+ * protected settings, of which it only touches [SETTING], and may open itself over the watch face. Both stay through
+ * updates and restarts.
  */
 object ButtonSetup {
-    /** the watch setting that names who gets the presses */
+    /** the watch setting that names who gets the button's presses */
     const val SETTING = "setting_action_button_press"
-    const val SERVICE = "dev.opencoms/dev.opencoms.wear.QuickButtonService"
-    const val COMMAND = "adb shell \"settings put global $SETTING $SERVICE; appops set dev.opencoms SYSTEM_ALERT_WINDOW allow\""
+    const val SAMSUNG = "com.samsung.android.wear.shealth/com.samsung.android.wear.shealth.service.ActionButtonService"
+    const val COMMAND = "adb shell \"pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS; appops set dev.opencoms SYSTEM_ALERT_WINDOW allow\""
+    /** The button first: afterwards OpenComs can't give it back. */
+    const val UNDO = "adb shell \"settings put global $SETTING $SAMSUNG; pm revoke dev.opencoms android.permission.WRITE_SECURE_SETTINGS; appops set dev.opencoms SYSTEM_ALERT_WINDOW default\""
 }
 
 @Serializable

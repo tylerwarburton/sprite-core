@@ -35,6 +35,7 @@ class SideButtonsTest {
         assertEquals(listOf("home", "quick", "back", "face1", "face2"), ids("SM-L999", hasQuick = true)) // not out yet
         assertEquals(listOf("home"), KnownWatches.buttons("Google", "Pixel Watch", emptyList(), false, false).map { it.id })
         assertTrue(KnownWatches.buttons("samsung", "SM-L500", emptyList(), false, false)[1].locked)
+        assertEquals("also once unlocked", listOf("quick", "face1", "face2"), KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true).filter { it.developer }.map { it.id })
         assertEquals(listOf("home", "back"), KnownWatches.buttons("samsung", "SM-L500", emptyList(), true, true, play = true).map { it.id })
     }
 
@@ -118,7 +119,7 @@ class SideButtonsTest {
     private fun started() = generateSequence { shadowOf(app).nextStartedActivity }.map { it.component?.className }.toList()
     private fun passedOn() = generateSequence { shadowOf(app).nextStartedService }.filter { it.component?.packageName == "com.samsung.android.wear.shealth" }.map { it.getIntExtra(QuickButtonService.EVENT, -1) }.toList()
 
-    /** A Watch 8 Classic where OpenComs may change settings. */
+    /** A Watch 8 Classic after ButtonSetup.COMMAND. */
     private fun unlocked() {
         ShadowBuild.setManufacturer("samsung")
         ShadowBuild.setModel("SM-L500")
@@ -140,20 +141,24 @@ class SideButtonsTest {
         assertEquals("as if pressed once", listOf(QuickPresses.CLICK), passedOn())
     }
 
-    /** ButtonSetup.COMMAND: the setting names us, but we may not change it. */
-    @Test fun aButtonPointedAtOpenComsWorksWithoutChangingSettings() {
-        val service = android.content.ComponentName(app, QuickButtonService::class.java).flattenToString()
-        assertEquals(service, ButtonSetup.SERVICE)
-        ShadowBuild.setManufacturer("samsung")
-        ShadowBuild.setModel("SM-L500")
-        ShadowSettings.setCanDrawOverlays(true)
-        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, service)
+    /** The permission would allow far more, so nothing else may start using it unnoticed. */
+    @Test fun onlyTheButtonSettingIsEverChanged() {
+        val writes = java.io.File("src/main/kotlin").walk().filter { it.extension == "kt" }.flatMap { f ->
+            f.readLines().filter { Regex("Settings\\.(Global|Secure|System)\\.put").containsMatchIn(it) }.map { "${f.name}: ${it.trim()}" }
+        }.toList()
+        assertEquals(listOf("SideButtons.kt: Settings.Global.putString(context.contentResolver, SETTING, value)"), writes)
+    }
+
+    /** ButtonSetup.UNDO on a watch where OpenComs had the button. */
+    @Test fun undoneItIsLockedAgain() {
+        unlocked()
         opened().pause()
-        assertFalse(app.buttons.all.any { it.locked })
-        started(); passedOn()
-        press(QuickPresses.CLICK); assertEquals(listOf(WatchActivity::class.java.name), started())
-        press(QuickPresses.MULTI, 2); assertEquals(listOf(QuickPresses.CLICK), passedOn())
-        assertEquals(service, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
+        shadowOf(app).denyPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+        ShadowSettings.setCanDrawOverlays(false)
+        Settings.Global.putString(app.contentResolver, SideButtons.SETTING, ButtonSetup.SAMSUNG)
+        opened().pause()
+        assertEquals(listOf("quick", "face1", "face2"), app.buttons.all.filter { it.locked }.map { it.id })
+        assertEquals(ButtonSetup.SAMSUNG, Settings.Global.getString(app.contentResolver, SideButtons.SETTING))
     }
 
     /** The phone says both presses are Samsung's: then the button isn't ours at all. */
