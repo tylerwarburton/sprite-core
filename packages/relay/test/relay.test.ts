@@ -1,4 +1,5 @@
-import { claimCode, IDLE_TTL_MS, keepWaiting, newPairRecord, refreshCode, removeDevice, sameSecret, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
+import { sameSecret } from "../src/lock.js";
+import { authInPair, claimCode, IDLE_TTL_MS, keepWaiting, newPairRecord, refreshCode, removeDevice, Store, UNUSED_TTL_MS, WAITING_TTL_MS } from "../src/store.js";
 import { tidyConnect } from "../src/oauth.js";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -130,7 +131,7 @@ describe("pairing", () => {
     const p = await pairUp();
     const b = openWs(p.bridgeToken);
     const joined = await b.next((m) => m.type === "pair.done");
-    expect(joined.body.deviceName).toBe("test phone");
+    expect(joined.body.deviceName).toBe("phone"); // what it says about itself goes no further
     b.ws.close();
   });
 });
@@ -156,8 +157,7 @@ describe("routing", () => {
     b.ws.send(JSON.stringify(reply));
     await b.next((m) => m.ctl === "accepted");
     expect(pusher.sent).toHaveLength(1);
-    expect(pusher.sent[0]!.tokens).toEqual(["fcm-123"]);
-    expect(pusher.sent[0]!.payload).toEqual({ pair: p.pair, id: reply.id });
+    expect(pusher.sent[0]).toEqual(["fcm-123"]);
 
     const polled = await api(`/v0/pairs/${p.pair}/envelopes?wait=1`, { token: p.deviceToken });
     expect(polled.json.envelopes.map((e: Envelope) => e.id)).toEqual([reply.id]);
@@ -372,9 +372,10 @@ describe("pairings nobody uses", () => {
 
   it("go after a day, or 30 days after the computer was last there", () => {
     const s = new Store();
-    const unused = s.createPair({ secure: false });
-    const waiting = s.createPair({ secure: false });
-    refreshCode(waiting);
+    const unused = s.createPair({ secure: false }).pair;
+    const made = s.createPair({ secure: false });
+    const waiting = made.pair;
+    refreshCode(waiting, authInPair(waiting, made.bridgeToken)!.key);
     expect(gone(s, UNUSED_TTL_MS)).toEqual([unused.id]);
     expect(gone(s, WAITING_TTL_MS, true)).toEqual([]);
     expect(gone(s, WAITING_TTL_MS)).toEqual([]);
@@ -382,10 +383,11 @@ describe("pairings nobody uses", () => {
     expect(s.pairs.size).toBe(0);
   });
 
-  it("go 30 days after their phone left, and a year after anyone was there while they have one", () => {
+  it("go 30 days after their phone left, and 90 days after anyone was there while they have one", () => {
     const s = new Store();
-    const [paired, left] = [s.createPair({ secure: false }), s.createPair({ secure: false })];
-    for (const p of [paired, left]) claimCode(p, p.code!, { name: "phone" });
+    const made = [s.createPair({ secure: false }), s.createPair({ secure: false })];
+    for (const p of made) claimCode(p.pair, p.code);
+    const [paired, left] = [made[0]!.pair, made[1]!.pair];
     removeDevice(left, left.devices[0]!);
     expect(gone(s, WAITING_TTL_MS)).toEqual([left.id]);
     expect(gone(s, IDLE_TTL_MS, true)).toEqual([]);
@@ -395,8 +397,9 @@ describe("pairings nobody uses", () => {
 
   it("from before this rule stay until someone comes back, and get their time then", () => {
     const s = new Store();
-    const old = s.createPair({ secure: false });
-    claimCode(old, old.code!, { name: "phone" });
+    const made = s.createPair({ secure: false });
+    const old = made.pair;
+    claimCode(old, made.code);
     delete old.unclaimedUntil;
     expect(gone(s, 1000 * IDLE_TTL_MS)).toEqual([]);
     expect(keepWaiting(old)).toBe(true);
@@ -405,9 +408,9 @@ describe("pairings nobody uses", () => {
   });
 
   it("keep who asked to connect only as long as it counts", () => {
-    const p = newPairRecord({ secure: false });
+    const p = newPairRecord({ secure: false }).pair;
     const now = Date.now();
-    p.connect = { requests: [], list: [], asked: [{ at: now, from: "x" }], refused: [now] };
+    p.connect = { requests: [], list: [], asked: [{ at: now, from: 1 }], refused: [now] };
     expect(tidyConnect(p, now + 1000)).toBe(true);
     expect(p.connect.asked).toHaveLength(1);
     expect(tidyConnect(p, now + 3_600_001)).toBe(false);

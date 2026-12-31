@@ -181,7 +181,7 @@ struct CompanionTests {
         c.allowsPlainHttp = true
         c.showsTestAgent = true
         let code = try c.check(text)
-        try await c.pair(code, deviceName: "test")
+        try await c.pair(code)
         c.activate()
         try await until(20) { c.link == .online && c.contacts.contains { $0.id == "echo" } }
         c.send("The café opens at 9.", to: "echo")
@@ -201,7 +201,7 @@ struct CompanionTests {
         #expect(again.trouble == nil)
 
         do {
-            try await again.pair(code, deviceName: "test")
+            try await again.pair(code)
             Issue.record("a code works once")
         } catch {
             #expect(error == .codeUsed)

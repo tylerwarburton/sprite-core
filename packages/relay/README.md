@@ -57,11 +57,12 @@ Envelopes are exactly SPEC.md §3. Binary values are base64url without padding.
    (bridge token) issues a new one.
    One address can make 10 new pairings a minute, then gets a `429`. A pairing no phone
    joined goes after a day, or after 30 days without its computer once that has connected.
-   When its phone leaves, those 30 days start too. A pairing with a phone goes after a year in which
+   When its phone leaves, those 30 days start too. A pairing with a phone goes after 90 days in which
    neither the phone nor the computer came back. One from before this rule gets it at its next visit.
-3. Phone: `POST /v0/pairs/:pair/claim` `{code, deviceName, devicePub}` → `{deviceToken, secure, bridgePub}`.
+3. Phone: `POST /v0/pairs/:pair/claim` `{code, devicePub}` → `{deviceToken, secure, bridgePub}`.
+   Older apps also send `deviceName`; the relay drops it.
    `devicePub` is required when `e=1`.
-4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName, devicePub}`.
+4. The relay sends the bridge a cleartext `pair.done` envelope (`from: "relay"`) `{deviceName: "phone", devicePub}`.
 5. Phone: sends `pair.accept` `{devicePub, proof}` in the clear, where `proof` is an
    HMAC keyed with `s` (SPEC.md §6). The bridge doesn't trust the `devicePub` the relay
    reported until this checks out.
@@ -82,14 +83,14 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `POST /v0/pairs/:pair/envelopes` | both | one envelope or an array → `{accepted, rejected, bridgeOnline \| deviceOnline}` |
 | `GET /v0/pairs/:pair/envelopes?wait=25` | both | long poll (max 55 s) → `{envelopes}` |
 | `POST /v0/pairs/:pair/ack` `{ids}` | both | remove handled envelopes from your mailbox |
-| `GET /v0/ws?token=…` | both | WebSocket: every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/sign-ins` |
+| `GET /v0/ws` | both | WebSocket, with the token in the `Authorization` header (`?token=…` works too, for older versions): every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/sign-ins` |
 | `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
 | `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |
 | `POST /v0/pairs/:pair/mcp-url` | both | replace that address → `{mcpUrl}`; the old one stops working at once |
 | `GET /v0/pairs/:pair/sign-ins` | device | agents that signed in without a key → `{url, requests: [{id, name, host, expiresAt}], connections: [{id, name, host, createdAt, lastAt}]}` (times in ms). `url` is the address to give to an agent. A relay from before this answers `404` |
 | `POST /v0/pairs/:pair/sign-ins` `{id, allow: true, number}`, `{id, allow: false}` or `{id, remove: true}` | device | allow a request with the number from the browser, refuse it, or remove an agent → the same list; `403` for a wrong number (the third one is a no), `404` when there is no such one any more |
-| `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its name, key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
+| `POST /v0/pairs/:pair/leave` `{pushToken?}` | device | this phone unlinked itself: its key, token and waiting messages go. The pairing stays, so the bridge can show a new code |
 | `DELETE /v0/pairs/:pair` | both | unlink: revokes every token and drops the mailbox |
 
 Unacked envelopes stay queued (24 h TTL, 500 per side, on the hosted relay also 20 MB) and are re-sent when a
@@ -104,7 +105,7 @@ trying again. Other failures are `500` with `reason: "down"`.
 
 **Push.** When a `msg.agent` or `ask` arrives for a device with no open socket,
 the relay sends an FCM high-priority *data* message
-`{pair, id}`. It only means "fetch your mailbox now".
+`{wake: "1"}`, the same for everyone. It only means "fetch your mailbox now".
 
 ### Encryption (suite `x1`)
 
@@ -137,13 +138,31 @@ On Android this is libsodium (`crypto_scalarmult`, `crypto_aead_xchacha20poly130
 Two deliberate cleartext cases in a pairing, because the relay itself must read them:
 an `answer` to a question that came `from: "mcp"`, and a `msg.user` to an agent id
 starting with `mcp` (a connector agent that picks it up with `check_inbox`).
-The agent on the other end sees that text anyway. The hosted relay drops such a message after a week if no agent fetches it.
+The agent on the other end sees that text anyway. The relay reads it in passing and locks it at once (below). It drops such a message after a week if no agent fetches it.
+
+### What is stored, and how
+
+What the relay has to read in passing is never stored readable, because a host can bring back deleted
+storage: Cloudflare can for 30 days. `src/lock.ts` does it. Each pairing has an X25519 key pair. The public half locks
+answers for connectors, messages to them, the names of agents that signed in, and the agents' address.
+The private half is stored only wrapped, once for each secret that may open it: the tokens of the computer and
+the phone, the pairing code, the key in the agents' address and each signed-in agent's tokens. Those secrets are
+stored as hashes. So the relay can open something only while somebody with one of them is asking.
+
+This protects what is stored, also from whoever runs the relay. It can't protect from a relay whose code
+was changed to keep what passes through.
+
+Stored openly: random ids, public keys, times, counters, push addresses, one of 256 numbers for the network an agent asked
+from (for an hour or so), the site a waiting sign-in came from only as a hash, and the header of each waiting message (agent, conversation, type).
+
+A pairing from before this is locked at its first visit. Its old record stays for three days, so that the relay
+can go back a version, or until its phone leaves or its address is replaced. Agents that had signed in must do it again.
 
 ### Reported answers (hosted relay only)
 
 `POST /v0/reports` `{agent, reason, text, note?, app?}` takes an answer that a person
 chose to report in the app, in clear text and without who they are. It takes 10 an hour from one address
-and deletes each report after 90 days. `reason` is `harmful`, `sexual`, `hateful`, `wrong` or `other`.
+and deletes each report after 30 days. `reason` is `harmful`, `sexual`, `hateful`, `wrong` or `other`.
 The project owner reads them:
 
 ```bash

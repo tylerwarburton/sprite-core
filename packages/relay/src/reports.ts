@@ -4,7 +4,7 @@ export interface AnswerReport { ts: number; agent: string; reason: ReportReason;
 export const REPORT_REASONS = ["harmful", "sexual", "hateful", "wrong", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
-export const REPORT_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+export const REPORT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const REPORT_LIMIT = 2000;
 export const REPORTS_PER_HOUR = 10;
 

@@ -94,7 +94,7 @@ struct RelayCalls: Sendable {
     }
 
     /// Joins the pairing in `link` and shows the computer that this phone read its code.
-    func claim(_ link: PairingLink, deviceName: String) async throws -> Pairing {
+    func claim(_ link: PairingLink) async throws -> Pairing {
         struct Claimed: Decodable { var deviceToken: String }
         guard let bridgePub = link.bridgePub, let secret = link.secret, let pair = link.pair.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
         else { throw Trouble.notEncrypted }
@@ -103,7 +103,7 @@ struct RelayCalls: Sendable {
         let proof: String
         do { proof = try X1.pairProof(secret: secret, pair: link.pair, bridgePub: bridgePub, devicePub: keys.pub) } catch { throw Trouble.notACode }
         let base = "\(link.relayUrl)/v0/pairs/\(pair)"
-        let claim = try OpenComsProtocol.encode(["code": link.code, "deviceName": deviceName, "devicePub": keys.pub])
+        let claim = try OpenComsProtocol.encode(["code": link.code, "devicePub": keys.pub])
         let answer: Answer
         do { answer = try await call("POST", "\(base)/claim", body: claim) } catch is URLError { throw Trouble.noInternet }
         guard answer.ok, let claimed = try? JSONDecoder().decode(Claimed.self, from: answer.body) else {
@@ -280,10 +280,10 @@ actor RelayLink {
     }
 
     private func runSocket() async -> End {
-        guard var u = URLComponents(string: pairing.relayUrl.replacing(#/^http/#, with: "ws") + "/v0/ws") else { return .neverOpened }
-        u.queryItems = [URLQueryItem(name: "token", value: pairing.token)]
-        guard let url = u.url else { return .neverOpened }
-        let task = calls.session.webSocketTask(with: url)
+        guard let url = URL(string: pairing.relayUrl.replacing(#/^http/#, with: "ws") + "/v0/ws") else { return .neverOpened }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        let task = calls.session.webSocketTask(with: request)
         task.maximumMessageSize = 1024 * 1024
         socket = task
         task.resume()

@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types", "node"]
   },
-  "include": ["worker.ts"]
+  "include": ["worker.ts", "../test/old-record.ts"]
 }

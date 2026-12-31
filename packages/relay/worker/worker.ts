@@ -11,16 +11,17 @@ import { DurableObject } from "cloudflare:workers";
 import type { Envelope } from "../src/envelope.js";
 import { troubleFrom } from "../src/full.js";
 import { Gate, network } from "../src/gate.js";
-import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets } from "../src/hub.js";
+import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Sockets, type Waiting } from "../src/hub.js";
+import { hash, lock, sameSecret } from "../src/lock.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
-import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "../src/oauth.js";
+import { agentKey, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "../src/oauth.js";
 import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
 import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
 import {
-  authInPair, isAbandoned, keepWaiting, MAIL_TTL_MS, sameSecret, MAILBOX_BYTES, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken,
+  authInPair, isAbandoned, keepWaiting, lockUp, MAIL_TTL_MS, MAILBOX_BYTES, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken,
   TOO_MANY_PAIRS,
-  type PairRecord, type Side,
+  type OldPairRecord, type PairRecord, type Side,
 } from "../src/store.js";
 
 export interface Env {
@@ -44,6 +45,9 @@ export interface Env {
 const VERSION = "0.1.0";
 const MAX_BODY = 2 * 1024 * 1024;
 const MAX_REPORT = 32 * 1024;
+/** How long a pairing's readable record from before the locks stays, for a relay that has to go back a version. */
+const OLD_RECORD_MS = 3 * 24 * 60 * 60 * 1000;
+const ASKING_MS = 60 * 60 * 1000;
 const ORIGIN_HEADER = "x-opencoms-origin";
 const PAIR_HEADER = "x-opencoms-pair";
 
@@ -181,27 +185,27 @@ class DoHubState implements HubState {
     this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", k, JSON.stringify(v));
   }
   getAsk(key: string) {
-    return this.get<AskRecord>("ask:" + key);
+    return this.get<AskRecord>("asked:" + key);
   }
   putAsk(key: string, a: AskRecord) {
-    this.put("ask:" + key, a);
+    this.put("asked:" + key, a);
   }
   pruneAsks(before: number) {
     let left = 0;
-    for (const r of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'ask:%'").toArray()) {
+    for (const r of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'asked:%'").toArray()) {
       if ((JSON.parse(r.v) as AskRecord).expiresAt < before) this.sql.exec("DELETE FROM kv WHERE k = ?", r.k);
       else left++;
     }
     return left;
   }
   getInbox() {
-    return this.get<Envelope[]>("inbox") ?? [];
+    return this.get<Waiting[]>("waiting") ?? [];
   }
-  setInbox(_pairId: string, list: Envelope[]) {
+  setInbox(_pairId: string, list: Waiting[]) {
     if (list.length) {
-      this.put("inbox", list);
+      this.put("waiting", list);
       this.room.sweepLater();
-    } else this.sql.exec("DELETE FROM kv WHERE k = 'inbox'");
+    } else this.sql.exec("DELETE FROM kv WHERE k = 'waiting'");
   }
 }
 
@@ -215,7 +219,7 @@ class DoSockets implements Sockets {
   }
 }
 
-/** Answers that people reported in the app, for the project owner. Each is deleted after 90 days. */
+/** Answers that people reported in the app, for the project owner. Each is deleted after 30 days. */
 export class ReportBox extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private gate = new Gate(REPORTS_PER_HOUR, 3_600_000);
@@ -274,8 +278,7 @@ export class PairRoom extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     // Anyone can ask for a pairing that doesn't exist. That must not write or leave anything behind.
     const made = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kv'").toArray().length > 0;
-    const row = made ? this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'pair'").toArray()[0] : undefined;
-    this.pair = row ? (JSON.parse(row.v) as PairRecord) : null;
+    this.pair = made ? this.load() : null;
     let pusher: Pusher = new MemoryPusher();
     if (env.FCM_SERVICE_ACCOUNT) {
       try {
@@ -285,6 +288,46 @@ export class PairRoom extends DurableObject<Env> {
       }
     }
     this.hub = new Hub(new DoStore(this.sql, this), pusher, (m) => console.log(m), new DoSockets(ctx), new DoHubState(this.sql, this));
+  }
+
+  private read(k: string): string | undefined {
+    return this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = ?", k).toArray()[0]?.v;
+  }
+
+  /** Which readable record the locked one was made from, and when. */
+  private lockedFrom() {
+    const v = this.read("link-from");
+    return v ? (JSON.parse(v) as { hash: string; at: number }) : undefined;
+  }
+
+  private load(): PairRecord | null {
+    const [now, old] = [this.read("link"), this.read("pair")];
+    if (!old) return now ? (JSON.parse(now) as PairRecord) : null;
+    const put = (k: string, v: string) => this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", k, v);
+    let pair: PairRecord;
+    // An earlier version may have been back for a while. If it changed something, what it left counts.
+    if (now && this.lockedFrom()?.hash === hash(old)) pair = JSON.parse(now) as PairRecord;
+    else {
+      pair = lockUp(JSON.parse(old) as OldPairRecord);
+      this.sql.exec("DELETE FROM kv WHERE k = 'waiting' OR k LIKE 'asked:%'"); // locked with another key
+      put("link", JSON.stringify(pair));
+      put("link-from", JSON.stringify({ hash: hash(old), at: Date.now() }));
+      this.ctx.waitUntil(this.wakeBy(Date.now() + OLD_RECORD_MS));
+    }
+    // What an earlier version left readable is locked now, and the readable one goes at once.
+    const inbox = JSON.parse(this.read("inbox") ?? "[]") as Envelope[];
+    if (inbox.length) put("waiting", JSON.stringify(inbox.map((env): Waiting => ({ ts: env.ts, env: lock(pair.lockPub, pair.id, env) }))));
+    for (const r of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'ask:%'").toArray()) {
+      const { answer, ...a } = JSON.parse(r.v) as Omit<AskRecord, "answer"> & { answer?: unknown };
+      put(r.k.replace("ask:", "asked:"), JSON.stringify({ ...a, ...(answer ? { answer: lock(pair.lockPub, pair.id, answer) } : {}) } satisfies AskRecord));
+    }
+    this.sql.exec("DELETE FROM kv WHERE k = 'inbox' OR k LIKE 'ask:%'");
+    return pair;
+  }
+
+  /** The record from before the locks holds the phone's name and tokens. */
+  private dropOld() {
+    this.sql.exec("DELETE FROM kv WHERE k IN ('pair', 'link-from')");
   }
 
   private makeTables() {
@@ -313,7 +356,11 @@ export class PairRoom extends DurableObject<Env> {
     if (pair.unclaimedUntil !== undefined) await this.wakeBy(pair.unclaimedUntil + 1000);
     const asking = tidyConnect(pair);
     this.savePair();
-    if (this.hub.sweep(pair.id) || asking) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
+    const from = this.lockedFrom();
+    if (from && Date.now() >= from.at + OLD_RECORD_MS) this.dropOld();
+    else if (from) await this.wakeBy(from.at + OLD_RECORD_MS);
+    if (this.hub.sweep(pair.id)) await this.wakeBy(Date.now() + MAIL_TTL_MS + 1000);
+    if (asking) await this.wakeBy(Date.now() + ASKING_MS);
   }
 
   /** The computer or the phone is here, so the pairing gets its full time again. */
@@ -330,7 +377,7 @@ export class PairRoom extends DurableObject<Env> {
   }
 
   savePair() {
-    if (this.pair) this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('pair', ?)", JSON.stringify(this.pair));
+    if (this.pair) this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('link', ?)", JSON.stringify(this.pair));
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -346,7 +393,7 @@ export class PairRoom extends DurableObject<Env> {
     const parts = url.pathname.split("/").filter(Boolean);
     const origin = req.headers.get(ORIGIN_HEADER) ?? url.origin;
     const pairId = req.headers.get(PAIR_HEADER) ?? "";
-    const mcpUrl = (p: PairRecord) => `${origin}/mcp/${p.id}/${p.mcpSecret}`;
+    const mcpUrl = (p: PairRecord, secret: string) => `${origin}/mcp/${p.id}/${secret}`;
 
     // POST /v0/pairs -> create this object's pairing
     if (req.method === "POST" && parts.length === 2 && parts[1] === "pairs") {
@@ -354,11 +401,12 @@ export class PairRoom extends DurableObject<Env> {
       const want = newPairOptions(await readJson(req), this.env.ALLOW_INSECURE === "1");
       if ("status" in want) return json(want.status, want.body);
       this.makeTables();
-      this.pair = newPairRecord({ ...want, id: pairId });
+      const fresh = newPairRecord({ ...want, id: pairId });
+      this.pair = fresh.pair;
       if (this.env.WAITING_MS) this.stillWaiting();
       this.savePair();
       await this.wakeBy(this.pair.unclaimedUntil! + 1000);
-      const made = newPairAnswer(this.pair, mcpUrl(this.pair));
+      const made = newPairAnswer(fresh, mcpUrl(this.pair, fresh.mcpSecret));
       return json(made.status, made.body);
     }
 
@@ -367,12 +415,12 @@ export class PairRoom extends DurableObject<Env> {
 
     // ---- remote MCP: /mcp/<pair>/<secret> (or Bearer <secret>) ----
     if (parts[0] === "mcp") {
-      const secret = parts[2] ?? bearer(req);
-      if (!sameSecret(secret, pair.mcpSecret) && !(!parts[2] && mayUseTools(pair, secret, () => this.savePair()))) {
+      const key = agentKey(pair, parts[2], bearer(req), () => this.savePair());
+      if (!key) {
         return json(401, { error: "unknown MCP URL" }, parts[2] ? {} : signInHeader(origin, pair));
       }
       const body = req.method === "POST" ? await readJson(req) : undefined;
-      const res = await handleMcpFetch(this.hub, pair, req, body, { askWaitMs: Number(this.env.ASK_WAIT_MS) || undefined });
+      const res = await handleMcpFetch(this.hub, pair, key, req, body, { askWaitMs: Number(this.env.ASK_WAIT_MS) || undefined });
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
       return out;
@@ -383,7 +431,7 @@ export class PairRoom extends DurableObject<Env> {
     if (signIn) {
       const a = await routeOAuth(origin, pair, { method: req.method, what: signIn.what, query: url.searchParams, ip: req.headers.get("cf-connecting-ip") ?? "", text: () => readText(req) }, () => {
         this.savePair();
-        this.sweepLater();
+        this.ctx.waitUntil(this.wakeBy(Date.now() + ASKING_MS + 1000));
       }, (first) => this.hub.askPhone(pair, first));
       return a.html === undefined ? json(a.status, a.body, a.headers) : new Response(a.html, { status: a.status, headers: { ...a.headers, "content-type": "text/html; charset=utf-8" } });
     }
@@ -405,6 +453,8 @@ export class PairRoom extends DurableObject<Env> {
       plainMcpUrl: (p) => plainMcpUrl(origin, p),
       save: () => {
         this.savePair();
+        // What an earlier version left would let a phone or an address back in that is gone.
+        if (req.method === "POST" && ["leave", "mcp-url", "claim"].includes(parts[3] ?? "")) this.dropOld();
         // The last phone left: the time until this pairing goes is short now.
         if (!pair.devices.length) {
           this.stillWaiting();

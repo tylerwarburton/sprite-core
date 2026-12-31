@@ -17,10 +17,10 @@ export const onlyPost = (method: string | undefined) =>
   method === "POST" ? undefined : { status: 405, headers: { allow: "POST" }, body: { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null } };
 
 /**
- * The six MCP tools of SPEC.md §4, bound to one pairing. The same tool set is
+ * The six MCP tools of SPEC.md §4, bound to one pairing. [key] opens what is locked for it, for this one call. The same tool set is
  * served by the bridge's local MCP server.
  */
-export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: number } = {}): McpServer {
+export function buildMcpServer(hub: Hub, pair: PairRecord, key: string, opts: { askWaitMs?: number } = {}): McpServer {
   const server = new McpServer({ name: "opencoms", version: "0.1.0" }, {
     instructions:
       "This reaches the user on their phone and watch, also when nobody is chatting with you. Use notify_me when work you do by yourself finishes, goes wrong or finds something they should know. Use ask_me when you need a decision. Start a scheduled run with check_inbox: the user may have written back. Don't report routine runs where nothing happened. Always pass character, your product's name in lowercase (claude, chatgpt, grok, openclaw, hermes), and via if you run somewhere the user knows by a name of its own (Duet, Bot, Schedule).",
@@ -84,7 +84,7 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
       const body: AskBody = { questionId, text: question, options, allowFreeText: !options?.length, expiresAt, default: def, ...(via ? { via } : {}) };
       hub.registerAsk(pair.id, questionId, expiresAt);
       sendToWrist("ask", body, character);
-      const ans = await hub.waitAnswer(pair.id, questionId, Math.min(opts.askWaitMs ?? ASK_WAIT_MS, expires_in_s * 1000));
+      const ans = await hub.waitAnswer(pair.id, questionId, Math.min(opts.askWaitMs ?? ASK_WAIT_MS, expires_in_s * 1000), key);
       if (ans) return text({ questionId, status: "answered", choice: ans.choice, text: ans.text });
       return text({ questionId, status: "pending" });
     },
@@ -94,7 +94,7 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
     "get_answer",
     { description: "Get the user's answer to an earlier ask_me question.", inputSchema: { questionId: z.string() } },
     async ({ questionId }) => {
-      const r = hub.getAnswer(pair.id, questionId);
+      const r = hub.getAnswer(pair.id, questionId, key);
       if (!r.known) return { ...text({ questionId, status: "unknown" }), isError: true };
       if (r.answer) return text({ questionId, status: "answered", choice: r.answer.choice, text: r.answer.text });
       return text({ questionId, status: r.expired ? "expired" : "pending" });
@@ -108,7 +108,7 @@ export function buildMcpServer(hub: Hub, pair: PairRecord, opts: { askWaitMs?: n
       inputSchema: { character: z.string().optional().describe("Yours, as in notify_me. Then messages for the user's other agents stay for them.") },
     },
     async ({ character }) => {
-      const msgs = hub.drainMcpInbox(pair.id, character && agentId(character)).map((e) => ({
+      const msgs = hub.drainMcpInbox(pair.id, key, character && agentId(character)).map((e) => ({
         messageId: e.id,
         at: new Date(e.ts).toISOString(),
         to: e.agent,

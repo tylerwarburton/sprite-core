@@ -73,7 +73,7 @@ struct ConnectView: View {
         busy = true
         problem = nil
         Task {
-            do throws(Trouble) { try await companion.pair(companion.check(text), deviceName: UIDevice.current.model) } catch { problem = error.text }
+            do throws(Trouble) { try await companion.pair(companion.check(text)) } catch { problem = error.text }
             busy = false
         }
     }

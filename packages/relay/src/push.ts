@@ -1,17 +1,17 @@
 import { readFileSync } from "node:fs";
 
-/** All that Google gets besides the phone's push address: which message to fetch, not who wrote it or what kind it is. */
-export interface PushPayload { pair: string; id: string }
+/** All that Google gets besides the phone's push address. It is the same for everyone and every message. */
+const WAKE = { wake: "1" };
 
 export interface Pusher {
-  send(tokens: string[], payload: PushPayload): Promise<void>;
+  send(tokens: string[]): Promise<void>;
 }
 
 /** Records pushes; used in tests and when no FCM credentials are configured. */
 export class MemoryPusher implements Pusher {
-  sent: { tokens: string[]; payload: PushPayload }[] = [];
-  async send(tokens: string[], payload: PushPayload) {
-    this.sent.push({ tokens, payload });
+  sent: string[][] = [];
+  async send(tokens: string[]) {
+    this.sent.push(tokens);
   }
 }
 
@@ -61,16 +61,15 @@ export class FcmPusher implements Pusher {
     return j.access_token;
   }
 
-  async send(tokens: string[], payload: PushPayload) {
+  async send(tokens: string[]) {
     if (!tokens.length) return;
     const at = await this.accessToken();
-    const data = { pair: payload.pair, id: payload.id };
     await Promise.all(
       tokens.map((token) =>
         this.fetchImpl(`https://fcm.googleapis.com/v1/projects/${this.sa.project_id}/messages:send`, {
           method: "POST",
           headers: { authorization: `Bearer ${at}`, "content-type": "application/json" },
-          body: JSON.stringify({ message: { token, data, android: { priority: "high", ttl: "86400s" } } }),
+          body: JSON.stringify({ message: { token, data: WAKE, android: { priority: "high", ttl: "86400s" } } }),
         }).then((r) => {
           if (!r.ok) console.warn(`[relay] FCM send failed (${r.status}) for one token`);
         }),

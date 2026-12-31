@@ -71,7 +71,7 @@ struct OpenComsApp: App {
 
     private func pair(_ link: PairingLink) {
         Task {
-            do throws(Trouble) { try await companion.pair(link, deviceName: UIDevice.current.model) } catch { refused = error.text }
+            do throws(Trouble) { try await companion.pair(link) } catch { refused = error.text }
         }
     }
 
@@ -86,7 +86,7 @@ struct OpenComsApp: App {
         guard let text = ProcessInfo.processInfo.environment["OPENCOMS_LINK"] else { return }
         companion.allowsPlainHttp = true
         companion.showsTestAgent = true
-        do throws(Trouble) { try await companion.pair(companion.check(text), deviceName: "Simulator") } catch { refused = error.text }
+        do throws(Trouble) { try await companion.pair(companion.check(text)) } catch { refused = error.text }
         guard let said = ProcessInfo.processInfo.environment["OPENCOMS_SAY"] else { return }
         while !companion.contacts.contains(where: { $0.id == "echo" }) { try? await Task.sleep(for: .milliseconds(200)) }
         companion.showing = "echo"

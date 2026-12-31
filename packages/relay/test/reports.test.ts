@@ -4,7 +4,7 @@ import { makeEnvelope } from "../src/envelope.js";
 import { MemoryPusher } from "../src/push.js";
 import { Gate, network } from "../src/gate.js";
 import { parseReport, REPORTS_PER_HOUR } from "../src/reports.js";
-import { Store } from "../src/store.js";
+import { authInPair, Store } from "../src/store.js";
 
 describe("reports", () => {
   it("cuts long fields and refuses what isn't a report", () => {
@@ -32,9 +32,9 @@ describe("reports", () => {
 it("a message no connector fetches is dropped after a week", () => {
   const store = new Store();
   const hub = new Hub(store, new MemoryPusher(), () => {});
-  const pair = store.createPair({ secure: false });
+  const { pair, bridgeToken } = store.createPair({ secure: false });
   expect(hub.accept(pair, "device", makeEnvelope({ pair: pair.id, from: "phone", type: "msg.user", agent: "mcp", body: { text: "hi" } }))).toBeNull();
   expect(hub.sweep(pair.id)).toBe(true);
   expect(hub.sweep(pair.id, Date.now() + INBOX_TTL_MS + 1)).toBe(false);
-  expect(hub.drainMcpInbox(pair.id)).toEqual([]);
+  expect(hub.drainMcpInbox(pair.id, authInPair(pair, bridgeToken)!.key)).toEqual([]);
 });

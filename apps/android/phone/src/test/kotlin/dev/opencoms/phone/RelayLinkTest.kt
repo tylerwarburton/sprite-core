@@ -73,7 +73,8 @@ class RelayLinkTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/v0/ws") -> if (acceptSockets) MockResponse().withWebSocketUpgrade(relay) else MockResponse().setResponseCode(503).setBody(refusal)
+                    path.startsWith("/v0/ws") -> if (path != "/v0/ws" || request.getHeader("Authorization") != "Bearer d_p_1.x") MockResponse().setResponseCode(401)
+                    else if (acceptSockets) MockResponse().withWebSocketUpgrade(relay) else MockResponse().setResponseCode(503).setBody(refusal)
                     path.endsWith("/mcp-url") -> {
                         addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
                         MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
@@ -338,14 +339,12 @@ class RelayLinkTest {
         link.awaitOnline()
         until { sockets.size == 1 }
         val env = Envelope.make(Types.AGENTS_LIST, EmptyBody(), from = Senders.BRIDGE, pair = "p_1")
-        val push = async { Push.arrived(link, mapOf("pair" to "p_1", "id" to env.id)) }
+        val push = async { Push.arrived(link) }
         delay(200)
         assertFalse(push.isCompleted)
         sockets[0].send(env.encode())
         assertTrue(push.await())
         assertFalse(link.fetch("another", withinMs = 200))
-        // Left over from an earlier pairing.
-        assertFalse(Push.arrived(link, mapOf("pair" to "p_0", "id" to env.id)))
     }
 
     @Test fun anAnswerMovedToAnotherAgentIsNotShown() = runBlocking {

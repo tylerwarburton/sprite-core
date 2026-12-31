@@ -34,19 +34,18 @@ it("wakes a phone that isn't connected, for messages and for anything marked wak
   send("status");
   send("approvals.state");
   expect(pusher.sent).toHaveLength(0);
-  const m = send("msg.agent");
-  const a = send("approvals.state", true);
-  // Google learns which message to fetch, and nothing about it.
-  expect(pusher.sent.map((s) => s.payload)).toEqual([m, a].map((e) => ({ pair: "p_1", id: e.id })));
+  send("msg.agent");
+  send("approvals.state", true);
+  expect(pusher.sent).toEqual([["t"], ["t"]]);
 });
 
 it("leaves a phone alone that confirms, and wakes one whose connection died unnoticed", async () => {
   const { hub, pusher, send } = setup(true);
   hub.ack("p_1", "device", [send("msg.agent").id]);
-  const lost = send("msg.agent");
+  send("msg.agent");
   expect(pusher.sent).toHaveLength(0);
   await pause(90);
-  expect(pusher.sent.map((s) => s.payload.id)).toEqual([lost.id]);
+  expect(pusher.sent).toHaveLength(1);
 });
 
 it("lets several messages ring in a row, but not on and on", () => {
@@ -106,7 +105,7 @@ it("tells a full relay from one that stumbled", () => {
   expect(troubleFrom(new Error("x is undefined"), now).reason).toBe("down");
 });
 
-it("sends Google only the pairing and the message id", async () => {
+it("sends Google the same word for everyone", async () => {
   const { privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const pem = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey)).toString("base64")}\n-----END PRIVATE KEY-----`;
   const bodies: string[] = [];
@@ -114,6 +113,6 @@ it("sends Google only the pairing and the message id", async () => {
     bodies.push(String(init.body));
     return Response.json({ access_token: "a", expires_in: 3600 });
   }) as unknown as typeof fetch;
-  await new FcmPusher(JSON.stringify({ project_id: "x", client_email: "x@example.com", private_key: pem }), fake).send(["t"], { pair: "p_1", id: "m1" });
-  expect(JSON.parse(bodies[1]!)).toEqual({ message: { token: "t", data: { pair: "p_1", id: "m1" }, android: { priority: "high", ttl: "86400s" } } });
+  await new FcmPusher(JSON.stringify({ project_id: "x", client_email: "x@example.com", private_key: pem }), fake).send(["t"]);
+  expect(JSON.parse(bodies[1]!)).toEqual({ message: { token: "t", data: { wake: "1" }, android: { priority: "high", ttl: "86400s" } } });
 });

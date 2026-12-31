@@ -118,8 +118,8 @@ export class RelayLink {
 
   connect(): Promise<void> {
     return new Promise((resolve) => {
-      const url = `${this.o.relayUrl.replace(/^http/, "ws").replace(/\/$/, "")}/v0/ws?token=${encodeURIComponent(this.o.token)}`;
-      const ws = new WebSocket(url, { handshakeTimeout: this.o.connectMs ?? 15_000 });
+      const url = `${this.o.relayUrl.replace(/^http/, "ws").replace(/\/$/, "")}/v0/ws`;
+      const ws = new WebSocket(url, { handshakeTimeout: this.o.connectMs ?? 15_000, headers: { authorization: `Bearer ${this.o.token}` } });
       this.ws = ws;
       let opened = false;
       // A connection can die without a close (sleep, Wi-Fi change). Without this

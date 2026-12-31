@@ -6,11 +6,11 @@
 import { makeEnvelope, validateEnvelope, type Envelope } from "./envelope.js";
 import type { Hub } from "./hub.js";
 import { answerConnection, connections } from "./oauth.js";
-import { authInPair, claimCode, keepWaiting, refreshCode, removeDevice, renewMcpSecret, type PairRecord, type Side } from "./store.js";
+import { authInPair, claimCode, keepWaiting, mcpSecret, refreshCode, removeDevice, renewMcpSecret, type NewPair, type PairRecord, type Side } from "./store.js";
 
 export interface PairHost {
   hub: Hub;
-  mcpUrl(pair: PairRecord): string;
+  mcpUrl(pair: PairRecord, secret: string): string;
   /** the address without a key, where agents sign in */
   plainMcpUrl(pair: PairRecord): string;
   /** The pair record changed: keep it. */
@@ -46,8 +46,11 @@ export function newPairOptions(body: unknown, allowInsecure: boolean): { secure:
   return { secure, bridgePub: b?.bridgePub };
 }
 
-export const newPairAnswer = (p: PairRecord, mcpUrl: string): Answer =>
-  answer(201, { pair: p.id, bridgeToken: p.bridgeToken, code: p.code, codeExpiresAt: p.codeExpiresAt, mcpUrl, secure: p.secure });
+export const newPairAnswer = ({ pair: p, bridgeToken, code }: NewPair, mcpUrl: string): Answer =>
+  answer(201, { pair: p.id, bridgeToken, code, codeExpiresAt: p.codeExpiresAt, mcpUrl, secure: p.secure });
+
+/** Phones up to app 0.1.1173 send their model. It isn't kept or passed on. */
+const DEVICE_NAME = "phone";
 
 /** /v0/pairs/:pair and everything below it. */
 export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest): Promise<Answer> {
@@ -56,21 +59,21 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
 
   // POST claim: the phone joins with the one-time code, so it has no token yet
   if (method === "POST" && action === "claim") {
-    const b = (await req.json()) as { code?: string; devicePub?: string; deviceName?: string } | undefined;
+    const b = (await req.json()) as { code?: string; devicePub?: string } | undefined;
     if (pair.secure && !b?.devicePub) return answer(400, { error: "devicePub required for secure pairs" });
-    const r = claimCode(pair, String(b?.code ?? ""), { name: String(b?.deviceName ?? "phone").slice(0, 80), devicePub: b?.devicePub });
+    const r = claimCode(pair, String(b?.code ?? ""), { devicePub: b?.devicePub });
     if (r === "bad-code") return answer(403, { error: "pairing code is wrong, used, or expired; show a new QR" });
     h.save();
-    h.log?.(`device "${r.name}" joined ${pair.id}`);
+    h.log?.(`a phone joined ${pair.id}`);
     // Tell the bridge (cleartext pair.done from "relay"; contains only the device public key).
-    hub.deliver(pair, "bridge", makeEnvelope({ pair: pair.id, from: "relay", type: "pair.done", body: { deviceName: r.name, devicePub: r.devicePub ?? null } }));
+    hub.deliver(pair, "bridge", makeEnvelope({ pair: pair.id, from: "relay", type: "pair.done", body: { deviceName: DEVICE_NAME, devicePub: r.device.devicePub ?? null } }));
     return answer(200, { deviceToken: r.token, pair: pair.id, secure: pair.secure, bridgePub: pair.bridgePub ?? null });
   }
 
   const auth = authInPair(pair, req.token);
   if (!auth) return answer(401, { error: "bad token" });
   if (keepWaiting(pair)) h.save();
-  const { side } = auth;
+  const { side, key } = auth;
   const other = otherSide(side);
   const online = () => ({ [`${other}Online`]: hub.isOnline(pair.id, other) });
 
@@ -118,7 +121,7 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
     const b = (await req.json()) as { pushToken?: string } | undefined;
     if (removeDevice(pair, auth.device, b?.pushToken)) {
       hub.clear(pair.id, "device");
-      hub.drainMcpInbox(pair.id);
+      hub.clearMcpInbox(pair.id);
     }
     h.save();
     return answer(200, { ok: true });
@@ -126,38 +129,38 @@ export async function routePair(h: PairHost, pair: PairRecord, req: PairRequest)
 
   // POST code: the bridge wants a fresh one-time code (to show the QR again)
   if (method === "POST" && action === "code" && side === "bridge") {
-    refreshCode(pair);
+    const code = refreshCode(pair, key);
     h.save();
-    return answer(200, { code: pair.code, codeExpiresAt: pair.codeExpiresAt });
+    return answer(200, { code, codeExpiresAt: pair.codeExpiresAt });
   }
 
   // The address agents use (/mcp/<pair>/<secret>). GET shows it, POST makes a new one, for when it leaked.
   if (action === "mcp-url" && (method === "GET" || method === "POST")) {
     if (method === "POST") {
-      renewMcpSecret(pair);
+      renewMcpSecret(pair, key);
       h.save();
       h.log?.(`pair ${pair.id} has a new address for agents`);
     }
-    return answer(200, { mcpUrl: h.mcpUrl(pair) });
+    return answer(200, { mcpUrl: h.mcpUrl(pair, mcpSecret(pair, key)) });
   }
 
   // Who may use the address without a key. Only the phone says so: an agent on the computer could allow itself.
   // Phones from before the number was typed ask for "connections". They get 404 and keep using the address with a key.
   if (action === "sign-ins" && side === "device" && (method === "GET" || method === "POST")) {
     if (method === "POST") {
-      const done = answerConnection(pair, (await req.json()) as object | undefined);
+      const done = answerConnection(pair, (await req.json()) as object | undefined, key);
       if (done === "gone") return answer(404, { error: "no such request, it may have expired" });
       h.save();
       if (done === "wrong number") return answer(403, { error: done });
     }
-    return answer(200, connections(pair, h.plainMcpUrl(pair)));
+    return answer(200, connections(pair, h.plainMcpUrl(pair), key));
   }
 
   if (method === "GET" && !action) {
     return answer(200, {
-      pair: pair.id, secure: pair.secure, devices: pair.devices.map((d) => ({ name: d.name, hasKey: !!d.devicePub })),
+      pair: pair.id, secure: pair.secure, devices: pair.devices.map((d) => ({ name: DEVICE_NAME, hasKey: !!d.devicePub })),
       bridgeOnline: hub.isOnline(pair.id, "bridge"), deviceOnline: hub.isOnline(pair.id, "device"),
-      mcpUrl: side === "bridge" ? h.mcpUrl(pair) : undefined,
+      mcpUrl: side === "bridge" ? h.mcpUrl(pair, mcpSecret(pair, key)) : undefined,
     });
   }
 

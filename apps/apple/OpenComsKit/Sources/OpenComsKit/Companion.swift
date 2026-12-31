@@ -177,9 +177,9 @@ public final class Companion {
     }
 
     /// Takes the place of an earlier computer. The chats stay.
-    public func pair(_ link: PairingLink, deviceName: String) async throws(Trouble) {
+    public func pair(_ link: PairingLink) async throws(Trouble) {
         let new: Pairing
-        do { new = try await calls.claim(link, deviceName: deviceName) } catch { throw error as? Trouble ?? .pairingFailed }
+        do { new = try await calls.claim(link) } catch { throw error as? Trouble ?? .pairingFailed }
         let old = relay ?? pairing.map { RelayLink($0, calls: calls) { _ in } }
         // Scanning a new code of the same computer: this phone just joined that pairing again, with a new key.
         relay = nil

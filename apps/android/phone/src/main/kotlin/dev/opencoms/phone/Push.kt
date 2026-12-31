@@ -11,7 +11,7 @@ import kotlinx.coroutines.runBlocking
 
 /**
  * Wakes the app when a message waits at the relay and the phone has put the app
- * to sleep. A push holds no words, only which message to fetch.
+ * to sleep. A push says only that: not from whom, not about what.
  */
 object Push {
     /** Off in a build without a Firebase project (apps/android/firebase.properties). */
@@ -31,9 +31,7 @@ object Push {
         }.onFailure { Log.w("OpenComs", "no push on this phone", it) }
     }
 
-    /** Only for the pairing in use now: an old one may still have this phone's address. */
-    suspend fun arrived(relay: RelayLink, data: Map<String, String>): Boolean =
-        relay.pair != null && data["pair"] == relay.pair && relay.fetch(data["id"])
+    suspend fun arrived(relay: RelayLink): Boolean = relay.pair != null && relay.fetch()
 }
 
 class PushService : FirebaseMessagingService() {
@@ -43,6 +41,6 @@ class PushService : FirebaseMessagingService() {
 
     // Runs on its own thread, and the phone may sleep again once this returns.
     override fun onMessageReceived(message: RemoteMessage) {
-        runBlocking { Push.arrived(OpenComsApp.instance.hub.relay, message.data) }
+        runBlocking { Push.arrived(OpenComsApp.instance.hub.relay) }
     }
 }
