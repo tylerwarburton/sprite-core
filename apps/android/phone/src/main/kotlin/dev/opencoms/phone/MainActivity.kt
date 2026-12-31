@@ -1,6 +1,7 @@
 package dev.opencoms.phone
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private val openAsk = mutableStateOf<String?>(null)
     /** the agent to add a connection for */
     private val openConnect = mutableStateOf<ConnectPage?>(null)
+    /** what another app shared */
+    private val shared = mutableStateOf<List<Uri>>(emptyList())
     /** the agent whose own app comes next, once this screen is really showing: a locked phone waits */
     private var openApp: String? = null
     /** the notification of a running recording was tapped */
@@ -58,10 +61,11 @@ class MainActivity : ComponentActivity() {
             openChat.value = intent?.getStringExtra(Notifier.EXTRA_CONTACT)
             openAsk.value = intent?.getStringExtra(Notifier.EXTRA_ASK)
             openConnect.value = intent?.let(::connectOf)
+            shared.value = intent?.let { sharedWithUs(it, packageName) }.orEmpty()
             openRecorder.value = intent?.getBooleanExtra(PhoneRecorderService.EXTRA_OPEN, false) == true
             intent?.let(::openLink)
         }
-        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }, openRecorder.value, { openRecorder.value = false }, openConnect = openConnect.value, onConnectOpened = { openConnect.value = null }) { pairLink.value = null } } }
+        setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }, openRecorder.value, { openRecorder.value = false }, openConnect = openConnect.value, onConnectOpened = { openConnect.value = null }, shared = shared.value, onShared = { shared.value = emptyList() }) { pairLink.value = null } } }
     }
 
     private fun connectOf(i: Intent) = i.getStringExtra(Notifier.EXTRA_CONNECT)?.let { ConnectPage(it, i.getStringExtra(Notifier.EXTRA_FILLED)) }
@@ -72,6 +76,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(Notifier.EXTRA_CONTACT)?.let { openChat.value = it }
         intent.getStringExtra(Notifier.EXTRA_ASK)?.let { openAsk.value = it }
         connectOf(intent)?.let { openConnect.value = it }
+        sharedWithUs(intent, packageName).takeIf { it.isNotEmpty() }?.let { shared.value = it }
         if (intent.getBooleanExtra(PhoneRecorderService.EXTRA_OPEN, false)) openRecorder.value = true
         openLink(intent)
     }
@@ -131,6 +136,7 @@ private sealed interface Screen {
     data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
     data class Connect(val page: ConnectPage) : Screen
+    data class Share(val uris: List<Uri>) : Screen
     data object Home : Screen
     data object Inbox : Screen
     data object Settings : Screen
@@ -171,7 +177,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
 internal fun PhoneRoot(
     hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {},
     openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, top: TopStyle = TopStyle.MENU,
-    openConnect: ConnectPage? = null, onConnectOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
+    openConnect: ConnectPage? = null, onConnectOpened: () -> Unit = {}, shared: List<Uri> = emptyList(), onShared: () -> Unit = {}, onPairLinkUsed: () -> Unit,
 ) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
@@ -212,7 +218,7 @@ internal fun PhoneRoot(
         is Screen.Add -> s.from
         is Screen.Reach -> s.from
         is Screen.Watch -> s.from
-        Screen.Settings, Screen.Inbox, is Screen.Connect -> Screen.Home
+        Screen.Settings, Screen.Inbox, is Screen.Connect, is Screen.Share -> Screen.Home
         Screen.Agents, Screen.Devices, Screen.Developer, Screen.Privacy -> Screen.Settings
         Screen.Details, Screen.Debug, Screen.Chats, Screen.Unlock -> Screen.Developer
         Screen.Answers -> Screen.Agents
@@ -238,6 +244,14 @@ internal fun PhoneRoot(
 
     /** a picture, video or text opened from a chat */
     var viewing by remember { mutableStateOf<Attachment?>(null) }
+
+    LaunchedEffect(shared) {
+        if (shared.isNotEmpty()) {
+            viewing = null
+            if (onboarded) screen = Screen.Share(shared)
+            onShared()
+        }
+    }
 
     /** the request tapped above another screen */
     var asked by remember { mutableStateOf<String?>(null) }
@@ -318,6 +332,11 @@ internal fun PhoneRoot(
                     screen = Screen.Home
                 }
                 is Screen.Connect -> key(s) { AddConnection(hub, s.page.agent, hub.filledIn(s.page.filled), back) }
+                is Screen.Share -> SharePage(hub, back) { to ->
+                    hub.files.add(to.id, s.uris, to.takes)
+                    picked = to.id
+                    screen = Screen.Home
+                }
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 is Screen.Updates -> UpdateScreen(hub, back, s.now)

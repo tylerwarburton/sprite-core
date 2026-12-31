@@ -77,6 +77,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="opencoms" android:host="open" />
             </intent-filter>
+            <!-- A screenshot or picture from another app's Share menu (ShareInto.kt) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
         </activity>
 
         <!-- Opened by the widgets, also on the Z Flip's cover screen: apart from the main app, so neither moves the other. -->
