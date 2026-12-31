@@ -31,6 +31,7 @@ body.single footer{display:none}
 video{display:block;border-radius:24px;background:#101114;max-width:100%;max-height:100%;aspect-ratio:9/16;height:min(100cqh,100cqw*16/9)}
 #one.wide video{aspect-ratio:16/9;height:min(100cqh,100cqw*9/16)}
 #one.wide #sound{top:calc(50% - min(100cqh,100cqw*9/16)/2 + 12px)}
+#one small{flex:none;font-size:11px;line-height:14px;text-align:center;opacity:.65;margin-top:-4px}
 #one .row{justify-content:center}
 .row{display:flex;gap:12px;flex-wrap:wrap}
 footer{padding:32px 24px;font-size:14px;max-width:1280px;margin:0 auto;width:100%}
