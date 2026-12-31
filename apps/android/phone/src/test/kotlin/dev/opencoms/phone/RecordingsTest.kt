@@ -260,6 +260,18 @@ class RecordingsTest {
         server.shutdown()
     }
 
+    @Test fun theGooglePlayBuildKeepsTheRecorderOff() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun open(offered: Boolean) = RecorderCenter(context, CoroutineScope(Dispatchers.Unconfined), offered)
+        open(true).turn(true)
+        assertTrue(open(true).on.value)
+        val play = open(false)
+        assertFalse(play.on.value)
+        play.turn(true)
+        assertFalse(play.on.value)
+        open(true).turn(false)
+    }
+
     private fun center(id: String): RecorderCenter {
         val c = RecorderCenter(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined))
         c.shelf.keep(Recording(id, 1_000, 5_000), File.createTempFile("part", ".part").apply { writeText("s") })

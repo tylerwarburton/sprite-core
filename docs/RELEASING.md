@@ -64,21 +64,34 @@ tarball the workflow publishes.
 Every push to the base branch publishes both apps on GitHub, and the phone app
 offers that build under Settings > Devices > Updates. Google Play gets a second build of the
 same code (the `release` build type): it can't update itself, because Play does
-that and forbids apps that do. Both report the same build number, so phone and
-watch still match when one comes from Play and the other from GitHub.
+that and forbids apps that do. Both report the same build number.
 
-## The private key (once, when Google Play is ready)
+Until the move to the new repository these are two separate apps:
 
-Until now every build is signed with `apps/android/debug.keystore`, which is
-public: anyone could sign an app that Android accepts as an update. Play needs a
-private key. Android never updates an app to a different key, so on the day the
-key is switched each phone and watch needs one uninstall and reinstall, a new QR
-scan, and any typed keys again. Do it once, and give Play the same key.
+| | GitHub build | Google Play build |
+|---|---|---|
+| App ID | `dev.opencoms` | `io.github.tylerwarburton.app`, for good |
+| Key | `apps/android/debug.keystore`, public | the private key |
 
+Both can be on one phone, and nobody has to install the GitHub one again. But phone and
+watch have to come from the same place, or they can't talk to each other. A computer has
+one phone at a time, and the Play app counts as another phone: pairing it unlinks the
+GitHub one, and what agents may do by themselves has to be chosen again. Chats and recordings stay in
+the app they were made in.
+
+The Play build has no recorder for now. Google wants a video for each kind of background
+service and a reason for the exact location, and only the recorder needs those. `src/release/AndroidManifest.xml`
+of phone and watch says how to bring it back; update the Play Console forms at the same time.
+
+At the move the GitHub build gets the same app ID and key as the Play build. Android
+never updates an app to a different key, so whoever uses the GitHub build then needs one
+reinstall, a new QR scan, and any typed keys again.
 **Recordings first.** They live only in the phone app, and uninstalling deletes them.
 Before anyone uninstalls: open OpenComs on the watch until every recording has reached
 the phone, then on the phone's recorder page tap **Save all to a file** and keep that
 file outside the app. After the reinstall, **Load** brings them back. Tell testers too.
+
+## The private key (once, before the first upload to Google Play)
 
 1. On the owner's computer, not in this repo (Java's `keytool`; it asks for a password):
    ```bash
@@ -86,20 +99,20 @@ file outside the app. After the reinstall, **Load** brings them back. Tell teste
      -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=OpenComs"
    ```
    Keep a copy of the file and its password in a password manager. Losing it means
-   another reinstall for everyone who uses the GitHub builds.
+   another reinstall for everyone who uses the GitHub builds after the move.
 2. GitHub > Settings > Secrets and variables > Actions: add `OPENCOMS_KEYSTORE_PASSWORD`
    first, then `OPENCOMS_KEYSTORE_BASE64` with the output of `base64 -w0 opencoms.keystore`.
-   **The next build uses the new key**, for GitHub and for Play.
-3. That build's GitHub release also has `opencoms-phone-play-*.aab` and
-   `opencoms-watch-play-*.aab`. In Play Console, **before the first upload is rolled
-   out**: Protected with Play > Play Store distribution > Play Store protection >
-   Manage Play app signing > **Change key**, and provide a copy of this key instead of
-   the one Google makes. Otherwise Play and GitHub builds can't replace each other.
+   From the next build on, each GitHub release also has `opencoms-phone-play-*.aab` and
+   `opencoms-watch-play-*.aab`. The other files don't change.
+3. In Play Console, **before the first upload is rolled out**: Protected with Play > Play
+   Store distribution > Play Store protection > Manage Play app signing > **Change key**,
+   and provide a copy of this key instead of the one Google makes. Otherwise Play and
+   GitHub builds can't replace each other after the move.
 4. Phone file: Test and release > Testing > Internal testing.
    Watch file: Test and release > Advanced settings > Form factors > add Wear OS
    (it wants a watch screenshot), then its own track.
 
-The package name in Play Console has to be `dev.opencoms`. It can't be changed later.
+The first upload fixes the app ID in Play Console. It can't be changed later.
 
 Before a public listing: every vendor logo marked `cleared: false` in
 `characters/logos/` needs that vendor's OK first.

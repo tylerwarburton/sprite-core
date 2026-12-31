@@ -188,12 +188,16 @@ class RecordingShelf(private val dir: File) {
     fun receive(input: java.io.InputStream, output: java.io.OutputStream) = AudioLane.receive(dir, input, output, ::keep)
 }
 
-/** The recorder on phone and watch: its switch, a running recording on either, and everything recorded. */
-class RecorderCenter(private val context: Context, private val scope: CoroutineScope) : DataClient.OnDataChangedListener {
+/**
+ * The recorder on phone and watch: its switch, a running recording on either, and everything recorded.
+ * [offered] is false in the Google Play build: it stays off there, because that build asks for neither
+ * location nor a service that runs in the background (src/release/AndroidManifest.xml).
+ */
+class RecorderCenter(private val context: Context, private val scope: CoroutineScope, val offered: Boolean = !BuildConfig.PLAY) : DataClient.OnDataChangedListener {
     private val prefs = context.getSharedPreferences("opencoms_recorder", Context.MODE_PRIVATE)
     internal val shelf = RecordingShelf(File(context.filesDir, "recordings"))
 
-    private val _on = MutableStateFlow(prefs.getBoolean("on", false))
+    private val _on = MutableStateFlow(offered && prefs.getBoolean("on", false))
     val on: StateFlow<Boolean> = _on.asStateFlow()
 
     private val _all = MutableStateFlow<List<SavedRecording>>(emptyList())
@@ -248,6 +252,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
 
     /** With this phone. Only from a screen the person is looking at, or Android gives no microphone. */
     fun start() {
+        if (!offered) return
         if (core.now.value != null) return
         if (core.inCall) return core.say(NO_CALLS)
         core.say(null)
@@ -285,6 +290,7 @@ class RecorderCenter(private val context: Context, private val scope: CoroutineS
     internal fun reload() { _all.value = shelf.all() }
 
     fun turn(on: Boolean) {
+        if (on && !offered) return
         prefs.edit().putBoolean("on", on).apply()
         _on.value = on
         tellWatches()
