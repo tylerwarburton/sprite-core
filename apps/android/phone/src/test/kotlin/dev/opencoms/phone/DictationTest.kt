@@ -127,6 +127,55 @@ class DictationTest {
         assertEquals(null, dictation.now.value)
     }
 
+    /** Without a speech service, with the phone's own recognition doing what [heard] says. */
+    private fun alone(works: Boolean = true, heard: suspend (over: () -> Boolean) -> String) = Dictation(
+        CoroutineScope(one), open = { _, _ -> null },
+        mic = { _, _ -> error("the phone's own recognition opens the microphone itself") },
+        ear = object : Ear {
+            override val available = works
+            override suspend fun hear(over: () -> Boolean, onWords: (String) -> Unit, onLoud: (Float) -> Unit): String {
+                onWords("hello"); onLoud(0.5f)
+                return heard(over)
+            }
+        },
+    )
+
+    @Test fun `without a speech service the phone listens by itself`() = test {
+        val d = alone { over -> while (!over()) delay(2); "hello there" }
+        withContext(one) { d.start("claude") }
+        until { d.now.value?.words == "hello" && d.loud.value == listOf(0.5f) }
+        withContext(one) { d.stop() }
+        until { d.written.value == "hello there" }
+        assertEquals(null, d.note.value)
+        withContext(one) { d.taken(); d.start("claude"); d.send { sent += it } }
+        until { sent.toList() == listOf("hello there") }
+    }
+
+    @Test fun `says what went wrong with the phone's own recognition, or that there is none`() = test {
+        val broken = alone { throw EarProblem("No signal.") }
+        withContext(one) { broken.start("claude") }
+        until { broken.note.value != null }
+        assertEquals(Dictation.Note("No signal."), broken.note.value)
+        val none = alone(works = false) { "never" }
+        withContext(one) { none.start("claude") }
+        until { none.note.value != null }
+        assertEquals(Dictation.Fix.LINK, none.note.value?.fix)
+    }
+
+    @Test fun `with a speech service the phone's own recognition isn't used`() = test {
+        val d = Dictation(
+            CoroutineScope(one), open = dictation.open, mic = dictation.mic,
+            ear = object : Ear {
+                override val available: Boolean get() = error("asked although a service is linked")
+                override suspend fun hear(over: () -> Boolean, onWords: (String) -> Unit, onLoud: (Float) -> Unit) = ""
+            },
+        )
+        withContext(one) { d.start("claude") }
+        delay(50)
+        withContext(one) { d.stop() }
+        until { d.written.value == "hello there" }
+    }
+
     @Test fun `silence is flat and a voice isn't`() {
         assertEquals(0f, Dictation.loudness(ByteArray(3_200)))
         val voice = ByteArray(3_200) { i -> if (i % 2 == 1) (if (i / 2 % 40 < 20) 20 else -20).toByte() else 0 }

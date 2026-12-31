@@ -128,14 +128,19 @@ internal fun ComputerPage(hub: Hub, onBack: () -> Unit, onWithout: (() -> Unit)?
         Spacer(Modifier.height(20.dp))
         scan.problem?.let { Text(it, color = Bad, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) }
         CardGroup {
-            Numbered(1, desk.open, desk.where)
+            Numbered(1, "Get Node.js 22 or newer", "Free, from nodejs.org. Skip this if it's there") {
+                SoftButton("Send to it", color = Brand, fill = Brand.copy(alpha = 0.14f)) { share(context, NODE) }
+            }
             RowDivider(58.dp)
-            Numbered(2, "Type this", desk.command, mono = true) {
+            Numbered(2, desk.open, desk.where)
+            RowDivider(58.dp)
+            Numbered(3, "Type this", desk.command, mono = true) {
                 SoftButton("Send to it", color = Brand, fill = Brand.copy(alpha = 0.14f)) { share(context, desk.command) }
             }
             RowDivider(58.dp)
-            Numbered(3, "A code appears there", "Scan it with this phone")
+            Numbered(4, "A code appears there", "Scan it with this phone")
         }
+        Text("Leave that window open. Your agents answer while the computer is on and awake.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }
 }
 
@@ -226,6 +231,7 @@ private fun Laptop(desk: Desk) {
     }
 }
 
+private const val NODE = "https://nodejs.org/en/download"
 private val Edge = Color(0xFF3A4250)
 private const val CODE = 21
 

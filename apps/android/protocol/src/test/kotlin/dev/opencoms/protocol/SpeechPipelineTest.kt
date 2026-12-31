@@ -63,6 +63,13 @@ class SpeechPipelineTest {
         assertEquals(listOf<String?>("no key", "no sound in time"), reasons)
     }
 
+    @Test fun `waits only once for a source that hangs`() = runTest {
+        val p = pipeline { _, _, _ -> awaitCancellation() }
+        p.speak(listOf(piece(0, "a"), piece(1, "b"), piece(2, "c")), append = false)
+        advanceTimeBy(1_300); runCurrent()
+        assertEquals(listOf("builtin:a", "builtin:b", "builtin:c"), log.filter { it.startsWith("builtin") })
+    }
+
     @Test fun `samples split across chunks are put back together`() {
         val a = SampleAligner()
         assertContentEquals(byteArrayOf(1, 2), a.align(byteArrayOf(1, 2, 3)))

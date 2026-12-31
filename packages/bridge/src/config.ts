@@ -46,6 +46,8 @@ export interface BridgeConfig {
   reach?: { pair: string; agents: string[] };
   /** a page that shows this computer's screen, so a sign-in can be finished there from the phone (https only) */
   screen?: string;
+  /** the person wants this computer to stay awake while it is plugged in (awake.ts) */
+  awake?: true;
   /** this computer's key for answering OpenClaw's approval requests; there only while that's turned on */
   openclawKey?: string;
 }

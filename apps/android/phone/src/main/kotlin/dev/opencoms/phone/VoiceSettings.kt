@@ -103,7 +103,7 @@ private fun VoiceMain(hub: Hub, center: VoiceCenter, onBack: () -> Unit, onEleve
         Label("Listening")
         CardGroup {
             ListRow(
-                "Speech to text", if (hears == null) "Not set up" else "With ${hears.name}", onClick = onListening,
+                "Speech to text", if (hears != null) "With ${hears.name}" else if (hub.dictation.worksAlone) "Phone's and watch's own" else "Not set up", onClick = onListening,
                 leading = { if (hears != null) AiBadge(Brands.of(hears.id), "idle", Modifier.size(52.dp)) else Tile(Glyph.MIC) },
             ) { Icon(Glyph.NEXT, Muted, 18.dp) }
         }
@@ -160,6 +160,9 @@ private fun ListeningPage(hub: Hub, center: VoiceCenter, onLink: (SpeechService)
                     leading = { AiBadge(Brands.of(s.id), "idle", Modifier.size(52.dp)) },
                 ) { if (s in linked) Tick(s == used) else Icon(Glyph.PLUS, Muted, 18.dp) }
             }
+        }
+        if (used == null && hub.dictation.worksAlone) {
+            Text("Until you pick one, your phone and watch use their own, which makes more mistakes. The company behind it, often Google, may get the sound.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp))
         }
         if (used != null) {
             val check = checks[used.id]

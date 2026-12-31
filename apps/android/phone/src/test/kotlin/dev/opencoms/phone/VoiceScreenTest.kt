@@ -397,6 +397,39 @@ class VoiceScreenTest {
         home(); press("Talk to Claude"); until { says("Speech to text isn't set up yet. Tap to set it up.") }
     }
 
+    /** A refused key or an empty account: the next words go to whatever still works, and in the end to the device itself. */
+    @Test fun aServiceThatTurnsUsAwayMakesRoom() {
+        val center = VoiceCenter.get(app)
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test", "grok" to "xai-test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian"))))
+        center.failed(ElevenSpeech, "Failed to connect to /10.0.0.1")
+        assertEquals("bad signal passes", ElevenSpeech, center.speakerNow("claude"))
+        center.failed(ElevenSpeech, "error 401")
+        assertEquals(listOf(GrokSpeech, GrokSpeech), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        assertEquals("the settings still say what was chosen", ElevenSpeech, center.serviceFor("claude"))
+        center.failed(GrokSpeech, "insufficient_quota")
+        assertEquals(listOf(null, null), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        // Whatever the person changes may be just what was wrong.
+        center.turnEleven(false)
+        assertEquals(GrokSpeech, center.speakerNow("claude"))
+        center.turnEleven(true)
+        assertEquals(ElevenSpeech, center.speakerNow("claude"))
+    }
+
+    /** Switched off, it costs nothing: the device speaks and listens, until ElevenLabs is picked for listening alone. */
+    @Test fun elevenLabsOffIsOffForListeningToo() {
+        val center = VoiceCenter.get(app)
+        voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), listener = "elevenlabs"))
+        assertEquals(ElevenSpeech, center.listenerNow("claude"))
+        center.turnEleven(false)
+        assertEquals(listOf(null, null), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        center.chooseListener(ElevenSpeech)
+        assertEquals(listOf(null, ElevenSpeech), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+        open()
+        rule.onNodeWithText("Only listens").assertExists()
+        center.turnEleven(true)
+        assertEquals(listOf(ElevenSpeech, ElevenSpeech), listOf(center.speakerNow("claude"), center.listenerNow("claude")))
+    }
+
     @Test fun kokoroSpeaksWhileElevenLabsListens() {
         voices(VoiceSettings(keys = mapOf("elevenlabs" to "sk_test"), elevenOn = true, elevenVoices = listOf(ElevenVoice("a", "Darian")), kokoro = true))
         val center = VoiceCenter.get(app)

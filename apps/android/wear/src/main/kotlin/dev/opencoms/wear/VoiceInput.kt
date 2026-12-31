@@ -129,11 +129,17 @@ class VoiceInput(
         kept = joined(kept, text)
         partial = ""
         if (!held) {
-            finish(kept)
+            finishAlone()
             return
         }
         idle = true
         if (failures < MAX_FAILURES) main.postDelayed({ if (held && !finished) listen() }, if (failures > 0) 200 else 0)
+    }
+
+    /** The watch's own recognizer is done. When it only failed, "I didn't catch that" would be wrong. */
+    private fun finishAlone() {
+        if (kept.isEmpty() && failures > 0) onProblem("The watch couldn't write that down by itself. Check its internet, then try again.")
+        finish(kept)
     }
 
     /** Released the button: stop and deliver what we heard. */
@@ -141,7 +147,7 @@ class VoiceInput(
         held = false
         viaPhone?.let { it.stop(); return }
         if (idle) {
-            finish(kept)
+            finishAlone()
             return
         }
         recognizer?.stopListening()

@@ -2,6 +2,7 @@ package dev.opencoms.phone
 
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.ReachTool
+import dev.opencoms.protocol.SetupAwake
 import dev.opencoms.protocol.SetupDoBody
 import dev.opencoms.protocol.SetupJob
 import dev.opencoms.protocol.SetupReach
@@ -131,6 +132,31 @@ class ComputerLinkTest {
         assertEquals(false, c.state.value?.startup?.on)
         c.onState(state("s_1").copy(startup = SetupStartup(true)))
         assertEquals(SetupDoBody("s_1", "startup", on = false), Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), c.stopAll().single()))
+    }
+
+    @Test fun keepsTheComputerAwakeOnlyWhenAsked() {
+        val c = link()
+        c.onState(state("s_1").copy(awake = SetupAwake(false)))
+        assertTrue(c.stopAll().isEmpty())
+        c.keepAwake(true)
+        assertEquals(SetupDoBody("s_1", "awake", on = true), asked(0))
+        assertEquals(true, c.state.value?.awake?.on)
+        assertEquals(SetupDoBody("s_1", "awake", on = false), Protocol.json.decodeFromJsonElement(SetupDoBody.serializer(), c.stopAll().single()))
+        c.onState(state("s_1").copy(awake = SetupAwake(false, "This computer didn't allow it.")))
+        assertEquals(false, c.state.value?.awake?.on)
+    }
+
+    @Test fun anyPlanStaysThatWayThroughTheInstall() {
+        val c = link()
+        c.onState(state("s_1").copy(vendors = listOf(SetupVendorInfo("claude", "off"), SetupVendorInfo("chatgpt", "off", anyPlan = true))))
+        assertEquals(listOf(false, true), listOf(c.takesAnyPlan("claude"), c.takesAnyPlan("chatgpt")))
+        c.link("chatgpt", anyPlan = true)
+        c.link("chatgpt", install = true)
+        c.link("chatgpt")
+        assertEquals(
+            listOf(SetupDoBody("s_1", "link", "chatgpt", anyPlan = true), SetupDoBody("s_1", "link", "chatgpt", install = true, anyPlan = true), SetupDoBody("s_1", "link", "chatgpt")),
+            List(3) { asked(it) },
+        )
     }
 
     @Test fun theOtherChatsThereGetTheAddressAgainWhenItChanges() {

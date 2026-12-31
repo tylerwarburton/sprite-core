@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { ACCOUNTS, type Account, type AccountStatus } from "./accounts/index.js";
+import { awakeHelper } from "./awake.js";
 import { testAgent } from "./accounts/link-flow.js";
 import { allAdapters, detectAdapters, linkedAdapters } from "./adapters/index.js";
 import type { Adapter, AgentMode, Choice } from "./adapters/types.js";
@@ -44,6 +45,8 @@ export interface InfoFacts {
   running: boolean;
   /** undefined: this copy can't do that */
   startsByItself?: boolean;
+  /** the person wants it awake while plugged in. Undefined: this computer can't */
+  staysAwake?: boolean;
   phone?: { name?: string; secure: boolean; verified: boolean };
   relay?: { kind: "OpenComs relay" | "own relay" | "same Wi-Fi"; reachable: boolean; /** undefined: it couldn't be asked */ knowsUs?: boolean };
   /** other chats on this computer that may message the phone. stale: they have the address of an earlier pairing */
@@ -169,6 +172,7 @@ export async function collectInfo(cfg: BridgeConfig, o: InfoOptions): Promise<In
     system: `${{ win32: "Windows", darwin: "Mac", linux: "Linux" }[process.platform as string] ?? process.platform}, Node.js ${process.versions.node}`,
     running,
     startsByItself,
+    ...(awakeHelper() ? { staysAwake: !!cfg.awake } : {}),
     ...(p?.deviceName ? { phone: { name: p.deviceName, secure: p.secure, verified: !!p.verified } } : {}),
     ...(p ? { relay: { kind: relayKind(p.relayUrl), reachable: !!reachable, knowsUs } } : {}),
     reach: { agents: cfg.reach?.agents ?? [], stale: !!cfg.reach && cfg.reach.pair !== p?.pair },
@@ -232,6 +236,7 @@ export function showInfo(f: InfoFacts): string {
   const lines = [`OpenComs ${f.version} on ${f.system}`, ""];
   lines.push(row("Running", f.running ? "yes" : "no"));
   if (f.startsByItself !== undefined) lines.push(row("Starts itself", f.startsByItself ? "yes, when you sign in" : "no"));
+  if (f.staysAwake !== undefined) lines.push(row("Stays awake", f.staysAwake ? "yes, while plugged in" : "no, it sleeps as usual"));
   lines.push(row("Phone", f.phone ? [f.phone.name, f.phone.secure ? "encrypted" : "not encrypted", f.phone.verified ? "may change settings here" : "chat only"].join(", ") : "not paired"));
   if (f.relay) lines.push(row("Relay", `${f.relay.kind}, ${f.relay.reachable ? "reachable" : "not reachable"}${f.relay.knowsUs === undefined ? "" : f.relay.knowsUs ? ", knows this pairing" : ", doesn't know this pairing"}`));
   lines.push(row("Other chats", f.reach.agents.length && !f.reach.stale ? `${f.reach.agents.join(", ")} may message you` : "can't message you"));

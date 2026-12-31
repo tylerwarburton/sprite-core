@@ -78,9 +78,16 @@ class ComputerLink(
         _state.update { it?.copy(looking = true) }
     }
 
-    // Link and unlink show at once; the computer's answer then replaces the guess.
-    fun link(vendor: String, install: Boolean = false) {
-        act(SetupActions.LINK, vendor, if (install) true else null)
+    /** Being linked through the vendor's own tool, so its install goes on that way, too. */
+    private val byTool = mutableSetOf<String>()
+
+    /**
+     * Link and unlink show at once; the computer's answer then replaces the guess.
+     * [anyPlan]: through the vendor's own tool, which takes every plan. Only where [takesAnyPlan].
+     */
+    fun link(vendor: String, install: Boolean = false, anyPlan: Boolean = false) {
+        if (anyPlan) byTool += vendor else if (!install) byTool -= vendor
+        act(SetupActions.LINK, vendor, if (install) true else null, anyPlan = if (vendor in byTool) true else null)
         _state.update { it?.with(SetupJob(vendor, if (install) "installing" else "checking")) }
     }
 
@@ -98,6 +105,8 @@ class ComputerLink(
 
     /** Who the computer is signed in as: "me@example.com, Free plan". Null when it doesn't say. */
     fun accountLine(vendor: String): String? = _state.value?.let { accountLine(it, vendor) }
+
+    fun takesAnyPlan(vendor: String): Boolean = _state.value?.vendors?.firstOrNull { it.id == vendor }?.anyPlan == true
 
     fun canSwitch(vendor: String): Boolean = _state.value?.vendors?.firstOrNull { it.id == vendor }?.canSwitch == true
 
@@ -122,6 +131,12 @@ class ComputerLink(
     fun startWithComputer(on: Boolean) {
         act(SetupActions.STARTUP, null, on = on)
         _state.update { s -> s?.copy(startup = s.startup?.copy(on = on, note = null)) }
+    }
+
+    /** Should the computer stay awake while it's plugged in and OpenComs runs? */
+    fun keepAwake(on: Boolean) {
+        act(SetupActions.AWAKE, null, on = on)
+        _state.update { s -> s?.copy(awake = s.awake?.copy(on = on, note = null)) }
     }
 
     /** May the person's other chats on that computer message this phone? [vendor]: only that agent's, one of [dev.opencoms.protocol.SetupReach.tools]. */
@@ -150,13 +165,13 @@ class ComputerLink(
 
     /** Before the phone forgets this computer: nobody could turn these off from here any more. */
     fun stopAll(): List<JsonObject> = _state.value?.let { s ->
-        listOfNotNull(SetupActions.STARTUP.takeIf { s.startup?.on == true }, SetupActions.REACH.takeIf { s.reach?.on == true })
+        listOfNotNull(SetupActions.STARTUP.takeIf { s.startup?.on == true }, SetupActions.AWAKE.takeIf { s.awake?.on == true }, SetupActions.REACH.takeIf { s.reach?.on == true })
             .map { body(SetupDoBody(s.session, it, on = false)) }
     }.orEmpty()
 
-    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null, on: Boolean? = null, again: Boolean? = null) {
+    private fun act(action: String, vendor: String?, install: Boolean? = null, switch: Boolean? = null, on: Boolean? = null, again: Boolean? = null, anyPlan: Boolean? = null) {
         val session = _state.value?.session ?: return refresh()
-        submit(SetupDoBody(session, action, vendor, install, switch, on, again), retry = true)
+        submit(SetupDoBody(session, action, vendor, install, switch, on, again, anyPlan), retry = true)
     }
 
     private fun body(b: SetupDoBody) = Protocol.json.encodeToJsonElement(SetupDoBody.serializer(), b).jsonObject

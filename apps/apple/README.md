@@ -61,6 +61,10 @@ Linux can't build the screens, and its tests use the slower way to connect, beca
 
 `ci/apple.sh` does everything on a Mac: these tests, also in an iPhone and an Apple Watch simulator, then the app itself in an iPhone and an iPad simulator, where it pairs, says something and waits for the answer.
 
+## Talking and reading aloud
+
+`Voice.swift` uses what comes with every device: `SFSpeechRecognizer` writes down what is said, `AVSpeechSynthesizer` reads answers aloud. No key, no account, no cost. Speech stays on the device where Apple has a model for its language; otherwise it goes to Apple. An answer to something that was said is read aloud by itself, any other with the speaker under it.
+
 ## Widgets
 
 A widget only shows what the app wrote down while it was open (`Glance`): it must never ask the relay itself, because a message it fetched would be gone for the app. The two share a folder, an "app group". If Apple refuses that for a free account, `run.sh` builds without it and the widgets only open the app. `OPENCOMS_ENTITLEMENTS` in `Config.xcconfig` is the switch.

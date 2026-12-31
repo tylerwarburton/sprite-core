@@ -70,6 +70,8 @@ internal data class SetupReport(
     val computerUpdate: String? = null,
     val computerUpdateFailed: Boolean = false,
     val startsByItself: Boolean? = null,
+    /** null: that computer can't be kept awake */
+    val staysAwake: Boolean? = null,
     val otherChats: List<String> = emptyList(),
     /** every vendor the computer knows, with how it stands there */
     val vendors: List<Pair<String, String>> = emptyList(),
@@ -78,6 +80,10 @@ internal data class SetupReport(
     val unusedKeys: List<String> = emptyList(),
     /** null: nobody, so the watch does it by itself */
     val listener: String? = null,
+    /** the phone can turn speech into text by itself */
+    val hearsAlone: Boolean = true,
+    /** Android on this phone can read aloud by itself */
+    val speaksAlone: Boolean = true,
     val voiceKeys: List<String> = emptyList(),
     val eleven: Boolean = false,
     val kokoro: Boolean = false,
@@ -113,6 +119,8 @@ internal data class SetupReport(
             a.voiceGone?.let { add("${a.name} is set to speak with $it, which isn't connected any more.") }
         }
         if (watches.isNotEmpty() && listener == null) add("No service turns speech into text, so the watch uses its own, which is weaker.")
+        if (listener == null && !hearsAlone) add("This phone has no speech recognition of its own. Add a speech service in the app to talk to it.")
+        if (!speaksAlone) add("Android's own voice doesn't work on this phone, so nothing is read aloud when a voice service fails. Look at text-to-speech in Android's settings.")
         voiceProblem?.let { add("Voice: $it") }
         for (w in watches) when (val v = w.version) {
             is WatchVersion.Is -> if (v.about.version != phoneVersion) add("${w.name} has version ${v.about.version}, the phone $phoneVersion. Update the older one.")
@@ -129,7 +137,7 @@ internal data class SetupReport(
         if (relay == RelayState.UNPAIRED) add("computer: not paired")
         else {
             add("relay: $relayKind, $relay${trouble?.let { " ($it)" }.orEmpty()}, encrypted ${yes(secure)}, can wake the phone ${yes(push)}")
-            add("computer: $reach, OpenComs ${computerVersion ?: "version unknown"}${computerUpdate?.let { ", update $it" }.orEmpty()}, phone may change settings ${yes(control)}" + startsByItself?.let { ", starts by itself ${yes(it)}" }.orEmpty())
+            add("computer: $reach, OpenComs ${computerVersion ?: "version unknown"}${computerUpdate?.let { ", update $it" }.orEmpty()}, phone may change settings ${yes(control)}" + startsByItself?.let { ", starts by itself ${yes(it)}" }.orEmpty() + staysAwake?.let { ", stays awake while plugged in ${yes(it)}" }.orEmpty())
             add("other chats that may message: ${otherChats.joinToString().ifEmpty { "none" }}")
             if (vendors.isNotEmpty()) add("on the computer: ${vendors.joinToString { (n, s) -> "$n $s" }}")
         }
@@ -141,8 +149,8 @@ internal data class SetupReport(
             ).joinToString(),
         )
         if (unusedKeys.isNotEmpty()) add("keys saved but not used, because the plan comes first: ${unusedKeys.joinToString()}")
-        add("speech to text: ${listener ?: "the watch's own"}")
-        add("voice: keys saved for ${voiceKeys.joinToString().ifEmpty { "none" }}, ElevenLabs ${if (eleven) "on" else "off"}, Kokoro ${if (kokoro) "downloaded" else "not downloaded"}, last problem ${voiceProblem ?: "none"}")
+        add("speech to text: ${listener ?: if (hearsAlone) "the phone's and the watch's own" else "the watch's own, none on the phone"}")
+        add("voice: keys saved for ${voiceKeys.joinToString().ifEmpty { "none" }}, ElevenLabs ${if (eleven) "on" else "off"}, Kokoro ${if (kokoro) "downloaded" else "not downloaded"}, Android's own ${if (speaksAlone) "works" else "doesn't work"}, last problem ${voiceProblem ?: "none"}")
         add("new message on the watch: $watchAlerts")
         if (watches.isEmpty()) add("watch: none")
         for (w in watches) add("watch ${w.name}: ${watchLabel(w.link)}, OpenComs ${(w.version as? WatchVersion.Is)?.about?.version ?: "version unknown"}${buttons[w.name]?.let { ", buttons $it" }.orEmpty()}")
@@ -214,11 +222,14 @@ internal data class SetupReport(
                 computerUpdate = setup?.update?.let { u -> listOfNotNull(u.version, u.state).joinToString(" ") },
                 computerUpdateFailed = setup?.update?.state == "failed",
                 startsByItself = setup?.startup?.on,
+                staysAwake = setup?.awake?.on,
                 otherChats = setup?.reach?.takeIf { it.on }?.agents.orEmpty(),
                 vendors = setup?.vendors.orEmpty().map { Brands.of(it.id).name to it.state.replace('_', ' ') },
                 agents = contacts.map(::agent),
                 unusedKeys = keys.filter { k -> contacts.none { it.id == k.vendor } }.map { Brands.of(it.vendor).name },
                 listener = voice.listenerFor("")?.name,
+                hearsAlone = hub.dictation.worksAlone,
+                speaksAlone = hub.tts.available,
                 voiceKeys = spoken.keys.filterValues { it.isNotBlank() }.keys.map { SpeechService.byId(it)?.name ?: it },
                 eleven = spoken.elevenOn,
                 kokoro = spoken.kokoro,

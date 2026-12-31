@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,13 +73,12 @@ object VoicePlan {
         pick(ai, options(ready, elevenOn), choice)
 
     /**
-     * The same for listening, which not every service can do. [listener] was picked for all of it. The ElevenLabs
-     * switch is about voices: with a key on this phone ([elevenKey]) it still listens when nothing else can.
+     * The same for listening, which not every service can do. [listener] was picked for all of it, and
+     * counts even while the ElevenLabs switch is off.
      */
-    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null, listener: String? = null, elevenKey: Boolean = false): SpeechService? =
+    fun listenerFor(ai: String, ready: Set<String>, elevenOn: Boolean, choice: String? = null, listener: String? = null): SpeechService? =
         listeners(ready).firstOrNull { it.id == listener }
             ?: pick(ai, options(ready, elevenOn).filter { it.listens }, choice)
-            ?: ElevenSpeech.takeIf { elevenKey && it.id in ready }
 
     /** Everything linked that can do speech to text. */
     fun listeners(ready: Set<String>): List<SpeechService> = SpeechService.all.filter { it.listens && it.id in ready }
@@ -134,10 +134,29 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     private val hub get() = OpenComsApp.instance.hub
 
+    private val resting = Resting()
+
+    /** It can't be used now, whatever the signal is like. From now on the next best one speaks and listens. */
+    internal fun failed(service: SpeechService, why: String?) {
+        if (!resting.failed(service.id, why)) return
+        Log.i(TAG, "${service.id} rests for a while")
+        tellWatch()
+        scope.launch {
+            delay(resting.pauseMs + 1_000)
+            tellWatch()
+        }
+    }
+
+    private fun works(service: SpeechService) {
+        if (resting.works(service.id)) tellWatch()
+        if (resting.ids.isEmpty()) _problem.value = null
+    }
+
     /** One of the user's own AIs, whose voice speaks the test when it isn't about a certain AI. */
     fun testAi(hub: Hub): String = hub.contacts().firstOrNull { it.id != Hub.DEMO }?.let { aiFor(it.id) } ?: "claude"
 
-    fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on) }
+    /** Off is off for speaking and listening. Picked for speech to text afterwards, it only listens. */
+    fun turnEleven(on: Boolean) = change { it.copy(elevenOn = on, listener = it.listener.takeIf { l -> on || l != ElevenSpeech.id }) }
 
     /** ElevenLabs replaces its standard voices now and then, so the list is read again when it's shown. */
     suspend fun refreshVoices() {
@@ -151,6 +170,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
         val next = f(_settings.value)
         prefs.edit().putString(KEY, Secrets.wrap(Protocol.json.encodeToString(VoiceSettings.serializer(), next))).apply()
         _settings.value = next
+        resting.clear()
         _problem.value = null
         tellWatch()
     }
@@ -171,7 +191,13 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     fun serviceFor(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready(), it.elevenOn, it.choices[ai]) }
 
     fun listenerFor(ai: String): SpeechService? =
-        _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai], it.listener, elevenKey = ElevenSpeech.id in it.keys) }
+        _settings.value.let { VoicePlan.listenerFor(ai, ready(), it.elevenOn, it.choices[ai], it.listener) }
+
+    /** The one to use for the next words: a service that turned us away has a rest. */
+    fun speakerNow(ai: String): SpeechService? = _settings.value.let { VoicePlan.serviceFor(ai, ready() - resting.ids, it.elevenOn, it.choices[ai]) }
+
+    fun listenerNow(ai: String): SpeechService? =
+        _settings.value.let { VoicePlan.listenerFor(ai, ready() - resting.ids, it.elevenOn, it.choices[ai], it.listener) }
 
     fun chooseListener(service: SpeechService) = change { it.copy(listener = service.id) }
 
@@ -190,6 +216,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             val found = tryService(service, voice)
             // Unlinked meanwhile: the answer is about a key that's gone.
             synchronized(_checks) { if (service.id in _checks.value) _checks.value += service.id to found }
+            if (found.works) works(service)
         }
     }
 
@@ -297,7 +324,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     override suspend fun stream(agent: String, text: String, onAudio: suspend (ByteArray) -> Unit) {
         val ai = aiFor(agent)
-        val service = serviceFor(ai) ?: error("no speech service linked")
+        val service = speakerNow(ai) ?: error("no speech service linked")
         val voice = voiceFor(service, ai) ?: error("no voice for $ai")
         val started = System.currentTimeMillis()
         var first = true
@@ -324,7 +351,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
                 Log.i(TAG, "${service.id} failed after ${System.currentTimeMillis() - started} ms, trying again: ${e.message}")
                 say(service, voice, text, play)
             }
-            _problem.value = null
+            works(service)
             note(service) { it.copy(talks = VoiceCheck.Works) }
         } catch (e: Exception) {
             Log.w(TAG, "${service.id} couldn't speak: ${e.message}")
@@ -332,6 +359,7 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
             if (!listenerGone && currentCoroutineContext().isActive) {
                 _problem.value = problemText(service, e.message)
                 note(service) { it.copy(talks = VoiceCheck.failed(e.message)) }
+                failed(service, e.message)
                 // Nothing was said yet, so the voice on this phone can still say all of it.
                 if (first && service != KokoroSpeech && KokoroSpeech.id in ready()) {
                     return say(KokoroSpeech, voiceFor(KokoroSpeech, ai)!!, text, onAudio)
@@ -348,16 +376,17 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     fun listen(agent: String, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Listening? {
         val ai = aiFor(agent)
-        if (serviceFor(ai) == KokoroSpeech) kokoro.warm()
-        val service = listenerFor(ai) ?: return null
+        if (speakerNow(ai) == KokoroSpeech) kokoro.warm()
+        val service = listenerNow(ai) ?: return null
         val done: (String) -> Unit = {
-            _problem.value = null
+            works(service)
             if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
             onFinal(it)
         }
         val failed: (String) -> Unit = {
             _problem.value = problemText(service, it)
             note(service) { c -> c.copy(hears = VoiceCheck.failed(it)) }
+            failed(service, it)
             onError(it)
         }
         return SttSession(service.listen(), keyFor(service) ?: return null, onPartial, done, failed)
@@ -365,19 +394,20 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
 
     /** For [SpeechPress]: how the service that listens for this AI writes down a whole recording. Null if it can't. */
     fun whole(agent: String): (suspend (ByteArray) -> String)? {
-        val service = listenerFor(aiFor(agent))?.takeIf { it.writes } ?: return null
+        val service = listenerNow(aiFor(agent))?.takeIf { it.writes } ?: return null
         val key = keyFor(service) ?: return null
         return { pcm ->
             val began = System.currentTimeMillis()
             try {
                 service.write(key, pcm).also {
                     Log.i(TAG, "${service.id} wrote down the whole recording in ${System.currentTimeMillis() - began} ms, ${it.length} characters")
-                    _problem.value = null
+                    works(service)
                     if (it.isNotBlank()) note(service) { c -> c.copy(hears = VoiceCheck.Works) }
                 }
             } catch (e: IOException) {
                 _problem.value = problemText(service, e.message)
                 note(service) { c -> c.copy(hears = VoiceCheck.failed(e.message)) }
+                failed(service, e.message)
                 throw e
             }
         }
@@ -389,10 +419,9 @@ class VoiceCenter private constructor(private val context: Context) : SpeechSour
     fun tellWatch() {
         scope.launch {
             try {
-                val elevenOn = _settings.value.elevenOn
                 val flags = VoiceFlags(
-                    stt = listenerFor("") != null,
-                    tts = VoicePlan.serviceFor("", ready(), elevenOn) != null,
+                    stt = listenerNow("") != null,
+                    tts = speakerNow("") != null,
                 )
                 val req = PutDataMapRequest.create(VoiceWire.PATH_CONFIG)
                 req.dataMap.putString(VoiceWire.CONFIG_KEY, Protocol.json.encodeToString(VoiceFlags.serializer(), flags))
