@@ -2806,9 +2806,41 @@
                 "date",
                 "accessibility"
               ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]{1,32}$"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s]{1,1990}$"
+            },
+            "header": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "dependentRequired": {
+            "name": [
+              "url"
+            ],
+            "header": [
+              "url"
+            ]
+          },
+          "if": {
+            "required": [
+              "url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "page": {
+                "const": "connect"
+              }
+            }
+          }
         },
         {
           "type": "object",

@@ -121,6 +121,10 @@ public struct DeviceDoBody: Codable, Equatable, Sendable {
     /// navigate: a place; text: a phone number, nil means the person picks who gets it
     public var to: String?
     public var page: String?
+    /// open "connect": what to fill in. Never a key
+    public var url: String?
+    public var name: String?
+    public var header: String?
     public var title: String?
     /// "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day
     public var start: String?
