@@ -86,7 +86,7 @@ private fun QuietRow() {
     }
     if (ok) return
     RowDivider()
-    ListRow("Do Not Disturb", "Let OpenComs switch it for you", {
+    ListRow("Do Not Disturb", "Allow it, so an agent can switch it when you ask", {
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
     }) { RowStatus(false) }
 }
