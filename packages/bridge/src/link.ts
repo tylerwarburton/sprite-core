@@ -67,6 +67,8 @@ export interface LinkOptions {
   relayUrl: string;
   pair: string;
   token: string;
+  /** Asked before connecting again: the relay's new address, if it has one. */
+  move?: () => Promise<string | undefined>;
   /** Return false to leave the envelope for the bridge it's meant for (it isn't acked). */
   onEnvelope: (env: Envelope) => Promise<void | boolean> | void | boolean;
   onState?: (s: "open" | "closed") => void;
@@ -147,7 +149,13 @@ export class RelayLink {
         // Every computer coming back every few seconds would keep a full relay full.
         const wait = opened || !this.refused ? this.backoff : Math.min(1000 * 2 ** this.refused, REFUSED_MAX_MS) * (0.75 + Math.random() / 2);
         this.backoff = Math.min(this.backoff * 2, 15_000);
-        setTimeout(() => void this.connect().then(() => !opened && resolve()), wait);
+        setTimeout(async () => {
+          // Moving can wait, connecting can't: a full disk, for example, must not end the program here.
+          this.o.relayUrl = (await this.o.move?.().catch(() => undefined)) ?? this.o.relayUrl;
+          if (this.closed) return resolve();
+          await this.connect();
+          if (!opened) resolve();
+        }, wait);
       });
       ws.on("error", (e) => {
         const status = Number(/server response: (\d+)/.exec(e.message)?.[1]);

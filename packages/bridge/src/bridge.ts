@@ -15,6 +15,8 @@ import { scrub } from "./log-file.js";
 
 export interface BridgeOptions {
   relayUrl: string;
+  /** see LinkOptions */
+  move?: () => Promise<string | undefined>;
   pair: string;
   token: string;
   crypto: BodyCrypto;
@@ -91,7 +93,7 @@ export class Bridge {
 
   constructor(private o: BridgeOptions) {
     this.log = o.log ?? (() => {});
-    this.link = new RelayLink({ relayUrl: o.relayUrl, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
+    this.link = new RelayLink({ relayUrl: o.relayUrl, move: o.move, pair: o.pair, token: o.token, onEnvelope: (e) => this.handle(e), log: this.log });
     this.adapters = o.adapters;
     if (o.filesDir) this.files = new FileBox(o.filesDir, { request: (id, part) => this.send("file.get", { id, part }) });
     this.outbox = new Outbox({ file: o.outboxFile, send: (m, to) => this.sendMail(m, to), log: this.log });

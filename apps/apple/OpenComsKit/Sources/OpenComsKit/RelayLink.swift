@@ -59,6 +59,12 @@ public enum Trouble: Error, Equatable, Sendable {
     }
 }
 
+enum Relay {
+    static let address = "https://relay.opencoms.app"
+    /// What the same relay was called before. Phones paired there move by themselves.
+    static let former = "https://opencoms-relay.tylerw9954.workers.dev"
+}
+
 /// The relay's few calls (packages/relay/README.md, "Wire contract").
 struct RelayCalls: Sendable {
     struct Answer: Sendable {
@@ -110,6 +116,22 @@ struct RelayCalls: Sendable {
         return Pairing(relayUrl: link.relayUrl, pair: link.pair, token: claimed.deviceToken, priv: keys.priv, bridgePub: bridgePub)
     }
 
+    /// The relay's own address, for a pairing that still uses the former one. It is the same relay, so nobody pairs again.
+    /// nil: nothing to move, or the relay can't be heard there yet to say that it knows this pairing.
+    func newAddress(for p: Pairing) async -> String? {
+        await Self.newAddress(for: p) { url, token in try await call("GET", url, token: token, timeout: 6) }
+    }
+
+    /// `ask` gets the address and the token. Tests answer for the relay there: watchOS has no URLProtocol for that.
+    static func newAddress(for p: Pairing, ask: (String, String) async throws -> Answer) async -> String? {
+        struct Known: Decodable { var pair: String }
+        guard p.relayUrl == Relay.former,
+            let answer = try? await ask("\(Relay.address)/v0/pairs/\(p.pair)", p.token), answer.ok,
+            (try? JSONDecoder().decode(Known.self, from: answer.body))?.pair == p.pair
+        else { return nil }
+        return Relay.address
+    }
+
     /// Up to three times: the computer drops an id it already had. Nil when the relay has it.
     func post(_ envelope: Data, to base: String, token: String) async throws -> Trouble? {
         var trouble = Trouble.noInternet
@@ -133,11 +155,13 @@ actor RelayLink {
         case message(Envelope)
         /// to be kept: from now on the computer has to prove its headers
         case proven
+        /// to be kept: the relay's own address
+        case moved(String)
     }
 
     private enum End { case neverOpened, dropped, forgotten }
 
-    private let pairing: Pairing
+    private var pairing: Pairing
     private let key: Result<SymmetricKey, any Error>
     private let calls: RelayCalls
     /// Returns once the message is saved: only then the relay may forget it.
@@ -199,6 +223,10 @@ actor RelayLink {
         var wait = 1.0
         var polls = 0
         while !Task.isCancelled {
+            if let to = await calls.newAddress(for: pairing) {
+                pairing.relayUrl = to
+                await on(.moved(to))
+            }
             if socketFails < 2 {
                 switch await runSocket() {
                 case .dropped:

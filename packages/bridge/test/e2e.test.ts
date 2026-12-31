@@ -248,6 +248,30 @@ describe("bridge behaviour", () => {
     expect(said).toEqual([expect.stringContaining("relay is full")]);
   });
 
+  it("goes on at the relay's new address with the next connection, still paired", async () => {
+    const { p, device } = await setup({ secure: false, startBridge: false });
+    const now = relay.url.replace("127.0.0.1", "localhost");
+    let to: string | undefined;
+    const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {}, move: async () => { if (to === "fails") throw new Error("disk full"); return to; } });
+    cleanups.push(() => link.close());
+    await link.connect();
+    const again = async () => {
+      const before = (link as any).ws;
+      before.terminate();
+      await until(() => (link as any).ws !== before && link.open);
+      return (link as any).ws.url as string;
+    };
+    expect(await again()).toContain("127.0.0.1"); // not there yet
+    to = now;
+    expect(await again()).toContain("localhost");
+    to = undefined;
+    expect(await again()).toContain("localhost");
+    to = "fails";
+    expect(await again()).toContain("localhost");
+    await link.send(makeEnvelope({ pair: p.pair, from: "bridge", type: "mood", body: { emotion: "happy" } }));
+    expect((await device.next<{ emotion: string }>((e) => e.type === "mood")).body.emotion).toBe("happy");
+  });
+
   it("sends again what a dead connection swallowed, and only that", async () => {
     const { p, device } = await setup({ secure: false, startBridge: false });
     const link = new RelayLink({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, onEnvelope: () => {} });

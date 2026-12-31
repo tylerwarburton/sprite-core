@@ -29,7 +29,7 @@ import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
 import { agentAddress, createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
-import { chooseRelay, keepRelay, relayReachable } from "./relay-choice.js";
+import { afterMove, chooseRelay, currentAddress, keepRelay, newAddress, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
 import { accountById } from "./accounts/index.js";
 import { isLocalAgent, localAddress } from "./accounts/local.js";
@@ -369,6 +369,35 @@ async function connectChats(on: boolean, only?: SetupVendor) {
   return lines;
 }
 
+/** Moves a pairing to the relay's own address, once. `p` changes too, for whoever holds it. */
+async function move(p: PairState): Promise<string | undefined> {
+  const to = await newAddress(p);
+  if (!to) return undefined;
+  const change = (x: PairState) => {
+    x.relayUrl = to;
+    if (x.mcpUrl) x.mcpUrl = currentAddress(x.mcpUrl);
+  };
+  change(p);
+  updateConfig((c) => c.pairing?.pair === p.pair && change(c.pairing));
+  log(`The relay has its own address now: ${to}. Your phone stays paired.`);
+  return to;
+}
+
+/** After a move: the chats on this computer that were connected may still have the former address. */
+async function reconnectChats() {
+  const names = connectedChats() ?? [];
+  if (!names.length) return;
+  await addInstallDirs();
+  for (const t of await reachTools()) {
+    if (!names.includes(t.name)) continue;
+    try {
+      for (const l of await connectChats(true, t.vendor)) log(l.line);
+    } catch (e) {
+      log(`${t.name} keeps the former address for now: ${(e as Error).message}`);
+    }
+  }
+}
+
 /** An address from an earlier pairing is dead, so those don't count. */
 function connectedChats(): string[] | undefined {
   const { reach, pairing } = loadConfig();
@@ -462,7 +491,8 @@ async function start(cfg: BridgeConfig) {
     log("OpenComs was already running in another window. That one has stopped; this one takes over.");
     cfg = loadConfig(); // it may have saved something since we started
   }
-  let choice = keepRelay(chooseRelay(flags, cfg.relayUrl), flags.new ? undefined : cfg.pairing);
+  const moved = !flags.new && !!cfg.pairing && !!(await move(cfg.pairing));
+  let choice = afterMove(keepRelay(chooseRelay(flags, cfg.relayUrl), flags.new ? undefined : cfg.pairing), flags.new ? undefined : cfg.pairing);
   if (choice.mode !== "local" && !(await relayReachable(choice.url))) {
     if (cfg.pairing?.deviceName && cfg.pairing.relayUrl === choice.url) {
       // Another relay would mean pairing the phone again, over what may be a minute without internet.
@@ -621,6 +651,11 @@ async function start(cfg: BridgeConfig) {
   });
   const bridge: Bridge = new Bridge({
     relayUrl,
+    move: async () => {
+      const to = await move(pairing);
+      if (to) void reconnectChats();
+      return to;
+    },
     pair: pairing.pair,
     token: pairing.bridgeToken,
     crypto,
@@ -655,6 +690,7 @@ async function start(cfg: BridgeConfig) {
   }
   void setup.state().catch(() => {}); // ready to answer the phone
   setup.watchSignIns();
+  if (moved) void reconnectChats();
   log("For agents that run elsewhere: npx opencoms mcp-url");
   if (link) showQr(link);
   console.log('Type "qr" + Enter to show a new pairing QR, "say <text>" to ping your wrist, Ctrl+C to quit.');

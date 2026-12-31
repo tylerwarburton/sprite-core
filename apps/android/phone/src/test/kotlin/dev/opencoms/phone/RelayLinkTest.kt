@@ -78,9 +78,9 @@ class RelayLinkTest {
                         addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
                         MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
                     }
-                    path.endsWith("/connections") -> {
+                    path.endsWith("/sign-ins") -> {
                         signInAsks += "${request.method} ${request.body.readUtf8()}"
-                        MockResponse().setResponseCode(addressCode).setBody("""{"url":"https://relay.example/mcp/p_1","requests":[{"id":"r1","name":"Claude","host":"claude.ai","number":"4827","expiresAt":1}],"connections":[]}""")
+                        MockResponse().setResponseCode(addressCode).setBody("""{"url":"https://relay.example/mcp/p_1","requests":[{"id":"r1","name":"Claude","host":"claude.ai","expiresAt":1}],"connections":[]}""")
                     }
                     path == "/v0/pairs/p_1" -> MockResponse().setResponseCode(thereCode).setBody("""{"pair":"p_1","bridgeOnline":$there}""")
                     request.method == "GET" -> {
@@ -176,13 +176,16 @@ class RelayLinkTest {
         until { sockets.size == 1 }
         sockets.last().send("""{"ctl":"connect"}""")
         until { asked == 1 }
-        assertEquals("4827", link.signIns().getOrThrow()!!.requests.single().number)
-        link.answerSignIn("r1", true).getOrThrow()
+        assertEquals("claude.ai", link.signIns().getOrThrow()!!.requests.single().host)
+        link.answerSignIn("r1", "4827").getOrThrow()
+        link.answerSignIn("r2", null).getOrThrow()
         link.removeSignIn("c1").getOrThrow()
-        assertEquals(listOf("GET ", """POST {"id":"r1","allow":true}""", """POST {"id":"c1","remove":true}"""), signInAsks.toList())
+        assertEquals(listOf("GET ", """POST {"id":"r1","allow":true,"number":"4827"}""", """POST {"id":"r2","allow":false}""", """POST {"id":"c1","remove":true}"""), signInAsks.toList())
+        addressCode = 403
+        assertTrue(link.answerSignIn("r1", "1111").exceptionOrNull() is WrongNumber)
         addressCode = 404 // a relay from before this
         assertNull(link.signIns().getOrThrow())
-        assertTrue(link.answerSignIn("r1", true).isFailure)
+        assertTrue(link.answerSignIn("r1", "4827").isFailure)
     }
 
     @Test fun knowsIfTheComputerIsThere() = runBlocking {
@@ -197,6 +200,37 @@ class RelayLinkTest {
     @Test fun agentsGetTheNewNameOfTheSameRelay() {
         assertEquals("https://relay.opencoms.app/mcp/p_1/s", currentAddress("https://opencoms-relay.tylerw9954.workers.dev/mcp/p_1/s"))
         assertEquals("https://mine.example/mcp/p_1/s", currentAddress("https://mine.example/mcp/p_1/s"))
+    }
+
+    /** One server under two names, like the relay itself. */
+    private fun movingLink(): RelayLink {
+        val port = server.port
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("opencoms_relay", Context.MODE_PRIVATE).edit().clear()
+            .putString("url", "http://127.0.0.1:$port").putString("pair", "p_1").putString("token", "d_p_1.x").commit()
+        return RelayLink(context, scope) {}.also {
+            it.addresses = "http://127.0.0.1:$port" to "http://localhost:$port"
+            it.start()
+        }
+    }
+
+    @Test fun aPairingMovesToTheRelaysOwnAddressAndStaysPaired() = runBlocking {
+        val link = movingLink()
+        link.awaitOnline()
+        assertEquals("http://localhost:${server.port}", link.relayUrl)
+        assertEquals("p_1", link.pair)
+    }
+
+    @Test fun aPairingStaysWhereItWorksUntilTheNewAddressKnowsIt() = runBlocking {
+        thereCode = 404
+        val link = movingLink()
+        link.awaitOnline()
+        assertEquals("http://127.0.0.1:${server.port}", link.relayUrl)
+        thereCode = 200
+        until { sockets.size == 1 }
+        sockets[0].close(1001, "going away")
+        until { link.relayUrl == "http://localhost:${server.port}" }
+        until { sockets.size == 2 }
     }
 
     @Test fun aLateFailedSendDoesNotHideAWorkingConnection() = runBlocking {

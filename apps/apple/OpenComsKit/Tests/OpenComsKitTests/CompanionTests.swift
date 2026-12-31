@@ -220,3 +220,29 @@ struct CompanionTests {
         }
     }
 }
+
+struct RelayAddressTests {
+    private func moved(_ p: Pairing, status: Int = 200, _ body: String) async -> String? {
+        await RelayCalls.newAddress(for: p) { url, token in
+            #expect(url == "https://relay.opencoms.app/v0/pairs/p_1")
+            #expect(token == "t")
+            return RelayCalls.Answer(status: status, body: Data(body.utf8))
+        }
+    }
+
+    @Test func aPairingMovesOnlyOnceTheRelayKnowsItAtItsOwnAddress() async {
+        var p = Pairing(relayUrl: Relay.former, pair: "p_1", token: "t", priv: "", bridgePub: "")
+        #expect(await moved(p, status: 404, #"{"pair":"p_1"}"#) == nil)
+        #expect(await moved(p, #"{"pair":"p_2"}"#) == nil)
+        #expect(await moved(p, "<html>Sign in to this Wi-Fi</html>") == nil)
+        let offline = await RelayCalls.newAddress(for: p) { _, _ in throw URLError(.notConnectedToInternet) }
+        #expect(offline == nil)
+        #expect(await moved(p, #"{"pair":"p_1"}"#) == Relay.address)
+        p.relayUrl = "https://mine.example"
+        let asked = await RelayCalls.newAddress(for: p) { _, _ in
+            Issue.record("someone's own relay is left alone")
+            throw URLError(.cancelled)
+        }
+        #expect(asked == nil)
+    }
+}

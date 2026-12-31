@@ -1,12 +1,14 @@
 /**
  * Signing in for agents that connect through the plain address /mcp/<pair>, with no key in it.
  * OAuth 2.1 as MCP asks for it: the agent registers itself, the person's browser shows a number, and only
- * the phone can allow it. Each agent gets its own tokens, so one can be removed without the others.
+ * the phone can allow it, with that number. Name and site of an agent prove nothing: whoever opened the page
+ * gets the code, and anyone who knows the pairing can open one and say it is Claude. Each agent gets its own tokens, so one can be removed without the others.
  * Everything belongs to one pairing and is kept in its record. Tokens are kept as hashes only.
  */
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { b64u, randomToken } from "./crypto.js";
+import { network } from "./gate.js";
 import { sameSecret, type PairRecord } from "./store.js";
 
 /** An agent that asked to connect and waits for the phone. */
@@ -16,8 +18,12 @@ export interface ConnectRequest {
   poll: string;
   name: string;
   host: string;
-  /** on the page and on the phone, so nobody allows somebody else's request */
+  /** On the page only. The person types it on the phone, so nobody can allow somebody else's request by mistake. */
   number: string;
+  /** wrong numbers so far */
+  wrong?: number;
+  /** which network it came from, unreadable */
+  from: string;
   client: string;
   redirect: string;
   challenge: string;
@@ -40,14 +46,24 @@ export interface Connection {
   refresh: string;
   /** Still good until the tokens that replaced it are used: the answer with those may have got lost. */
   before?: string;
+  /** The one before that. Whoever still has it isn't alone with this connection, so it ends. */
+  spent?: string;
 }
 
-export interface Connect { requests: ConnectRequest[]; list: Connection[] }
+export interface Connect {
+  requests: ConnectRequest[];
+  list: Connection[];
+  /** requests of the last hour, and when the person refused one */
+  asked?: { at: number; from: string }[];
+  refused?: number[];
+}
 
 export interface OAuthRequest {
   method: string;
   what: OAuthPath;
   query: URLSearchParams;
+  /** the address it came from */
+  ip: string;
   text(): Promise<string>;
 }
 export interface OAuthAnswer { status: number; headers?: Record<string, string>; body?: unknown; html?: string }
@@ -59,7 +75,13 @@ const CODE_TTL_MS = 5 * 60_000;
 const ACCESS_TTL_S = 60 * 60;
 /** An agent that wasn't here for this long has to ask again. */
 export const UNUSED_CONNECTION_MS = 90 * 24 * 60 * 60_000;
-const MAX_REQUESTS = 5;
+/** Anyone who knows the pairing can ask. So few wait at once, few come in an hour, and after a few refusals none. */
+const MAX_WAITING = 4;
+const MAX_WAITING_PER_NETWORK = 2;
+export const ASKS_PER_HOUR = 15;
+export const ASKS_PER_HOUR_PER_NETWORK = 5;
+export const REFUSALS_PER_HOUR = 3;
+const MAX_WRONG = 3;
 /** It is kept with the request, and anyone who knows the pairing can make one. */
 const MAX_STATE = 4000;
 export const MAX_CONNECTIONS = 20;
@@ -98,7 +120,10 @@ export function mayUseTools(pair: PairRecord, token: string | undefined, save: (
     if (i < 0) continue;
     if (c.access[i]!.until <= now) return false;
     const got = c.before && i === c.access.length - 1;
-    if (got) c.before = undefined;
+    if (got) {
+      c.spent = c.before;
+      c.before = undefined;
+    }
     if (got || now - c.lastAt > HOUR) {
       c.lastAt = now;
       save();
@@ -112,27 +137,33 @@ export function mayUseTools(pair: PairRecord, token: string | undefined, save: (
 export function connections(pair: PairRecord, url: string) {
   return {
     url,
-    requests: open(pair).filter((r) => !r.answer).map(({ id, name, host, number, expiresAt }) => ({ id, name, host, number, expiresAt })),
+    requests: open(pair).filter((r) => !r.answer).map(({ id, name, host, expiresAt }) => ({ id, name, host, expiresAt })),
     connections: (pair.connect?.list ?? []).map(({ id, name, host, createdAt, lastAt }) => ({ id, name, host, createdAt, lastAt })),
   };
 }
 
-/** The phone allows or refuses a request, or removes an agent. False when there is no such one. */
-export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: unknown; remove?: unknown } | undefined, now = Date.now()): boolean {
+/** The phone allows a request with the number from the browser, refuses it, or removes an agent. */
+export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: unknown; number?: unknown; remove?: unknown } | undefined, now = Date.now()): "done" | "gone" | "wrong number" {
   const c = pair.connect;
-  if (!c || typeof b?.id !== "string") return false;
+  if (!c || typeof b?.id !== "string") return "gone";
   if (b.remove === true) {
     const left = c.list.filter((x) => x.id !== b.id);
     const found = left.length !== c.list.length;
     c.list = left;
-    return found;
+    return found ? "done" : "gone";
   }
   const r = open(pair, now).find((x) => x.id === b.id && !x.answer);
-  if (!r || typeof b.allow !== "boolean") return false;
-  r.answer = b.allow ? "allowed" : "denied";
-  if (b.allow) r.code = randomToken();
+  if (!r || typeof b.allow !== "boolean") return "gone";
+  const right = b.allow && typeof b.number === "string" && sameSecret(r.number, b.number);
+  if (b.allow && !right) {
+    r.wrong = (r.wrong ?? 0) + 1;
+    if (r.wrong < MAX_WRONG) return "wrong number";
+  }
+  r.answer = right ? "allowed" : "denied";
+  if (right) r.code = randomToken();
+  else c.refused = [...(c.refused ?? []).filter((t) => now - t < HOUR), now];
   r.expiresAt = now + CODE_TTL_MS;
-  return true;
+  return b.allow && !right ? "wrong number" : "done";
 }
 
 /** [ask]: tell the phone. `first`: nobody else is waiting for it. */
@@ -163,7 +194,7 @@ export async function routeOAuth(origin: string, pair: PairRecord, req: OAuthReq
     case "register":
       return register(pair, await req.text());
     case "authorize":
-      return authorize(pair, req.query, url, issuer, save, ask);
+      return authorize(pair, req.query, req.ip, url, issuer, save, ask);
     case "wait": {
       const r = open(pair).find((x) => sameSecret(x.poll, req.query.get("r")));
       if (!r) return { status: 200, headers: NO_STORE, body: { state: "gone" } };
@@ -182,7 +213,7 @@ const bad = (error: string, error_description: string): OAuthAnswer => ({ status
 interface Client { n: string; r: string[] }
 
 /** The id holds what the agent said about itself, signed. So nothing is kept for one that never comes back. */
-const sign = (pair: PairRecord, body: string) => b64u.enc(hmac(sha256, new TextEncoder().encode(pair.bridgeToken), new TextEncoder().encode("oauth client|" + body)));
+const sign = (pair: PairRecord, body: string, what = "client") => b64u.enc(hmac(sha256, new TextEncoder().encode(pair.bridgeToken), new TextEncoder().encode(`oauth ${what}|${body}`)));
 
 function clientOf(pair: PairRecord, id: string | null): Client | null {
   const [body, mac] = (id ?? "").split(".");
@@ -238,7 +269,7 @@ function back(redirect: string, issuer: string, state: string | undefined, add: 
   return u.href;
 }
 
-function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: string, save: () => void, ask: (first: boolean) => void): OAuthAnswer {
+function authorize(pair: PairRecord, q: URLSearchParams, ip: string, url: string, issuer: string, save: () => void, ask: (first: boolean) => void): OAuthAnswer {
   const client = clientOf(pair, q.get("client_id"));
   const redirect = q.get("redirect_uri") ?? (client?.r.length === 1 ? client.r[0]! : "");
   // Never send the person on to an address the agent didn't register.
@@ -253,20 +284,30 @@ function authorize(pair: PairRecord, q: URLSearchParams, url: string, issuer: st
   if (resource && resource.replace(/\/$/, "") !== url) return no("invalid_target");
   if (!pair.devices.length) return page(409, "No phone yet", "Connect your phone to OpenComs first, then try again.");
   const now = Date.now();
+  const c = connect(pair);
+  const from = sign(pair, network(ip), "network");
+  const id = hash(q.get("client_id")!);
+  const others = open(pair, now);
+  // The same agent from the same place again: the person loaded the page anew, so only the new number counts.
+  const waiting = others.filter((x) => !x.answer && !(x.client === id && x.from === from));
+  const asked = (c.asked ?? []).filter((a) => now - a.at < HOUR);
+  const here = <T extends { from: string }>(l: T[]) => l.filter((x) => x.from === from).length;
+  // A new one never pushes out one that waits.
+  if (waiting.length >= MAX_WAITING || here(waiting) >= MAX_WAITING_PER_NETWORK) return page(429, "Others are waiting", "Open OpenComs on your phone and answer those first. Then connect again.");
+  if (asked.length >= ASKS_PER_HOUR || here(asked) >= ASKS_PER_HOUR_PER_NETWORK || (c.refused ?? []).filter((t) => now - t < HOUR).length >= REFUSALS_PER_HOUR) {
+    return page(429, "Too many tries", "Wait an hour, then connect again.");
+  }
   const u = new URL(redirect);
   const r: ConnectRequest = {
     id: randomToken(9), poll: randomToken(), name: client.n, host: isLoopback(u) ? "a program on your computer" : u.host,
     number: String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 9000)),
-    client: hash(q.get("client_id")!), redirect, challenge, state, expiresAt: now + REQUEST_TTL_MS,
+    from, client: id, redirect, challenge, state, expiresAt: now + REQUEST_TTL_MS,
   };
-  const c = connect(pair);
-  const others = open(pair, now);
-  // One that the phone answered stays until its code is used, however many ask. The phone can only have answered a few.
-  const answered = others.filter((x) => x.answer);
-  c.requests = [...answered, ...[...others.filter((x) => !x.answer), r].slice(-MAX_REQUESTS)];
+  c.requests = [...others.filter((x) => x.answer), ...waiting, r];
+  c.asked = [...asked, { at: now, from }];
   save();
   ask(!others.some((x) => !x.answer));
-  return page(200, r.number, `Open OpenComs on your phone. If it shows this number, tap Allow.`, r.poll);
+  return page(200, r.number, "Open OpenComs on your phone and type this number.", r.poll);
 }
 
 const plain = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -328,6 +369,12 @@ function token(pair: PairRecord, f: URLSearchParams, url: string, save: () => vo
 
   if (f.get("grant_type") === "refresh_token") {
     const h = hash(f.get("refresh_token") ?? "");
+    // Used after it was replaced: somebody has a copy. Nobody can tell who, so both have to ask again (RFC 9700, 4.14).
+    const copied = c.list.find((x) => x.client === client && sameSecret(x.spent, h));
+    if (copied) {
+      c.list = c.list.filter((x) => x !== copied);
+      save();
+    }
     const con = c.list.find((x) => x.client === client && now - x.lastAt < UNUSED_CONNECTION_MS && (sameSecret(x.refresh, h) || sameSecret(x.before, h)));
     if (!con) return bad("invalid_grant", "connect again");
     con.before = h;

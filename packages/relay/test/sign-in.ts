@@ -38,7 +38,7 @@ type Api = (path: string, init?: { method?: string; token?: string; body?: unkno
 
 /** From the plain address to a working tool, with the phone's yes in between. */
 export async function signIn(api: Api, p: { pair: string; deviceToken: string; bridgeToken: string }, agent = new Agent()) {
-  const path = `/v0/pairs/${p.pair}/connections`;
+  const path = `/v0/pairs/${p.pair}/sign-ins`;
   const before = await api(path, { token: p.deviceToken });
   expect(before.status).toBe(200);
   const url = before.json.url as string;
@@ -52,13 +52,14 @@ export async function signIn(api: Api, p: { pair: string; deviceToken: string; b
 
   const { requests } = (await api(path, { token: p.deviceToken })).json;
   const r = requests.at(-1);
-  expect(r).toMatchObject({ number: page.number });
+  // The phone isn't told the number: the person has to read it in the browser.
+  expect(JSON.stringify(requests)).not.toContain("number");
   // An agent on the computer can't let itself in.
   expect((await api(path, { token: p.bridgeToken })).status).toBe(404);
-  expect((await api(path, { token: p.bridgeToken, body: { id: r.id, allow: true } })).status).toBe(404);
+  expect((await api(path, { token: p.bridgeToken, body: { id: r.id, allow: true, number: page.number } })).status).toBe(404);
   expect(await page.wait()).toEqual({ state: "waiting" });
 
-  const after = await api(path, { token: p.deviceToken, body: { id: r.id, allow: true } });
+  const after = await api(path, { token: p.deviceToken, body: { id: r.id, allow: true, number: page.number } });
   expect(after.json.requests.some((x: { id: string }) => x.id === r.id)).toBe(false);
   const done = await page.wait();
   expect(done.state).toBe("allowed");
