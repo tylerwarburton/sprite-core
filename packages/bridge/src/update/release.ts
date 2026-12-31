@@ -14,15 +14,16 @@ import { installed, isVersion, newer, versionDir, versionsDir } from "./versions
 /**
  * Finding, checking and unpacking a release.
  *
- * What gets installed must have been built by this project's release workflow
- * from the tag of that same version. npm publishes a signed statement of that
- * (provenance), so a stolen npm token alone can't push code to people's
+ * What gets installed must have been built by this project's release workflow,
+ * from the tag of that same version or, in the new repository, from main. npm
+ * publishes a signed statement of that (provenance), so a stolen npm token alone can't push code to people's
  * computers. The package has no dependencies to install: every byte that will
  * run is covered by that one signature.
  */
 const REGISTRY = "https://registry.npmjs.org/opencoms";
+const MOVES_TO = "tylerwarburton/OpenComs";
 /** Where releases are built: today's repository, and the one the project moves to. Spelled exactly as on GitHub: the signature tells OpenComs from opencoms. */
-const REPOSITORIES = ["tylerwarburton/sprite-core", "tylerwarburton/OpenComs"];
+const REPOSITORIES = ["tylerwarburton/sprite-core", MOVES_TO];
 const ISSUER = "https://token.actions.githubusercontent.com";
 const PROVENANCE = "https://slsa.dev/provenance/v1";
 const MAX_TARBALL = 50 * 1024 * 1024;
@@ -78,13 +79,17 @@ export function shippedRoot(): TrustedRoot {
   return TrustedRoot.fromJSON(JSON.parse(Buffer.from(b64, "base64").toString()));
 }
 
-/** Who may have signed `version`: our release workflow, run on the tag of exactly that version. */
+/**
+ * Who may have signed `version`: our release workflow, run on the tag of exactly that version. In the new
+ * repository also on `main`, where only the owner can merge and each new version is released by itself.
+ */
 export function signers(version: string): RegExp {
   const quote = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^https://github\\.com/(?:${REPOSITORIES.map(quote).join("|")})/${quote(`.github/workflows/release-bridge.yml@refs/tags/opencoms-v${version}`)}$`);
+  const file = quote(".github/workflows/release-bridge.yml");
+  return new RegExp(`^https://github\\.com/(?:(?:${REPOSITORIES.map(quote).join("|")})/${file}@refs/tags/${quote(`opencoms-v${version}`)}|${quote(MOVES_TO)}/${file}@refs/heads/main)$`);
 }
 
-/** Throws unless `integrity` is the package that our release workflow built from the tag of `version`. */
+/** Throws unless `integrity` is the package that our release workflow built as `version`. */
 export function checkProvenance(r: Pick<Release, "version" | "integrity">, attestations: unknown, root: TrustedRoot) {
   const list = (attestations as { attestations?: { predicateType: string; bundle: unknown }[] })?.attestations ?? [];
   const found = list.find((a) => a.predicateType === PROVENANCE);
