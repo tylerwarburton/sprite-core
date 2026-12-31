@@ -2,6 +2,8 @@ import { planProgress, type Adapter, type AgentMode, type AgentTurn, type OnStat
 import { answerInFull, ASK_APPS, asksForApps, describeCodex, NO_APPS, type FileChange } from "./codex-actions.js";
 import { closestEffort, model, recommend } from "../models.js";
 import { InOrder } from "./in-order.js";
+import { isPicture, type ChatFile } from "../files.js";
+import { withPaths } from "../rich.js";
 import { type Change, headerOf } from "../connect.js";
 import { codexConnections } from "../connections.js";
 import { onPath, run } from "./spawn.js";
@@ -134,6 +136,13 @@ interface Running {
   reject: (e: Error) => void;
 }
 
+/** Codex loads pictures itself, given the path, and makes large ones smaller. It opens every other file where it is. */
+function split(turn: AgentTurn, shows = isPicture): { text: string; pictures: ChatFile[] } {
+  const files = turn.files ?? [];
+  const pictures = files.filter(shows);
+  return { text: withPaths(turn.text, files.filter((f) => !pictures.includes(f))) || (pictures.length ? "See what I sent." : ""), pictures };
+}
+
 /**
  * OpenAI Codex CLI, using the person's own ChatGPT login. What it may do on
  * this computer is the mode chosen on the phone. Until one is chosen, a Codex
@@ -156,6 +165,7 @@ export class CodexAdapter implements Adapter {
   mode?: Adapter["mode"];
   onModeRefused?: Adapter["onModeRefused"];
   choice?: Adapter["choice"];
+  readonly takes = ["image", "file"];
   readonly usesDevice = true;
   hands?: Adapter["hands"];
   /** where the running server was told the tools for the phone and watch are */
@@ -341,23 +351,24 @@ export class CodexAdapter implements Adapter {
         if (e instanceof ServerLost && !again) continue;
         throw new Error(`Codex failed: ${(e as Error).message.slice(0, 300)}`);
       }
+      const { text, pictures } = split(turn);
       const always = this.always;
       if (this.choice?.().effort) this.tuned.effort.add(thread);
       if (always === "config") {
         // Nothing to name, unless the last message said something else.
         const own = this.tuned.effort.has(thread) ? await this.ownEffort(s).catch(() => undefined) : undefined;
         this.tuned.effort.delete(thread);
-        return await this.ask(s, thread, turn, onStatus, turn.text, own);
+        return await this.ask(s, thread, turn, onStatus, text, own, pictures);
       }
-      if (always) return await this.ask(s, thread, turn, onStatus, turn.text, always);
-      const quick = await this.ask(s, thread, turn, onStatus, turn.text, "low");
+      if (always) return await this.ask(s, thread, turn, onStatus, text, always, pictures);
+      const quick = await this.ask(s, thread, turn, onStatus, text, "low", pictures);
       if (!quick.includes(WORK)) return quick;
       // Said at once, since the work can take minutes.
       const plan = quick.replaceAll(WORK, "").trim();
       if (plan) turn.onText?.(plan);
       onStatus({ state: "working", note: "working on it" });
       const own = await this.ownEffort(s).catch(() => undefined);
-      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium", true)).replaceAll(WORK, "").trim();
+      return (await this.ask(s, thread, turn, onStatus, GO, own ?? "medium", [], true)).replaceAll(WORK, "").trim();
     }
     return this.exec(turn, onStatus);
   }
@@ -536,7 +547,7 @@ export class CodexAdapter implements Adapter {
     } else if (method === "turn/completed") this.shrunk(p.threadId);
   }
 
-  private async ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string, work = false): Promise<string> {
+  private async ask(s: CodexServer, thread: string, turn: AgentTurn, onStatus: OnStatus, text: string, effort?: string, pictures: ChatFile[] = [], work = false): Promise<string> {
     const model = await this.modelFor(s, thread).catch(() => undefined);
     if (turn.signal?.aborted) throw new Error("cancelled");
     return new Promise<string>((resolve, reject) => {
@@ -575,7 +586,7 @@ export class CodexAdapter implements Adapter {
       turn.signal?.addEventListener("abort", onAbort);
       const begin = (mode?: AgentMode): Promise<any> => {
         r.full = mode === "full";
-        return s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }], ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace, this.askApps, this.cantAsk) : {}) }).catch((e: Error) => {
+        return s.request("turn/start", { threadId: thread, input: [{ type: "text", text, text_elements: [] }, ...pictures.map((f) => ({ type: "localImage", path: f.path }))], ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? access(mode, this.workspace, this.askApps, this.cantAsk) : {}) }).catch((e: Error) => {
           // An older codex, or a company's rules. Ask instead, never do more than was chosen.
           if (!mode || mode === "ask" || e instanceof ServerLost || !/approv|sandbox|permission|unknown variant/i.test(e.message)) throw e;
           this.onModeRefused?.(mode);
@@ -683,7 +694,9 @@ export class CodexAdapter implements Adapter {
     if (mode) args.push("-c", `sandbox_mode="${SANDBOX[mode]}"`, "-c", 'approval_policy="never"', ...NO_APPS);
     if (this.o.cwd) args.push("-C", this.o.cwd);
     if (prev) args.push("resume", prev);
-    args.push("--", turn.text);
+    // `--image` takes a comma for the start of another path.
+    const { text, pictures } = split(turn, (f) => isPicture(f) && !f.path.includes(","));
+    args.push(...pictures.map((f) => `--image=${f.path}`), "--", text);
     let last = "";
     let error = "";
     const r = await (this.o.runner ?? run)(this.o.bin ?? "codex", args, {
@@ -706,7 +719,7 @@ export class CodexAdapter implements Adapter {
     });
     if (!last) throw new Error(`Codex failed (exit ${r.code}): ${(error || r.stderr).slice(0, 300)}`);
     // A conversation from before the fallback still knows the sign.
-    if (last.trim() === WORK && turn.text !== GO) return this.exec({ ...turn, text: GO }, onStatus);
+    if (last.trim() === WORK && turn.text !== GO) return this.exec({ ...turn, text: GO, files: undefined }, onStatus);
     return last;
   }
 }

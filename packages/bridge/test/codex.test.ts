@@ -104,6 +104,31 @@ afterEach(() => {
   for (const a of open.splice(0)) a.close();
 });
 
+it("gives Codex pictures to look at, and tells it where other files are", async () => {
+  const { a, dir, calls, log } = setup();
+  const file = (name: string, mime: string) => ({ kind: mime.startsWith("image/") ? "image" : "file", name, mime, size: 3, path: join(dir, name) });
+  const files = [file("shot.png", "image/png"), file("list.pdf", "application/pdf")];
+  expect(a.takes).toEqual(["image", "file"]);
+  await a.send(turn({ text: "fix this", files }), quiet);
+  await a.send(turn({ text: "", files: files.slice(0, 1) }), quiet);
+  const [first, second] = calls("turn/start").map((p) => p.input);
+  expect(first[0].text).toBe(`fix this\n\nThe user attached:\n- list.pdf: ${files[1]!.path}`);
+  expect(first.slice(1)).toEqual([{ type: "localImage", path: files[0]!.path }]);
+  expect(second).toEqual([{ type: "text", text: "See what I sent.", text_elements: [] }, { type: "localImage", path: files[0]!.path }]);
+
+  // Real work goes on in the same conversation, which has the picture already.
+  await a.send(turn({ text: "build it", thread: "b", files: files.slice(0, 1) }), quiet);
+  expect(calls("turn/start").slice(2).map((p) => p.input.length)).toEqual([2, 1]);
+
+  a.close();
+  writeFileSync(join(dir, "no-server"), "");
+  await a.send(turn({ text: "fix this", files }), quiet);
+  expect(log().at(-1).args.slice(-3)).toEqual([`--image=${files[0]!.path}`, "--", first[0].text]);
+  const comma = file("a,b.png", "image/png");
+  await a.send(turn({ text: "fix this", files: [comma] }), quiet);
+  expect(log().at(-1).args.slice(-2)).toEqual(["--", `fix this\n\nThe user attached:\n- a,b.png: ${comma.path}`]);
+});
+
 it("starts Codex again with the tools for the phone and watch once they're switched on, and goes on with the conversation", async () => {
   const { a, calls, log } = setup();
   await a.send(turn(), quiet);
