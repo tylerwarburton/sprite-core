@@ -199,6 +199,37 @@ class RelayLinkTest {
         assertEquals("https://mine.example/mcp/p_1/s", currentAddress("https://mine.example/mcp/p_1/s"))
     }
 
+    /** One server under two names, like the relay itself. */
+    private fun movingLink(): RelayLink {
+        val port = server.port
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("opencoms_relay", Context.MODE_PRIVATE).edit().clear()
+            .putString("url", "http://127.0.0.1:$port").putString("pair", "p_1").putString("token", "d_p_1.x").commit()
+        return RelayLink(context, scope) {}.also {
+            it.addresses = "http://127.0.0.1:$port" to "http://localhost:$port"
+            it.start()
+        }
+    }
+
+    @Test fun aPairingMovesToTheRelaysOwnAddressAndStaysPaired() = runBlocking {
+        val link = movingLink()
+        link.awaitOnline()
+        assertEquals("http://localhost:${server.port}", link.relayUrl)
+        assertEquals("p_1", link.pair)
+    }
+
+    @Test fun aPairingStaysWhereItWorksUntilTheNewAddressKnowsIt() = runBlocking {
+        thereCode = 404
+        val link = movingLink()
+        link.awaitOnline()
+        assertEquals("http://127.0.0.1:${server.port}", link.relayUrl)
+        thereCode = 200
+        until { sockets.size == 1 }
+        sockets[0].close(1001, "going away")
+        until { link.relayUrl == "http://localhost:${server.port}" }
+        until { sockets.size == 2 }
+    }
+
     @Test fun aLateFailedSendDoesNotHideAWorkingConnection() = runBlocking {
         val link = link()
         link.awaitOnline()

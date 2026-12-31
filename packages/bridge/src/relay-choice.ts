@@ -8,12 +8,34 @@
  */
 
 /** The project's hosted relay (Cloudflare Workers, packages/relay/worker). OPENCOMS_RELAY overrides it. */
-// Paired bridges stay on the address they were paired on (keepRelay), so keep FORMER_RELAY_URL running: it is the same relay.
 export const HOSTED_RELAY_URL = "https://relay.opencoms.app";
+/** What the same relay was called before. Pairings made there move by themselves (newAddress). Keep it running until none are left. */
 export const FORMER_RELAY_URL = "https://opencoms-relay.tylerw9954.workers.dev";
 
 /** The same address for agents, by the name the relay has now. */
 export const currentAddress = (url: string) => (url.startsWith(`${FORMER_RELAY_URL}/`) ? HOSTED_RELAY_URL + url.slice(FORMER_RELAY_URL.length) : url);
+
+/**
+ * The relay's own address, for a pairing that still uses the former one. It is the same relay, so nobody pairs again.
+ * Undefined when there is nothing to move, or while the relay can't be heard there to say that it knows this pairing.
+ */
+export async function newAddress(
+  p: { relayUrl: string; pair: string; bridgeToken: string },
+  { former = FORMER_RELAY_URL, now = HOSTED_RELAY_URL, timeoutMs = 6000 } = {},
+): Promise<string | undefined> {
+  if (p.relayUrl !== former) return undefined;
+  try {
+    const r = await fetch(`${now}/v0/pairs/${p.pair}`, { headers: { authorization: `Bearer ${p.bridgeToken}` }, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    const j = (await r.json()) as { pair?: string } | null;
+    return r.ok && j?.pair === p.pair ? now : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Told to use the former address (`--relay`, saved, or OPENCOMS_RELAY) after the pairing moved: that is the same relay, not another one. */
+export const afterMove = (choice: RelayChoice, pairing: { relayUrl: string } | undefined): RelayChoice =>
+  choice.mode !== "local" && choice.url === FORMER_RELAY_URL && pairing?.relayUrl !== FORMER_RELAY_URL ? { mode: "hosted", url: HOSTED_RELAY_URL } : choice;
 
 export type RelayChoice = { mode: "local"; tunnel: boolean } | { mode: "hosted" | "custom"; url: string };
 

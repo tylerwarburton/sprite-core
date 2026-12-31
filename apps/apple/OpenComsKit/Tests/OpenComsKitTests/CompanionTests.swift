@@ -220,3 +220,40 @@ struct CompanionTests {
         }
     }
 }
+
+/// Answers instead of the relay. One test uses it, so what it says can be static.
+private final class FakeRelay: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var answer = (status: 200, body: "")
+    nonisolated(unsafe) static var asked: [String] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.asked.append("\(request.url!.absoluteString) \(request.value(forHTTPHeaderField: "Authorization") ?? "")")
+        let r = HTTPURLResponse(url: request.url!, statusCode: Self.answer.status, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.answer.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+struct RelayAddressTests {
+    @Test func aPairingMovesOnlyOnceTheRelayKnowsItAtItsOwnAddress() async {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [FakeRelay.self]
+        let calls = RelayCalls(session: URLSession(configuration: c))
+        var p = Pairing(relayUrl: Relay.former, pair: "p_1", token: "t", priv: "", bridgePub: "")
+        for (status, body) in [(404, "{}"), (200, #"{"pair":"p_2"}"#), (200, "<html>Sign in to this Wi-Fi</html>")] {
+            FakeRelay.answer = (status, body)
+            #expect(await calls.newAddress(for: p) == nil)
+        }
+        FakeRelay.answer = (200, #"{"pair":"p_1"}"#)
+        #expect(await calls.newAddress(for: p) == Relay.address)
+        #expect(FakeRelay.asked.last == "\(Relay.address)/v0/pairs/p_1 Bearer t")
+        let asked = FakeRelay.asked.count
+        p.relayUrl = "https://mine.example"
+        #expect(await calls.newAddress(for: p) == nil)
+        #expect(FakeRelay.asked.count == asked)
+    }
+}
