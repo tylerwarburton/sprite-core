@@ -64,9 +64,13 @@ class ShareIntoTest {
         )
         hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(agents), from = Senders.BRIDGE))
         var to: String? = null
+        // The badge breathes for as long as it is on screen, so the clock only moves when told to.
+        rule.mainClock.autoAdvance = false
         rule.setContent { OpenComsTheme { SharePage(hub, {}) { to = it.id } } }
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("Grok").assertDoesNotExist()
         rule.onNodeWithText("Claude").performClick()
+        rule.mainClock.advanceTimeBy(500)
         assertEquals("pc:claude-code", to)
     }
 }
