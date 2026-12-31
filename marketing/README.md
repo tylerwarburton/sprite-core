@@ -60,6 +60,7 @@ As of December 25, 2026. Say that something works only when it has worked on a r
 | Recorder on the phone: words, speakers, highlights | Worked in one real recording. Experimental |
 | Allow or Deny from the watch, recorder on the watch | Built. Try it on a wrist before filming |
 | An agent ringing your phone when it's urgent | Built, not tried on a real phone |
+| Screens to tap, turn and tick on the watch and the Android phone, a job you can stop, a question put off with Later | Built, not tried on a real watch. An agent builds screens only once its "Interactive screens" switch is on, and it is off at first. Not on iPhone or iPad yet |
 | GitHub Copilot, Hermes, Ollama, LM Studio | Built, no real answer seen yet |
 
 ## Rules

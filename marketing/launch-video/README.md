@@ -18,6 +18,8 @@ The watches, phone and hand come from [`../kit`](../kit), the app on their scree
 | 0:28 | One command. One scan. You're connected. Works with the plans you already pay for. | `npx opencoms`, a QR code, the phone. |
 | 0:32 | **OpenComs.** Open source. Android and Wear OS, early test version. `npx opencoms` | Three watches going through the agents. |
 
+`--scene=tap` swaps the scene at 0:25: Answer **in one tap.** OpenClaw asks whether to book a hotel, a tap on Yes, "Booked." Yes and No on the watch are built but not tried on a real watch yet.
+
 Only things the app can do. The email, the calendar and the messages are made up, and the QR code opens nothing.
 
 ## Make it
@@ -31,6 +33,7 @@ Needs Node 22, Playwright with Chromium, ffmpeg, Python 3 with numpy and scipy, 
 ./render.sh neutral.mp4 --cast=neutral       # Home, Work, News and Mail agents: no brands at all, for contests
 ./render.sh tall.mp4 --shape=tall             # upright, 1080 x 1920, for phones
 ./render.sh no-music.mp4 --track=none         # only the sounds and voices
+./render.sh one-tap.mp4 --scene=tap           # "Answer in one tap" in place of the recorder scene
 npm run build && node shoot.js still /tmp/look 11.8 31.5    # single pictures, to check a change
 ```
 

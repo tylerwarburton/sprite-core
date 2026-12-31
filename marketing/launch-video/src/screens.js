@@ -26,6 +26,12 @@ export const watchScreen = {
   waiting(ctx, from, t) { drawWatch(ctx, { pages: [{ type: 'messages', from: from.map(m => ({ ...m, agent: pageOf(m.agent) })) }, ...pages], page: 0, t }, look); },
   recorder(ctx, pressed, t) { return drawWatch(ctx, { pages: [...pages, { type: 'recorder' }], page: AGENTS.length, press: { record: pressed }, t }, look); },
   recording(ctx, { seconds, marks, pressed, pop, t }) { return drawWatch(ctx, { recording: { seconds, marks, pop }, press: { highlight: pressed }, t }, look); },
+  /** A question with answers to tap, then the tapped answer on its way, then what comes back. `step`: 0, 1, 2; `k` = how far into it. */
+  question(ctx, { step, k, pressed, t }) {
+    const reply = 'The hotel wants an answer today. Should I book it?', agent = pageOf('openclaw');
+    const page = step === 0 ? { agent, stage: 'reply', reply, choices: ['Yes', 'No'], later: true } : step === 1 ? { agent, stage: 'you', from: 'reply', k, reply, said: 'Yes' } : { agent, stage: 'reply', from: 'you', k, said: 'Yes', reply: 'Booked. Two nights, from Friday.' };
+    return drawWatch(ctx, { pages: [page, ...pages.slice(0, 3)], page: 0, t, press: { yes: pressed } }, look);
+  },
   approval(ctx, { pressed, done, t }) {
     return drawWatch(ctx, { pages, page: 3, t, press: { allow: pressed }, ask: { ...REQUEST, shown: 1 - done } }, look);
   },

@@ -1,6 +1,8 @@
 // Easing, text and 2D drawing helpers. Everything is a function of time, so a frame always comes out the same.
 /** Upright, for phones: ?shape=tall. */
 export const TALL = new URLSearchParams(location.search).get('shape') === 'tall';
+/** ?scene=tap: an answer with one tap takes the recorder's place. */
+export const TAPS = new URLSearchParams(location.search).get('scene') === 'tap';
 export const [W, H] = TALL ? [1080, 1920] : [1920, 1080];
 export const FONT = '"Inter Display", Inter, sans-serif';
 export const MONO = '"JetBrains Mono", monospace';

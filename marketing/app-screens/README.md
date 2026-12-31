@@ -39,6 +39,11 @@ Agents: `claude chatgpt codex gemini grok copilot openrouter openclaw hermes oll
 | `… from: 'logo', k: 0.5` | Halfway from one stage to the next. It takes 0.35 s in the app |
 | page `{ type: 'recorder' }`, `{ type: 'settings', version, offer, busy }` | |
 | page `{ type: 'messages', from: [{ agent, count, shown }] }` | The first page while messages wait. |
+| `… stage: 'reply', choices: ['Yes', 'No'], later: true` | Up to two answers to tap (`yes`, `no`), and Later (`later`) |
+| `… stage: 'you' or 'wait', job: { done, total, time }` | A job that takes long: the step it is on, a ring around the edge, Stop (`stop`) |
+| `… open: 'Dinner'` | The answer came with a screen to fill in: one button with its name (`open`) |
+| `… screen: { turn: { label, value, under, n, lit, done } }` | One value under the dial, with `less`, `more` and `set` |
+| `… screen: { title, parts, buttons, scroll, shown }` | The page an agent built. A part is `{ label, value }` (`value0`, …), `{ tick, on }` (`tick0`, …) or `{ label, percent }`. The first button is `send` |
 | `count`, `replied: { agent, shown }`, `volume: 0.6` | On top of a page |
 | `ask: { from, title, to, about, text, scroll, shown }` | A request, with `allow` and `deny` always in place. A long one ends in "Read all" (`read`); with `scroll` above 0, or `reading: true`, all of it moves behind the buttons. `agent` = whose logo, if not the page's. `badge: false` leaves it out |
 | `recording: { seconds, marks, paused, stopping, dim }` | The recording screen |
@@ -48,9 +53,9 @@ Agents: `claude chatgpt codex gemini grok copilot openrouter openclaw hermes oll
 
 `{ screen, … }`, and `from: { screen, … }, k: 0.5` for the change from another screen (0.22 s in the app).
 
-`welcome`, `pick` (`picked: { claude: 1 }`), `first`, `connect`, `command`, `scan` (`busy`), `scanner` (`camera(ctx, w, h)` draws what it sees, `found`), `linking` (`title`), `connected`, `mode`, `watch` (`watch`: its name, `sent`), `home` (`chat`, `typing`, `ask`), `settings` (`agents`, `scroll`), `agent` (`model`, `thinking`, `mode`, `confirm`), `tune` (`list`, `on`), `voice` (`voices`), `voicePick` (`with`, `voices`, `on`, `scroll`), `document` (`name`, `title`, `list`), `inbox` (`days`), `updates` (`parts`, `button`, `loading`), `recorder` (`list`), `recording` (`lines`). The fields are above each function in `phone.js`. `shown` 0 to 1 lets a row or bubble appear.
+`welcome`, `pick` (`picked: { claude: 1 }`), `first`, `connect`, `command`, `scan` (`busy`), `scanner` (`camera(ctx, w, h)` draws what it sees, `found`), `linking` (`title`), `connected`, `mode`, `watch` (`watch`: its name, `sent`), `home` (`chat`, `typing`, `ask`), `settings` (`agents`, `scroll`), `agent` (`model`, `thinking`, `mode`, `confirm`), `tune` (`list`, `on`), `voice` (`voices`), `voicePick` (`with`, `voices`, `on`, `scroll`), `document` (`name`, `title`, `list`), `inbox` (`days`), `updates` (`parts`, `button`, `loading`), `recorder` (`list`), `recording` (`lines`). The fields are above each function in `phone.js`. A chat message can carry `screen: { parts, buttons }`, the page an agent built: parts are `{ title }`, `{ label, value, slide }`, `{ label, pick: [...], on }`, `{ tick, on }` and `{ label, percent }`. `shown` 0 to 1 lets a row or bubble appear.
 
-It follows the new look of pull request 150 (`claude/project-thread-j79yrn`).
+It follows the new look of pull request 150, and the chat's top row of `HomeTop.kt` and `AgentPicker.kt`: the menu, then the agents, with the chosen one's name.
 
 ## Sample words
 
