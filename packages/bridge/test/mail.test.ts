@@ -134,6 +134,6 @@ describe("the inbox, end to end", () => {
   it("every agent is told how", async () => {
     const { agent, device } = await setup(() => "Hi.");
     await device.chat("hello", "fake");
-    expect(agent.turns[0]!.system).toContain('<<<question choices="Tea | Coffee">>>');
+    expect(agent.turns[0]!.system).toContain('<<<question in="1d" choices="Yes | No">>>');
   });
 });

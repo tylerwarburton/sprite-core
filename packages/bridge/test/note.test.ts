@@ -1,9 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateKeyPair, startRelay, type AgentMsgBody, type Relay, type UserMsgBody } from "@opencoms/relay";
 import { Bridge, BodyCrypto, type BridgeOptions, ChatGptAdapter, CopilotStudioAdapter, createPair, DeviceClient, FakeAdapter, grok, openClaw, openRouter } from "../src/index.js";
+import { takeMail } from "../src/mail.js";
 import { builtInNote, MAX_WISHES, withWishes } from "../src/note.js";
 
 const SHOWS = ["markdown", "image", "video", "audio", "file", "reply", "timer", "tel", "geo"];
@@ -139,10 +140,20 @@ describe("which model it is", () => {
   });
 });
 
-it("names only faces that every badge has", () => {
-  const root = join(import.meta.dirname, "../../../characters");
-  const faces = [...builtInNote({ id: "x" }, SHOWS).matchAll(/<<<(\w+)>>>/g)].map((m) => m[1]!).filter((f) => !["message", "end"].includes(f));
-  expect(faces.length).toBeGreaterThan(3);
-  const badges = readdirSync(root).filter((d) => statSync(join(root, d), { throwIfNoEntry: false })?.isDirectory() && readdirSync(join(root, d)).includes("character.json"));
-  for (const d of badges) expect(JSON.parse(readFileSync(join(root, d, "character.json"), "utf8")).emotions).toEqual(expect.arrayContaining(faces));
+describe("the built-in note", () => {
+  const all = [...SHOWS, "screen"];
+
+  it("stays short, or small models lose track of it", () => {
+    expect(builtInNote({ id: "x" }, all).length).toBeLessThan(2600);
+    expect(builtInNote({ id: "x", localFiles: { cwd: "/" } }, all).length).toBeLessThan(3000);
+  });
+
+  it("shows only examples that OpenComs itself understands", () => {
+    const { mail, text } = takeMail(builtInNote({ id: "x" }, all));
+    expect(mail).toEqual([
+      { kind: "message", text: "Call the bank.", inMs: 7_200_000 },
+      { kind: "question", text: "Do you want to go running?", options: ["Yes", "No"], inMs: 86_400_000 },
+    ]);
+    expect(text).not.toContain("<<<");
+  });
 });
