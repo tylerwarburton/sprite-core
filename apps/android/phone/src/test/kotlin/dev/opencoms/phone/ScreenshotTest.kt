@@ -50,6 +50,7 @@ import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
 import dev.opencoms.protocol.AgentConnection
 import dev.opencoms.protocol.AgentConnections
+import dev.opencoms.protocol.ConnectionChange
 import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.ModelsSetBody
@@ -857,6 +858,42 @@ class ScreenshotTest {
         rule.onNodeWithText("Not answering").assertExists()
         rule.onNodeWithText("Grok can't use this name. Rename it: letters and numbers only.").assertExists()
         rule.onNodeWithText("Grok can also run commands, so it may get around these switches.").assertExists()
+        hub.approvals.clear()
+    }
+
+    /** One server, typed once, for more than one agent. */
+    @Test fun addConnection() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude Code", "claude", "claude-code", true, "claude", "subscription"), AgentInfo("codex", "Codex", "codex", "codex", false, "chatgpt", "subscription"), AgentInfo("grok-build", "Grok", "grok", "grok", false, "grok", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("claude", "chatgpt", "grok").map { SetupVendorInfo(it, "linked") }))
+        openMenu("Settings"); tap("Agents"); tap("Claude")
+        val both = listOf("switch", "remove")
+        fun state(claude: ConnectionChange? = null, codex: ConnectionChange? = null, calendar: String = "ok") {
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", "ask", listOf("ask", "auto", "full"))),
+                tools = listOf(AgentTools("grok-build", "ready", emptyList())),
+                connections = listOf(AgentConnections("claude-code", "ready", listOf(AgentConnection("calendar", calendar, 8, can = both), AgentConnection("mail", "signin", can = listOf("switch")), AgentConnection("old shop", "off", can = both)), true, claude),
+                    AgentConnections("codex", "ready", emptyList(), true, codex), AgentConnections("grok-build", "ready", emptyList(), true)))); settle()
+        }
+        state(); tap("Connected tools"); shot("50-connections-switches")
+        rule.onNodeWithText("Add or remove them in Claude on your computer.").assertDoesNotExist()
+        rule.onNodeWithContentDescription("calendar").performClick(); settle()
+        assertEquals(ConnectionChange("switch", "calendar", "working"), hub.approvals.changing.value["claude-code"])
+        state(ConnectionChange("switch", "calendar", "done"), calendar = "off")
+        tap("calendar"); tap("Remove calendar"); shot("50-connections-remove")
+        assertTrue("asked first", hub.approvals.changing.value.isEmpty())
+        tap("Cancel"); tap("Add a connection"); shot("50-connections-add")
+        fun type(field: String, text: String) { rule.bring(rule.onNodeWithContentDescription(field)).performTextInput(text); settle() }
+        type("Name", "my notes"); rule.onNodeWithText("Letters and numbers only").assertExists()
+        rule.onNodeWithContentDescription("Name").performTextReplacement("notes"); settle()
+        type("Web address", "example.com/mcp"); type("Key, if it needs one", "k-1")
+        rule.bring(rule.onNodeWithContentDescription("For ChatGPT")).performClick(); settle(); shot("50-connections-add-filled")
+        rule.onNodeWithText("k-1").assertDoesNotExist()
+        tap("Add"); rule.onAllNodesWithText("Adding notes…").assertCountEquals(2)
+        state(ConnectionChange("add", "notes", "done"), ConnectionChange("add", "notes", "failed", "exists")); shot("50-connections-added")
+        rule.onNodeWithText("Added").assertExists()
+        rule.onNodeWithText("ChatGPT already has one called notes").assertExists()
+        tap("Done"); rule.onNodeWithText("Add a connection").assertExists()
         hub.approvals.clear()
     }
 

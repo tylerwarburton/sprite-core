@@ -2,6 +2,7 @@ import { AGENT_MODES, type ActionRequest, type Adapter, type AgentTurn } from ".
 import { dataUrl, pictures, textWithFiles } from "./content.js";
 import { OpenAICompatAdapter, type OpenAICompatOptions } from "./openai-compat.js";
 import { InOrder } from "./in-order.js";
+import { changeHermes } from "../connect.js";
 import { askLocal } from "../connections.js";
 import { LATER } from "./codex.js";
 
@@ -31,6 +32,8 @@ export class HermesAdapter extends OpenAICompatAdapter {
   connections() {
     return askLocal("hermes", this.h.baseUrl);
   }
+
+  changeConnection = changeHermes();
 
   offers() {
     return AGENT_MODES.filter((m) => m !== "auto");

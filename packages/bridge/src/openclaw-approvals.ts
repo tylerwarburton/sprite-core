@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import WebSocket from "ws";
+import type { NewServer } from "./connect.js";
 import { AGENT_MODES, type AgentConnection, type AgentMode } from "./adapters/types.js";
 
 /**
@@ -51,7 +52,13 @@ export interface AgentConnections {
   agent: string;
   state: "idle" | "looking" | "ready" | "failed" | "unknown";
   servers: AgentConnection[];
+  /** one can be added */
+  add?: true;
+  change?: ConnectionChange;
 }
+
+/** The last change the phone asked for. */
+export interface ConnectionChange { action: "add" | "switch" | "remove"; name: string; state: "working" | "done" | "failed"; why?: "exists" | "address" | "agent" }
 
 export interface AgentTools {
   agent: string;
@@ -69,9 +76,22 @@ export type ApprovalsDo =
   | { session: string; action: "mode"; agent: string; mode: AgentMode }
   | { session: string; action: "tools"; agent: string }
   | { session: string; action: "tool"; agent: string; tool: string; to: "on" | "off" }
-  | { session: string; action: "acts"; agent: string; to: "on" | "off" };
+  | { session: string; action: "acts"; agent: string; to: "on" | "off" }
+  | { session: string; action: "add"; agent: string; server: NewServer }
+  | { session: string; action: "switch"; agent: string; to: "on" | "off"; server: { name: string } }
+  | { session: string; action: "remove"; agent: string; server: { name: string } };
 
-const DO_KEYS: Record<string, string[]> = { on: [], off: [], allow: ["id", "seen"], deny: ["id", "seen"], mode: ["agent", "mode"], tools: ["agent"], tool: ["agent", "tool", "to"], acts: ["agent", "to"] };
+const DO_KEYS: Record<string, string[]> = { on: [], off: [], allow: ["id", "seen"], deny: ["id", "seen"], mode: ["agent", "mode"], tools: ["agent"], tool: ["agent", "tool", "to"], acts: ["agent", "to"], add: ["agent"], switch: ["agent", "to"], remove: ["agent"] };
+
+/** What a server's fields may look like (SPEC.md §3). A command to start isn't one of them. */
+const SERVER: Record<string, RegExp> = { url: /^https?:\/\/[^\s]{1,1990}$/, key: /^(?=.{1,4000}$)[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/, header: /^[A-Za-z0-9-]{1,64}$/ };
+
+function isServer(v: unknown, add: boolean): boolean {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const s = v as Record<string, unknown>;
+  if (typeof s.name !== "string" || !(add ? /^[A-Za-z0-9]{1,32}$/ : /^[^]{1,128}$/).test(s.name) || (add && s.url === undefined)) return false;
+  return Object.entries(s).every(([k, x]) => k === "name" || (add && Object.hasOwn(SERVER, k) && typeof x === "string" && SERVER[k]!.test(x)));
+}
 
 /** Strict on purpose, like setup.do: anything unexpected means the request is dropped. */
 export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
@@ -79,7 +99,9 @@ export function parseApprovalsDo(body: unknown): ApprovalsDo | null {
   const b = body as Record<string, unknown>;
   if (typeof b.session !== "string" || typeof b.action !== "string" || !Object.hasOwn(DO_KEYS, b.action)) return null;
   const needs = DO_KEYS[b.action]!;
-  if (Object.keys(b).some((k) => k !== "session" && k !== "action" && !needs.includes(k)) || needs.some((k) => typeof b[k] !== "string")) return null;
+  const changes = b.action === "add" || b.action === "switch" || b.action === "remove";
+  if (changes && !isServer(b.server, b.action === "add")) return null;
+  if (Object.keys(b).some((k) => k !== "session" && k !== "action" && !(changes && k === "server") && !needs.includes(k)) || needs.some((k) => typeof b[k] !== "string")) return null;
   if (b.action === "mode" && !AGENT_MODES.includes(b.mode as AgentMode)) return null;
   if (needs.includes("to") && b.to !== "on" && b.to !== "off") return null;
   return b as unknown as ApprovalsDo;

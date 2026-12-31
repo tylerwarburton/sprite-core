@@ -1,7 +1,10 @@
 package dev.opencoms.phone
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -10,7 +13,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,19 +74,30 @@ internal fun runsCommands(mode: AgentModeInfo?) = mode == null || mode.agent == 
 internal fun ConnectionsCard(info: AgentConnections, onOpen: () -> Unit) =
     LinkCard("Connected tools", connectionsLine(info), info.state == "ready" && info.servers.any { trouble(it, "") != null }, onOpen)
 
-/** What an agent on the computer can reach, as its own program says. Only to look at: it's changed in that program. */
+/** What an agent on the computer can reach, as its own program says. Changes go into that program's own settings. */
 @Composable
 internal fun ConnectionsScreen(hub: Hub, info: AgentConnections, name: String, mode: AgentModeInfo?, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     // Each time, because what answered an hour ago may not answer now.
     LaunchedEffect(info.agent) { hub.approvals.lookUpTools(info.agent) }
     LookingAgain(hub, info.state)
+    val changing by hub.approvals.changing.collectAsStateWithLifecycle()
+    val busy = (changing[info.agent] ?: info.change)?.takeIf { it.state == "working" }
+    var open by rememberSaveable(info.agent) { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable(info.agent) { mutableStateOf(false) }
+    if (adding) return AddConnection(hub, info.agent) { adding = false }
     Page(onBack, title = "Connected tools") {
         Lead(usesLine(mode, name))
         if (info.servers.isNotEmpty()) CardGroup {
             info.servers.forEachIndexed { i, c ->
                 if (i > 0) Line()
-                ConnectionRow(c, name, quiet = mode?.mode == AgentModes.FULL)
+                val mine = busy?.takeIf { it.name == c.name }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val opens = if ("remove" in c.can) Modifier.clickable(onClickLabel = "Remove it") { open = if (open == c.name) null else c.name } else Modifier
+                    Box(Modifier.weight(1f).then(opens)) { ConnectionRow(c, name, quiet = mode?.mode == AgentModes.FULL) }
+                    if ("switch" in c.can) OnOff((c.status != "off") != (mine?.action == "switch"), Modifier.semantics { contentDescription = c.name }.padding(end = 16.dp)) { hub.approvals.switchConnection(info.agent, c.name, it) }
+                }
+                if (open == c.name) Remove(c.name, name) { hub.approvals.disconnect(info.agent, c.name) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -91,10 +111,11 @@ internal fun ConnectionsScreen(hub: Hub, info: AgentConnections, name: String, m
             else -> {
                 if (info.servers.isEmpty()) SideNote("Nothing is connected yet.")
                 if (info.servers.any { it.status == "set" }) SideNote("$name doesn't say whether these answer.")
-                SideNote("Add or remove them in $name on your computer.")
+                if (!info.add) SideNote("Add or remove them in $name on your computer.")
                 if (runsCommands(mode)) SideNote("$name can also run commands, so it may reach more than this list.", warn = true)
             }
         }
+        ChangeOf(hub, info, name) { adding = true }
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -1,3 +1,4 @@
+import type { Changer } from "../connect.js";
 import type { StatusBody } from "@opencoms/relay";
 import type { ChatFile } from "../files.js";
 import type { VendorUsage } from "../usage.js";
@@ -44,8 +45,9 @@ export interface Choice { model?: string; effort?: string }
 /**
  * A server (a connected app) in the agent's own settings (SPEC.md §3, `connections`). set: it can't say whether that answers.
  * name: it can't use a server with such a name. unasked: the person's own settings let its tools run without asking.
+ * can: what may be done with it from the phone.
  */
-export interface AgentConnection { name: string; status: "ok" | "failed" | "signin" | "off" | "set" | "name"; tools?: number; unasked?: "some" | "all" }
+export interface AgentConnection { name: string; status: "ok" | "failed" | "signin" | "off" | "set" | "name"; tools?: number; unasked?: "some" | "all"; can?: ("switch" | "remove")[] }
 
 export type AgentAuth = "subscription" | "api-key" | "local";
 
@@ -100,6 +102,8 @@ export interface Adapter {
   choiceChanged?(): void;
   /** what it is connected to, as its own program says. Undefined: there is no way to ask. Left out: it only chats. After `listTools` for an agent that has it */
   connections?(): Promise<AgentConnection[] | undefined>;
+  /** add, switch or remove one in its own settings. An error text never holds an address or a key */
+  changeConnection?: Changer;
   /** exact names of the connected (MCP) tools it has now. Only for an agent that can't ask: it uses just the ones the person switched on */
   listTools?(): Promise<string[]>;
   /** set by the bridge: the ones that are switched on */

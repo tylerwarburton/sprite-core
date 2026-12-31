@@ -104,6 +104,8 @@ internal fun ToolsScreen(hub: Hub, info: AgentTools, name: String, links: AgentC
     LaunchedEffect(info.agent, info.state == "idle") { if (info.state == "idle") hub.approvals.lookUpTools(info.agent) }
     LookingAgain(hub, info.state)
     var open by rememberSaveable(info.agent) { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable(info.agent) { mutableStateOf(false) }
+    if (adding && links != null) return AddConnection(hub, info.agent) { adding = false }
     Page(onBack, title = "Connected tools") {
         Lead("$name uses what is on without asking you first")
         if (info.blocked != null) {
@@ -142,7 +144,10 @@ internal fun ToolsScreen(hub: Hub, info: AgentTools, name: String, links: AgentC
                     }
                     if (servers != null) OnOff(whole, Modifier.semantics { contentDescription = server }.padding(end = 16.dp)) { hub.approvals.switchTool(info.agent, wholeServer(server), it) }
                 }
-                if (open == server) for (t in tools) ToolRow(t, toolOn(t, server)) { hub.approvals.switchTool(info.agent, t.name, it) }
+                if (open == server) {
+                    for (t in tools) ToolRow(t, toolOn(t, server)) { hub.approvals.switchTool(info.agent, t.name, it) }
+                    links?.servers?.firstOrNull { it.name == server && "remove" in it.can }?.let { Remove(it.name, name) { hub.approvals.disconnect(info.agent, server) } }
+                }
             }
         }
         if (noSwitch.isNotEmpty()) {
@@ -171,6 +176,7 @@ internal fun ToolsScreen(hub: Hub, info: AgentTools, name: String, links: AgentC
                 Text("Tools from your $name account aren't listed and stay blocked.", color = Muted, fontSize = 14.sp, lineHeight = 19.sp)
             }
         }
+        if (links != null) ChangeOf(hub, links, name) { adding = true }
         if (info.acts == true) {
             Spacer(Modifier.height(8.dp))
             SideNote("$name can also run commands, so it may get around these switches.", warn = true)
@@ -201,7 +207,7 @@ private fun AllRow(name: String, count: Int, on: Boolean, onChange: (Boolean) ->
 }
 
 @Composable
-private fun OnOff(on: Boolean, modifier: Modifier = Modifier, onChange: ((Boolean) -> Unit)?) = Switch(
+internal fun OnOff(on: Boolean, modifier: Modifier = Modifier, onChange: ((Boolean) -> Unit)?) = Switch(
     on, onChange, modifier,
     colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Brand, uncheckedThumbColor = Muted, uncheckedTrackColor = Card, uncheckedBorderColor = Muted),
 )

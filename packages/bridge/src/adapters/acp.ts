@@ -28,6 +28,8 @@ const DOING: Record<string, string> = { execute: "running a command", edit: "cha
  */
 class AcpProcess {
   dead = false;
+  /** its settings changed after it started */
+  old = false;
   /** sessions it has open, by the agent's own id */
   readonly open = new Map<string, Option[]>();
   /** messages being answered, by session */
@@ -201,6 +203,11 @@ export class AcpTalker {
     this.process = undefined;
   }
 
+  /** Its settings are only read at the start, so a new process answers the next message. What is running goes on. */
+  renew() {
+    if (this.process) this.process.old = true;
+  }
+
   private async answer(turn: AgentTurn, system: string, onStatus: OnStatus): Promise<string | undefined> {
     if (turn.signal?.aborted) throw new Error("cancelled");
     if (Date.now() < this.offUntil) return;
@@ -239,6 +246,7 @@ export class AcpTalker {
   }
 
   private connect(): AcpProcess {
+    if (this.process?.old && !this.process.running.size) this.close();
     if (!this.process || this.process.dead) this.process = new AcpProcess(this.a, (p, m) => this.onRequest(p, m));
     clearTimeout(this.process.idle);
     return this.process;

@@ -5,7 +5,8 @@ import JSON5 from "json5";
 import { AcpTalker, type AcpAgent } from "./acp.js";
 import type { CliOptions } from "./claude-code.js";
 import { saysNoPlan } from "../sign-ins.js";
-import { askGemini, kimiFiles, openCodeConnections, printed } from "../connections.js";
+import { type Change, type Changer, changeGemini, changeKimi, changeOpenCode, kimiFile, openCodeFiles, serversIn } from "../connect.js";
+import { askGemini, changeable, kimiFiles, openCodeConnections, printed } from "../connections.js";
 import { onPath } from "./spawn.js";
 import type { Adapter, AgentConnection, AgentMode, AgentTurn } from "./types.js";
 
@@ -21,6 +22,7 @@ interface Spec {
   stuck?: AcpAgent["stuck"];
   /** what it is connected to */
   connections: (o: Options) => Promise<AgentConnection[]>;
+  change: (o: Options) => Changer;
   /** the command that signs it in, on the computer */
   signIn: string;
   /** why it wouldn't ask even when told to, and what the person can do about it */
@@ -57,6 +59,11 @@ class AcpAdapter implements Adapter {
 
   connections() {
     return this.spec.connections(this.o);
+  }
+
+  async changeConnection(c: Change) {
+    await this.spec.change(this.o)(c);
+    this.talker?.renew();
   }
 
   close() {
@@ -128,7 +135,12 @@ export class OpenCodeAdapter extends AcpAdapter {
       id: "opencode", name: "OpenCode", bin: "opencode", args: ["acp", "--print-logs", "--log-level", "ERROR"], stuck: openCodeStuck, signIn: "opencode auth login",
       modes: { id: "mode", values: { ask: "opencoms", full: "opencoms-full" } }, mustSetMode: true,
       env: () => ({ OPENCODE_CONFIG_CONTENT: openCodeConfig() }),
-      connections: async (x) => openCodeConnections(await printed(x.bin ?? "opencode", ["mcp", "list"], { runner: x.runner, cwd: x.cwd, env: { OPENCODE_CONFIG_CONTENT: openCodeConfig() } })),
+      connections: async (x) => {
+        const found = openCodeConnections(await printed(x.bin ?? "opencode", ["mcp", "list"], { runner: x.runner, cwd: x.cwd, env: { OPENCODE_CONFIG_CONTENT: openCodeConfig() } }));
+        const mine = new Set(openCodeFiles().flatMap((f) => Object.keys(serversIn(f, "mcp"))));
+        return changeable(found, (n) => mine.has(n));
+      },
+      change: () => changeOpenCode(),
     }, o);
   }
 }
@@ -137,7 +149,11 @@ export class OpenCodeAdapter extends AcpAdapter {
 export class KimiCodeAdapter extends AcpAdapter {
   constructor(o: Options = {}) {
     super({
-      id: "kimi", name: "Kimi Code", bin: "kimi", args: ["acp"], signIn: "kimi login", connections: async (x) => kimiFiles(x.cwd),
+      id: "kimi", name: "Kimi Code", bin: "kimi", args: ["acp"], signIn: "kimi login", connections: async (x) => {
+        const mine = serversIn(kimiFile(), "mcpServers");
+        return changeable(kimiFiles(x.cwd), (n) => Object.hasOwn(mine, n));
+      },
+      change: () => changeKimi(),
       modes: { id: "mode", values: { ask: "default", auto: "yolo", full: "auto" } }, mustSetMode: true,
     }, o);
   }
@@ -153,6 +169,7 @@ export class GeminiAdapter extends AcpAdapter {
   constructor(o: Options & { settings?: string } = {}) {
     super({
       id: "gemini", name: "Gemini", bin: "agy", args: ["acp"], signIn: "agy login", connections: (x) => askGemini({ ...x, settings: o.settings }),
+      change: (x) => changeGemini({ bin: x.bin, cwd: x.cwd, runner: x.runner }),
       modes: { id: "mode", values: { ask: "default", auto: "auto" } }, mustSetMode: true,
       wontAsk: () => agyWontAsk(o.settings),
     }, o);

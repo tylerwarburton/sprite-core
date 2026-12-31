@@ -6,6 +6,8 @@ import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
 import dev.opencoms.protocol.AgentConnection
 import dev.opencoms.protocol.AgentConnections
+import dev.opencoms.protocol.ConnectionChange
+import dev.opencoms.protocol.NewConnection
 import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalsDoBody
@@ -149,6 +151,56 @@ class ApprovalsTest {
         a.lookUpTools("claude-code")
         assertEquals(listOf(ApprovalsDoBody("a_1", "tools", agent = "claude-code")), answers())
         assertNull("not for the watch", Approvals.forWatch(s).connections)
+    }
+
+    @Test fun changesOnlyWhatTheComputerOffers() = runBlocking {
+        val a = link(waitMs = 50)
+        val notes = NewConnection("notes", "https://example.com/mcp", "k-1")
+        fun says(change: ConnectionChange? = null, add: Boolean = true) = state().copy(connections = listOf(AgentConnections("codex", "ready", listOf(AgentConnection("old", "ok", can = listOf("switch", "remove")), AgentConnection("account", "ok")), add, change)))
+        a.onState(says(add = false))
+        a.connect("codex", notes); a.connect("copilot", notes); a.switchConnection("codex", "account", false); a.disconnect("codex", "nobody")
+        a.onState(says(ConnectionChange("add", "other", "working")))
+        a.connect("codex", notes)
+        assertEquals(emptyList<ApprovalsDoBody>(), answers())
+        a.onState(says())
+        a.connect("codex", notes); a.disconnect("codex", "old")
+        assertEquals("one after the other", listOf(ApprovalsDoBody("a_1", "add", agent = "codex", server = notes)), answers())
+        a.onState(says())
+        assertEquals("not yet", setOf("codex"), a.changing.value.keys)
+        a.onState(says(ConnectionChange("add", "notes", "done")))
+        assertTrue(a.changing.value.isEmpty())
+        a.switchConnection("codex", "old", false)
+        assertEquals(ApprovalsDoBody("a_1", "switch", agent = "codex", to = "off", server = NewConnection("old")), answers().last())
+        asksAgain()
+        assertTrue("no answer came", a.changing.value.isEmpty())
+    }
+
+    @Test fun takesWhatWasTypedOnlyWhenItCanBeRight() {
+        assertEquals(NewConnection("notes", "https://example.com/mcp", "k-1"), newConnection("notes", " example.com/mcp ", "Bearer k-1", ""))
+        assertEquals(NewConnection("notes", "http://127.0.0.1:9/mcp"), newConnection("notes", "http://127.0.0.1:9/mcp", "", "X-Key"))
+        assertEquals(NewConnection("notes", "https://example.com", "Bearer k", "X-Key"), newConnection("notes", "https://example.com", "Bearer k", "X-Key"))
+        for ((n, u, k) in listOf(Triple("my notes", "example.com", ""), Triple("", "example.com", ""), Triple("notes", "", ""), Triple("notes", "file:///etc", ""), Triple("notes", "npx some thing", ""), Triple("notes", "example.com", "a\nb"))) assertNull("$n $u", newConnection(n, u, k, ""))
+        assertNull(newConnection("notes", "example.com", "k", "X: y"))
+    }
+
+    @Test fun warnsWhenAKeyTravelsInTheOpen() {
+        fun open(url: String, key: String? = "k") = inTheOpen(NewConnection("notes", url, key))
+        for (u in listOf("http://example.com", "HTTP://example.com:80/mcp", "http://8.8.8.8/mcp", "http://172.32.0.1", "http://100.128.0.1", "http://10.example.com", "http://[2001:db8::1]:9/mcp")) assertTrue(u, open(u))
+        for (u in listOf("https://example.com", "http://localhost:9/mcp", "http://127.0.0.1:9", "http://10.0.0.5/mcp", "http://192.168.1.5", "http://172.16.0.1", "http://100.64.0.1:9", "http://home-box:9", "http://home-box.local/mcp", "http://[::1]:9/mcp", "http://[fd00::1]/")) assertFalse(u, open(u))
+        assertFalse(open("http://example.com/mcp", key = null))
+        assertTrue("a key in the address", open("http://example.com/mcp?k=1", key = null))
+    }
+
+    @Test fun saysHowAChangeWent() {
+        fun line(action: String, state: String, why: String? = null) = changeLine(ConnectionChange(action, "notes", state, why), "ChatGPT")
+        assertEquals("Adding notes…", line("add", "working"))
+        assertNull(line("add", "done"))
+        assertEquals("ChatGPT already has one called notes", line("add", "failed", "exists"))
+        assertEquals("That address can't be used", line("add", "failed", "address"))
+        assertEquals("ChatGPT didn't accept it", line("add", "failed", "agent"))
+        assertEquals("ChatGPT couldn't change notes", line("remove", "failed", "agent"))
+        assertEquals("Added. Turn it on under Connected tools.", addedLine("grok-build", "Grok", true))
+        assertEquals("Added", addedLine("codex", "ChatGPT", false))
     }
 
     @Test fun saysWhatIsConnectedAndWhenItAsks() {

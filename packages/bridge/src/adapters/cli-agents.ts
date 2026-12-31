@@ -8,6 +8,7 @@ import type { Adapter, AgentConnection, AgentMode, AgentTurn } from "./types.js"
 import { onPath, run } from "./spawn.js";
 import { copilotAccount, grokAccount, GROK_ENV, GROK_NO_MCP } from "../usage.js";
 import type { CliOptions } from "./claude-code.js";
+import { type Change, changeCopilot, changeGrok } from "../connect.js";
 import { copilotConnections, printed } from "../connections.js";
 import { grokOffers, onlyLooks } from "./grok-offers.js";
 import { grokVersion, listGrokServers, listGrokTools, needsServers, toolNote, NO_ACTING, NO_ACTING_NOTE, toolRules } from "./grok-tools.js";
@@ -119,6 +120,11 @@ export class CopilotAdapter implements Adapter {
 
   async connections() {
     return copilotConnections(await printed(this.o.bin ?? "copilot", ["mcp", "list", "--json"], { runner: this.o.runner, cwd: this.o.cwd, env: COPILOT_ENV }));
+  }
+
+  async changeConnection(c: Change) {
+    await changeCopilot({ bin: this.o.bin, runner: this.o.runner, cwd: this.o.cwd, env: COPILOT_ENV })(c);
+    this.talker?.renew();
   }
 
   async send(turn: AgentTurn, onStatus: Parameters<Adapter["send"]>[1]): Promise<string> {
@@ -238,6 +244,10 @@ export class GrokBuildAdapter implements Adapter {
   async connections() {
     if (!this.found) throw new Error("grok didn't list its servers");
     return this.found;
+  }
+
+  changeConnection(c: Change) {
+    return changeGrok({ bin: this.o.bin, runner: this.o.runner, cwd: this.o.cwd, env: GROK_ENV })(c);
   }
 
   async toolsBlocked() {
