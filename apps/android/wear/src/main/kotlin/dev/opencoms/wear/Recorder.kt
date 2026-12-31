@@ -120,7 +120,8 @@ class Recorder(private val context: Context, private val scope: CoroutineScope, 
     private fun read(item: DataItem) {
         if (item.uri.path != RecorderWire.PATH_ON) return
         val map = DataMapItem.fromDataItem(item).dataMap
-        _on.value = map.getBoolean(RecorderWire.KEY)
+        // The Google Play build has no recorder (src/release/AndroidManifest.xml).
+        _on.value = !BuildConfig.PLAY && map.getBoolean(RecorderWire.KEY)
         places = map.getBoolean(RecorderWire.PLACES)
         exact = map.getBoolean(RecorderWire.EXACT, true)
         // Chosen again later, it's a new wish.
