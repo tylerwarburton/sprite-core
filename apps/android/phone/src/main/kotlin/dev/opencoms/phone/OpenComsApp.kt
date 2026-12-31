@@ -19,6 +19,7 @@ class OpenComsApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (Assist.isHere()) return
         instance = this
         Brands.lettersOnly = BuildConfig.LETTERS_ONLY
         DebugLog.start(this)
