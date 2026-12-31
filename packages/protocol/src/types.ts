@@ -42,6 +42,8 @@ export const MESSAGE_TYPES = [
   "note.state",
   "file.get",
   "file.part",
+  "device.do",
+  "device.did",
   "about",
   "unsupported",
 ] as const;
@@ -85,6 +87,8 @@ export interface AgentInfo {
   primary?: boolean;
   /** kinds of attachment it understands. Absent: text only, so the phone offers no attachments */
   takes?: string[];
+  /** it can do things on the device, so the phone offers the switch for that. Absent: it can't */
+  usesDevice?: true;
 }
 
 export interface MsgUserBody {
@@ -99,6 +103,8 @@ export interface MsgUserBody {
   device?: "watch" | "phone";
   /** the person's own words on how this agent should answer, at most 4000 characters. Empty: none. Absent: an older app, which doesn't say */
   wishes?: string;
+  /** what the agent may do on this device while it answers (DEVICE_ACTIONS). Absent: nothing */
+  can?: string[];
 }
 
 export interface StatusBody {
@@ -112,6 +118,55 @@ export interface StatusBody {
   progress?: { done: number; total: number };
   /** `stop` works for this message */
   canStop?: true;
+}
+
+/** What an agent can ask a device to do, in msg.user `can`. SPEC.md, "Doing things on the device". */
+export const DEVICE_ACTIONS = ["timer", "alarm", "navigate", "open", "event", "text", "look"] as const;
+export type DeviceAction = (typeof DEVICE_ACTIONS)[number];
+
+/** Pages `open` can name. `connect` is the page in OpenComs to add a connection for this agent; the others are the device's own settings. */
+export const DEVICE_PAGES = [
+  "connect", "settings", "wifi", "bluetooth", "sound", "display", "battery", "notifications", "location", "apps", "storage", "date", "accessibility",
+] as const;
+export type DevicePage = (typeof DEVICE_PAGES)[number];
+
+/** One thing to do. There is deliberately no field for an app, an address to load or a command. */
+export type DeviceDoBody = {
+  /** id of the msg.user the agent is answering */
+  ref: string;
+} & (
+  | { action: "timer"; /** 1 to 86400 */ seconds: number; label?: string }
+  | { action: "alarm"; /** 24 hours, "07:30", the device's own time zone */ time: string; label?: string }
+  | { action: "navigate"; /** a place or street address */ to: string }
+  | { action: "open"; page: DevicePage }
+  | { action: "event"; title: string; /** "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day */ start: string; end?: string; place?: string; notes?: string }
+  | { action: "text"; text: string; /** a phone number. Without it the person picks who gets it */ to?: string }
+  | { action: "look" }
+);
+
+/** What became of a device.do. */
+export interface DeviceDidBody {
+  /** envelope id of the device.do */
+  ref: string;
+  /** done; waiting: it's ready and the person presses the last button; off: the person hasn't allowed it; cant: this device can't; late: it came too late, nothing happened */
+  state: "done" | "waiting" | "off" | "cant" | "late";
+  /** only after `look`. The device leaves out what it doesn't know */
+  look?: DeviceLook;
+}
+
+export interface DeviceLook {
+  device: "watch" | "phone";
+  /** the page of OpenComs in front, in plain words. Never what's on it, and never another app */
+  screen?: string;
+  /** percent */
+  battery?: number;
+  charging?: boolean;
+  /** media volume in percent */
+  volume?: number;
+  /** when the next alarm rings, ms epoch */
+  alarm?: number;
+  /** "America/New_York" */
+  zone?: string;
 }
 
 /** The person wants the agent to stop working on this message. */
@@ -734,6 +789,8 @@ export interface BodyByType {
   "note.state": NoteStateBody;
   "file.get": FileGetBody;
   "file.part": FilePartBody;
+  "device.do": DeviceDoBody;
+  "device.did": DeviceDidBody;
   about: AboutBody;
   unsupported: UnsupportedBody;
 }

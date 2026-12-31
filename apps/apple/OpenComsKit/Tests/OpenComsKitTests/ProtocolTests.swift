@@ -48,6 +48,8 @@ final class ProtocolTests: XCTestCase {
         MessageType.noteState: NoteStateBody.self,
         MessageType.fileGet: FileGetBody.self,
         MessageType.filePart: FilePartBody.self,
+        MessageType.deviceDo: DeviceDoBody.self,
+        MessageType.deviceDid: DeviceDidBody.self,
         MessageType.about: AboutBody.self,
         MessageType.unsupported: UnsupportedBody.self,
     ]

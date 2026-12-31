@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import {
   agentReply, encodeEnvelope, makeEnvelope, parseEmotionMarkers, stripEmotionMarkers,
-  summarize, ulid, ULID_RE, MAX_SUMMARY_CHARS, MESSAGE_TYPES, SETUP_VENDORS,
+  summarize, ulid, ULID_RE, MAX_SUMMARY_CHARS, MESSAGE_TYPES, SETUP_VENDORS, DEVICE_ACTIONS, DEVICE_PAGES,
 } from "../src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +27,12 @@ for (const { f, json } of load("invalid")) {
 
 test("schema type enum matches MESSAGE_TYPES", () => {
   assert.deepEqual([...schema.properties.type.enum].sort(), [...MESSAGE_TYPES].sort());
+});
+
+test("the schema knows the same device actions and pages", () => {
+  const each = schema.$defs.DeviceDo.oneOf.map((o: { properties: Record<string, { const?: string; enum?: string[] }> }) => o.properties);
+  assert.deepEqual(each.map((p: { action: { const: string } }) => p.action.const), [...DEVICE_ACTIONS]);
+  assert.deepEqual(each.find((p: { action: { const: string } }) => p.action.const === "open").page.enum, [...DEVICE_PAGES]);
 });
 
 test("the phone can link every setup vendor, and the bridge can report it", () => {
