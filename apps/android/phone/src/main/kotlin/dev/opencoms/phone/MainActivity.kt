@@ -337,7 +337,7 @@ internal fun PhoneRoot(
     var first by remember { mutableStateOf<String?>(null) }
     if (waiting.none { it.id == first }) {
         signIns?.requests?.firstOrNull()?.let { r ->
-            SignInAsk(r, above = { ApprovalBanner(waiting) { first = it.id; onAsk(it) } }) { hub.signIns.allow(r.id, it) }
+            SignInAsk(r, above = { ApprovalBanner(waiting) { first = it.id; onAsk(it) } }) { hub.signIns.answer(r.id, it) }
         }
     }
 }

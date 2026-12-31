@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,13 +44,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-/** An agent that asks at the relay to be let in. [number] is also in the person's browser. */
+/** An agent that asks at the relay to be let in. The number to type is only in the person's browser. */
 @Serializable
-data class SignInRequest(val id: String, val name: String, val host: String, val number: String, val expiresAt: Long)
+data class SignInRequest(val id: String, val name: String, val host: String, val expiresAt: Long)
 
 /** An agent the person let in. [name] is what it calls itself, [host] is where the sign-in went back to. */
 @Serializable
 data class SignedIn(val id: String, val name: String, val host: String, val createdAt: Long, val lastAt: Long)
+
+/** The person typed another number than the one in the browser. */
+class WrongNumber : Exception()
+
+private const val DIGITS = 4
 
 /** [url]: the address without a key, for agents that can sign in. */
 @Serializable
@@ -69,7 +82,8 @@ class SignIns(private val context: Context, private val scope: CoroutineScope, p
         look()
     }
 
-    suspend fun allow(id: String, yes: Boolean): Boolean = relay.answerSignIn(id, yes).also { it.onSuccess(::show); if (it.isFailure) look() }.isSuccess
+    /** [number]: from the browser; null: no. Returns what went wrong. */
+    suspend fun answer(id: String, number: String?): Throwable? = relay.answerSignIn(id, number).also { it.onSuccess(::show); if (it.isFailure) look() }.exceptionOrNull()
 
     fun remove(id: String) {
         scope.launch { relay.removeSignIn(id).onSuccess(::show) }
@@ -96,15 +110,17 @@ class SignIns(private val context: Context, private val scope: CoroutineScope, p
 
 /** Lies over whatever is on screen until the person decides. [above]: what is even more urgent. */
 @Composable
-internal fun SignInAsk(r: SignInRequest, above: @Composable () -> Unit = {}, onAnswer: suspend (Boolean) -> Boolean) {
+internal fun SignInAsk(r: SignInRequest, above: @Composable () -> Unit = {}, onAnswer: suspend (String?) -> Throwable?) {
     val scope = rememberCoroutineScope()
     var busy by remember(r.id) { mutableStateOf(false) }
-    var failed by remember(r.id) { mutableStateOf(false) }
-    val answer = { yes: Boolean ->
+    var typed by remember(r.id) { mutableStateOf("") }
+    var failed by remember(r.id) { mutableStateOf<Throwable?>(null) }
+    val answer = { number: String? ->
         busy = true
-        failed = false
+        failed = null
         scope.launch {
-            failed = !onAnswer(yes)
+            failed = onAnswer(number)
+            if (failed is WrongNumber) typed = ""
             busy = false
         }
         Unit
@@ -113,25 +129,32 @@ internal fun SignInAsk(r: SignInRequest, above: @Composable () -> Unit = {}, onA
     Column(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) {}.safeDrawingPadding().padding(horizontal = 24.dp)) {
         above()
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // The name is only what it says about itself. Where it goes back to is checked.
+            // Name and site are only what it says about itself. The number is what counts.
             Reach.all.firstOrNull { r.host in it.hosts }?.let {
                 AiBadge(Brands.of(it.brand), "idle", Modifier.size(88.dp))
                 Spacer(Modifier.height(24.dp))
             }
             Text("${r.name} wants to connect", color = Ink, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
-            Text("From ${r.host}. It can then message you.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
+            Text("It says it's from ${r.host}. It can then message you.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(40.dp))
-            Text(r.number, color = Ink, fontSize = 52.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Text("Allow it only if your browser shows this number", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
+            Text("Type the number from your browser", color = Ink, fontSize = 18.sp, lineHeight = 25.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                typed, { typed = it.filter { c -> c in '0'..'9' }.take(DIGITS) }, Modifier.width(220.dp).semantics { contentDescription = "Number from your browser" },
+                enabled = !busy, singleLine = true, shape = RoundedCornerShape(16.dp),
+                textStyle = TextStyle(fontSize = 40.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("You didn't just connect an AI? Tap Don't allow.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(40.dp))
-            BigButton(if (busy) "One moment…" else "Allow", enabled = !busy) { answer(true) }
+            BigButton(if (busy) "One moment…" else "Allow", enabled = !busy && typed.length == DIGITS) { answer(typed) }
             Spacer(Modifier.height(4.dp))
-            QuietButton("Don't allow") { if (!busy) answer(false) }
-            if (failed) {
+            QuietButton("Don't allow") { if (!busy) answer(null) }
+            failed?.let {
                 Spacer(Modifier.height(12.dp))
-                Text("That didn't work. Connect again in your browser.", color = Bad, fontSize = 14.sp, textAlign = TextAlign.Center)
+                Text(if (it is WrongNumber) "That's not the number. Look again in your browser." else "That didn't work. Connect again in your browser.", color = Bad, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
         }
     }

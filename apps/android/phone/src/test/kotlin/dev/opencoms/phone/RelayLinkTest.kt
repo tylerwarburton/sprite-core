@@ -78,9 +78,9 @@ class RelayLinkTest {
                         addressAsks += "${request.method} $path ${request.getHeader("Authorization")}"
                         MockResponse().setResponseCode(addressCode).setBody("{\"mcpUrl\":\"https://relay.example/mcp/p_1/${addressAsks.size}\"}")
                     }
-                    path.endsWith("/connections") -> {
+                    path.endsWith("/sign-ins") -> {
                         signInAsks += "${request.method} ${request.body.readUtf8()}"
-                        MockResponse().setResponseCode(addressCode).setBody("""{"url":"https://relay.example/mcp/p_1","requests":[{"id":"r1","name":"Claude","host":"claude.ai","number":"4827","expiresAt":1}],"connections":[]}""")
+                        MockResponse().setResponseCode(addressCode).setBody("""{"url":"https://relay.example/mcp/p_1","requests":[{"id":"r1","name":"Claude","host":"claude.ai","expiresAt":1}],"connections":[]}""")
                     }
                     path == "/v0/pairs/p_1" -> MockResponse().setResponseCode(thereCode).setBody("""{"pair":"p_1","bridgeOnline":$there}""")
                     request.method == "GET" -> {
@@ -176,13 +176,16 @@ class RelayLinkTest {
         until { sockets.size == 1 }
         sockets.last().send("""{"ctl":"connect"}""")
         until { asked == 1 }
-        assertEquals("4827", link.signIns().getOrThrow()!!.requests.single().number)
-        link.answerSignIn("r1", true).getOrThrow()
+        assertEquals("claude.ai", link.signIns().getOrThrow()!!.requests.single().host)
+        link.answerSignIn("r1", "4827").getOrThrow()
+        link.answerSignIn("r2", null).getOrThrow()
         link.removeSignIn("c1").getOrThrow()
-        assertEquals(listOf("GET ", """POST {"id":"r1","allow":true}""", """POST {"id":"c1","remove":true}"""), signInAsks.toList())
+        assertEquals(listOf("GET ", """POST {"id":"r1","allow":true,"number":"4827"}""", """POST {"id":"r2","allow":false}""", """POST {"id":"c1","remove":true}"""), signInAsks.toList())
+        addressCode = 403
+        assertTrue(link.answerSignIn("r1", "1111").exceptionOrNull() is WrongNumber)
         addressCode = 404 // a relay from before this
         assertNull(link.signIns().getOrThrow())
-        assertTrue(link.answerSignIn("r1", true).isFailure)
+        assertTrue(link.answerSignIn("r1", "4827").isFailure)
     }
 
     @Test fun knowsIfTheComputerIsThere() = runBlocking {
