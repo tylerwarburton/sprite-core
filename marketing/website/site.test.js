@@ -9,7 +9,7 @@ const marks = JSON.parse(read('../../characters/logos/logos.json')).marks;
 const repo = 'https://github.com/tylerwarburton/sprite-core/';
 
 test('every file the page asks for is here', () => {
-  const files = [...html.matchAll(/(?:src|href|poster|content)="((?:img|media|fonts)\/[^"]+|site\.\w+)"/g), ...css.matchAll(/url\((fonts\/[^)]+)\)/g)].map(m => m[1]);
+  const files = [...html.matchAll(/(?:src|href|poster|content)="((?:img|media|fonts)\/[^"?]+|site\.\w+)(?:\?v=\d+)?"/g), ...css.matchAll(/url\((fonts\/[^)]+)\)/g)].map(m => m[1]);
   files.push(...[...html.matchAll(/data-demo="(\w+)"/g)].map(m => `media/${m[1]}.mp4`));
   assert.ok(files.length > 14);
   for (const f of files) assert.ok(existsSync(at(f)), f);
@@ -18,7 +18,7 @@ test('every file the page asks for is here', () => {
 test('shared links show a picture', () => {
   const [, url] = html.match(/property="og:image" content="([^"]+)"/);
   assert.ok(url.startsWith('https://opencoms.app/'));
-  assert.ok(existsSync(at(url.replace('https://opencoms.app/', ''))));
+  assert.ok(existsSync(at(url.replace('https://opencoms.app/', '').split('?')[0])));
 });
 
 test('links on the page go somewhere', () => {
@@ -42,6 +42,8 @@ test('the dial can be stopped, and holds still for people who ask for less motio
 
 test('a hidden play button stays hidden, or it covers the video', () => assert.match(css, /\[hidden\]\{display:none!important\}/));
 
+test('closing one film never clears the next one', () => assert.match(js, /box\.onclose = \(\) => \{ if \(box\.open\) return;/));
+
 test('nothing private, and nothing we may not claim', () => {
   const words = html + js;
   assert.doesNotMatch(words.replaceAll('contact@opencoms.app', ''), /workers\.dev|[\w.]+@(?!example\.com)[\w-]+\.\w+/i);
@@ -62,8 +64,8 @@ test('logos are the vendor files, unchanged', () => {
   }
 });
 
-test('only cleared logos show by default, and every agent has a logo file', () => {
-  assert.match(js, /const LOGOS = 'cleared';/);
+test('every agent shows its logo, and only cleared ones are marked ok', () => {
+  assert.match(js, /const LOGOS = 'all';/);
   assert.equal([...js.matchAll(/ letter:'/g)].length, [...js.matchAll(/ logo:[\d.]/g)].length);
   const ok = [...js.matchAll(/^  (\w+)\s*:\s*\{.*ok:1/gm)].map(m => m[1]);
   assert.ok(ok.length);

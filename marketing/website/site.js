@@ -1,7 +1,7 @@
 {
 // Which agents show their official logo; the others show letters.
-// 'cleared': only those whose owner allows it, marked ok below (use this in public). 'all', or 'letters' for none.
-const LOGOS = 'cleared';
+// 'all' (the live site), 'cleared': only those whose owner allows it, marked ok below, or 'letters' for none.
+const LOGOS = 'all';
 
 // logo: size in a badge; face: its size and height on the watch, as in characters/logos/logos.json.
 const A = {
@@ -126,10 +126,10 @@ deck.forEach((s, i) => s.addEventListener('focusin', e => { if (e.target.matches
 
 // ---- the films, loaded only when asked for
 const box = $('#demo-box'), film = box.querySelector('video'), blocked = $('#blocked');
-document.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => { blocked.hidden = true; film.hidden = false; film.src = `media/${b.dataset.demo}.mp4`; box.showModal(); film.play().catch(() => {}); });
+document.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => { blocked.hidden = true; film.hidden = false; film.src = `media/${b.dataset.demo}.mp4?v=2`; box.showModal(); film.play().catch(() => {}); });
 film.onerror = () => { if (film.hasAttribute('src')) { film.hidden = true; blocked.hidden = false; } };
 box.onclick = e => { if (e.target !== film) box.close(); };
-box.onclose = () => { film.pause(); film.removeAttribute('src'); film.load(); };
+box.onclose = () => { if (box.open) return; film.pause(); film.removeAttribute('src'); film.load(); }; // comes late: the next film may be open already
 const launch = $('.film video'), start = $('#start');
 start.onclick = () => { start.hidden = true; launch.play().catch(() => {}); };
 launch.onplay = () => { start.hidden = true; };
