@@ -7,8 +7,8 @@ One 20 second story per agent, on the watch and the phone, in that agent's colou
 | `claude` | "Sort my Downloads folder." Claude shows the command it wants to run, one tap on Allow, done. | Pro, Max or Team, through Claude Code |
 | `chatgpt` | Hands full in the kitchen: a short answer on the watch, one tap, the whole recipe on the phone. | Plus or Pro |
 | `grok` | Two questions about the Moon, one after the other, answered out loud. | X, SuperGrok or Cursor |
-| `openclaw` | OpenClaw writes first, with a question about a backup. "Yes, split it." | Your computer or your server |
-| `codex` | "Fix the failing login test." The person walks off, and the watch buzzes when it's done. | Plus or Pro, through Codex |
+| `openclaw` | OpenClaw writes first, with a question about a backup. One tap on Yes. | Your computer or your server |
+| `codex` | "Fix the failing login test." The watch shows the step it is on and a Stop button. The person walks off, and the watch buzzes when it's done. | Plus or Pro, through Codex |
 
 **Held:** OpenCode, Kimi Code, Hermes Agent, Ollama and LM Studio haven't answered from a real account or install yet. Their 16 second story is ready in `src/films/held.js`, and `all` leaves them out. Make one after its first real answer. OpenCode, Kimi Code, Ollama and LM Studio also need a logo in `characters/logos/` first.
 

@@ -23,7 +23,7 @@ const settings = (t) => ({
 
 export default {
   id: 'update', title: 'Update with one tap', duration: 16.2, end: 14, colors: ['#A9D8FF', '#5AAEF5'],
-  captions: [[0.2, 2.1, 'Updates take one tap.'], [2.2, 5.7, 'Tap.', 'The phone does the rest.'], [5.8, 7.4, 'Phone: done.'], [7.6, 9.6, 'Same on the watch.', 'It’s the last page.'], [9.7, 12.3, 'Tap.'], [12.4, 14.1, 'All up to date.']],
+  captions: [[0.2, 2.1, 'Updates take one tap.'], [2.2, 5.7, 'Tap.'], [5.8, 7.4, 'Phone: done.'], [7.6, 9.6, 'Same on the watch.'], [9.7, 12.3, 'Tap.'], [12.4, 14.1, 'All up to date.']],
   sounds: [[tap, 'tap'], [done, 'done'], [swap, 'whoosh'], ...ticks(turns), [tap2, 'tap'], [done2, 'done']],
   make() {
     this.moves = [

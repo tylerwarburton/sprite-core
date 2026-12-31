@@ -2,6 +2,7 @@
 import { agentOf, alpha, badge, clamp, clipped, clock, disc, easeOut, heightOf, icon, inkOf, label, layer, lerp, lineOf, logoFace, ring, round, text, widthOf, wrap } from './lib.js';
 
 const D = 225; // dp, a 44 mm watch
+const OnAccent = '#0E1116';
 const C = D / 2;
 const Muted = '#8B95A5', Surface = '#181D25', Pill = '#2A3342', Amber = '#F6AD55', Red = '#E5484D', Gold = '#FFD166', Button = '#20262F';
 const wear = (size, o = {}) => ({ size, spacing: 0.18, color: '#fff', ...o });
@@ -32,7 +33,7 @@ export function drawWatch(ctx, state, { logos = 'cleared', size = ctx.canvas.wid
     });
     const near = pages[Math.round(at)];
     const face = near && (near.type ?? 'agent') === 'agent' && (near.stage ?? 'logo') === 'logo';
-    if (pages.length && !near.whole) dots(ctx, at, pages.length, face ? inkOf(agentOf(near.agent), logos) : '#FFFFFF');
+    if (pages.length && !near.whole && !((near.screen?.shown ?? +!!near.screen) > 0.5)) dots(ctx, at, pages.length, face ? inkOf(agentOf(near.agent), logos) : '#FFFFFF');
     if (s.volume != null) volume(env, s.volume);
     if (s.count) { count(ctx, s.count, C, 15, 22); env.hits.count = [C, 15]; }
     if (s.replied) replied(env, s.replied);
@@ -67,6 +68,8 @@ const PAGES = { agent: agentPage, recorder: recorderPage, settings: settingsPage
 function agentPage(env, p) {
   const { x, logos, t } = env;
   const a = agentOf(p.agent);
+  // `choices` = up to two answers to tap, `open` = the name of a screen to fill in, `later` = the question can wait, `job` = { done, total, time } with Stop
+  const asks = !!(p.choices?.length || p.open), job = p.job;
   const stage = p.stage ?? 'logo', from = p.from ?? stage, k = from === stage ? 1 : clamp(p.k ?? 1);
   // [k] runs over the 0.35 s one stage takes to become the next
   const show = (name) => (name === stage ? (k === 1 ? 1 : clamp((k * 350 - 90) / 260)) : name === from ? clamp(1 - k * 1.5) : 0);
@@ -88,28 +91,151 @@ function agentPage(env, p) {
       continue;
     }
     layer(x, show(name), grow(name), C, D * 0.4, () => {
-      if (name === 'wait') badge(x, a, C, D * 0.44, D * 0.6, p.listening ? 'listening' : 'thinking', t, logos);
-      if (name === 'you') words(x, p.said ?? '', p.listening ? '#fff' : 'rgba(255,255,255,.6)', D * 0.8, p.saidShown, 1);
-      if (name === 'reply') words(x, p.reply ?? '', '#fff', D * 0.755, undefined, p.scroll ?? 0);
+      if (name === 'wait') badge(x, a, C, job ? D * 0.37 : D * 0.44, D * (job ? 0.44 : 0.6), p.listening ? 'listening' : 'thinking', t, logos);
+      if (name === 'you') words(x, p.said ?? '', p.listening ? '#fff' : 'rgba(255,255,255,.6)', D * (job ? 0.6 : 0.8), p.saidShown, 1, !!job);
+      if (name === 'reply') words(x, p.reply ?? '', '#fff', D * (asks ? 0.55 : 0.755), undefined, p.scroll ?? 0, asks);
     });
   }
   if (stage === 'logo') return;
   layer(x, show(stage), 1, C, C, () => {
-    const foot = (s, cx, color) => label(x, s, cx, D * 0.865, wear(D * 0.053, { color }));
+    const up = job ? D * 0.175 : 0;
+    const foot = (s, cx, color) => label(x, s, cx, D * 0.865 - up, wear(D * 0.053, { color }));
     if (p.listening) foot(letGo, C, a.accent);
     else if (stage !== 'reply') {
-      const s = p.status ?? 'Thinking…';
+      const s = job?.total ? `Step ${Math.min(job.total, (job.done ?? 0) + 1)} of ${job.total}${job.time ? ' ' + job.time : ''}` : p.status ?? 'Thinking…';
       const w = widthOf(x, s, wear(D * 0.053));
       const b = stage === 'you' ? D * 0.12 : 0;
-      if (b) badge(x, a, C - (w + b) / 2 + b / 2, D * 0.865, b, 'thinking', t, logos);
+      if (b) badge(x, a, C - (w + b) / 2 + b / 2, D * 0.865 - up, b, 'thinking', t, logos);
       foot(s, C + b / 2, Muted);
-    } else actions(env, a, p);
+      if (job) {
+        // TalkPage.kt, ProgressRing and the Stop button of a job that takes long
+        if (job.total) { ring(x, C, C, C - 7.5, 5, Pill); if (job.done > 0) ring(x, C, C, C - 7.5, 5, a.accent, -90, 360 * clamp(job.done / job.total)); }
+        pill(env, 'stop', 'Stop', C, D - D * 0.035 - 24, Pill, '#fff');
+      }
+    } else {
+      if (asks) choices(env, a, p.open ? [p.open] : p.choices, p.open ? 'open' : null);
+      actions(env, a, p);
+    }
+  });
+  if (p.screen) layer(x, p.screen.shown ?? 1, lerp(0.85, 1, p.screen.shown ?? 1), C, C, () => screenPage(env, a, p.screen));
+}
+
+/** ScreenPage.kt, ActionPill: a button of the size of a thumb, its middle at [cx], [cy]. */
+function pill(env, name, s, cx, cy, fill, ink) {
+  const o = wear(16, { weight: 600, color: ink });
+  const w = clamp(widthOf(env.x, s, o) + 32, D * 0.34, D * 0.7);
+  button(env, name, cx - w / 2, cy - 19, w, 38, fill);
+  label(env.x, s, cx, cy, o);
+}
+
+/** ReplyActions.kt, Choices: answers to tap, in a row of their own above the other buttons. */
+function choices(env, a, list, as) {
+  const { x } = env, h = D * 0.18, o = wear(D * 0.075, { weight: 600, color: OnAccent });
+  const ws = list.map((s) => clamp(widthOf(x, s, o) + D * 0.1, D * 0.3, D * 0.66));
+  let l = C - (ws.reduce((n, w) => n + w + 8, 0)) / 2;
+  const cy = D - D * 0.225 - 24;
+  list.forEach((s, i) => {
+    button(env, as ?? s.toLowerCase(), l + 4, cy - h / 2, ws[i], h, a.accent);
+    label(x, s, l + 4 + ws[i] / 2, cy, o);
+    l += ws[i] + 8;
   });
 }
 
+/**
+ * ScreenPage.kt. A page an agent put together, or one value of it under the dial.
+ * `turn: { label, value, under, done, n, lit }` = one value over the whole screen, with `n` marks of which `lit` are on.
+ * Otherwise `title`, `parts` and `buttons`, and `scroll` 0 to 1. A part is `{ label, value }` to change, `{ tick, on }` to tick off,
+ * `{ label, percent }` for how far something is. `on` may be a part of 1 while it is being ticked.
+ */
+function screenPage(env, a, sc) {
+  const { x } = env;
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, D, D);
+  if (sc.turn) return turn(env, a, sc.turn);
+  const l = D * 0.1, w = D * 0.8;
+  const parts = sc.parts ?? [], buttons = sc.buttons ?? (parts.some((p) => p.value != null || p.tick) ? ['Send'] : []);
+  const title = wear(17, { weight: 600, align: 'center', line: 21 });
+  const high = (p) => (p.percent != null ? 29 : 48);
+  const all = (sc.title ? heightOf(x, sc.title, title, w - 44) + 2 + 6 : 0) + parts.reduce((n, p) => n + high(p) + 6, 0) + buttons.length * 54 - 6;
+  const room = D - D * 0.17 - D * 0.15;
+  const dy = all > room ? -(all - room) * clamp(sc.scroll ?? 0) : (room - all) / 2;
+  x.save();
+  x.translate(0, dy);
+  scrolled(env, dy, () => {
+    let y = D * 0.17;
+    if (sc.title) y += text(x, sc.title, l + 22, y, w - 44, title) + 8;
+    parts.forEach((p, i) => {
+      if (p.percent != null) {
+        text(x, p.label, l, y, w - 50, wear(15, { lines: 1 }));
+        text(x, `${Math.round(p.percent)}%`, l, y, w, wear(15, { weight: 700, align: 'right' }));
+        round(x, l, y + 21, w, 8, 4, Surface);
+        if (p.percent > 0) round(x, l, y + 21, Math.max(8, (w * p.percent) / 100), 8, 4, a.accent);
+      } else if (p.tick) {
+        const on = +p.on || 0;
+        button(env, `tick${i}`, l, y, w, 48, Surface, 18);
+        if (on < 1) ring(x, l + 22, y + 24, 9, 2, a.accent);
+        if (on > 0) {
+          disc(x, l + 22, y + 24, 10 * on, a.accent);
+          x.save(); x.globalAlpha *= on; x.strokeStyle = OnAccent; x.lineWidth = 2; x.lineCap = 'round'; x.lineJoin = 'round';
+          x.beginPath(); x.moveTo(l + 18, y + 24.5); x.lineTo(l + 21, y + 27.5); x.lineTo(l + 26.5, y + 21); x.stroke(); x.restore();
+        }
+        const o = wear(15, { color: mixed('#FFFFFF', Muted, on), lines: 1 });
+        text(x, p.tick, l + 42, y + 24 - lineOf(o) / 2, w - 54, o);
+        if (on > 0) { const tw = Math.min(w - 54, widthOf(x, p.tick, o)); x.fillStyle = Muted; x.fillRect(l + 42, y + 24.5, tw * on, 1.2); }
+      } else {
+        button(env, `value${i}`, l, y, w, 48, Surface, 18);
+        const o = wear(16, { weight: 700, color: a.accent, align: 'right', lines: 1 }), lo = wear(15, { lines: 1 });
+        text(x, p.label, l + 14, y + 24 - lineOf(lo) / 2, w - 28, lo);
+        text(x, p.value, l + 14, y + 24 - lineOf(o) / 2, w - 28, o);
+      }
+      y += high(p) + 6;
+    });
+    buttons.forEach((b, i) => { pill(env, i ? `button${i}` : 'send', b, C, y + 24, i ? Pill : a.accent, i ? '#fff' : OnAccent); y += 54; });
+  });
+  x.restore();
+  if (all > room) {
+    // PositionIndicator
+    const span = 26 * (room / all), at = -13 + (26 - span) * clamp(sc.scroll ?? 0);
+    ring(x, C, C, C - 4, 3, 'rgba(255,255,255,.25)', -13, 26);
+    ring(x, C, C, C - 4, 3, '#fff', at, span);
+  }
+}
+
+const mixed = (from, to, k) => {
+  const n = (h, i) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return `rgb(${[0, 1, 2].map((i) => Math.round(lerp(n(from, i), n(to, i), k))).join(',')})`;
+};
+
+/** ScreenPage.kt, Turn and Ticks. */
+function turn(env, a, f) {
+  const { x } = env, n = f.n ?? 12, lit = f.lit ?? 0;
+  x.lineCap = 'round';
+  x.lineWidth = 4;
+  for (let i = 0; i < n; i++) {
+    const g = (2 * Math.PI * i) / n, at = (k) => [C + C * k * Math.sin(g), C - C * k * Math.cos(g)];
+    x.strokeStyle = (f.pick ? i === lit : i < lit) ? a.accent : Pill;
+    x.beginPath(); x.moveTo(...at(0.9)); x.lineTo(...at(0.97)); x.stroke();
+  }
+  text(x, f.label, C - D * 0.3, D * 0.17, D * 0.6, wear(16, { weight: 500, align: 'center', line: 19, lines: 2 }));
+  const top = D * 0.17 + 19, bottom = D - D * 0.08 - 48, mid = (top + bottom) / 2;
+  const big = String(f.value), size = Math.min(D * (f.under ? 0.23 : 0.27), (D * 0.9 - 96) / (Math.max(1, big.length) * 0.6));
+  const o = { size, weight: 700, color: '#fff', line: size * 1.1 };
+  const h = lineOf(o) + (f.under ? 19 : 0), bump = 1 + 0.06 * (f.bump ?? 0);
+  layer(x, 1, bump, C, mid, () => label(x, big, C, mid - h / 2 + lineOf(o) / 2, o));
+  if (f.under) label(x, f.under, C, mid + h / 2 - 9.5, wear(16, { color: Muted }));
+  for (const [name, cx, plus] of [['less', D * 0.05 + 24, false], ['more', D - D * 0.05 - 24, true]]) {
+    const r = (D * 0.07) / 2, p = env.press[name] ?? 0;
+    if (p) disc(x, cx, mid, 22, `rgba(255,255,255,${0.16 * p})`);
+    x.strokeStyle = Muted; x.lineWidth = 2.5;
+    x.beginPath(); x.moveTo(cx - r, mid); x.lineTo(cx + r, mid); if (plus) { x.moveTo(cx, mid - r); x.lineTo(cx, mid + r); } x.stroke();
+    env.hits[name] = [cx, mid];
+  }
+  pill(env, 'set', f.done ?? 'Set', C, D - D * 0.08 - 24, a.accent, OnAccent);
+}
+
 /** TalkPage.kt, Words: big when short, smaller when long, and it scrolls when it doesn't fit. */
-function words(x, s, color, bottom, shown, follow) {
-  const size = s.length <= 36 ? 22 : s.length <= 80 ? 18 : 16;
+function words(x, s, color, bottom, shown, follow, small) {
+  const size = s.length <= 36 ? 22 : s.length <= 80 && !small ? 18 : 16;
   const o = wear(size, { line: size * 1.28, weight: 500, align: 'center', color, shown });
   const top = D * 0.12, w = D * 0.76, h = heightOf(x, s, o, w), room = bottom - top;
   if (h <= room) return text(x, s, C - w / 2, top + (room - h) / 2, w, o);
@@ -122,9 +248,11 @@ function actions(env, a, p) {
   const y = 190.1, h = D * 0.16, phone = p.phone !== false;
   const o = wear(D * 0.07, { weight: 600 });
   const more = p.more ? widthOf(x, 'More', o) + D * 0.16 : 0;
-  const mic = !(p.more && phone) ? D * 0.08 : 0;
-  let l = C - (mic + (more ? more + 8 : 0) + (phone ? 48 : 0)) / 2;
+  const later = p.later ? widthOf(x, 'Later', o) + D * 0.12 : 0;
+  const mic = [p.more, phone, p.later].filter(Boolean).length < 2 ? D * 0.08 : 0;
+  let l = C - (mic + (later ? later + 8 : 0) + (more ? more + 8 : 0) + (phone ? 48 : 0)) / 2;
   if (mic) { icon(x, 'micSolid', l + mic / 2, y, mic, a.accent); l += mic; }
+  if (later) { button(env, 'later', l + 4, y - h / 2, later, h, Pill); label(x, 'Later', l + 4 + later / 2, y, o); l += later + 8; }
   if (more) { button(env, 'more', l + 4, y - h / 2, more, h, Pill); label(x, 'More', l + 4 + more / 2, y, o); l += more + 8; }
   if (phone) { button(env, 'phone', l + 24 - h / 2, y - h / 2, h, h, Pill); icon(x, 'phoneSmall', l + 24, y, h * 0.55, '#fff'); }
 }

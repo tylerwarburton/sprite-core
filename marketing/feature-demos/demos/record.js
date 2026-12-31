@@ -15,7 +15,7 @@ const saved = {
 
 export default {
   id: 'record', title: 'Record a conversation', tag: 'Experimental', duration: 18.5, end: 16.3, colors: ['#FFB3A0', '#F4705C'],
-  captions: [[0.2, 1.8, 'Keep what was said.'], [1.9, 3.9, 'Turn to Record.'], [4, 6, 'Tap.', 'It records on your watch.'], [6.2, 8.2, 'Mark the good part.'], [8.3, 10.6, 'Stop.'], [10.75, 16.4, 'Read it on your phone.', 'Who said what, and your marks.']],
+  captions: [[0.2, 1.8, 'Keep what was said.'], [1.9, 3.9, 'Turn to Record.'], [4, 6, 'Tap.'], [6.2, 8.2, 'Mark the good part.'], [8.3, 10.6, 'Stop.'], [10.75, 16.4, 'Read it on your phone.', 'Who said what, and your marks.']],
   sounds: [...ticks(turns), [start, 'tap'], [star, 'star'], [stop, 'tap'], [sure, 'tap'], [sent, 'whoosh'], [sent + 0.7, 'done']],
   make() {
     const rec = { seconds: 1, marks: 0 };

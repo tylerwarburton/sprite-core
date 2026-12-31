@@ -6,7 +6,7 @@ const come = [0.9, 2.2, 2.8], tap = 5.6;
 
 export default {
   id: 'messages', title: 'Messages your agents left', duration: 14, end: 11.8, colors: ['#FFC6E3', '#F587BE'],
-  captions: [[0.2, 1.8, 'Your agents reach you, too.'], [1.9, 5.3, 'See who left something.', 'And how many messages.'], [5.5, 6.8, 'Tap one.'], [6.9, 11.9, 'It tells you.', 'Hold to answer.']],
+  captions: [[0.2, 1.8, 'Your agents reach you, too.'], [1.9, 5.3, 'See who left something.'], [5.5, 6.8, 'Tap one.'], [6.9, 11.9, 'It tells you.', 'Hold to answer.']],
   sounds: [...come.map((t) => [t, 'message']), [tap, 'tap'], [tap + 0.9, 'answer']],
   make() { this.moves = [{ t: tap, at: onWatch({ pages: [{ type: 'messages', from }] }, 'claude', 0.03), name: 'claude' }]; },
   frame(s, t) {

@@ -66,7 +66,7 @@ function terminal(x, w, h, t) {
 export default {
   id: 'setup', title: 'Set it up', duration: 29, end: 26.8, colors: ['#D9C8FF', '#A98BF5'],
   captions: [
-    [0.2, 2.1, 'Set up in a few taps.'], [2.2, 5, 'Pick your agents.'], [5.1, 7.6, 'Start with one.', 'It uses the plan you already have.'], [8.2, 11.6, 'One line on your computer.', 'Just once.'],
+    [0.2, 2.1, 'Set up in a few taps.'], [2.2, 5, 'Pick your agents.'], [5.1, 7.6, 'Start with one.', 'It uses the plan you already have.'], [8.2, 11.6, 'One line on your computer.'],
     [11.9, 15.4, 'Scan the code.'], [15.6, 17.9, 'It checks itself.'], [18, 19.3, 'Connected.'], [19.5, 21, 'You choose what it may do.'], [21.2, 26.9, 'Your watch joins in.', 'Turn, hold, talk.'],
   ],
   sounds: [...[get, pick1, pick2, go, first, plan, done, scan, next, auto, hello].map((t) => [t, 'tap']), [toLaptop - 0.1, 'whoosh'], ...Array.from({ length: 12 }, (_, i) => [9.1 + (i * 1.1) / 12, 'key']), [10.6, 'message'], [toPhone - 0.1, 'whoosh'], [found, 'message'], [linked, 'done'], [hello + 0.5, 'whoosh'], [hello + 0.8, 'buzz'], [hello + 1, 'answer']],

@@ -15,6 +15,7 @@ One short video for each feature: this is the screen, the dial turns, this is th
 | `modes` | Ask, Auto, Full auto and its warning, on the phone; one request on the watch | 26.4 |
 | `voices` | Pick a voice by ear, then hear three agents. Soft notes stand in for the voices | 25.4 |
 | `models` | Another model, less thinking, a quick question, and back | 25 |
+| `screens` | A screen the agent built: open it, tap a line, turn the dial, send it back. Not tried on a real watch yet, and the agent's "Interactive screens" switch is off at first | 16.5 |
 
 ## Make them
 
