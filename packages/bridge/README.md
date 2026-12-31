@@ -263,8 +263,8 @@ OpenClaw keeps 512 characters and five recipients of a plugin's request. A plugi
 `agents.list.result` tells the phone each agent's `vendor` and `auth`
 (`subscription`, `api-key` or `local`).
 
-**Pictures and files.** Claude, ChatGPT, OpenClaw, OpenRouter and Grok (API key)
-take pictures, PDFs and text files from the phone where their service does
+**Pictures and files.** Claude, ChatGPT, Codex, OpenClaw, OpenRouter and Grok (API
+key) take pictures, PDFs and text files from the phone where their service does
 (OpenClaw and Grok: pictures and text; OpenRouter: videos too, if the model can).
 Claude can also send any file from this computer, by writing `![name](path)`.
 Files go through the relay encrypted, in pieces, up to 25 MB each. They are kept
