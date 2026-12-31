@@ -85,6 +85,9 @@ The Play build has no recorder for now. Google wants a video for each kind of ba
 service and a reason for the exact location, and only the recorder needs those. `src/release/AndroidManifest.xml`
 of phone and watch says how to bring it back; update the Play Console forms at the same time.
 
+It also can't be the phone's assistant for now (`Assist.kt`): Android hands an assistant a picture of the screen.
+Before that comes back, the privacy policy and the data safety form have to say so.
+
 If Google objects to the companies' logos inside the app: `opencoms.playLettersOnly=true` in
 `apps/android/gradle.properties` makes the Play build show names and letters. The GitHub build keeps the logos.
 

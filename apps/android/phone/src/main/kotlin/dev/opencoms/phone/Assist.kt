@@ -99,9 +99,9 @@ internal object Assist {
     fun contact(contacts: List<Hub.Contact>, chats: List<ChatItem>): String =
         chats.lastOrNull { said -> said.fromUser && contacts.any { it.id == said.agent } }?.agent ?: contacts.firstOrNull()?.id ?: Hub.DEMO
 
-    /** Null: this phone can't give the button to OpenComs. */
-    fun isOn(context: Context): Boolean? {
-        if (Build.VERSION.SDK_INT < 31) return null
+    /** Null: this phone can't give the button to OpenComs, or it's the Google Play build, which goes without (src/release/AndroidManifest.xml). */
+    fun isOn(context: Context, play: Boolean = BuildConfig.PLAY): Boolean? {
+        if (play || Build.VERSION.SDK_INT < 31) return null
         val roles = context.getSystemService(RoleManager::class.java)?.takeIf { it.isRoleAvailable(RoleManager.ROLE_ASSISTANT) } ?: return null
         return roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)
     }

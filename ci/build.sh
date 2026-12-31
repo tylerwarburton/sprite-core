@@ -64,6 +64,11 @@ for app in phone wear; do
     echo "::error title=Recorder permissions in the Play build::$app: $play_manifest"
     exit 1
   fi
+  # Nor can it be the phone's assistant, which gets a picture of the screen: the privacy policy has to say that first.
+  if grep -q "AssistService\|AssistSessionService\|VOICE_INTERACTION\|VoiceInteractionService" "$play_manifest"; then
+    echo "::error title=Assistant button in the Play build::$app: $play_manifest"
+    exit 1
+  fi
   # The privacy policy promises no analytics. Libraries add such reports to the manifest by themselves.
   if grep -qi "TelemetryInitializer\|\.AD_ID\"\|firebase\.analytics\|crashlytics" "$play_manifest"; then
     echo "::error title=A library reports people's use in the Play build::$app: $play_manifest"
