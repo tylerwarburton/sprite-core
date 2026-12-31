@@ -22,9 +22,10 @@ object Protocol {
     const val SCREEN = "screen"
     const val MAX_SUMMARY_CHARS = 120
 
-    /** The phone rings for an urgent message at most this often in 24 hours, and not again within the gap. */
-    const val URGENT_PER_DAY = 3
-    const val URGENT_GAP_MS = 10 * 60_000L
+    /** The phone rings for urgent messages at most this often in 24 hours, and in [URGENT_BURST_MS]: a few in a row are fine, on and on is not. */
+    const val URGENT_PER_DAY = 30
+    const val URGENT_BURST = 5
+    const val URGENT_BURST_MS = 10 * 60_000L
 
     /** Wear OS Data Layer message path between phone and watch. */
     const val WEAR_PATH = "/opencoms/v0/env"
