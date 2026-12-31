@@ -1,6 +1,6 @@
 {
   "name": "opencoms",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "OpenComs bridge: put your AI agents on your watch. Run `npx opencoms`.",
   "license": "MIT",
   "type": "module",

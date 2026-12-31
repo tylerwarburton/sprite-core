@@ -28,6 +28,8 @@ export interface Env {
   REPORTS: DurableObjectNamespace<ReportBox>;
   /** New pairings a minute from one address (wrangler.toml). */
   NEW_PAIRS: RateLimit;
+  /** Calls a minute to one pairing's address for agents from one network (wrangler.toml). */
+  AGENT_CALLS: RateLimit;
   /** Lets the project owner read the reports. Without it nobody can. */
   REPORTS_TOKEN?: string;
   ALLOW_INSECURE?: string;
@@ -115,6 +117,11 @@ export default {
 
     if (!pairId || !/^p_[A-Za-z0-9_-]{1,40}$/.test(pairId)) {
       return json(url.pathname === "/v0/ws" ? 401 : 404, { error: url.pathname === "/v0/ws" ? "bad token" : "unknown pairing" });
+    }
+    if (parts[0] === "mcp") {
+      // By network too, so a stranger who knows the pairing can only stop themselves.
+      const { success } = await env.AGENT_CALLS.limit({ key: `${pairId} ${network(req.headers.get("cf-connecting-ip") ?? "")}` });
+      if (!success) return json(429, { error: "too many calls, try again in a minute" }, { "retry-after": "60" });
     }
     const stub = env.PAIRS.get(env.PAIRS.idFromName(pairId));
     const fwd = new Request(req);

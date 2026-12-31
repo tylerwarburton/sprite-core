@@ -29,6 +29,12 @@ name = "NEW_PAIRS"
 namespace_id = "8787"
 simple = { limit = 10, period = 60 }
 
+# Calls to one pairing's address for agents from one network. A program that calls without end stops here.
+[[ratelimits]]
+name = "AGENT_CALLS"
+namespace_id = "8788"
+simple = { limit = 120, period = 60 }
+
 [vars]
 # "1" lets bridges create plaintext (e=0) pairings. Keep "0" on a public relay.
 ALLOW_INSECURE = "0"

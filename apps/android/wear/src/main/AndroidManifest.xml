@@ -81,7 +81,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="dev.opencoms.recording" />
+            android:taskAffinity="${applicationId}.recording" />
         <activity
             android:name=".CallActivity"
             android:screenOrientation="nosensor"
@@ -89,7 +89,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="dev.opencoms.call" />
+            android:taskAffinity="${applicationId}.call" />
         <service
             android:name=".RecorderService"
             android:exported="false"
