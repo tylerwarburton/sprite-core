@@ -1,10 +1,12 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNTS, type Account, type AccountStatus } from "../src/accounts/index.js";
+import { codexSignedIn } from "../src/accounts/renew.js";
 import { parseSetupDo, SetupHost, type RunStep, type SetupHostOptions, type SetupState } from "../src/setup.js";
 import { alertText, saysSignedOut, SignIns, SURE_MS } from "../src/sign-ins.js";
+import { fakeCli } from "./fake-cli.js";
 
 const DAY = 24 * 60 * 60_000;
 const START = Date.parse("2026-12-29T12:00:00Z");
@@ -272,6 +274,32 @@ describe("signing in again from the phone", () => {
     const ok = { session: "s", action: "link", vendor: "claude" };
     expect(parseSetupDo({ ...ok, again: true })).toBeTruthy();
     for (const bad of [{ ...ok, again: false }, { ...ok, again: true, switch: true }, { ...ok, action: "unlink", again: true }, { session: "s", action: "look", again: true }]) expect(parseSetupDo(bad)).toBeNull();
+  });
+});
+
+describe("asking Codex about its sign-in", () => {
+  // Codex' own answers, seen with 0.180.0 against a stand-in for OpenAI.
+  const answers = {
+    good: { result: { account: { type: "chatgpt" }, requiresOpenaiAuth: true } },
+    ranOut: { result: { account: null, requiresOpenaiAuth: true } },
+    refused: { error: { code: -32603, message: "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again." } },
+    trouble: { error: { code: -32603, message: "workspace routing discovery failed" } },
+  };
+  it.each([["good", true], ["ranOut", false], ["refused", false], ["trouble", undefined]] as const)("%s, and never has it swap the sign-in", async (which, holds) => {
+    const dir = mkdtempSync(join(tmpdir(), "codex-"));
+    writeFileSync(join(dir, "answer.json"), JSON.stringify(answers[which]));
+    const bin = fakeCli(dir, "codex", `#!/usr/bin/env node
+const fs = require("node:fs");
+require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
+  fs.appendFileSync(__dirname + "/log.jsonl", l + "\\n");
+  const m = JSON.parse(l);
+  if (m.id === undefined) return;
+  const a = m.method === "account/read" ? JSON.parse(fs.readFileSync(__dirname + "/answer.json", "utf8")) : { result: {} };
+  process.stdout.write(JSON.stringify({ id: m.id, ...a }) + "\\n");
+});`);
+    expect(await codexSignedIn(bin)).toBe(holds);
+    const asked = readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((m) => m.method.startsWith("account/"));
+    expect(asked.map((m) => [m.method, m.params])).toEqual([["account/read", { refreshToken: false }]]);
   });
 });
 

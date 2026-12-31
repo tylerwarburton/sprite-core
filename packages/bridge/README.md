@@ -134,7 +134,8 @@ the time, so they can be read side by side.
 ## Staying signed in
 
 OpenComs looks at every sign-in it uses two minutes after it starts and then every
-6 hours. If a message fails because of the sign-in, you see that at once. Once a day it lets ChatGPT and Codex renew theirs. The agent it is about sends
+6 hours. If a message fails because of the sign-in, you see that at once. Once a day it also asks ChatGPT and Codex
+whether theirs still holds; they renew it when it has run out. The agent it is about sends
 a message to your phone and watch:
 
 - a week before a sign-in ends, and again on the last day, if its maker says when it ends

@@ -41,8 +41,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** The public page with the privacy policy. Google Play needs it before a public listing; the links show once it is set. */
-internal val PRIVACY_POLICY: String? = null
+/** The public page with the privacy policy. Google Play wants a link to it inside the app. Null hides the links. */
+internal val PRIVACY_POLICY: String? = "https://opencoms.app/privacy/"
 
 /** Reports go to the project, whichever relay the phone is paired through. */
 internal const val PROJECT_RELAY = "https://relay.opencoms.app"
