@@ -4,10 +4,10 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Gate, network } from "./gate.js";
 import { Hub } from "./hub.js";
 import { handleMcpRequest } from "./mcp-node.js";
-import { mayUseTools, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "./oauth.js";
+import { agentKey, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "./oauth.js";
 import { MemoryPusher, type Pusher } from "./push.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "./routes.js";
-import { keepWaiting, NEW_PAIRS_PER_MINUTE, sameSecret, Store, TOO_MANY_PAIRS, type PairRecord } from "./store.js";
+import { keepWaiting, NEW_PAIRS_PER_MINUTE, Store, TOO_MANY_PAIRS, type PairRecord } from "./store.js";
 
 export interface RelayOptions {
   port?: number;
@@ -47,7 +47,7 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   const newPairs = new Gate(opts.newPairsPerMinute ?? NEW_PAIRS_PER_MINUTE, 60_000);
   const allowInsecure = opts.allowInsecure ?? false;
   let publicUrl = opts.publicUrl ?? "";
-  const mcpUrl = (p: PairRecord) => `${publicUrl}/mcp/${p.id}/${p.mcpSecret}`;
+  const mcpUrl = (p: PairRecord, secret: string) => `${publicUrl}/mcp/${p.id}/${secret}`;
 
   const server = createServer((req, res) => {
     route(req, res).catch((e) => {
@@ -71,12 +71,12 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     // ---- remote MCP: /mcp/<pair>/<secret>  (or /mcp/<pair> with Bearer <secret>) ----
     if (parts[0] === "mcp" && parts[1]) {
       const pair = store.pairs.get(parts[1]);
-      const secret = parts[2] ?? bearer(req);
-      if (!pair || !(sameSecret(secret, pair.mcpSecret) || (!parts[2] && mayUseTools(pair, secret, () => store.touch())))) {
+      const key = pair && agentKey(pair, parts[2], bearer(req), () => store.touch());
+      if (!pair || !key) {
         return send(res, 401, { error: "unknown MCP URL" }, pair && !parts[2] ? signInHeader(publicUrl, pair) : {});
       }
       const body = req.method === "POST" ? await readJson(req) : undefined;
-      return handleMcpRequest(hub, pair, req, res, body, { askWaitMs: opts.askWaitMs });
+      return handleMcpRequest(hub, pair, key, req, res, body, { askWaitMs: opts.askWaitMs });
     }
 
     // ---- signing in for the address without a key ----
@@ -98,9 +98,10 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
       if ("status" in want) return send(res, want.status, want.body);
       const from = req.socket.remoteAddress ?? "";
       if ((opts.newPairsPerMinute !== undefined || !LOOPBACK.test(from)) && !newPairs.allow(network(from))) return send(res, 429, { error: TOO_MANY_PAIRS });
-      const p = store.createPair(want);
+      const fresh = store.createPair(want);
+      const p = fresh.pair;
       log(`pair created ${p.id} (${p.secure ? "e2e" : "plaintext/dev"})`);
-      const made = newPairAnswer(p, mcpUrl(p));
+      const made = newPairAnswer(fresh, mcpUrl(p, fresh.mcpSecret));
       return send(res, made.status, made.body);
     }
 

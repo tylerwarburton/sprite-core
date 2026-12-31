@@ -2,7 +2,6 @@ package dev.opencoms.phone
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import dev.opencoms.ui.Log
 import dev.opencoms.protocol.Envelope
@@ -42,7 +41,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.net.HttpURLConnection
-import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -152,7 +150,6 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
             if (link.secure && link.bridgePub.isNullOrBlank()) error("This code isn't complete. Type qr on the computer and scan the new one.")
             val body = buildJsonObject {
                 put("code", link.code)
-                put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}")
                 if (keys != null) put("devicePub", keys.pub)
             }.toString()
             val (code, text) = try {
@@ -214,10 +211,11 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
     /** ids of the latest messages that arrived */
     private val arrived = MutableStateFlow<List<String>>(emptyList())
 
-    /** A push said that message [id] waits at the relay: connect, and return once it is here. False if it didn't come in time. */
-    suspend fun fetch(id: String?, withinMs: Long = FETCH_MS): Boolean {
+    /** A push said that something waits at the relay: connect, and return once message [id], or any when null, is here. False if it didn't come in time. */
+    suspend fun fetch(id: String? = null, withinMs: Long = FETCH_MS): Boolean {
+        val before = arrived.value
         nudge()
-        return withTimeoutOrNull(withinMs) { arrived.first { id != null && id in it } } != null
+        return withTimeoutOrNull(withinMs) { arrived.first { if (id == null) it != before else id in it } } != null
     }
 
     /** Show the computer that this phone's key belongs to whoever read its QR. Older bridges don't ask for it (no `s`). */
@@ -570,8 +568,8 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
         val tok = token ?: return SocketEnd.FORGOTTEN
         val done = CompletableDeferred<SocketEnd>()
         var opened = false
-        val wsUrl = url.replaceFirst(Regex("^http"), "ws") + "/v0/ws?token=" + URLEncoder.encode(tok, "UTF-8")
-        val socket = ok.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
+        val wsUrl = url.replaceFirst(Regex("^http"), "ws") + "/v0/ws"
+        val socket = ok.newWebSocket(Request.Builder().url(wsUrl).header("Authorization", "Bearer $tok").build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 opened = true
                 Timing.event("socket open")

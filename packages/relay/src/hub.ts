@@ -1,6 +1,7 @@
 import { isEncBody, makeEnvelope, summarize, type AnswerBody, type Envelope, type From } from "./envelope.js";
 import { sealBody } from "./crypto.js";
 import type { Pusher } from "./push.js";
+import { lock, open, type Locked } from "./lock.js";
 import type { PairRecord, Side, Store } from "./store.js";
 
 /**
@@ -46,9 +47,13 @@ export interface Sockets {
 export interface AskRecord {
   pair: string;
   questionId: string;
-  answer?: AnswerBody;
+  /** an AnswerBody, for the agent that asked */
+  answer?: Locked;
   expiresAt: number;
 }
+
+/** A message to a connector. Only `ts` can be read here: the envelope is locked for the agent that fetches it. */
+export interface Waiting { ts: number; env: Locked }
 
 /** Durable MCP state: open ask_me questions and the MCP inbox. In memory by default. */
 export interface HubState {
@@ -56,13 +61,13 @@ export interface HubState {
   putAsk(key: string, a: AskRecord): void;
   /** Drop asks that expired before `before`. How many are left. */
   pruneAsks(before: number): number;
-  getInbox(pairId: string): Envelope[];
-  setInbox(pairId: string, list: Envelope[]): void;
+  getInbox(pairId: string): Waiting[];
+  setInbox(pairId: string, list: Waiting[]): void;
 }
 
 export class MemoryHubState implements HubState {
   private asks = new Map<string, AskRecord>();
-  private inbox = new Map<string, Envelope[]>();
+  private inbox = new Map<string, Waiting[]>();
   getAsk(k: string) {
     return this.asks.get(k);
   }
@@ -76,7 +81,7 @@ export class MemoryHubState implements HubState {
   getInbox(p: string) {
     return this.inbox.get(p) ?? [];
   }
-  setInbox(p: string, l: Envelope[]) {
+  setInbox(p: string, l: Waiting[]) {
     if (l.length) this.inbox.set(p, l);
     else this.inbox.delete(p);
   }
@@ -122,7 +127,6 @@ export class Hub {
     private pusher: Pusher,
     private log: (m: string) => void = () => {},
     public sockets: Sockets = new NodeSockets(),
-    /** msg.user envelopes addressed to MCP agents are kept cleartext by design (see README). */
     private state: HubState = new MemoryHubState(),
     /** how long a connected phone has to confirm a message before it gets a push too */
     private ackWaitMs = 4000,
@@ -215,13 +219,13 @@ export class Hub {
         const key = a ? `${pair.id}|${a.questionId}` : "";
         const pending = key ? this.state.getAsk(key) : undefined;
         if (pending) {
-          this.state.putAsk(key, { ...pending, answer: a });
+          this.state.putAsk(key, { ...pending, answer: lock(pair.lockPub, pair.id, a) });
           for (const w of this.waiters.get(key)?.splice(0) ?? []) w(a);
           return null;
         }
       }
       if (env.type === "msg.user" && isMcpAgent(env.agent)) {
-        this.state.setInbox(pair.id, [...this.state.getInbox(pair.id), env].slice(-100));
+        this.state.setInbox(pair.id, [...this.state.getInbox(pair.id), { ts: env.ts, env: lock(pair.lockPub, pair.id, env) }].slice(-100));
         return null;
       }
       this.deliver(pair, "bridge", env);
@@ -245,8 +249,8 @@ export class Hub {
     }
     if (side !== "device" || !pair.pushTokens.length || !shouldPush(env)) return;
     // A sleeping phone's connection looks open long after it died, so only an ack proves the phone has it.
-    if (live.length === 0) this.push(pair, env);
-    else setTimeout(() => this.store.pending(pair.id, side).some((e) => e.id === env.id) && this.push(pair, env), this.ackWaitMs);
+    if (live.length === 0) this.push(pair);
+    else setTimeout(() => this.store.pending(pair.id, side).some((e) => e.id === env.id) && this.push(pair), this.ackWaitMs);
   }
 
   /**
@@ -261,12 +265,12 @@ export class Hub {
         // It looks again when it connects.
       }
     }
-    if (wake && pair.pushTokens.length) this.push(pair, { id: "connect" });
+    if (wake && pair.pushTokens.length) this.push(pair);
   }
 
-  private push(pair: PairRecord, env: Pick<Envelope, "id">) {
+  private push(pair: PairRecord) {
     this.pusher
-      .send(pair.pushTokens, { pair: pair.id, id: env.id })
+      .send(pair.pushTokens)
       .catch((e) => this.log(`push failed: ${(e as Error).message}`));
   }
 
@@ -313,17 +317,18 @@ export class Hub {
     this.state.putAsk(`${pairId}|${questionId}`, { pair: pairId, questionId, expiresAt });
   }
 
-  getAnswer(pairId: string, questionId: string): { known: boolean; answer?: AnswerBody; expired: boolean } {
+  /** [key] opens what is locked for this pairing (authInPair, agentKey). */
+  getAnswer(pairId: string, questionId: string, key: string): { known: boolean; answer?: AnswerBody; expired: boolean } {
     const a = this.state.getAsk(`${pairId}|${questionId}`);
     if (!a) return { known: false, expired: false };
-    return { known: true, answer: a.answer, expired: !a.answer && a.expiresAt < Date.now() };
+    return { known: true, answer: a.answer && open<AnswerBody>(key, pairId, a.answer), expired: !a.answer && a.expiresAt < Date.now() };
   }
 
-  waitAnswer(pairId: string, questionId: string, ms: number): Promise<AnswerBody | null> {
+  waitAnswer(pairId: string, questionId: string, ms: number, keyToOpen: string): Promise<AnswerBody | null> {
     const key = `${pairId}|${questionId}`;
     const a = this.state.getAsk(key);
     if (!a) return Promise.resolve(null);
-    if (a.answer) return Promise.resolve(a.answer);
+    if (a.answer) return Promise.resolve(open<AnswerBody>(keyToOpen, pairId, a.answer));
     return new Promise((resolve) => {
       const list = this.waiters.get(key) ?? [];
       this.waiters.set(key, list);
@@ -352,11 +357,15 @@ export class Hub {
   }
 
   /** With [agent], what is for others stays for them. */
-  drainMcpInbox(pairId: string, agent?: string): Envelope[] {
-    const box = this.state.getInbox(pairId);
-    const mine = (e: Envelope) => !agent || e.agent === agent || e.agent === "mcp";
-    this.state.setInbox(pairId, box.filter((e) => !mine(e)));
-    return box.filter(mine);
+  drainMcpInbox(pairId: string, key: string, agent?: string): Envelope[] {
+    const box = this.state.getInbox(pairId).map((w) => ({ w, env: open<Envelope>(key, pairId, w.env) }));
+    const mine = ({ env: e }: { env: Envelope }) => !agent || e.agent === agent || e.agent === "mcp";
+    this.state.setInbox(pairId, box.filter((x) => !mine(x)).map((x) => x.w));
+    return box.filter(mine).map((x) => x.env);
+  }
+
+  clearMcpInbox(pairId: string) {
+    this.state.setInbox(pairId, []);
   }
 
   closeAll() {

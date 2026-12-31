@@ -7,6 +7,14 @@ compatibility_flags = ["nodejs_compat"]
 # relay.opencoms.app was added in the dashboard. Pairings from before it move there by themselves, but until none are left the workers.dev address stays on.
 workers_dev = true
 
+# Keep no logs: a request's address holds keys, and its headers the sender's internet address.
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
 [[durable_objects.bindings]]
 name = "PAIRS"
 class_name = "PairRoom"

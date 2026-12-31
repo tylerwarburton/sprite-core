@@ -1,5 +1,6 @@
 export * from "./envelope.js";
 export * from "./crypto.js";
+export * from "./lock.js";
 export * from "./store.js";
 export * from "./push.js";
 export * from "./hub.js";

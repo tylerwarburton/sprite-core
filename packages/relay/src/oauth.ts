@@ -3,50 +3,60 @@
  * OAuth 2.1 as MCP asks for it: the agent registers itself, the person's browser shows a number, and only
  * the phone can allow it, with that number. Name and site of an agent prove nothing: whoever opened the page
  * gets the code, and anyone who knows the pairing can open one and say it is Claude. Each agent gets its own tokens, so one can be removed without the others.
- * Everything belongs to one pairing and is kept in its record. Tokens are kept as hashes only.
+ * Everything belongs to one pairing and is kept in its record. Tokens are kept as hashes only, and who asks is locked (lock.ts):
+ * the pairing's private key goes from the phone's yes to the code, and from the code to the agent's tokens.
  */
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { b64u, randomToken } from "./crypto.js";
+import { b64u, generateKeyPair, randomToken } from "./crypto.js";
 import { network } from "./gate.js";
-import { sameSecret, type PairRecord } from "./store.js";
+import { hash, hold, lock, open as unseal, sameSecret, unlock, unwrap, wrap, type Held, type Locked, type Wrapped } from "./lock.js";
+import type { PairRecord } from "./store.js";
+
+/** What an agent says about itself: for the phone's eyes. */
+interface Who { name: string; host: string }
+/** What the page in the browser needs to go on, locked with the secret in it. `priv` opens the phone's answer. */
+interface Page { redirect: string; state?: string; priv: string }
 
 /** An agent that asked to connect and waits for the phone. */
 export interface ConnectRequest {
   id: string;
-  /** only the page in the person's browser knows it */
+  /** hash of what only the page in the person's browser knows, and what that opens */
   poll: string;
-  name: string;
-  host: string;
+  page: Wrapped;
+  /** locks something for that page */
+  pagePub: string;
+  who: Locked;
   /** On the page only. The person types it on the phone, so nobody can allow somebody else's request by mistake. */
   number: string;
   /** wrong numbers so far */
   wrong?: number;
-  /** which network it came from, unreadable */
-  from: string;
+  /** see placeOf */
+  from: number;
   client: string;
+  /** hash of the address the browser goes back to */
   redirect: string;
   challenge: string;
-  state?: string;
   expiresAt: number;
   /** the phone's answer; `code` is what the agent swaps for its tokens */
   answer?: "allowed" | "denied";
-  code?: string;
+  code?: Held;
+  /** the code itself, for the page */
+  codeForPage?: Locked;
 }
 
 /** An agent the person allowed. */
 export interface Connection {
   id: string;
-  name: string;
-  host: string;
+  who: Locked;
   client: string;
   createdAt: number;
   lastAt: number;
-  access: { hash: string; until: number }[];
-  refresh: string;
+  access: (Held & { until: number })[];
+  refresh?: Held;
   /** Still good until the tokens that replaced it are used: the answer with those may have got lost. */
-  before?: string;
-  /** The one before that. Whoever still has it isn't alone with this connection, so it ends. */
+  before?: Held;
+  /** Hash of the one before that. Whoever still has it isn't alone with this connection, so it ends. */
   spent?: string;
 }
 
@@ -54,7 +64,7 @@ export interface Connect {
   requests: ConnectRequest[];
   list: Connection[];
   /** requests of the last hour, and when the person refused one */
-  asked?: { at: number; from: string }[];
+  asked?: { at: number; from: number }[];
   refused?: number[];
 }
 
@@ -107,7 +117,6 @@ export const plainMcpUrl = (origin: string, pair: PairRecord) => `${origin}/mcp/
 export const signInHeader = (origin: string, pair: PairRecord) =>
   ({ "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp/${pair.id}"` });
 
-const hash = (s: string) => b64u.enc(sha256(new TextEncoder().encode(s)));
 const connect = (pair: PairRecord): Connect => (pair.connect ??= { requests: [], list: [] });
 const open = (pair: PairRecord, now = Date.now()) => (pair.connect?.requests ?? []).filter((r) => r.expiresAt > now);
 
@@ -122,39 +131,46 @@ export function tidyConnect(pair: PairRecord, now = Date.now()): boolean {
   return c.requests.length + c.asked.length + c.refused.length > 0;
 }
 
-/** May this token use the pairing's tools? [save] is called when the record changed. */
-export function mayUseTools(pair: PairRecord, token: string | undefined, save: () => void, now = Date.now()): boolean {
-  if (!token || !pair.connect) return false;
+/**
+ * May someone with this use the pairing's tools? [inPath]: the key in the address; [token]: from the header, that key or an agent's own token.
+ * Returns the key that opens what is locked for the pairing. [save] is called when the record changed.
+ */
+export const agentKey = (pair: PairRecord, inPath: string | undefined, token: string | undefined, save: () => void): string | null =>
+  unlock(pair.mcp, inPath ?? token) ?? (inPath ? null : signedIn(pair, token, save));
+
+function signedIn(pair: PairRecord, token: string | undefined, save: () => void, now = Date.now()): string | null {
+  if (!token || !pair.connect) return null;
   const h = hash(token);
   for (const c of pair.connect.list) {
     const i = c.access.findIndex((a) => sameSecret(a.hash, h));
     if (i < 0) continue;
-    if (c.access[i]!.until <= now) return false;
+    if (c.access[i]!.until <= now) return null;
     const got = c.before && i === c.access.length - 1;
     if (got) {
-      c.spent = c.before;
+      c.spent = c.before?.hash;
       c.before = undefined;
     }
     if (got || now - c.lastAt > HOUR) {
       c.lastAt = now;
       save();
     }
-    return true;
+    return unlock(c.access[i], token);
   }
-  return false;
+  return null;
 }
 
 /** What the phone shows: who waits, and who was allowed. */
-export function connections(pair: PairRecord, url: string) {
+export function connections(pair: PairRecord, url: string, key: string) {
+  const who = (x: { who: Locked }) => unseal<Who>(key, pair.id, x.who);
   return {
     url,
-    requests: open(pair).filter((r) => !r.answer).map(({ id, name, host, expiresAt }) => ({ id, name, host, expiresAt })),
-    connections: (pair.connect?.list ?? []).map(({ id, name, host, createdAt, lastAt }) => ({ id, name, host, createdAt, lastAt })),
+    requests: open(pair).filter((r) => !r.answer).map((r) => ({ id: r.id, ...who(r), expiresAt: r.expiresAt })),
+    connections: (pair.connect?.list ?? []).map((c) => ({ id: c.id, ...who(c), createdAt: c.createdAt, lastAt: c.lastAt })),
   };
 }
 
 /** The phone allows a request with the number from the browser, refuses it, or removes an agent. */
-export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: unknown; number?: unknown; remove?: unknown } | undefined, now = Date.now()): "done" | "gone" | "wrong number" {
+export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: unknown; number?: unknown; remove?: unknown } | undefined, key: string, now = Date.now()): "done" | "gone" | "wrong number" {
   const c = pair.connect;
   if (!c || typeof b?.id !== "string") return "gone";
   if (b.remove === true) {
@@ -171,8 +187,11 @@ export function answerConnection(pair: PairRecord, b: { id?: unknown; allow?: un
     if (r.wrong < MAX_WRONG) return "wrong number";
   }
   r.answer = right ? "allowed" : "denied";
-  if (right) r.code = randomToken();
-  else c.refused = [...(c.refused ?? []).filter((t) => now - t < HOUR), now];
+  if (right) {
+    const code = randomToken();
+    r.code = hold(code, key);
+    r.codeForPage = lock(r.pagePub, pair.id, code);
+  } else c.refused = [...(c.refused ?? []).filter((t) => now - t < HOUR), now];
   r.expiresAt = now + CODE_TTL_MS;
   return b.allow && !right ? "wrong number" : "done";
 }
@@ -207,10 +226,12 @@ export async function routeOAuth(origin: string, pair: PairRecord, req: OAuthReq
     case "authorize":
       return authorize(pair, req.query, req.ip, url, issuer, save, ask);
     case "wait": {
-      const r = open(pair).find((x) => sameSecret(x.poll, req.query.get("r")));
+      const poll = req.query.get("r") ?? "";
+      const r = open(pair).find((x) => sameSecret(x.poll, hash(poll)));
       if (!r) return { status: 200, headers: NO_STORE, body: { state: "gone" } };
       if (!r.answer) return { status: 200, headers: NO_STORE, body: { state: "waiting" } };
-      return { status: 200, headers: NO_STORE, body: { state: r.answer, to: back(r.redirect, issuer, r.state, r.code ? { code: r.code } : { error: "access_denied" }) } };
+      const p = JSON.parse(unwrap(poll, r.page)) as Page;
+      return { status: 200, headers: NO_STORE, body: { state: r.answer, to: back(p.redirect, issuer, p.state, r.codeForPage ? { code: unseal<string>(p.priv, pair.id, r.codeForPage) } : { error: "access_denied" }) } };
     }
     case "token":
       return token(pair, new URLSearchParams(await req.text()), url, save);
@@ -224,11 +245,18 @@ const bad = (error: string, error_description: string): OAuthAnswer => ({ status
 interface Client { n: string; r: string[] }
 
 /** The id holds what the agent said about itself, signed. So nothing is kept for one that never comes back. */
-const sign = (pair: PairRecord, body: string, what = "client") => b64u.enc(hmac(sha256, new TextEncoder().encode(pair.bridgeToken), new TextEncoder().encode(`oauth ${what}|${body}`)));
+const mac = (pair: PairRecord, what: string, body: string) => hmac(sha256, new TextEncoder().encode(pair.signKey), new TextEncoder().encode(`oauth ${what}|${body}`));
+const sign = (pair: PairRecord, body: string) => b64u.enc(mac(pair, "client", body));
+
+/**
+ * One of 256 numbers for the network somebody asks from. Enough to hold one network to a few requests, and too
+ * little to find an address again: millions share each number.
+ */
+const placeOf = (pair: PairRecord, ip: string) => mac(pair, "network", network(ip))[0]!;
 
 function clientOf(pair: PairRecord, id: string | null): Client | null {
-  const [body, mac] = (id ?? "").split(".");
-  if (!body || !sameSecret(sign(pair, body), mac)) return null;
+  const [body, signature] = (id ?? "").split(".");
+  if (!body || !sameSecret(sign(pair, body), signature)) return null;
   return JSON.parse(new TextDecoder().decode(b64u.dec(body))) as Client;
 }
 
@@ -296,29 +324,32 @@ function authorize(pair: PairRecord, q: URLSearchParams, ip: string, url: string
   if (!pair.devices.length) return page(409, "No phone yet", "Connect your phone to OpenComs first, then try again.");
   const now = Date.now();
   const c = connect(pair);
-  const from = sign(pair, network(ip), "network");
+  const from = placeOf(pair, ip);
   const id = hash(q.get("client_id")!);
   const others = open(pair, now);
   // The same agent from the same place again: the person loaded the page anew, so only the new number counts.
   const waiting = others.filter((x) => !x.answer && !(x.client === id && x.from === from));
   const asked = (c.asked ?? []).filter((a) => now - a.at < HOUR);
-  const here = <T extends { from: string }>(l: T[]) => l.filter((x) => x.from === from).length;
+  const here = <T extends { from: number }>(l: T[]) => l.filter((x) => x.from === from).length;
   // A new one never pushes out one that waits.
   if (waiting.length >= MAX_WAITING || here(waiting) >= MAX_WAITING_PER_NETWORK) return page(429, "Others are waiting", "Open OpenComs on your phone and answer those first. Then connect again.");
   if (asked.length >= ASKS_PER_HOUR || here(asked) >= ASKS_PER_HOUR_PER_NETWORK || (c.refused ?? []).filter((t) => now - t < HOUR).length >= REFUSALS_PER_HOUR) {
     return page(429, "Too many tries", "Wait an hour, then connect again.");
   }
   const u = new URL(redirect);
+  const poll = randomToken();
+  const { priv, pub } = generateKeyPair();
   const r: ConnectRequest = {
-    id: randomToken(9), poll: randomToken(), name: client.n, host: isLoopback(u) ? "a program on your computer" : u.host,
+    id: randomToken(9), poll: hash(poll), page: wrap(poll, JSON.stringify({ redirect, state, priv } satisfies Page)), pagePub: pub,
+    who: lock(pair.lockPub, pair.id, { name: client.n, host: isLoopback(u) ? "a program on your computer" : u.host } satisfies Who),
     number: String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 9000)),
-    from, client: id, redirect, challenge, state, expiresAt: now + REQUEST_TTL_MS,
+    from, client: id, redirect: hash(redirect), challenge, expiresAt: now + REQUEST_TTL_MS,
   };
   c.requests = [...others.filter((x) => x.answer), ...waiting, r];
   c.asked = [...asked, { at: now, from }];
   save();
   ask(!others.some((x) => !x.answer));
-  return page(200, r.number, "Open OpenComs on your phone and type this number.", r.poll);
+  return page(200, r.number, "Open OpenComs on your phone and type this number.", poll);
 }
 
 const plain = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -363,43 +394,47 @@ function token(pair: PairRecord, f: URLSearchParams, url: string, save: () => vo
   const c = connect(pair);
 
   if (f.get("grant_type") === "authorization_code") {
-    const r = open(pair, now).find((x) => sameSecret(x.code, f.get("code")));
-    if (!r) return bad("invalid_grant", "the code is wrong, used or expired");
+    const r = open(pair, now).find((x) => sameSecret(x.code?.hash, hash(f.get("code") ?? "")));
+    const key = unlock(r?.code, f.get("code"));
+    if (!r || !key) return bad("invalid_grant", "the code is wrong, used or expired");
     // One try, right or wrong.
     c.requests = c.requests.filter((x) => x !== r);
     save();
     const redirect = f.get("redirect_uri");
-    if (r.client !== client || (redirect !== null && redirect !== r.redirect) || !sameSecret(hash(f.get("code_verifier") ?? ""), r.challenge)) {
+    if (r.client !== client || (redirect !== null && hash(redirect) !== r.redirect) || !sameSecret(hash(f.get("code_verifier") ?? ""), r.challenge)) {
       return bad("invalid_grant", "the code belongs to another request");
     }
-    const made: Connection = { id: randomToken(9), name: r.name, host: r.host, client, createdAt: now, lastAt: now, access: [], refresh: "" };
+    const made: Connection = { id: randomToken(9), who: r.who, client, createdAt: now, lastAt: now, access: [] };
     // Full: the one that wasn't used for the longest time makes room.
     c.list = [...c.list.filter((x) => now - x.lastAt < UNUSED_CONNECTION_MS).sort((a, b) => a.lastAt - b.lastAt).slice(-(MAX_CONNECTIONS - 1)), made];
-    return issue(made, now, save);
+    return issue(made, key, now, save);
   }
 
   if (f.get("grant_type") === "refresh_token") {
-    const h = hash(f.get("refresh_token") ?? "");
+    const old = f.get("refresh_token") ?? "";
+    const h = hash(old);
     // Used after it was replaced: somebody has a copy. Nobody can tell who, so both have to ask again (RFC 9700, 4.14).
     const copied = c.list.find((x) => x.client === client && sameSecret(x.spent, h));
     if (copied) {
       c.list = c.list.filter((x) => x !== copied);
       save();
     }
-    const con = c.list.find((x) => x.client === client && now - x.lastAt < UNUSED_CONNECTION_MS && (sameSecret(x.refresh, h) || sameSecret(x.before, h)));
-    if (!con) return bad("invalid_grant", "connect again");
-    con.before = h;
+    const con = c.list.find((x) => x.client === client && now - x.lastAt < UNUSED_CONNECTION_MS && (sameSecret(x.refresh?.hash, h) || sameSecret(x.before?.hash, h)));
+    const used = [con?.refresh, con?.before].find((x) => sameSecret(x?.hash, h));
+    const key = unlock(used, old);
+    if (!con || !key) return bad("invalid_grant", "connect again");
+    con.before = used;
     con.lastAt = now;
-    return issue(con, now, save);
+    return issue(con, key, now, save);
   }
   return bad("unsupported_grant_type", "authorization_code or refresh_token");
 }
 
-function issue(c: Connection, now: number, save: () => void): OAuthAnswer {
+function issue(c: Connection, key: string, now: number, save: () => void): OAuthAnswer {
   const access = randomToken();
   const refresh = randomToken();
-  c.access = [...c.access.filter((a) => a.until > now).slice(-2), { hash: hash(access), until: now + ACCESS_TTL_S * 1000 }];
-  c.refresh = hash(refresh);
+  c.access = [...c.access.filter((a) => a.until > now).slice(-2), { ...hold(access, key), until: now + ACCESS_TTL_S * 1000 }];
+  c.refresh = hold(refresh, key);
   save();
   return { status: 200, headers: NO_STORE, body: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh } };
 }

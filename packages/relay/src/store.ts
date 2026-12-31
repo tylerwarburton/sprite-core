@@ -1,22 +1,30 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import type { Envelope } from "./envelope.js";
-import { randomToken } from "./crypto.js";
+import { generateKeyPair, randomToken } from "./crypto.js";
+import { hash, hold, lock, open, sameSecret, unlock, type Held, type Locked } from "./lock.js";
 import type { Connect } from "./oauth.js";
 
 export type Side = "bridge" | "device";
 
-export interface DeviceRecord { token: string; name: string; devicePub?: string; createdAt: number }
+/** Only the hash of its token. Its name isn't kept at all. */
+export interface DeviceRecord extends Held { devicePub?: string; createdAt: number }
+/** What is stored about a pairing. Every secret in it is a hash, and what only its owner may read is locked (lock.ts). */
 export interface PairRecord {
   id: string;
   createdAt: number;
   secure: boolean;
   bridgePub?: string;
-  bridgeToken: string;
+  /** locks what is kept for this pairing */
+  lockPub: string;
+  /** signs what agents say about themselves (oauth.ts) */
+  signKey: string;
+  bridge: Held;
   /** one-time pairing code (cleared once claimed) */
-  code?: string;
+  code?: Held;
   codeExpiresAt?: number;
   devices: DeviceRecord[];
-  mcpSecret: string;
+  /** the key in the agents' address, and the same again for whoever may see the address */
+  mcp: Held & { secret: Locked };
   pushTokens: string[];
   /** reach-out budget for MCP-originated pushes */
   budget: { day: string; used: number; limit: number };
@@ -28,7 +36,32 @@ export interface PairRecord {
   unclaimedUntil?: number;
 }
 
-interface Snapshot { pairs: PairRecord[]; mail: Record<string, { bridge: Envelope[]; device: Envelope[] }> }
+/** A pairing as it was kept before the locks: everything readable. */
+export interface OldPairRecord extends Pick<PairRecord, "id" | "createdAt" | "secure" | "bridgePub" | "codeExpiresAt" | "pushTokens" | "budget" | "urgent" | "unclaimedUntil"> {
+  bridgeToken: string;
+  code?: string;
+  devices: { token: string; devicePub?: string; createdAt: number }[];
+  mcpSecret: string;
+}
+
+/** The same pairing, locked. Tokens, code and address go on working. Agents that signed in have to do it again: nothing here could open the lock for them. */
+export function lockUp(o: OldPairRecord, now = Date.now()): PairRecord {
+  const { priv, pub } = generateKeyPair();
+  return {
+    id: o.id, createdAt: o.createdAt, secure: o.secure, bridgePub: o.bridgePub,
+    lockPub: pub, signKey: randomToken(),
+    bridge: hold(o.bridgeToken, priv),
+    code: o.code ? hold(o.code, priv) : undefined, codeExpiresAt: o.codeExpiresAt,
+    devices: o.devices.map((d) => ({ ...hold(d.token, priv), devicePub: d.devicePub, createdAt: d.createdAt })),
+    mcp: mcpHeld(o.id, pub, priv, o.mcpSecret),
+    pushTokens: o.pushTokens, budget: o.budget, urgent: o.urgent,
+    unclaimedUntil: o.unclaimedUntil === undefined ? undefined : Math.min(o.unclaimedUntil, now + IDLE_TTL_MS),
+  };
+}
+
+const mcpHeld = (id: string, pub: string, priv: string, secret: string) => ({ ...hold(secret, priv), secret: lock(pub, id, secret) });
+
+interface Snapshot { pairs: (PairRecord | OldPairRecord)[]; mail: Record<string, { bridge: Envelope[]; device: Envelope[] }> }
 
 export const MAILBOX_LIMIT = 500;
 /** What may wait for one side of a pairing at the hosted relay. The oldest goes first. */
@@ -40,7 +73,7 @@ export const UNUSED_TTL_MS = 24 * 60 * 60 * 1000;
 /** A computer that still waits for its first phone, counted from when it was last here. */
 export const WAITING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** A linked phone and computer that both stay away. */
-export const IDLE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+export const IDLE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 /** New pairings from one address. */
 export const NEW_PAIRS_PER_MINUTE = 10;
 export const TOO_MANY_PAIRS = "too many new pairings from this network, try again in a minute";
@@ -57,28 +90,39 @@ export function pairIdFromToken(token: string | undefined | null): string | null
 }
 export const newPairId = () => "p_" + randomToken(9);
 
-export function newPairRecord(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): PairRecord {
+/** A new pairing, and its secrets: this is the only time they can be read. */
+export interface NewPair { pair: PairRecord; bridgeToken: string; code: string; mcpSecret: string }
+
+export function newPairRecord(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): NewPair {
   const id = opts.id ?? newPairId();
-  return {
+  const [bridgeToken, code, mcpSecret] = [makeToken("b", id), randomToken(9), randomToken(18)];
+  const { priv, pub } = generateKeyPair();
+  const pair: PairRecord = {
     id,
     createdAt: Date.now(),
     secure: opts.secure,
     bridgePub: opts.bridgePub,
-    bridgeToken: makeToken("b", id),
-    code: randomToken(9),
+    lockPub: pub,
+    signKey: randomToken(),
+    bridge: hold(bridgeToken, priv),
+    code: hold(code, priv),
     codeExpiresAt: Date.now() + CODE_TTL_MS,
     unclaimedUntil: Date.now() + UNUSED_TTL_MS,
     devices: [],
-    mcpSecret: randomToken(18),
+    mcp: mcpHeld(id, pub, priv, mcpSecret),
     pushTokens: [],
     budget: { day: "", used: 0, limit: opts.dailyBudget ?? 10 },
   };
+  return { pair, bridgeToken, code, mcpSecret };
 }
 
-export function refreshCode(p: PairRecord) {
-  p.code = randomToken(9);
+/** [key]: the pairing's private key, as authInPair gives it. */
+export function refreshCode(p: PairRecord, key: string): string {
+  const code = randomToken(9);
+  p.code = hold(code, key);
   p.codeExpiresAt = Date.now() + CODE_TTL_MS;
   keepWaiting(p);
+  return code;
 }
 
 /** Someone is here, so the pairing gets its full time again. True when the record changed: a few percent of the time are not worth a write. */
@@ -92,27 +136,21 @@ export function keepWaiting(p: PairRecord, now = Date.now(), ttl = p.devices.len
 /** Nobody has been back in time. */
 export const isAbandoned = (p: PairRecord, now = Date.now()) => p.unclaimedUntil !== undefined && p.unclaimedUntil <= now;
 
-/** Constant-time string compare for secrets (tokens, codes, MCP secrets). Works on Node and Workers. */
-export function sameSecret(a: string | undefined | null, b: string | undefined | null): boolean {
-  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 /** Use the one-time code. Mutates the record on success. */
-export function claimCode(p: PairRecord, code: string, device: { name: string; devicePub?: string }): DeviceRecord | "bad-code" {
-  if (!sameSecret(p.code, code) || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
-  const d: DeviceRecord = { token: makeToken("d", p.id), name: device.name, devicePub: device.devicePub, createdAt: Date.now() };
+export function claimCode(p: PairRecord, code: string, device: { devicePub?: string } = {}): { token: string; device: DeviceRecord } | "bad-code" {
+  const key = unlock(p.code, code);
+  if (!key || (p.codeExpiresAt ?? 0) < Date.now()) return "bad-code";
+  const token = makeToken("d", p.id);
+  const d: DeviceRecord = { ...hold(token, key), devicePub: device.devicePub, createdAt: Date.now() };
   p.devices.push(d);
   p.code = undefined;
   p.codeExpiresAt = undefined;
   keepWaiting(p);
-  return d;
+  return { token, device: d };
 }
 
 /**
- * A phone unlinked itself: forget its name, key, token and push address. The pairing stays, so the
+ * A phone unlinked itself: forget its key, token and push address. The pairing stays, so the
  * computer can show a new code. True when no other phone is left.
  */
 export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: string): boolean {
@@ -128,16 +166,19 @@ export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: st
 }
 
 /** A new address for agents. The one before it stops working at once. */
-export function renewMcpSecret(p: PairRecord) {
-  p.mcpSecret = randomToken(18);
+export function renewMcpSecret(p: PairRecord, key: string) {
+  p.mcp = mcpHeld(p.id, p.lockPub, key, randomToken(18));
 }
+export const mcpSecret = (p: PairRecord, key: string) => open<string>(key, p.id, p.mcp.secret);
 
-/** Which side of the pair a token belongs to, if any. */
-export function authInPair(p: PairRecord, token: string | undefined | null): { side: Side; device?: DeviceRecord } | null {
+/** Which side of the pair a token belongs to, if any. `key` opens what is locked for this pairing: never keep it. */
+export interface PairAuth { side: Side; device?: DeviceRecord; key: string }
+export function authInPair(p: PairRecord, token: string | undefined | null): PairAuth | null {
   if (!token) return null;
-  if (sameSecret(p.bridgeToken, token)) return { side: "bridge" };
-  const d = p.devices.find((x) => sameSecret(x.token, token));
-  return d ? { side: "device", device: d } : null;
+  const h = hash(token);
+  const device = p.devices.find((x) => sameSecret(x.hash, h));
+  const key = unlock(device ?? p.bridge, token);
+  return key ? { side: device ? "device" : "bridge", device, key } : null;
 }
 
 /** In-memory store with optional JSON-file persistence (self-host friendly). */
@@ -149,21 +190,21 @@ export class Store {
   constructor(private file?: string) {
     if (file && existsSync(file)) {
       const snap = JSON.parse(readFileSync(file, "utf8")) as Snapshot;
-      for (const p of snap.pairs) this.pairs.set(p.id, p);
+      for (const p of snap.pairs) this.pairs.set(p.id, "bridgeToken" in p ? lockUp(p) : p);
       for (const [k, v] of Object.entries(snap.mail ?? {})) this.mail.set(k, v);
     }
   }
 
-  createPair(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): PairRecord {
-    const p = newPairRecord(opts);
-    this.pairs.set(p.id, p);
-    this.mail.set(p.id, { bridge: [], device: [] });
+  createPair(opts: { secure: boolean; bridgePub?: string; dailyBudget?: number; id?: string }): NewPair {
+    const made = newPairRecord(opts);
+    this.pairs.set(made.pair.id, made.pair);
+    this.mail.set(made.pair.id, { bridge: [], device: [] });
     this.touch();
-    return p;
+    return made;
   }
 
   /** Resolve a bearer token to its pair and side. */
-  auth(token: string | undefined): { pair: PairRecord; side: Side; device?: DeviceRecord } | null {
+  auth(token: string | undefined): ({ pair: PairRecord } & PairAuth) | null {
     if (!token) return null;
     const id = pairIdFromToken(token);
     const candidates = id ? [this.pairs.get(id)].filter((p): p is PairRecord => !!p) : this.pairs.values();

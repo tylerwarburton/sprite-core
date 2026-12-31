@@ -9,6 +9,7 @@ import { unstable_dev, type Unstable_DevWorker } from "wrangler";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { callTools, signIn } from "./sign-in.js";
+import { makeToken, type OldPairRecord } from "../src/store.js";
 import { generateKeyPair, makeEnvelope, openSealed, pairIdFromToken, type Envelope } from "../src/index.js";
 
 let worker: Unstable_DevWorker;
@@ -16,7 +17,7 @@ let base = "";
 
 beforeAll(async () => {
   process.env.WRANGLER_SEND_METRICS = "false";
-  worker = await unstable_dev("worker/worker.ts", {
+  worker = await unstable_dev("test/old-record.ts", {
     config: "worker/wrangler.toml",
     vars: { ALLOW_INSECURE: "1", REPORTS_TOKEN: "owner-token", ASK_WAIT_MS: "1500", WAITING_MS: "4000" },
     persist: false,
@@ -96,7 +97,7 @@ describe("hosted relay on Cloudflare Workers", () => {
   it("tells the bridge when a device joins and routes device -> bridge live", async () => {
     const p = await pairUp();
     const b = openWs(p.bridgeToken);
-    expect((await b.next((m) => m.type === "pair.done")).body.deviceName).toBe("test phone");
+    expect((await b.next((m) => m.type === "pair.done")).body.deviceName).toBe("phone");
     const env = makeEnvelope({ pair: p.pair, from: "phone", type: "msg.user", agent: "claude-code", body: { text: "hello" } });
     const r = await api(`/v0/pairs/${p.pair}/envelopes`, { token: p.deviceToken, body: env });
     expect(r.json).toMatchObject({ accepted: [env.id], bridgeOnline: true });
@@ -215,6 +216,38 @@ describe("hosted relay on Cloudflare Workers", () => {
     const c = await mcpClient(made.json.mcpUrl);
     expect((await c.listTools()).tools.length).toBe(6);
     await c.close();
+  });
+
+  it("locks a pairing from before the locks, and everything of it goes on working", async () => {
+    const id = "p_before";
+    const old: OldPairRecord & { connect: object } = {
+      id, createdAt: Date.now(), secure: false, bridgeToken: makeToken("b", id), mcpSecret: "old-secret", pushTokens: [], budget: { day: "", used: 0, limit: 10 },
+      devices: [{ token: makeToken("d", id), createdAt: Date.now(), ...{ name: "Secret Phone 9" } }], connect: { requests: [], list: [{ name: "Old agent" }] },
+    };
+    const said = makeEnvelope({ pair: id, from: "phone", type: "msg.user", agent: "mcp:claude", body: { text: "readable once" } });
+    const asked = { pair: id, questionId: "q_1", expiresAt: Date.now() + 60_000, answer: { questionId: "q_1", choice: "readable too" } };
+    const kept = async (kv?: object) => JSON.stringify((await api(`/v0/pairs/${id}/kv`, { body: kv ?? {} })).json);
+    await kept({ pair: old, inbox: [said], [`ask:${id}|q_1`]: asked });
+    await new Promise((r) => setTimeout(r, 300)); // it starts anew, as after a deploy
+
+    const b = openWs(old.bridgeToken);
+    await b.ready;
+    const now = await kept();
+    expect(now).not.toMatch(/readable once|readable too/);
+    // The record itself stays for three days, in case the relay has to go back a version.
+    expect(now).toContain("old-secret");
+    const c = await mcpClient(`${base}/mcp/${id}/old-secret`);
+    expect(parse(await c.callTool({ name: "get_answer", arguments: { questionId: "q_1" } }))).toMatchObject({ status: "answered", choice: "readable too" });
+    expect(parse(await c.callTool({ name: "check_inbox", arguments: { character: "claude" } })).messages).toMatchObject([{ text: "readable once" }]);
+    await c.close();
+    const phone = old.devices[0]!.token;
+    const made = await api(`/v0/pairs/${id}/mcp-url`, { method: "POST", token: phone });
+    expect(made.status).toBe(200);
+    // Something was taken back, so the old record has to go at once.
+    const after = await kept();
+    for (const s of ["old-secret", old.bridgeToken, phone, "Secret Phone", "Old agent"]) expect(after).not.toContain(s);
+    expect((await api(`/v0/pairs/${id}/mcp-url`, { token: old.bridgeToken })).json).toEqual(made.json);
+    b.ws.close();
   });
 
   it("knows nothing about made-up pairings, and pairs as before", async () => {

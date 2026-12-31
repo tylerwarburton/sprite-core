@@ -102,9 +102,13 @@ To wake the phone when Android has put the app to sleep:
    `npx wrangler secret put FCM_SERVICE_ACCOUNT --config worker/wrangler.toml`
    and paste the JSON, then redeploy the relay.
 
-A push holds the pairing and the id of the message to fetch: not its words, its
-type or the agent. Without these steps
+A push is the same for everyone and every message. It holds no words, no id, no type and no agent. Without these steps
 messages arrive while the app is connected, and otherwise when it is opened.
+
+### Logs
+
+`wrangler.toml` turns Cloudflare's logs off, and they should stay off: the address of a request can hold a key, and
+its headers hold the sender's internet address. To look for a fault, use `npx wrangler tail`, which keeps nothing.
 
 ## Local testing
 

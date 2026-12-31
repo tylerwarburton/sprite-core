@@ -51,7 +51,7 @@ it("--local sees a program that has the port only on this computer", async () =>
 }, 20_000);
 
 it("shows a new code when the relay dropped a pairing that never got a phone", async () => {
-  const { startRelay } = await import("@opencoms/relay");
+  const { authInPair, mcpSecret, renewMcpSecret, startRelay } = await import("@opencoms/relay");
   const relay = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });
   const home = mkdtempSync(join(tmpdir(), "oc-"));
   const saved = () => JSON.parse(readFileSync(join(home, "config.json"), "utf8")).pairing as { pair: string; deviceName?: string };
@@ -78,12 +78,15 @@ it("shows a new code when the relay dropped a pairing that never got a phone", a
       child.stdout.on("data", (d) => (out += d));
       child.on("close", () => resolve(out.split("\n")[0]!));
     });
-    const now = () => `${relay.url}/mcp/${first}/${relay.store.pairs.get(first)!.mcpSecret}`;
+    const pair = relay.store.pairs.get(first)!;
+    const token = JSON.parse(readFileSync(join(home, "config.json"), "utf8")).pairing.bridgeToken as string;
+    const key = authInPair(pair, token)!.key;
+    const now = () => `${relay.url}/mcp/${first}/${mcpSecret(pair, key)}`;
     const before = now();
     expect(await address()).toBe(before);
     expect(await address("--new")).toBe(now());
     expect(now()).not.toBe(before);
-    relay.store.pairs.get(first)!.mcpSecret = "replaced-from-the-phone";
+    renewMcpSecret(pair, key); // from the phone
     expect(await address()).toBe(now());
 
     relay.store.deletePair(first);
