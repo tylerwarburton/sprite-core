@@ -9,7 +9,7 @@ plugins {
 }
 
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-// The private key, once there is one (docs/RELEASING.md). Until then everything uses the public key in this repo.
+// The private key, once there is one (docs/RELEASING.md). It signs only the Google Play build, see buildTypes.
 val privateKey: String? = System.getenv("OPENCOMS_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }
 // Which Firebase project wakes the phone (docs/HOSTED_RELAY.md). Google puts these four in every app, so they aren't secret.
 val firebase = Properties().apply {
@@ -54,16 +54,16 @@ android {
     }
 
     buildTypes {
-        // GitHub downloads are the debug build, Google Play gets the release build. Same key, so one installs over the other.
-        val key = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
+        // GitHub downloads are the debug build, Google Play gets the release build. Until the move to the new repository
+        // they are two apps with their own ID and key, so nobody who has the GitHub one needs to install it again.
         debug {
-            signingConfig = key
+            signingConfig = signingConfigs.getByName("debug")
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "PLAY", "false")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = key
+            signingConfig = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
             buildConfigField("boolean", "PLAY", "true")
         }
     }
@@ -107,6 +107,9 @@ android {
         }
     }
 }
+
+// Google Play never lets this change. Phone and watch must have the same one.
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { it.applicationId.set("io.github.tylerwarburton.app") }
 
 dependencies {
     implementation(project(":protocol"))
