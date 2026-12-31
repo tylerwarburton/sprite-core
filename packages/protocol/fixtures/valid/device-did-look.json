@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAD10","from":"phone","type":"device.did","agent":"claude","body":{"ref":"01JFAAAAAAAAAAAAAAAAAAAD01","state":"done","look":{"device":"phone","screen":"Settings","battery":64,"charging":false,"volume":40,"alarm":1734694200000,"zone":"America/New_York"}}}

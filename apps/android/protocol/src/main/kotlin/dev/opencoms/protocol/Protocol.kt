@@ -53,6 +53,7 @@ object Types {
     const val ASK = "ask"
     const val ANSWER = "answer"
     const val THREAD_NEW = "thread.new"
+    const val THREAD_NEW_RESULT = "thread.new.result"
     const val PING = "ping"
     const val PONG = "pong"
 
@@ -78,6 +79,10 @@ object Types {
     const val APPROVALS_STATE = "approvals.state"
     const val FILE_GET = "file.get"
     const val FILE_PART = "file.part"
+
+    /** An agent does something on the phone or watch, and what became of it. */
+    const val DEVICE_DO = "device.do"
+    const val DEVICE_DID = "device.did"
     const val ABOUT = "about"
     const val UNSUPPORTED = "unsupported"
 }
@@ -163,6 +168,8 @@ data class MsgUserBody(
     val device: String? = null,
     /** the person's own words on how this agent should answer, at most 4000 characters; "" = none */
     val wishes: String? = null,
+    /** what the agent may do on this device while it answers ([DeviceDoBody.ACTIONS]); null = nothing */
+    val can: List<String>? = null,
 )
 
 @Serializable
@@ -186,6 +193,74 @@ data class Progress(val done: Int, val total: Int)
 /** [ref] = id of the msg.user to stop working on. */
 @Serializable
 data class StopBody(val ref: String)
+
+/** One thing an agent does on the phone or watch (SPEC.md, "Doing things on the device"). Which fields count depends on [action]. */
+@Serializable
+data class DeviceDoBody(
+    /** id of the msg.user the agent is answering */
+    val ref: String,
+    val action: String,
+    /** timer: 1 to 86400 */
+    val seconds: Int? = null,
+    /** timer, alarm */
+    val label: String? = null,
+    /** alarm: "07:30", 24 hours, the device's own time zone */
+    val time: String? = null,
+    /** navigate: a place; text: a phone number, null = the person picks who gets it */
+    val to: String? = null,
+    /** open: one of [PAGES] */
+    val page: String? = null,
+    /** event */
+    val title: String? = null,
+    /** event: "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day */
+    val start: String? = null,
+    val end: String? = null,
+    val place: String? = null,
+    val notes: String? = null,
+    /** text */
+    val text: String? = null,
+) {
+    companion object {
+        val ACTIONS = listOf("timer", "alarm", "navigate", "open", "event", "text", "look")
+
+        /** "connect" is the page in OpenComs to add a connection for this agent, the others are the device's own settings. */
+        val PAGES = listOf("connect", "settings", "wifi", "bluetooth", "sound", "display", "battery", "notifications", "location", "apps", "storage", "date", "accessibility")
+    }
+}
+
+/** What became of the device.do with the id [ref]. */
+@Serializable
+data class DeviceDidBody(val ref: String, val state: String, val look: DeviceLook? = null) {
+    companion object {
+        const val DONE = "done"
+
+        /** ready, and the person presses the last button */
+        const val WAITING = "waiting"
+
+        /** the person hasn't allowed it */
+        const val OFF = "off"
+        const val CANT = "cant"
+
+        /** it came too late, so nothing happened */
+        const val LATE = "late"
+    }
+}
+
+/** What an agent sees after "look"; null = this device doesn't know. */
+@Serializable
+data class DeviceLook(
+    val device: String,
+    /** the page of OpenComs in front, in plain words: never what's on it, never another app */
+    val screen: String? = null,
+    /** percent */
+    val battery: Int? = null,
+    val charging: Boolean? = null,
+    /** media volume, percent */
+    val volume: Int? = null,
+    /** when the next alarm rings, ms epoch */
+    val alarm: Long? = null,
+    val zone: String? = null,
+)
 
 @Serializable
 data class Segment(val text: String, val emotion: String? = null, val audio: AudioRef? = null)
@@ -295,6 +370,8 @@ data class AgentInfo(
     val primary: Boolean? = null,
     /** kinds of attachment it understands; null = text only */
     val takes: List<String>? = null,
+    /** it can do things on the device ([DeviceDoBody]), so the phone offers the switch for that */
+    val usesDevice: Boolean? = null,
 )
 
 @Serializable
@@ -494,6 +571,10 @@ data class NoteGetBody(val agent: String)
 /** [note]: what OpenComs tells this agent by itself, word for word; null = it can't be told anything, or isn't there */
 @Serializable
 data class NoteStateBody(val agent: String, val note: String? = null)
+
+/** The agent has a new chat. Comes after the last message of the old one, and maybe twice. */
+@Serializable
+data class ThreadNewResultBody(val thread: String, val agent: String? = null)
 
 /** ULID: 48-bit ms time + 80 random bits, Crockford base32. */
 object Ulid {

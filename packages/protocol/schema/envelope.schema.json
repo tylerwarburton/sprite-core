@@ -78,6 +78,8 @@
         "note.state",
         "file.get",
         "file.part",
+        "device.do",
+        "device.did",
         "about",
         "unsupported"
       ]
@@ -547,6 +549,38 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "device.do"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/DeviceDo"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "device.did"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/DeviceDid"
+                }
+              }
+            }
           }
         ]
       }
@@ -668,6 +702,12 @@
         "wishes": {
           "type": "string",
           "maxLength": 4000
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "anyOf": [
@@ -1093,6 +1133,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "usesDevice": {
+                "const": true
               }
             }
           }
@@ -2649,6 +2692,273 @@
         "note": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "DeviceDo": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "seconds"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "timer"
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "time"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "alarm"
+            },
+            "time": {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "to"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "navigate"
+            },
+            "to": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "page"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "open"
+            },
+            "page": {
+              "enum": [
+                "connect",
+                "settings",
+                "wifi",
+                "bluetooth",
+                "sound",
+                "display",
+                "battery",
+                "notifications",
+                "location",
+                "apps",
+                "storage",
+                "date",
+                "accessibility"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "title",
+            "start"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "event"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "start": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d)?$"
+            },
+            "end": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d)?$"
+            },
+            "place": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "notes": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action",
+            "text"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^\\+?[0-9][0-9 ().-]{1,30}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "action"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "action": {
+              "const": "look"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "DeviceDid": {
+      "type": "object",
+      "required": [
+        "ref",
+        "state"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "state": {
+          "enum": [
+            "done",
+            "waiting",
+            "off",
+            "cant",
+            "late"
+          ]
+        },
+        "look": {
+          "type": "object",
+          "required": [
+            "device"
+          ],
+          "properties": {
+            "device": {
+              "enum": [
+                "watch",
+                "phone"
+              ]
+            },
+            "screen": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "battery": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "charging": {
+              "type": "boolean"
+            },
+            "volume": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "alarm": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "zone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
         }
       }
     }
