@@ -82,7 +82,9 @@ Checked December 29, 2026.
   to three days earlier, so OpenComs warns with those three days taken off. The one-year
   token of `claude setup-token` works without the person's connectors, so it isn't offered.
 - **Codex:** renews itself while it is used ([OpenAI](https://learn.chatgpt.com/docs/auth)).
-  OpenComs also has it renew once a day. No end date is published.
+  OpenComs asks it once a day whether the sign-in holds, and never forces a renewal: the
+  old one stops working then, which can sign out another Codex that shares it
+  ([OpenAI](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md)). No end date is published.
 - **Grok, GitHub Copilot, Gemini:** no lifetime found in their makers' documentation.
 
 OpenComs warns before an end it knows and says when one has ended: "Staying signed in" in
