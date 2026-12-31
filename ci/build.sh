@@ -55,7 +55,7 @@ fi
 # settings, so the Play builds must not ask for either.
 for app in phone wear; do
   play_manifest=$(find apps/android/$app/build/intermediates/merged_manifest* -path '*elease*' -name AndroidManifest.xml | head -1)
-  if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver\|WRITE_SECURE_SETTINGS" "$play_manifest"; then
+  if [ -z "$play_manifest" ] || grep -q "INSTALL_PACKAGES\|UPDATE_PACKAGES\|InstallResultReceiver\|WRITE_SECURE_SETTINGS\|SYSTEM_ALERT_WINDOW" "$play_manifest"; then
     echo "::error title=Play build asks for too much::$app: ${play_manifest:-no merged manifest found}"
     exit 1
   fi

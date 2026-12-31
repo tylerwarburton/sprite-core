@@ -23,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -1049,6 +1050,9 @@ class WatchListenerService : WearableListenerService() {
         hub.finder.onChange()
         if (info.nodes.isNotEmpty()) hub.unsent.kick(here = false)
     }
+
+    /** Side buttons chosen on the phone while this app is closed. */
+    override fun onDataChanged(events: DataEventBuffer) = WatchApp.instance.buttons.choicesChanged()
 
     override fun onMessageReceived(event: MessageEvent) {
         val hub = WatchApp.instance.hub
