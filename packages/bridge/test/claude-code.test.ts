@@ -114,6 +114,20 @@ describe("Claude Code, kept running", () => {
     ]);
   });
 
+  it("gets the tools for the phone and watch while they're switched on, with the key kept out of its arguments", async () => {
+    const { a, starts } = make();
+    await a.send(turn("one"), none);
+    a.hands = () => ({ url: "http://127.0.0.1:1/mcp", key: "secret-key" });
+    await a.send(turn("two"), none);
+    const args = starts()[1]!;
+    expect(args).toContain("--resume");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__phone_and_watch__*");
+    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]!).mcpServers.phone_and_watch).toEqual({ type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer ${OPENCOMS_DEVICE_KEY}" } });
+    expect(args.join(" ")).not.toContain("secret-key");
+    await a.send(turn("three"), none);
+    expect(starts()).toHaveLength(2);
+  });
+
   it("counts the steps of claude's plan, and doesn't say what they are", async () => {
     const { a } = make();
     const seen = async (text: string) => {

@@ -296,6 +296,15 @@ change. An agent that can't know its model (ChatGPT, OpenRouter, Ollama...) also
   (SPEC.md, "Screens"). The phone says so with `screen` in `shows`.
 - An agent built in Copilot Studio gets none of this: its maker wrote its instructions.
 
+## Using the phone and watch
+
+Claude Code and Codex can start a timer, set an alarm, open directions or a settings page, fill in a calendar entry or a
+text, see the battery, volume and next alarm, and start a new chat when asked in any words (`src/hands.ts`). The person switches this on for each agent in the phone
+app; until then the agent isn't told and gets no tools. The tools are an MCP server on 127.0.0.1 that starts with the
+bridge. Each agent's program gets its own key for it, in an environment variable. An agent can use the device only while it
+answers a message from there, only over an encrypted pairing, and hears whether it was really done. SPEC.md §3, "Doing
+things on the device", has the rules.
+
 ## Model and thinking
 
 The phone can choose each agent's model and how long it thinks (Settings, then the agent). The lists come from the vendor's own tool or account on this computer: Claude Code, Codex, ChatGPT, Grok and Copilot. The choice is kept in `models` in `~/.opencoms/config.json` and goes along with each message, so your own settings for these tools stay as they are.

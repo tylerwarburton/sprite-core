@@ -37,6 +37,8 @@ internal data class AgentSetup(
     val ownWords: Boolean = false,
     /** may answer with a page to fill in */
     val screens: Boolean = false,
+    /** may do things on the phone and watch */
+    val usesDevice: Boolean = false,
 ) {
     companion object {
         const val BUILT_IN = "phone's built-in voice"
@@ -147,7 +149,7 @@ internal data class SetupReport(
         for (a in agents) add(
             listOfNotNull(
                 "agent ${a.name} (${a.id}): ${a.way}", a.model?.let { "model $it" }, a.thinking?.let { "thinking $it" }, a.permission?.let { "permission $it" },
-                "voice ${a.voice}", "may ring ${yes(a.rings)}", "own instructions ${yes(a.ownWords)}", "screens ${yes(a.screens)}", a.signIn?.let { "sign-in $it" },
+                "voice ${a.voice}", "may ring ${yes(a.rings)}", "own instructions ${yes(a.ownWords)}", "screens ${yes(a.screens)}", "may use the device ${yes(a.usesDevice)}", a.signIn?.let { "sign-in $it" },
             ).joinToString(),
         )
         if (unusedKeys.isNotEmpty()) add("keys saved but not used, because the plan comes first: ${unusedKeys.joinToString()}")
@@ -203,6 +205,7 @@ internal data class SetupReport(
                     voiceGone = picked?.takeIf { it !in ready }?.let { SpeechService.byId(it)?.name ?: it },
                     ownWords = words.of(c.id).isNotEmpty(),
                     screens = hub.screens.on(c.id),
+                    usesDevice = there?.usesDevice == true && hub.deviceUse.on(c.id),
                 )
             }
             val r = SetupReport(

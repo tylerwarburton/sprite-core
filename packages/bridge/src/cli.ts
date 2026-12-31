@@ -665,6 +665,10 @@ async function start(cfg: BridgeConfig) {
       get: (agent) => loadConfig().wishes?.[agent],
       set: (agent, words) => void updateConfig((c) => (c.wishes = { ...c.wishes, [agent]: words })),
     },
+    hands: {
+      get: (agent) => !!loadConfig().hands?.includes(agent),
+      set: (agent, on) => void updateConfig((c) => (c.hands = [...(c.hands ?? []).filter((x) => x !== agent), ...(on ? [agent] : [])])),
+    },
     log,
     setup,
     approvals,

@@ -21,8 +21,8 @@ export class CodexServer {
   private waiting = new Map<number, { resolve: (r: any) => void; reject: (e: Error) => void }>();
   private stderr = "";
 
-  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void, private onRequest: OnRequest = async () => undefined, args: string[] = []) {
-    this.child = start(bin, ["app-server", ...args], { cwd });
+  constructor(bin: string, cwd: string | undefined, private onEvent: (e: ServerEvent) => void, private onLost: (e: ServerLost) => void, private onRequest: OnRequest = async () => undefined, args: string[] = [], env?: Record<string, string>) {
+    this.child = start(bin, ["app-server", ...args], { cwd, env });
     this.child.stdout.setEncoding("utf8").on("data", byLine((line) => this.onLine(line)));
     this.child.stderr.setEncoding("utf8").on("data", (d: string) => (this.stderr = (this.stderr + d).slice(-2000)));
     this.child.stdin.on("error", () => {}); // the close handler reports it
