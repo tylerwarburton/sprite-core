@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.XmlResourceParser
 import android.graphics.Bitmap
+import android.os.Looper
 import android.service.voice.VoiceInteractionService
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -16,9 +17,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
 import dev.opencoms.protocol.AgentInfo
 import dev.opencoms.protocol.AgentsListResultBody
+import dev.opencoms.protocol.Attachment
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,11 +97,17 @@ class AssistTest {
         relayState(hub).value = RelayState.UNPAIRED
     }
 
-    @Test fun `listens as soon as the page is there, and only the button does that`() {
+    /** With one agent, and a microphone it may use. */
+    private fun connected(): Hub {
         val hub = (app as OpenComsApp).hub
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         relayState(hub).value = RelayState.ONLINE
         hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(listOf(AgentInfo("claude-code", "Claude", "claude", "claude", true, vendor = "claude", takes = listOf("image")))), from = Senders.BRIDGE))
+        return hub
+    }
+
+    @Test fun `listens as soon as the page is there, and only the button does that`() {
+        val hub = connected()
 
         fun opened(intent: Intent) = Robolectric.buildActivity(TalkActivity::class.java, intent).create().start().resume()
         val widget = opened(Intent(app, TalkActivity::class.java).putExtra(TalkActivity.EXTRA_CONTACT, "pc:claude-code"))
@@ -109,6 +118,56 @@ class AssistTest {
         assertNotNull(hub.dictation.now.value)
         button.pause().stop().destroy()
         assertNull("leaving ends it", hub.dictation.now.value)
+    }
+
+    /** Holds the button, taps for the screen, says [words] and sends. Then waits until the picture is gone. */
+    private fun sends(words: String, leave: Boolean): Boolean {
+        val hub = connected()
+        hub.dictation.open = { _, onWords ->
+            SpeechPress(open = { _, end, _ ->
+                object : Listening {
+                    override fun audio(pcm: ByteArray) = Unit
+                    override fun finish() = end(words)
+                    override fun cancel() = Unit
+                }
+            }, onPartial = onWords, timeoutMs = 1_000)
+        }
+        hub.dictation.mic = { over, sound ->
+            sound(ByteArray(32_000))
+            while (!over()) delay(5)
+            true
+        }
+        val shot = Assist.keep(app, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))!!
+        val page = Robolectric.buildActivity(TalkActivity::class.java, Assist.talk(app, shot)).create().start().resume()
+        hub.files.giveBack(Assist.TRAY, listOf(Attachment("image", id = "shot", name = "Screen.jpg")))
+        page.get().send("pc:claude-code")
+        assertTrue("until it's sent", shot.exists())
+        if (leave) page.pause().stop()
+        repeat(200) {
+            if (!shot.exists()) return true
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        return false
+    }
+
+    @Test fun `no copy of the screen stays behind once it's sent`() {
+        assertTrue(sends("fix this", leave = false))
+        val said = (app as OpenComsApp).hub.items.value.last { it.fromUser }
+        assertEquals("fix this", said.text)
+        assertEquals("Screen.jpg", said.attachments.single().name)
+    }
+
+    @Test fun `nor when nothing was said and the person left`() {
+        assertTrue(sends("", leave = true))
+        assertTrue("it doesn't go along the next time", (app as OpenComsApp).hub.files.drafts.value[Assist.TRAY].isNullOrEmpty())
+    }
+
+    @Test fun `nor when the person leaves without sending`() {
+        connected()
+        val shot = Assist.keep(app, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))!!
+        Robolectric.buildActivity(TalkActivity::class.java, Assist.talk(app, shot)).create().start().resume().pause().stop()
+        assertFalse(shot.exists())
     }
 
     @Test fun `the screen goes along only after a tap, and can be taken back`() {
