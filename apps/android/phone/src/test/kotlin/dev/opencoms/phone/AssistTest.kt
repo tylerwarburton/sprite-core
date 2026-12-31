@@ -107,9 +107,23 @@ class AssistTest {
         relayState(hub).value = RelayState.UNPAIRED
     }
 
-    /** With one agent, and a microphone it may use. */
-    private fun connected(): Hub {
+    /** With one agent, and a microphone that hears [words]. Without a speech service, listening would end by itself at once. */
+    private fun connected(words: String = ""): Hub {
         val hub = (app as OpenComsApp).hub
+        hub.dictation.open = { _, onWords ->
+            SpeechPress(open = { _, end, _ ->
+                object : Listening {
+                    override fun audio(pcm: ByteArray) = Unit
+                    override fun finish() = end(words)
+                    override fun cancel() = Unit
+                }
+            }, onPartial = onWords, timeoutMs = 1_000)
+        }
+        hub.dictation.mic = { over, sound ->
+            sound(ByteArray(32_000))
+            while (!over()) delay(5)
+            true
+        }
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         relayState(hub).value = RelayState.ONLINE
         hub.onRelayEnvelope(Envelope.make(Types.AGENTS_LIST_RESULT, AgentsListResultBody(listOf(AgentInfo("claude-code", "Claude", "claude", "claude", true, vendor = "claude", takes = listOf("image")))), from = Senders.BRIDGE))
@@ -132,21 +146,7 @@ class AssistTest {
 
     /** Holds the button, taps for the screen, says [words] and sends. Then waits until the picture is gone. */
     private fun sends(words: String, leave: Boolean): Boolean {
-        val hub = connected()
-        hub.dictation.open = { _, onWords ->
-            SpeechPress(open = { _, end, _ ->
-                object : Listening {
-                    override fun audio(pcm: ByteArray) = Unit
-                    override fun finish() = end(words)
-                    override fun cancel() = Unit
-                }
-            }, onPartial = onWords, timeoutMs = 1_000)
-        }
-        hub.dictation.mic = { over, sound ->
-            sound(ByteArray(32_000))
-            while (!over()) delay(5)
-            true
-        }
+        val hub = connected(words)
         val shot = Assist.keep(app, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))!!
         val page = Robolectric.buildActivity(TalkActivity::class.java, Assist.talk(app, shot)).create().start().resume()
         hub.files.giveBack(Assist.TRAY, listOf(Attachment("image", id = "shot", name = "Screen.jpg")))
