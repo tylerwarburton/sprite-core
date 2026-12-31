@@ -76,6 +76,7 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
             OpenClawAgents(hub)
         } else if (info != null) ModelCard(v.name, info, "") { tuning = it }
         if (mode != null) ModeCard(hub, agent, v.name) else if (v.id == Vendors.ollama.id || v.id == Vendors.lmStudio.id) NoModeCard(v.name, ONLY_CHATS)
+        ScreensCard(hub, v.id)
         if (links != null) ConnectionsCard(links) { linksOpen = true }
         if (onReach != null) ReachCard(hub, v, onReach)
     }) {

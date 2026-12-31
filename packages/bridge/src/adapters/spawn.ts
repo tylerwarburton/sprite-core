@@ -122,6 +122,7 @@ export function byLine(onLine: (line: string) => void) {
 /** Run a CLI with no shell, stdin closed, line callback for stdout, and a timeout: an hour, because these agents do whole tasks. */
 export function run(cmd: string, args: string[], o: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal; onLine?: (l: string) => void; input?: string } = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
+    if (o.signal?.aborted) return reject(new Error("cancelled"));
     const l = resolveLaunch(cmd, args);
     const child = spawn(l.file, l.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
     // Nothing to say is the end of its input at once: some tools wait for it.

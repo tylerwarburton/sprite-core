@@ -22,16 +22,22 @@ import dev.opencoms.protocol.MsgReadBody
 import dev.opencoms.protocol.MsgUserBody
 import dev.opencoms.protocol.Problem
 import dev.opencoms.protocol.Problems
+import dev.opencoms.protocol.Progress
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.StatusBody
 import dev.opencoms.protocol.StatusStates
+import dev.opencoms.protocol.StopBody
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.Ulid
 import dev.opencoms.protocol.UnsupportedBody
+import dev.opencoms.protocol.tidyScreens
+import dev.opencoms.ui.ScreenShelf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,9 +45,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -128,8 +136,8 @@ class Hub(private val context: Context) {
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     val busy: StateFlow<Set<String>> = _busy.asStateFlow()
 
-    /** What an AI is doing about a question asked at [asked], for as long as it isn't writing. */
-    data class Doing(val what: String, val asked: Long)
+    /** What an AI is doing about a question asked at [asked], for as long as it isn't writing. [stopId]: with this it can be stopped. */
+    data class Doing(val what: String, val asked: Long, val stopId: String? = null, val progress: Progress? = null)
     private val _doing = MutableStateFlow<Map<String, Doing>>(emptyMap())
     /** by contact */
     val doing: StateFlow<Map<String, Doing>> = _doing.asStateFlow()
@@ -403,6 +411,12 @@ class Hub(private val context: Context) {
     val wishes = Wishes(scope, prefs.getString(KEY_WISHES, null), { prefs.edit().putString(KEY_WISHES, it).apply() }) { type, body -> sendToComputer(type, body) }
     val approvalAlerts = ApprovalAlerts(context, notifier)
 
+    /** Which agents may answer with a page to fill in. */
+    val screens = ScreenSwitch(prefs.getString(KEY_SCREENS, null)) { prefs.edit().putString(KEY_SCREENS, it).apply() }
+
+    /** What the person filled in on those pages. */
+    val filled = ScreenShelf(context)
+
     private suspend fun sendToComputer(type: String, body: JsonObject): Boolean {
         val pair = relay.pair ?: return false
         return relay.send(Envelope.make(type, body, from = Senders.PHONE, pair = pair))
@@ -546,9 +560,10 @@ class Hub(private val context: Context) {
                 if (s.state == StatusStates.ERROR) failed[about] = s.note.orEmpty()
                 unheard -= about
                 val p = pending[about] ?: return
+                val stopId = about.takeIf { s.canStop == true }
                 when (s.state) {
-                    StatusStates.THINKING -> _doing.update { it + (p.character to Doing("Thinking", p.asked)) }
-                    StatusStates.WORKING -> _doing.update { it + (p.character to Doing(s.note ?: "Working", p.asked)) }
+                    StatusStates.THINKING -> _doing.update { it + (p.character to Doing("Thinking", p.asked, stopId, s.progress)) }
+                    StatusStates.WORKING -> _doing.update { it + (p.character to Doing(s.note ?: "Working", p.asked, stopId, s.progress)) }
                     else -> _doing.update { it - p.character }
                 }
                 var out = env.copy(agent = p.character, from = Senders.PHONE)
@@ -589,10 +604,10 @@ class Hub(private val context: Context) {
                 answer.replyTo?.let { doubtful -= it }
                 val problem = answer.replyTo?.let { failed.remove(it) } ?: Problems.disguised(vendorOf(who), answer.text)
                 // Only this app says what an error is. Nobody else gets to put a button on that card.
-                val body = if (problem == null) answer.copy(problem = null) else explain(who, problem).reply(answer.replyTo)
+                val body = if (problem == null) answer.copy(problem = null).tidyScreens(screens.on(who)) else explain(who, problem).reply(answer.replyTo)
                 // The beginning may already be playing.
                 if (problem != null && tts.playing.value?.agent == who) tts.stop()
-                val content = if (problem == null) JsonObject(env.body - "problem") else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
+                val content = if (problem == null) JsonObject(env.body - "problem" + ("text" to JsonPrimitive(body.text))) else Protocol.json.encodeToJsonElement(MsgAgentBody.serializer(), body).jsonObject
                 body.replyTo?.let { Timing.mark(it, "final") }
                 val p = body.replyTo?.let { pending.remove(it) }
                 val character = p?.character ?: characterForAgent(env.agent)
@@ -637,21 +652,64 @@ class Hub(private val context: Context) {
                 val a = env.bodyAs<AskBody>()
                 heardFrom(env.agent, a.via, env.ts)
                 val character = characterForAgent(env.agent)
-                val text = a.text + (a.options?.takeIf { it.isNotEmpty() }?.let { " Options: " + it.joinToString(", ") + "." } ?: "")
                 val via = viaOf(env.agent, a.via, character)
-                val body = Emotions.reply("<<<surprised>>> $text").copy(via = via)
                 val shown = Emotions.reply("<<<surprised>>> ${a.text}")
                 val item = ChatItem(env.id, character, false, a.text, "computer", reply = shown, kind = InboxKind.QUESTION, ask = a, askedBy = env.agent, via = via)
                 if (!arrived(item)) return
                 scope.launch {
                     seenHere(item)
                     introduce(character)
-                    // The id it has here, so that either side can say which one was read.
-                    watchSender.send(Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = character).copy(id = env.id), null, announce = true)
+                    askOnWatch(item, 0)
                 }
             }
             Types.MOOD -> scope.launch { watchSender.send(env.copy(agent = characterForAgent(env.agent), from = Senders.PHONE), null) }
             else -> Log.i(TAG, "relay: ignoring ${env.type}")
+        }
+    }
+
+    /** How often a question was shown on the watch, for those put off there. */
+    private val shownAgain = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** It keeps the id it has here, so that either side can say which one was read. */
+    private suspend fun askOnWatch(question: ChatItem, time: Int): Boolean {
+        val body = Asking.body(question.ask ?: return false, System.currentTimeMillis()).copy(via = question.via)
+        val env = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = question.agent).copy(id = Asking.againId(question.id, time))
+        return watchSender.send(env, null, announce = true)
+    }
+
+    /** The person said "Later". How long it waits, or null if it is over or has no time left. */
+    internal fun putOff(question: ChatItem): Long? {
+        val now = System.currentTimeMillis()
+        val ask = question.ask?.takeIf { question.isOpenQuestion(now) && Asking.canWait(it, now) } ?: return null
+        val ms = Asking.wait(ask, now)
+        AskAgain.plan(context, question.id, (shownAgain[question.id] ?: 0) + 1, now + ms)
+        return ms
+    }
+
+    /** The time is up. If no watch is there, this phone asks. */
+    internal suspend fun askAgainOnWatch(id: String, time: Int) {
+        val question = items.value.firstOrNull { it.id == id }?.takeIf { it.isOpenQuestion() } ?: return
+        shownAgain[id] = time
+        introduce(question.agent)
+        if (askOnWatch(question, time) || showing.value == question.agent) return
+        val name = contacts().firstOrNull { it.id == question.agent }?.name ?: Brands.of(question.agent.removePrefix(PC)).name
+        notifier.notify(question.agent, named(name, question.via), question.text, Notifier.openChat(context, question.agent))
+    }
+
+    /** Work for agents with a key on this phone, by question. Completing one stops it. */
+    private val stops = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /** Ends what an agent is doing for the message [id]. The agent says so itself. */
+    fun stop(id: String, node: String? = null) {
+        if (stops[id]?.complete(Unit) == true) return
+        val p = pending[id]
+        val agent = p?.let { relayAgentFor(it.character) }
+        scope.launch {
+            val pair = relay.pair
+            if (p != null && agent != null && pair != null && relay.send(Envelope.make(Types.STOP, StopBody(id), from = Senders.PHONE, pair = pair, agent = agent.id))) return@launch
+            // Over already, or the computer can't be reached.
+            val s = if (p == null) StatusStates.DONE else StatusStates.WORKING
+            if (node != null) items.value.firstOrNull { it.id == id }?.let { q -> watchSender.send(status(q.agent, s, id, "Can't reach your computer".takeIf { p != null }), node) }
         }
     }
 
@@ -726,7 +784,7 @@ class Hub(private val context: Context) {
 
     /** Typed on the phone. [replyTo]: the message it answers, which decides where it goes when an AI writes from several places. */
     fun sendFromPhone(agentId: String, text: String, attachments: List<Attachment> = emptyList(), replyTo: String? = null) {
-        val body = MsgUserBody(text = text, replyTo = replyTo, attachments = attachments.ifEmpty { null }, shows = Protocol.SHOWS)
+        val body = MsgUserBody(text = text, replyTo = replyTo, attachments = attachments.ifEmpty { null }, shows = Protocol.SHOWS + Protocol.SCREEN)
         val env = Envelope.make(Types.MSG_USER, body, from = Senders.PHONE, agent = agentId)
         handle(env, sourceNode = null)
     }
@@ -767,7 +825,8 @@ class Hub(private val context: Context) {
                 // It may have been out of reach when they were read.
                 inbox.lastRead.takeIf { it.isNotEmpty() }?.let { watchSender.send(readForWatch(it), sourceNode) }
             }
-            Types.MSG_READ -> inbox.readOnWatch(env.bodyAs<MsgReadBody>().ids).forEach(notifier::cancel)
+            Types.MSG_READ -> inbox.readOnWatch(env.bodyAs<MsgReadBody>().ids.map(Asking::idOf)).forEach(notifier::cancel)
+            Types.STOP -> stop(env.bodyAs<StopBody>().ref, sourceNode)
             Types.APPROVALS_DO -> approvals.fromWatch(env.bodyAs())
             Types.PING -> scope.launch {
                 // The watch waits for an answer, and this app may have slept since the question.
@@ -813,9 +872,14 @@ class Hub(private val context: Context) {
         }
         // The agent waits for an answer to its question, so that is what the next words are. Not for one from outside this
         // chat: that would take over what is meant for the agent on the computer, so there the person picks Reply.
-        val about = said.replyTo?.let { id -> items.value.lastOrNull { it.id == id && it.agent == agentId && !it.fromUser } }
+        val about = said.replyTo?.let(Asking::idOf)?.let { id -> items.value.lastOrNull { it.id == id && it.agent == agentId && !it.fromUser } }
         val question = (about ?: items.value.lastOrNull { it.agent == agentId && !it.fromUser && !it.isPart && it.problem == null }?.takeIf { it.via == null || isConnector(agentId.removePrefix(PC)) })
             ?.takeIf { it.isOpenQuestion() }
+        val waits = if (question != null && fromWatch && Asking.isLater(text)) putOff(question) else null
+        if (waits != null) {
+            scope.launch { watchSender.send(status(agentId, StatusStates.DONE, env.id, "I'll ask again in ${(waits + 59_000) / 60_000} min"), sourceNode) }
+            return
+        }
         if (question != null && text.isNotBlank() && said.attachments.isNullOrEmpty()) {
             _busy.update { it + agentId }
             scope.launch {
@@ -855,7 +919,7 @@ class Hub(private val context: Context) {
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
                 unheard += env.id
-                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = withSetting(env.body, fromWatch, wishes.words.value.of(agentId))))) {
+                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = withSetting(env.body, fromWatch, wishes.words.value.of(agentId), screens.on(agentId))))) {
                     waitForComputer(env.id)
                     return@launch
                 }
@@ -864,7 +928,7 @@ class Hub(private val context: Context) {
             }
             if (fromWatch) {
                 watchSender.send(status(agentId, StatusStates.RECEIVED, env.id), sourceNode)
-                watchSender.send(status(agentId, StatusStates.THINKING, env.id), sourceNode)
+                watchSender.send(status(agentId, StatusStates.THINKING, env.id, canStop = true), sourceNode)
             }
             var problem: String? = null
             val body = try {
@@ -872,7 +936,16 @@ class Hub(private val context: Context) {
                 if (away != null) NOT_SENT.reply(env.id)
                 else if (agentId.startsWith(PC)) (relay.trouble.value ?: Problems.COMPUTER_AWAY).reply(env.id)
                 else if (backend == null) Problems.notConnected(Brands.of(vendorOf(agentId)).name).reply(env.id)
-                else Emotions.reply(backend.reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId)), replyTo = env.id)
+                else {
+                    val stop = CompletableDeferred<Unit>().also { stops[env.id] = it }
+                    _doing.update { it + (agentId to Doing("Thinking", System.currentTimeMillis(), env.id)) }
+                    val pages = screens.on(agentId)
+                    // Lets go of the answer at once. The request itself ends when it next can.
+                    val asking = scope.async { runCatching { backend.reply(Cast.byId(agentId), history, text, fromWatch, wishes.words.value.of(agentId), pages) } }
+                    val raw = select<Result<String>?> { stop.onAwait { null }; asking.onAwait { it } }
+                    if (raw == null) asking.cancel()
+                    if (raw == null) Emotions.reply(STOPPED, replyTo = env.id) else answerOf(raw.getOrThrow(), env.id, pages)
+                }
             } catch (e: Exception) {
                 val net = if (e is java.io.IOException && e !is Refused) PhoneNet.now(context) else null
                 Log.w(TAG, "$agentId didn't answer${net?.let { ", ${it.words}" }.orEmpty()}", e)
@@ -880,6 +953,9 @@ class Hub(private val context: Context) {
                 problem = Problems.tidy(raw) + net?.let { " (${it.words})" }.orEmpty()
                 val why = if (net == null) null else net.why(e as java.io.IOException)
                 (if (why != null) Problems.unreached(Brands.of(vendorOf(agentId)).name, why) else explain(agentId, raw)).reply(env.id)
+            } finally {
+                stops -= env.id
+                _doing.update { it - agentId }
             }
             val out = Envelope.make(Types.MSG_AGENT, body, from = Senders.PHONE, agent = agentId, thread = env.thread)
             arrived(ChatItem(out.id, agentId, false, body.text, "phone", reply = body, problem = problem ?: "".takeIf { body.problem != null }), onWatch = fromWatch)
@@ -898,6 +974,8 @@ class Hub(private val context: Context) {
         if (!relay.send(Envelope.make(Types.ANSWER, body, from = Senders.PHONE, pair = pair, agent = question.askedBy))) return false
         inbox.answered(question.id, choice ?: said)
         if (inbox.markItemRead(question.id)) notifier.cancel(question.agent)
+        // The watch may still show it from when it was asked again.
+        shownAgain.remove(question.id)?.let { n -> scope.launch { watchSender.send(readForWatch((1..n).map { Asking.againId(question.id, it) }), null) } }
         inbox.add(ChatItem(id, question.agent, true, choice ?: said, from))
         return true
     }
@@ -912,8 +990,8 @@ class Hub(private val context: Context) {
         inbox.markAllRead()
     }
 
-    private fun status(agent: String, state: String, ref: String, note: String? = null) =
-        Envelope.make(Types.STATUS, StatusBody(state = state, note = note, ref = ref), from = Senders.PHONE, agent = agent)
+    private fun status(agent: String, state: String, ref: String, note: String? = null, canStop: Boolean? = null) =
+        Envelope.make(Types.STATUS, StatusBody(state = state, note = note, ref = ref, canStop = canStop), from = Senders.PHONE, agent = agent)
 
     /** Saves an AI's message, and says so unless the person sees or hears it already. False if it came before. */
     private fun arrived(item: ChatItem, onWatch: Boolean = false, urgent: String? = null, onRing: () -> Unit = {}): Boolean {
@@ -953,9 +1031,17 @@ class Hub(private val context: Context) {
         /** Who wrote a message with this [via]: "Duet", or "Claude outside this chat". */
         internal fun writer(name: String, via: String) = if (via == ELSEWHERE || via == ELSEWHERE_BEFORE) "$name $ELSEWHERE" else via
 
-        /** Where the message was said or typed, and the person's own words on how to answer. The watch doesn't know the latter. */
-        internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String): JsonObject =
-            JsonObject(body + mapOf("device" to JsonPrimitive(if (fromWatch) Senders.WATCH else Senders.PHONE), "wishes" to JsonPrimitive(wishes)))
+        /** What an agent on the computer says after a stop. */
+        private const val STOPPED = "Stopped."
+
+        /**
+         * Where the message was said or typed, the person's own words on how to answer, and whether pages to fill in are
+         * wanted. The watch doesn't know the last two.
+         */
+        internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String, screens: Boolean): JsonObject {
+            val shows = (body["shows"] as? JsonArray)?.filter { screens || it != JsonPrimitive(Protocol.SCREEN) }?.let { mapOf("shows" to JsonArray(it)) }.orEmpty()
+            return JsonObject(body + shows + mapOf("device" to JsonPrimitive(if (fromWatch) Senders.WATCH else Senders.PHONE), "wishes" to JsonPrimitive(wishes)))
+        }
 
         internal fun mayGetRecordings(contactId: String) = contactId != DEMO && !isConnector(contactId.removePrefix(PC))
 
@@ -984,5 +1070,6 @@ class Hub(private val context: Context) {
         private const val KEY_PICKED = "picked_vendors"
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_WISHES = "wishes"
+        private const val KEY_SCREENS = "screens"
     }
 }

@@ -144,7 +144,7 @@ internal fun Viewer(state: ViewerState, pictures: List<Shown>, body: MsgAgentBod
 }
 
 @Composable
-private fun CardView(c: Card, accent: Color, center: Boolean) = when (c) {
+internal fun CardView(c: Card, accent: Color, center: Boolean) = when (c) {
     is Card.Words -> Block(c.block, accent, center)
     is Card.Link -> LinkLine(c.link, accent)
     is Card.Buttons -> ButtonList(c.buttons, accent)

@@ -63,6 +63,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
       ask = { id, prompt: m.id };
       return out({ id: 900, method: "session/request_permission", params: { sessionId: id, toolCall: { kind: "execute", title: "rm -r old", rawInput: text.endsWith("odd") ? {} : { command: "rm -r old", commands: ["rm"] } }, options: once } });
     }
+    if (text === "plan") up(id, { sessionUpdate: "plan", entries: [{ content: "One", status: "completed" }, { content: "Two", status: "in_progress" }] });
     say(id, "Answer to " + text + ".");
     return end();
   }
@@ -120,6 +121,12 @@ describe("Copilot, when a phone can answer", () => {
     // a phone and a watch get other instructions
     await t.a.send(turn({ text: "on the watch", system: "SHORT" }), quiet);
     expect(t.calls("session/prompt").at(-1).prompt[0].text).toMatch(/^Instructions from the OpenComs app[^]*SHORT\n\nUser: on the watch$/);
+  });
+
+  it("counts the steps of its plan", async () => {
+    const seen: unknown[] = [];
+    await setup().a.send(turn({ text: "plan" }), (s) => s.progress && seen.push(s.progress));
+    expect(seen).toEqual([{ done: 1, total: 2 }]);
   });
 
   it("asks before it acts, with all of what it would do", async () => {

@@ -56,11 +56,11 @@ class WishesTest {
     /** A field this app doesn't know, from a newer watch, goes on to the computer. */
     @Test fun aMessageSaysWhereItCameFrom() {
         val body = JsonObject(mapOf("text" to JsonPrimitive("hi"), "later" to JsonPrimitive(1)))
-        val out = Hub.withSetting(body, fromWatch = true, wishes = "Be brief")
+        val out = Hub.withSetting(body, fromWatch = true, wishes = "Be brief", screens = false)
         assertEquals(JsonPrimitive(1), out["later"])
         val said = Protocol.json.decodeFromJsonElement(MsgUserBody.serializer(), out)
         assertEquals(listOf("hi", "watch", "Be brief"), listOf(said.text, said.device, said.wishes))
-        assertEquals("phone", Protocol.json.decodeFromJsonElement(MsgUserBody.serializer(), Hub.withSetting(body, false, "")).device)
+        assertEquals("phone", Protocol.json.decodeFromJsonElement(MsgUserBody.serializer(), Hub.withSetting(body, false, "", false)).device)
     }
 
     @Test fun aKeyOnThisPhoneIsToldTheSame() {

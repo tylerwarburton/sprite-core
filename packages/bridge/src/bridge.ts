@@ -72,6 +72,8 @@ export class Bridge {
   private adapters: Adapter[];
   private claim?: Claim;
   private answering = 0;
+  /** what agents are working on now, by the id of the message, so a `stop` can end it */
+  private running = new Map<string, AbortController>();
   /** when the last message came in or its answer went out, ms */
   lastActive = Date.now();
   private phoneSeen = 0;
@@ -428,6 +430,11 @@ export class Bridge {
           this.lastActive = Date.now();
         }
       }
+      case "stop": {
+        if (env.from !== "phone" && env.from !== "watch") return this.log(`ignored ${env.type}`);
+        this.running.get(String((env.body as { ref?: unknown } | null)?.ref))?.abort();
+        return;
+      }
       case "msg.user":
         this.answering++;
         try {
@@ -492,7 +499,16 @@ export class Bridge {
     const preferred = this.adapters.find((a) => a.id === this.o.defaultAgent) ?? this.adapters.find((a) => a.kind !== "mock") ?? this.adapters[0];
     const agentId = env.agent ?? preferred?.id;
     const thread = env.thread ?? `t_${agentId}`;
-    const status = (s: StatusBody) => this.send("status", { ...s, ref: env.id }, { agent: agentId, thread }).catch(() => {});
+    const ctl = new AbortController();
+    const stopped = new Promise<never>((_, no) => ctl.signal.addEventListener("abort", () => no(new Error("stopped"))));
+    stopped.catch(() => {}); // it may come while nobody waits for it
+    this.running.set(env.id, ctl);
+    let progress: StatusBody["progress"];
+    const status = (s: StatusBody) => {
+      progress = s.progress ?? progress;
+      const going = s.state !== "done" && s.state !== "error";
+      return this.send("status", { ...s, ref: env.id, ...(going ? { canStop: true as const, ...(progress ? { progress } : {}) } : {}) }, { agent: agentId, thread }).catch(() => {});
+    };
     await status({ state: "received" }); // SPEC: within 1 s
     const adapter = this.adapters.find((a) => a.id === agentId);
     const text = env.body?.text?.trim() ?? "";
@@ -518,11 +534,14 @@ export class Bridge {
         }
       };
       const onText = (delta: string) => {
+        if (ctl.signal.aborted) return;
         firstText ||= Date.now();
         const shown = inbox.push(delta);
         if (shown) sendParts(stream.push(shown));
       };
-      const reply = await adapter.send({ text: marked, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter, await this.model(adapter)), onText }, (s) => {
+      // An agent may need a moment to let go; the person sees at once that it was stopped.
+      const reply = await Promise.race([stopped, adapter.send({ signal: ctl.signal, text: marked, ...(files.length ? { files } : {}), thread, history: hist.slice(), system: this.system(adapter, await this.model(adapter)), onText }, (s) => {
+        if (ctl.signal.aborted) return;
         // The agent went off to use a tool: what it said so far is complete.
         if (s.state === "working") {
           const shown = inbox.end();
@@ -531,7 +550,8 @@ export class Bridge {
         }
         // Behind the words that came before it, or the watch would show them last.
         sending = sending.then(() => status(s));
-      });
+      })]);
+      this.running.delete(env.id);
       const finished = Date.now();
       // The last sentence only travels in the final message, which follows at once.
       await sending;
@@ -556,15 +576,26 @@ export class Bridge {
       const took = `${adapter.name} replied in ${secs(finished - arrived)}`;
       this.log(`${took}: ${msg.summary}${timing}`, `${took}, ${said.length} characters${timing}`);
     } catch (e) {
+      if (ctl.signal.aborted) {
+        this.log(`${agentId}: stopped by the person`);
+        this.remember(thread, text, STOPPED);
+        await this.send("msg.agent", toAgentMsg(STOPPED, env.id), { agent: agentId, thread });
+        await status({ state: "done" });
+        return;
+      }
       // An agent's program may quote a server's address and key.
       const note = scrub((e as Error).message);
       this.log(`${agentId} error: ${note}`);
       if (adapter?.auth === "subscription") this.o.setup?.failed(adapter.vendor, adapter.id, note);
       await status({ state: "error", note: note.slice(0, 200) });
       await this.send("msg.agent", toAgentMsg(`<<<sad>>>I couldn't do that. ${note.slice(0, 200)}`, env.id), { agent: agentId, thread }, true);
+    } finally {
+      this.running.delete(env.id);
     }
   }
 }
+
+const STOPPED = "Stopped.";
 
 /** The person knows it as Claude, not by the name of the tool that runs it. */
 const brandName = (a: Adapter) => (a.id === "claude-code" ? "Claude" : a.name);

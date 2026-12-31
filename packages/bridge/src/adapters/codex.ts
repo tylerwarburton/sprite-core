@@ -1,4 +1,4 @@
-import type { Adapter, AgentMode, AgentTurn } from "./types.js";
+import { planProgress, type Adapter, type AgentMode, type AgentTurn, type OnStatus } from "./types.js";
 import { answerInFull, ASK_APPS, asksForApps, describeCodex, NO_APPS, type FileChange } from "./codex-actions.js";
 import { closestEffort, model, recommend } from "../models.js";
 import { InOrder } from "./in-order.js";
@@ -19,8 +19,6 @@ export interface CodexOptions extends CliOptions {
   /** how long a conversation rests before a big one is summarized */
   restMs?: number;
 }
-
-type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
 /**
  * Codex is told to look things up and to use its skills whenever one fits, so
@@ -609,6 +607,7 @@ export class CodexAdapter implements Adapter {
     if (method === "turn/started" && r) r.turnId ??= p.turn?.id;
     const turnId = p?.turnId ?? p?.turn?.id;
     if (!r || (r.turnId && turnId && turnId !== r.turnId)) return this.unasked(method, p);
+    if (method === "turn/plan/updated") return r.onStatus({ state: "working", ...planProgress((p.plan ?? []).map((x: any) => x?.status)) });
     const item = p.item;
     if (method === "item/agentMessage/delta") {
       if (r.mute) return;

@@ -87,7 +87,7 @@ internal fun Block(b: MdBlock, accent: Color, center: Boolean = false) {
         // Tables come as cards of their own (Cards).
         is MdBlock.Table -> Unit
         is MdBlock.Buttons -> Unit
-        MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(Surface))
+        MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(CardGray))
     }
 }
 
@@ -96,7 +96,7 @@ internal fun Block(b: MdBlock, accent: Color, center: Boolean = false) {
 private fun CodeLines(code: String) {
     val lines = remember(code) { code.lines() }
     val open = LocalOpenOnPhone.current?.takeIf { lines.size > CODE_LINES }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface).clickable(enabled = open != null, onClickLabel = "Open on phone") { open?.invoke() }.padding(8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(CardGray).clickable(enabled = open != null, onClickLabel = "Open on phone") { open?.invoke() }.padding(8.dp)) {
         Text(lines.take(CODE_LINES).joinToString("\n"), color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace)
         if (lines.size > CODE_LINES) Text("…", color = Muted, fontSize = 14.sp, lineHeight = 14.sp)
     }
@@ -114,7 +114,7 @@ internal fun Bars(n: Card.Numbers, accent: Color) {
                 Text(r.name, Modifier.weight(1f), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(r.shown, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
-            Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Surface)) {
+            Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(CardGray)) {
                 Box(Modifier.fillMaxWidth(r.part).height(6.dp).clip(CircleShape).background(accent))
             }
         }
@@ -126,7 +126,7 @@ internal fun Bars(n: Card.Numbers, accent: Color) {
 internal fun RowCards(t: Card.Rows, accent: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         for (row in t.rows) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface).padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardGray).padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Line(styled(row[0], accent), bold = true)
                 for (c in 1 until row.size) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Line(styled(t.header[c], accent), Muted, 13)
@@ -218,7 +218,7 @@ private fun Path.handset(u: Float) {
 @Composable
 private fun Tappable(label: String, under: String?, onClick: (() -> Unit)?, does: String = "Open on phone", icon: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(Surface).clickable(enabled = onClick != null) { onClick?.invoke() }.padding(horizontal = 12.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(CardGray).clickable(enabled = onClick != null) { onClick?.invoke() }.padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(label, under, does).distinct().joinToString(". ") },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -230,4 +230,4 @@ private fun Tappable(label: String, under: String?, onClick: (() -> Unit)?, does
     }
 }
 
-private val Surface = Color(0xFF181D25)
+internal val CardGray = Color(0xFF181D25)

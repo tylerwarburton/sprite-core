@@ -4,7 +4,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
 import { model } from "../models.js";
-import type { ActionAnswer, ActionRequest, Adapter, AgentConnection, AgentMode, AgentTurn, Choice, ModelInfo } from "./types.js";
+import { planProgress, type ActionAnswer, type ActionRequest, type Adapter, type AgentConnection, type AgentMode, type AgentTurn, type Choice, type ModelInfo, type OnStatus } from "./types.js";
 import { ASK_CONNECTORS, describeAction, onlyReads } from "./claude-actions.js";
 import { type Change, headerOf } from "../connect.js";
 import { claudeConnections, printed } from "../connections.js";
@@ -46,8 +46,6 @@ export function doing(tool?: string): string {
   if (server) return `using ${server.slice(0, 30)}`;
   return DOING[tool ?? ""] ?? "using a tool";
 }
-
-type OnStatus = (s: { state: "thinking" | "working"; note?: string }) => void;
 
 /** What Claude hears when it may not go on. */
 const NO: Record<Exclude<ActionAnswer, "allowed">, string> = {
@@ -111,6 +109,8 @@ class LiveSession {
   private onLife: () => void = () => {};
   private child: ChildProcessWithoutNullStreams;
   private stderr = "";
+  /** the steps of its plan for this message, and how far each is */
+  private plan = new Map<string, unknown>();
   private turn: { uuid: string; turn: AgentTurn; onStatus: OnStatus; resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
 
   constructor(bin: string, args: string[], cwd: string | undefined, public system: string, readonly full = false) {
@@ -157,6 +157,7 @@ class LiveSession {
         this.lastUsed = Date.now();
       };
       this.began = false;
+      this.plan.clear();
       this.turn = {
         uuid, turn, onStatus,
         resolve: (t) => (done(), resolve(t)),
@@ -283,6 +284,21 @@ class LiveSession {
     this.child.stdin.write(JSON.stringify({ type: "control_response", response }) + "\n");
   }
 
+  /** Claude keeps its plan with a tool: TodoWrite sends all of it each time, the newer Task tools one step at a time. */
+  private planned(tool: string, input: any, id: string) {
+    if (tool === "TodoWrite" && Array.isArray(input.todos)) this.plan = new Map(input.todos.map((t: any, i: number) => [String(i), t?.status]));
+    else if (tool === "TaskCreate") this.plan.set(id, "pending");
+    else if (tool === "TaskUpdate" && input.status) {
+      // It names the step by a number that only the tool's answer tells, so any open one stands for it.
+      const key = `#${input.taskId}`;
+      const at = this.plan.has(key) ? key : [...this.plan].find(([k, s]) => !k.startsWith("#") && s === "pending")?.[0];
+      if (!at) return;
+      this.plan.delete(at);
+      if (input.status !== "deleted") this.plan.set(key, input.status);
+    } else return;
+    this.turn?.onStatus({ state: "working", ...planProgress([...this.plan.values()]) });
+  }
+
   private onLine(line: string) {
     let ev: any;
     try {
@@ -306,7 +322,10 @@ class LiveSession {
     if (ev.type === "system" && ev.subtype === "permission_denied" && ev.decision_reason_type === "classifier") return void this.blocked(ev.tool_use_id);
     if ((ev.type === "assistant" || ev.type === "user") && Array.isArray(ev.message?.content))
       for (const c of ev.message.content) {
-        if (c.type === "tool_use") this.doing.set(c.id, { tool: c.name, input: c.input ?? {} });
+        if (c.type === "tool_use") {
+          this.doing.set(c.id, { tool: c.name, input: c.input ?? {} });
+          if (!ev.parent_tool_use_id) this.planned(c.name, c.input ?? {}, c.id);
+        }
         if (c.type === "tool_result") this.doing.delete(c.tool_use_id);
       }
     if (ev.type === "control_cancel_request") return this.asking.get(ev.request_id)?.abort();

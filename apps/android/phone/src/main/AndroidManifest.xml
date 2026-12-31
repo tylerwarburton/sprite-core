@@ -96,6 +96,7 @@
             android:taskAffinity="dev.opencoms.urgent"
             android:turnScreenOn="true" />
         <receiver android:name=".UrgentLater" android:exported="false" />
+        <receiver android:name=".AskAgain" android:exported="false" />
 
         <receiver android:name=".AiWidget" android:exported="true" android:label="@string/widget_latest">
             <intent-filter>

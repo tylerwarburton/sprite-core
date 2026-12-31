@@ -275,6 +275,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                     if (tools?.acts != null) ActsCard(hub, tools, v.name)
                     else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
+                if (one) ScreensCard(hub, v.id, picture = fresh)
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 else if (links != null && !fresh) ConnectionsCard(links) { mode = "tools" }
                 if (!fresh && onReach != null) ReachCard(hub, v, onReach)
@@ -306,6 +307,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
             Connected(v, "API key", "Remove ${v.name}", onBack, onDone, extra = {
                 ModelCard(v.name, info, "Standard") { tuning = v.id to it }
                 NoModeCard(v.name, ONLY_CHATS)
+                ScreensCard(hub, v.id)
                 if (onReach != null) ReachCard(hub, v, onReach)
             }) { hub.disconnect(v.id) }
         }

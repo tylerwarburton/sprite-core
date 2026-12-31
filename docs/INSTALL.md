@@ -70,6 +70,10 @@ By hand:
 - Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**. Samsung keeps the
   round middle button (Watch 8 Classic, Ultra) locked until you run this once per watch, with the watch connected as in step 2:
   `adb shell pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS`. OpenComs only uses it to borrow that button while it's on screen.
+- Interactive screens (off at first): switch them on for an agent on its page in the phone app. It may then answer with a page to fill in: turn
+  the dial for a number or a time, tick off a list, pick one of a few, and your answer goes back to it. Without this such a page shows as text.
+- A long job shows how far it is, if the agent keeps a plan, and **Stop** ends it. A question an agent asks by itself has its answers to tap
+  on the watch; **Later** asks you again in about 10 minutes.
 - Watch: drag along the edge, like turning a dial. Clockwise is louder on the left (7 to 11 o'clock) and the next agent on the right (1 to 5 o'clock), the other way is quieter and back. Turning the real dial or swiping also changes the agent.
 - Recorder (experimental): switch it on in the phone app under **Settings > Recorder**, then open it from the menu next to your agents. Phone and watch each record by themselves, also
   with the screen off or another app open. On the watch it's the last page before settings: it has buttons for

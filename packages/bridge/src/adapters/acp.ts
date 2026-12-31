@@ -3,7 +3,7 @@ import { describeAcp, type AcpCall } from "./acp-actions.js";
 import { InOrder } from "./in-order.js";
 import { byLine, start } from "./spawn.js";
 import { saysNoPlan } from "../sign-ins.js";
-import type { Adapter, AgentMode, AgentTurn, ChatMsg } from "./types.js";
+import { planProgress, type Adapter, type AgentMode, type AgentTurn, type ChatMsg, type OnStatus } from "./types.js";
 
 /** The process stopped or never got going, so nothing is known about the request. */
 export class AcpLost extends Error {}
@@ -193,7 +193,7 @@ export class AcpTalker {
   constructor(private a: AcpAgent, private h: Hooks) {}
 
   /** Undefined: this CLI can't be talked to this way now, and nothing was sent to it. */
-  send(turn: AgentTurn, system: string, onStatus: (s: { state: "thinking" | "working"; note?: string }) => void): Promise<string | undefined> {
+  send(turn: AgentTurn, system: string, onStatus: OnStatus): Promise<string | undefined> {
     // One after the other: a second message would replace the first.
     return this.queue.run(turn.thread, () => this.answer(turn, system, onStatus));
   }
@@ -208,7 +208,7 @@ export class AcpTalker {
     if (this.process) this.process.old = true;
   }
 
-  private async answer(turn: AgentTurn, system: string, onStatus: (s: { state: "thinking" | "working"; note?: string }) => void): Promise<string | undefined> {
+  private async answer(turn: AgentTurn, system: string, onStatus: OnStatus): Promise<string | undefined> {
     if (turn.signal?.aborted) throw new Error("cancelled");
     if (Date.now() < this.offUntil) return;
     for (let again = false; ; again = true) {
@@ -322,7 +322,7 @@ export class AcpTalker {
     if (Array.isArray(r?.configOptions)) p.open.set(id, r.configOptions);
   }
 
-  private ask(p: AcpProcess, id: string, text: string, turn: AgentTurn, onStatus: (s: { state: "thinking" | "working"; note?: string }) => void): Promise<string> {
+  private ask(p: AcpProcess, id: string, text: string, turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       let said = ""; // since it last did something
       let last = "";
@@ -358,7 +358,8 @@ export class AcpTalker {
             said += u.content.text;
             spoke = true;
             turn.onText?.(u.content.text);
-          } else if (u.sessionUpdate === "tool_call") {
+          } else if (u.sessionUpdate === "plan") onStatus({ state: "working", ...planProgress((u.entries ?? []).map((x: any) => x?.status)) });
+          else if (u.sessionUpdate === "tool_call") {
             next();
             error = undefined;
             delete r.no;

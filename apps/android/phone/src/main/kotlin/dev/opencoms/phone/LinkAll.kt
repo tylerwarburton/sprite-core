@@ -63,6 +63,8 @@ internal class LinkRun {
     var agreed by mutableStateOf(emptySet<String>())
     /** null until the person picks one: then nothing is changed */
     var mode by mutableStateOf<String?>(null)
+    /** the same for pages to fill in ([ScreenSwitch]) */
+    var screens by mutableStateOf<Boolean?>(null)
 
     /** "Check again" was tapped, and the computer is still looking */
     var checking by mutableStateOf(false)
@@ -166,6 +168,7 @@ private fun LinkList(
     Page(onBack, bottom = {
         if (!moving && ready > 0) BigButton("Next: your watch") {
             run.mode?.let { m -> modes.forEach { if (it.mode != m) hub.approvals.choose(it.agent, m) } }
+            run.screens?.let { on -> hub.screens.turn(hub.contacts().filter { it.kind in vendors && ScreenSwitch.fits(it.kind) }.map { it.id }, on) }
             onNext()
         } else QuietButton("Skip for now", onClick = onNext)
     }) {
@@ -217,6 +220,7 @@ private fun LinkList(
             }
         }
         if (!moving && ready > 0 && modes.isNotEmpty()) BeforeThey(if (modes.size == 1) agents.firstOrNull { it.id == modes[0].agent }?.let { a -> list.firstOrNull { it.id == a.vendor }?.name ?: a.name } else null, modes, run)
+        if (!moving && ready > 0) ScreensChoice(run.screens ?: ScreenSwitch.AT_FIRST, picture = true) { run.screens = it }
         Spacer(Modifier.height(24.dp))
     }
 }
