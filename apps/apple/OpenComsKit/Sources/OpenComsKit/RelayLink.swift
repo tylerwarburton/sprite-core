@@ -119,9 +119,14 @@ struct RelayCalls: Sendable {
     /// The relay's own address, for a pairing that still uses the former one. It is the same relay, so nobody pairs again.
     /// nil: nothing to move, or the relay can't be heard there yet to say that it knows this pairing.
     func newAddress(for p: Pairing) async -> String? {
+        await Self.newAddress(for: p) { url, token in try await call("GET", url, token: token, timeout: 6) }
+    }
+
+    /// `ask` gets the address and the token. Tests answer for the relay there: watchOS has no URLProtocol for that.
+    static func newAddress(for p: Pairing, ask: (String, String) async throws -> Answer) async -> String? {
         struct Known: Decodable { var pair: String }
         guard p.relayUrl == Relay.former,
-            let answer = try? await call("GET", "\(Relay.address)/v0/pairs/\(p.pair)", token: p.token, timeout: 6), answer.ok,
+            let answer = try? await ask("\(Relay.address)/v0/pairs/\(p.pair)", p.token), answer.ok,
             (try? JSONDecoder().decode(Known.self, from: answer.body))?.pair == p.pair
         else { return nil }
         return Relay.address

@@ -221,39 +221,28 @@ struct CompanionTests {
     }
 }
 
-/// Answers instead of the relay. One test uses it, so what it says can be static.
-private final class FakeRelay: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var answer = (status: 200, body: "")
-    nonisolated(unsafe) static var asked: [String] = []
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        Self.asked.append("\(request.url!.absoluteString) \(request.value(forHTTPHeaderField: "Authorization") ?? "")")
-        let r = HTTPURLResponse(url: request.url!, statusCode: Self.answer.status, httpVersion: "HTTP/1.1", headerFields: nil)!
-        client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(Self.answer.body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
-}
-
 struct RelayAddressTests {
-    @Test func aPairingMovesOnlyOnceTheRelayKnowsItAtItsOwnAddress() async {
-        let c = URLSessionConfiguration.ephemeral
-        c.protocolClasses = [FakeRelay.self]
-        let calls = RelayCalls(session: URLSession(configuration: c))
-        var p = Pairing(relayUrl: Relay.former, pair: "p_1", token: "t", priv: "", bridgePub: "")
-        for (status, body) in [(404, "{}"), (200, #"{"pair":"p_2"}"#), (200, "<html>Sign in to this Wi-Fi</html>")] {
-            FakeRelay.answer = (status, body)
-            #expect(await calls.newAddress(for: p) == nil)
+    private func moved(_ p: Pairing, status: Int = 200, _ body: String) async -> String? {
+        await RelayCalls.newAddress(for: p) { url, token in
+            #expect(url == "https://relay.opencoms.app/v0/pairs/p_1")
+            #expect(token == "t")
+            return RelayCalls.Answer(status: status, body: Data(body.utf8))
         }
-        FakeRelay.answer = (200, #"{"pair":"p_1"}"#)
-        #expect(await calls.newAddress(for: p) == Relay.address)
-        #expect(FakeRelay.asked.last == "\(Relay.address)/v0/pairs/p_1 Bearer t")
-        let asked = FakeRelay.asked.count
+    }
+
+    @Test func aPairingMovesOnlyOnceTheRelayKnowsItAtItsOwnAddress() async {
+        var p = Pairing(relayUrl: Relay.former, pair: "p_1", token: "t", priv: "", bridgePub: "")
+        #expect(await moved(p, status: 404, #"{"pair":"p_1"}"#) == nil)
+        #expect(await moved(p, #"{"pair":"p_2"}"#) == nil)
+        #expect(await moved(p, "<html>Sign in to this Wi-Fi</html>") == nil)
+        let offline = await RelayCalls.newAddress(for: p) { _, _ in throw URLError(.notConnectedToInternet) }
+        #expect(offline == nil)
+        #expect(await moved(p, #"{"pair":"p_1"}"#) == Relay.address)
         p.relayUrl = "https://mine.example"
-        #expect(await calls.newAddress(for: p) == nil)
-        #expect(FakeRelay.asked.count == asked)
+        let asked = await RelayCalls.newAddress(for: p) { _, _ in
+            Issue.record("someone's own relay is left alone")
+            throw URLError(.cancelled)
+        }
+        #expect(asked == nil)
     }
 }
