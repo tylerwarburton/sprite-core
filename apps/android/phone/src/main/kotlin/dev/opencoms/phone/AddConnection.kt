@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.AgentConnections
 import dev.opencoms.protocol.ConnectionChange
+import dev.opencoms.protocol.DeviceDoBody
 import dev.opencoms.protocol.NewConnection
 import kotlinx.coroutines.delay
 
@@ -115,9 +116,11 @@ internal fun Remove(server: String, name: String, onRemove: () -> Unit) {
 
 /** One server for one agent or several: typed once, saved in each agent's own settings on the computer. */
 @Composable
-internal fun AddConnection(hub: Hub, first: String, onBack: () -> Unit) {
+internal fun AddConnection(hub: Hub, first: String, filled: DeviceDoBody? = null, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val state by hub.approvals.state.collectAsStateWithLifecycle()
+    // Opened from a notification, right after the app started, there may be no list yet.
+    LaunchedEffect(Unit) { if (hub.approvals.state.value == null) hub.approvals.refresh() }
     val changing by hub.approvals.changing.collectAsStateWithLifecycle()
     val agents by hub.agents.collectAsStateWithLifecycle()
     val open = state?.connections.orEmpty().filter { it.add }
@@ -125,12 +128,12 @@ internal fun AddConnection(hub: Hub, first: String, onBack: () -> Unit) {
     val all = agents.filter { a -> open.any { it.agent == a.id } }.sortedBy { it.id != first }.distinctBy { it.vendor ?: it.id }
     fun nameOf(id: String) = agents.firstOrNull { it.id == id }.let { a -> Vendors.byId(a?.vendor.orEmpty())?.name ?: a?.name ?: id }
 
-    var name by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(filled?.name.orEmpty()) }
+    var address by rememberSaveable { mutableStateOf(filled?.url.orEmpty()) }
     // Not kept when the screen goes away: it's a key.
     var key by remember { mutableStateOf("") }
-    var header by rememberSaveable { mutableStateOf("") }
-    var ownHeader by rememberSaveable { mutableStateOf(false) }
+    var header by rememberSaveable { mutableStateOf(filled?.header.orEmpty()) }
+    var ownHeader by rememberSaveable { mutableStateOf(filled?.header != null) }
     var chosen by rememberSaveable { mutableStateOf(listOf(first)) }
     var sent by rememberSaveable { mutableStateOf<List<String>?>(null) }
 
@@ -168,6 +171,8 @@ internal fun AddConnection(hub: Hub, first: String, onBack: () -> Unit) {
         }
     }) {
         Lead("Any MCP server with a web address")
+        // The field shows only one line of it, and a wrong address would get the key.
+        if (filled?.url != null && address == filled.url) SideNote("${nameOf(first)} filled this in. Check the address before you type a key:\n${filled.url}", warn = true)
         Field("Name", name) { name = it.trim() }
         if (name.isNotEmpty() && !Regex("[A-Za-z0-9]{1,32}").matches(name)) SideNote("Letters and numbers only", warn = true)
         Field("Web address", address, KeyboardType.Uri) { address = it.trim() }

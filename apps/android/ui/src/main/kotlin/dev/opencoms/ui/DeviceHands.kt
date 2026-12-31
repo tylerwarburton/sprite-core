@@ -29,8 +29,8 @@ class DeviceHands(
     private val app: Application,
     /** "phone" or "watch" */
     private val device: String,
-    /** opens the page to add a connection for this agent; null = this device has none */
-    private val connect: ((agent: String) -> Intent)? = null,
+    /** opens the page to add a connection for this agent, filled in as in the message with this id; null = this device has none */
+    private val connect: ((id: String, agent: String, d: DeviceDoBody) -> Intent)? = null,
     /** the page of OpenComs in front, in plain words */
     private val screen: () -> String? = { null },
     /** offers it for a tap, when no screen may open by itself. False when that can't be shown */
@@ -60,12 +60,12 @@ class DeviceHands(
     /** Does it, and says what became of it. [id]: of the device.do. */
     fun act(id: String, agent: String, d: DeviceDoBody): DeviceDidBody {
         if (d.action == "look") return DeviceDidBody(id, DeviceDidBody.DONE, look())
-        val intent = (if (d.action == "open" && d.page == "connect") connect?.invoke(agent) else d.intent()) ?: return DeviceDidBody(id, DeviceDidBody.CANT)
+        val intent = (if (d.action == "open" && d.page == "connect") connect?.takeIf { d.canFillIn() }?.invoke(id, agent, d) else d.intent()) ?: return DeviceDidBody(id, DeviceDidBody.CANT)
         val here = front
         if (here == null) return DeviceDidBody(id, if (offer(d.title(), intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) DeviceDidBody.WAITING else DeviceDidBody.CANT)
         return try {
             here.startActivity(intent)
-            DeviceDidBody(id, if (d.action == "event" || d.action == "text") DeviceDidBody.WAITING else DeviceDidBody.DONE)
+            DeviceDidBody(id, if (d.action == "event" || d.action == "text" || d.url != null) DeviceDidBody.WAITING else DeviceDidBody.DONE)
         } catch (e: Exception) {
             Log.w("OpenComs", "no app for ${d.action}", e)
             DeviceDidBody(id, DeviceDidBody.CANT)
@@ -105,6 +105,11 @@ private val PAGES = mapOf(
     "storage" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "date" to Settings.ACTION_DATE_SETTINGS, "accessibility" to Settings.ACTION_ACCESSIBILITY_SETTINGS,
 )
 private val NUMBER = Regex("""\+?[0-9][0-9 ().-]{1,30}""")
+
+/** What a new connection may look like (SPEC.md, `add` in `approvals.do`). Nothing to fill in is fine too. */
+private fun DeviceDoBody.canFillIn(): Boolean =
+    if (url == null) name == null && header == null
+    else Regex("https?://\\S{1,1990}").matches(url!!) && name?.let(Regex("[A-Za-z0-9]{1,32}")::matches) != false && header?.let(Regex("[A-Za-z0-9-]{1,64}")::matches) != false
 
 /** What Android opens for it. Null for anything that isn't exactly as in SPEC.md: an agent wrote it. */
 internal fun DeviceDoBody.intent(): Intent? = runCatching {
