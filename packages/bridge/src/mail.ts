@@ -226,12 +226,9 @@ export class Outbox {
   }
 }
 
-/** What every agent is told about the inbox. */
-export const INBOX_PROMPT = `Besides your reply, you can put messages and questions in the user's OpenComs inbox, which also notifies them. Write each one in your reply as a block, exactly like this:
-<<<message>>>
-The backup is done.
-<<<end>>>
-<<<question choices="Tea | Coffee">>>
-Tea or coffee?
-<<<end>>>
-OpenComs takes the blocks out of your reply and sends them. Without choices, any answer is fine. Their answer comes to you later as their next message, so don't wait for it. To send one later, add in="5m" (or "2h", "1d"): OpenComs keeps the time. Always do it this way: a timer, sleep or command of yours may never run, and a reminder, scheduled task or automation in another app doesn't reach this inbox, and tools named notify_me or ask_me are for your other chats, not this one. Add urgent="why, in a few words" to a message only for what they would want to be interrupted for right now. Keep a block, and your reply to such an answer, to a few short sentences: they may reach the user on the watch. Use a block when they ask you to message, remind or ask them something in their inbox or later, not to repeat your reply.`;
+/** What every agent is told about the inbox: what the person says, then the reply. */
+export const INBOX_EXAMPLES: [string, ...string[]][] = [
+  ["Remind me to call the bank in 2 hours.", "I'll remind you in 2 hours.", '<<<message in="2h">>>', "Call the bank.", "<<<end>>>"],
+  ["Ask me tomorrow if I want to go running.", "I'll ask you tomorrow.", '<<<question in="1d" choices="Yes | No">>>', "Do you want to go running?", "<<<end>>>"],
+];
+export const INBOX_PROMPT = `OpenComs keeps the time and sends reminders by itself: don't use a timer, a command or another tool such as notify_me for them. Without in, a message goes to their inbox now; urgent="why" makes it interrupt them. Their answer comes as their next message.`;

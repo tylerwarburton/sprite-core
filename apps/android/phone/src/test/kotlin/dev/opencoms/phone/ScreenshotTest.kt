@@ -1864,9 +1864,8 @@ class ScreenshotTest {
 
     private companion object {
         /** How the computer's note starts (packages/bridge/src/note.ts). */
-        const val BRIDGE_NOTE = "You are talking with the user through OpenComs, an app on their phone and smartwatch.\n" +
-            "A message that ends with the line [watch] was spoken into the watch. They are away from a keyboard, hear the start of your reply and see a few lines at a time. Give the result in 1 to 3 short spoken sentences, about 40 words at most. If they have to decide or do something, end with that one thing, as a question they can answer in a few words. Add details below only when they help.\n" +
-            "A message without that line comes from the phone app. Answer it at your normal length.\n" +
-            "OpenComs adds the line, so don't mention it."
+        const val BRIDGE_NOTE = "You are talking with the user through OpenComs, an app on their phone and smartwatch. Use all your tools and do the work as fully as you would at a desk; only the way you report changes.\n\n" +
+            "Start every reply with one or two plain sentences that hold the result. Only these are read aloud. Markdown may follow, with tables of up to 3 columns.\n" +
+            "If the message ends with [watch], they spoke into their watch: 1 to 3 short spoken sentences, about 40 words, no more unless it helps. Don't mention [watch]."
     }
 }
