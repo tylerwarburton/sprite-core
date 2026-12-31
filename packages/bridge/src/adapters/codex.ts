@@ -6,6 +6,7 @@ import { type Change, headerOf } from "../connect.js";
 import { codexConnections } from "../connections.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
+import { HANDS, HANDS_KEY, type HandsAddress } from "../hands.js";
 import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
 
 export interface CodexOptions extends CliOptions {
@@ -99,6 +100,9 @@ const REST_AGAIN = 12;
 /** A conversation Codex is summarizing. */
 interface Shrinking { turnId?: string; stop?: boolean; done: Promise<void>; over: () => void }
 
+/** The person switched these tools on, so codex needs no OK for each. It reads the key from its environment. */
+const handsArgs = (h: HandsAddress) => ["-c", `mcp_servers.${HANDS}.url="${h.url}"`, "-c", `mcp_servers.${HANDS}.bearer_token_env_var="${HANDS_KEY}"`, "-c", `mcp_servers.${HANDS}.default_tools_approval_mode="approve"`];
+
 /** This codex wouldn't ask the person about apps. */
 class CantAsk extends Error {}
 
@@ -152,6 +156,10 @@ export class CodexAdapter implements Adapter {
   mode?: Adapter["mode"];
   onModeRefused?: Adapter["onModeRefused"];
   choice?: Adapter["choice"];
+  readonly usesDevice = true;
+  hands?: Adapter["hands"];
+  /** where the running server was told the tools for the phone and watch are */
+  private handsUrl?: string;
   readonly sessions = new Map<string, string>();
   /** what the person's own Codex settings allow; read when codex starts */
   private own?: AgentMode;
@@ -249,7 +257,7 @@ export class CodexAdapter implements Adapter {
     let cursor: string | undefined;
     do {
       const r = await s.request("mcpServerStatus/list", { cursor });
-      servers.push(...r.data);
+      servers.push(...r.data.filter((x: any) => x?.name !== HANDS)); // ours, not a connection of theirs
       cursor = r.nextCursor ?? undefined;
     } while (cursor && servers.length < 200);
     const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
@@ -355,6 +363,8 @@ export class CodexAdapter implements Adapter {
   }
 
   private async connect(): Promise<CodexServer> {
+    // It reads its settings only when it starts. What is running goes on as it is.
+    if (this.server && this.hands?.()?.url !== this.handsUrl && !this.running.size) this.server.close();
     for (;;) {
       if (!this.server || this.server.dead) this.launch();
       const s = this.server!;
@@ -375,6 +385,8 @@ export class CodexAdapter implements Adapter {
     this.loaded.clear();
     this.resuming.clear();
     this.spare = undefined;
+    const hands = this.hands?.();
+    this.handsUrl = hands?.url;
     const s: CodexServer = new CodexServer(
       this.o.bin ?? "codex",
       this.o.cwd,
@@ -385,7 +397,8 @@ export class CodexAdapter implements Adapter {
         for (const t of [...this.shrinking.keys()]) this.shrunk(t);
       },
       (q) => this.onRequest(q),
-      this.askApps ? ASK_APPS : NO_APPS,
+      [...(this.askApps ? ASK_APPS : NO_APPS), ...(hands ? handsArgs(hands) : [])],
+      hands && { [HANDS_KEY]: hands.key },
     );
     this.server = s;
     this.settings = s.ready.then(() => this.readSettings(s));

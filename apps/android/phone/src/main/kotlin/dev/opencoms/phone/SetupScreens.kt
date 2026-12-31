@@ -276,6 +276,7 @@ internal fun SetupScreen(hub: Hub, v: Vendor, onBack: () -> Unit, withPlan: Bool
                     else if (one && modes.isEmpty() && approvals != null) NoModeCard(v.name, noModeLine(sub.id, cantAsk = tools != null), warn = tools != null)
                 }
                 if (one) ScreensCard(hub, v.id, picture = fresh)
+                if (one) DeviceUseCard(hub, v.id)
                 if (tools != null) ToolsCard(tools, v.name) { mode = "tools" }
                 else if (links != null && !fresh) ConnectionsCard(links) { mode = "tools" }
                 if (!fresh && onReach != null) ReachCard(hub, v, onReach)

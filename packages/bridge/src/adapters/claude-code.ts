@@ -9,6 +9,7 @@ import { ASK_CONNECTORS, describeAction, onlyReads } from "./claude-actions.js";
 import { type Change, headerOf } from "../connect.js";
 import { claudeConnections, printed } from "../connections.js";
 import { ClaudeUsage } from "../usage.js";
+import { HANDS, HANDS_KEY, type HandsAddress } from "../hands.js";
 import { InOrder } from "./in-order.js";
 import { byLine, onPath, start, type run } from "./spawn.js";
 
@@ -113,9 +114,9 @@ class LiveSession {
   private plan = new Map<string, unknown>();
   private turn: { uuid: string; turn: AgentTurn; onStatus: OnStatus; resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
 
-  constructor(bin: string, args: string[], cwd: string | undefined, public system: string, readonly full = false) {
+  constructor(bin: string, args: string[], cwd: string | undefined, public system: string, readonly full = false, readonly hands?: HandsAddress) {
     this.mode = full ? "full" : "ask";
-    this.child = start(bin, args, { cwd });
+    this.child = start(bin, args, { cwd, ...(hands ? { env: { [HANDS_KEY]: hands.key } } : {}) });
     const read = byLine((line) => this.onLine(line));
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
       this.onLife();
@@ -377,6 +378,8 @@ export class ClaudeCodeAdapter implements Adapter {
   mode?: Adapter["mode"];
   onModeRefused?: Adapter["onModeRefused"];
   choice?: Adapter["choice"];
+  readonly usesDevice = true;
+  hands?: Adapter["hands"];
   readonly sessions = new Map<string, string>();
   private live = new Map<string, LiveSession>();
   /** the instructions each conversation has been given */
@@ -483,7 +486,7 @@ export class ClaudeCodeAdapter implements Adapter {
     const { thread } = turn;
     const old = this.live.get(thread);
     const mode = this.mode?.() ?? "ask";
-    const fits = (s: LiveSession) => !s.dead && !(s.old && !s.busy) && s.system === turn.system && s.full === (mode === "full");
+    const fits = (s: LiveSession) => !s.dead && !(s.old && !s.busy) && s.system === turn.system && s.hands?.url === this.hands?.()?.url && s.full === (mode === "full");
     if (old && fits(old)) {
       old.use(mode);
       old.tune(this.choice?.() ?? {});
@@ -519,8 +522,11 @@ export class ClaudeCodeAdapter implements Adapter {
     const mode = this.mode?.() ?? "ask";
     const full = mode === "full";
     if (this.askFirst) args.push("--permission-mode", CLAUDE_MODE[full ? "full" : "ask"], "--permission-prompt-tool", "stdio", "--settings", ASK_CONNECTORS);
+    const hands = this.hands?.();
+    // The person switched these on, so claude needs no OK for each. It puts the key in by itself.
+    if (hands) args.push("--mcp-config", JSON.stringify({ mcpServers: { [HANDS]: { type: "http", url: hands.url, headers: { Authorization: `Bearer \${${HANDS_KEY}}` } } } }), "--allowedTools", `mcp__${HANDS}__*`);
     if (sid) args.push("--resume", sid);
-    const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system, full);
+    const s = new LiveSession(this.o.bin ?? "claude", args, this.o.cwd, system, full, hands);
     s.use(mode);
     s.tune(this.choice?.() ?? {});
     s.onRefused = (m) => this.onModeRefused?.(m);

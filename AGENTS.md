@@ -12,6 +12,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | How the bridge talks to an agent | `packages/bridge/src/adapters/` (list in `index.ts`, interface in `types.ts`) |
 | Linking accounts, setup from the phone | `packages/bridge/src/accounts/`, `setup.ts` |
 | Allow or deny requests | `packages/bridge/src/approvals.ts`, `openclaw-approvals.ts`; phone `Approvals.kt`; watch `ApprovalPage.kt` |
+| What an agent can do on the phone and watch | `packages/bridge/src/hands.ts`; `DeviceHands.kt` in `apps/android/ui/` does it on both; phone `DeviceUse.kt` decides who may |
 | Commands of `npx opencoms`, self-update | `packages/bridge/src/cli.ts`, `src/update/` |
 | Relay | `packages/relay/src/` (Node), `worker/worker.ts` (the hosted one, on Cloudflare) |
 | Phone app | `apps/android/phone/src/main/kotlin/dev/opencoms/phone/`: `Hub.kt` is the core, `*Screen.kt` and `*Screens.kt` the UI, `WatchSender.kt` reaches the watches, `Voice*.kt`, `Speech*.kt` and `*Speech.kt` the voices |

@@ -1,6 +1,8 @@
 package dev.opencoms.phone
 
+import android.app.Application
 import android.content.Context
+import dev.opencoms.ui.DeviceHands
 import dev.opencoms.ui.Log
 import dev.opencoms.protocol.AboutBody
 import dev.opencoms.protocol.AgentInfo
@@ -12,6 +14,8 @@ import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.ApprovalsStateBody
 import dev.opencoms.protocol.Cast
 import dev.opencoms.protocol.Emotions
+import dev.opencoms.protocol.DeviceDidBody
+import dev.opencoms.protocol.DeviceDoBody
 import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.FileGetBody
 import dev.opencoms.protocol.FilePartBody
@@ -111,7 +115,7 @@ internal fun List<ChatItem>.answerTo(id: String) = lastOrNull { !it.fromUser && 
  */
 class Hub(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val watchSender = WatchSender(context)
+    internal val watchSender = WatchSender(context)
     private val prefs = context.getSharedPreferences("opencoms", Context.MODE_PRIVATE)
 
     /** Every message, kept when the app closes. */
@@ -425,6 +429,43 @@ class Hub(private val context: Context) {
     /** Which agents may answer with a page to fill in. */
     val screens = ScreenSwitch(prefs.getString(KEY_SCREENS, null)) { prefs.edit().putString(KEY_SCREENS, it).apply() }
 
+    /** Which agents may do things on the phone and watch. */
+    val deviceUse = ScreenSwitch(prefs.getString(KEY_DEVICE, null)) { prefs.edit().putString(KEY_DEVICE, it).apply() }
+    private val gate = DeviceGate()
+    private val hands = DeviceHands(
+        context.applicationContext as Application, Senders.PHONE,
+        connect = { Notifier.openConnect(context, it) },
+        screen = { showing.value?.let { id -> "Chat with ${contacts().firstOrNull { it.id == id }?.name ?: "an agent"}" } ?: "OpenComs" },
+    ) { title, open -> notifier.allowed.also { if (it) notifier.notify(DEVICE + title, title, "Tap to do it", open) } }
+
+    /** An agent wants to do something here, or on the watch when it is being talked to from there. */
+    private fun onDeviceDo(env: Envelope) {
+        if (env.from != Senders.BRIDGE || !relay.secure || !gate.first(env.id)) return
+        val d = env.bodyAs<DeviceDoBody>()
+        val p = pending[d.ref]
+        val who = PC + env.agent.orEmpty()
+        gate.refusal(env, d, asked = p?.character == who, on = deviceUse.on(who))?.let { return tellComputer(env, DeviceDidBody(env.id, it)) }
+        scope.launch {
+            // The rest needs a bigger screen, or an app that only the phone has.
+            if (p?.fromWatch == true && d.action in WATCH_DOES) {
+                gate.toWatch(env)
+                if (watchSender.send(env.copy(agent = who, from = Senders.PHONE), p.sourceNode)) return@launch
+                gate.fromWatch(env.id)
+            }
+            doHere(env)
+        }
+    }
+
+    private fun doHere(env: Envelope) {
+        val did = hands.act(env.id, env.agent.orEmpty(), env.bodyAs())
+        Log.i(TAG, "${env.agent} used the phone: ${did.state}")
+        tellComputer(env, did)
+    }
+
+    private fun tellComputer(env: Envelope, did: DeviceDidBody) {
+        scope.launch { relay.pair?.let { relay.send(Envelope.make(Types.DEVICE_DID, did, from = Senders.PHONE, pair = it, agent = env.agent)) } }
+    }
+
     /** What the person filled in on those pages. */
     val filled = ScreenShelf(context)
 
@@ -585,6 +626,7 @@ class Hub(private val context: Context) {
                 }
                 if (p.fromWatch) scope.launch { watchSender.send(out, p.sourceNode) }
             }
+            Types.DEVICE_DO -> onDeviceDo(env)
             Types.FILE_GET -> scope.launch(Dispatchers.IO) {
                 val part = files.shelf.part(env.bodyAs())
                 sendToComputer(Types.FILE_PART, Protocol.json.encodeToJsonElement(FilePartBody.serializer(), part).jsonObject)
@@ -846,8 +888,13 @@ class Hub(private val context: Context) {
                 watchSender.send(Envelope.make(Types.PONG, EmptyBody(), from = Senders.PHONE), sourceNode)
             }
             Types.URGENT_STOP -> urgent.stop(tellWatch = false)
+            Types.DEVICE_DID -> env.bodyAs<DeviceDidBody>().let { did -> gate.fromWatch(did.ref)?.let { tellComputer(it, did) } }
             Types.ABOUT -> watches.onAnswer(sourceNode, WatchVersion.Is(env.bodyAs()))
-            Types.UNSUPPORTED -> if (env.bodyAs<UnsupportedBody>().type !in setOf(Types.APPROVALS_STATE, Types.MSG_READ)) watches.onAnswer(sourceNode, WatchVersion.TooOld)
+            Types.UNSUPPORTED -> env.bodyAs<UnsupportedBody>().let { old ->
+                // An older watch can't do it, so the phone does.
+                if (old.type == Types.DEVICE_DO) old.ref?.let(gate::fromWatch)?.let(::doHere)
+                else if (old.type !in setOf(Types.APPROVALS_STATE, Types.MSG_READ)) watches.onAnswer(sourceNode, WatchVersion.TooOld)
+            }
             else -> scope.launch {
                 Log.i(TAG, "too old for ${env.type}")
                 watchSender.send(Envelope.make(Types.UNSUPPORTED, UnsupportedBody(env.type, env.id), from = Senders.PHONE), sourceNode)
@@ -934,7 +981,7 @@ class Hub(private val context: Context) {
                 // Same id, so the bridge's replyTo/ref matches what the watch is waiting on.
                 Timing.mark(env.id, "sent")
                 unheard += env.id
-                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = withSetting(env.body, fromWatch, wishes.words.value.of(agentId), screens.on(agentId))))) {
+                if (sendPatiently(env.copy(pair = relayPair, from = Senders.PHONE, agent = relayAgent.id, body = withSetting(env.body, fromWatch, wishes.words.value.of(agentId), screens.on(agentId), relayAgent.usesDevice == true && deviceUse.on(agentId))))) {
                     waitForComputer(env.id)
                     return@launch
                 }
@@ -1059,11 +1106,12 @@ class Hub(private val context: Context) {
 
         /**
          * Where the message was said or typed, the person's own words on how to answer, and whether pages to fill in are
-         * wanted. The watch doesn't know the last two.
+         * wanted, and what the agent may do here. The watch knows only the first.
          */
-        internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String, screens: Boolean): JsonObject {
+        internal fun withSetting(body: JsonObject, fromWatch: Boolean, wishes: String, screens: Boolean, device: Boolean = false): JsonObject {
             val shows = (body["shows"] as? JsonArray)?.filter { screens || it != JsonPrimitive(Protocol.SCREEN) }?.let { mapOf("shows" to JsonArray(it)) }.orEmpty()
-            return JsonObject(body + shows + mapOf("device" to JsonPrimitive(if (fromWatch) Senders.WATCH else Senders.PHONE), "wishes" to JsonPrimitive(wishes)))
+            val can = if (device) mapOf("can" to JsonArray(DeviceDoBody.ACTIONS.map(::JsonPrimitive))) else emptyMap()
+            return JsonObject(body - "can" + can + shows + mapOf("device" to JsonPrimitive(if (fromWatch) Senders.WATCH else Senders.PHONE), "wishes" to JsonPrimitive(wishes)))
         }
 
         internal fun mayGetRecordings(contactId: String) = contactId != DEMO && !isConnector(contactId.removePrefix(PC))
@@ -1094,5 +1142,9 @@ class Hub(private val context: Context) {
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_WISHES = "wishes"
         private const val KEY_SCREENS = "screens"
+        private const val KEY_DEVICE = "device_use"
+        /** the notification that offers what an agent prepared */
+        private const val DEVICE = "device:"
+        private val WATCH_DOES = setOf("timer", "alarm", "look")
     }
 }
