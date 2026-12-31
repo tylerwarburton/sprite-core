@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
     /** the request for an OK a tapped notification is about */
     private val openAsk = mutableStateOf<String?>(null)
     /** the agent to add a connection for */
-    private val openConnect = mutableStateOf<Screen.Connect?>(null)
+    private val openConnect = mutableStateOf<ConnectPage?>(null)
     /** the agent whose own app comes next, once this screen is really showing: a locked phone waits */
     private var openApp: String? = null
     /** the notification of a running recording was tapped */
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
         setContent { OpenComsTheme { PhoneRoot(hub, pairLink.value, openChat.value, { openChat.value = null }, openAsk.value, { openAsk.value = null }, openRecorder.value, { openRecorder.value = false }, openConnect = openConnect.value, onConnectOpened = { openConnect.value = null }) { pairLink.value = null } } }
     }
 
-    private fun connectOf(i: Intent) = i.getStringExtra(Notifier.EXTRA_CONNECT)?.let { Screen.Connect(it, i.getStringExtra(Notifier.EXTRA_FILLED)) }
+    private fun connectOf(i: Intent) = i.getStringExtra(Notifier.EXTRA_CONNECT)?.let { ConnectPage(it, i.getStringExtra(Notifier.EXTRA_FILLED)) }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -117,8 +117,11 @@ fun OpenComsTheme(content: @Composable () -> Unit) {
     }
 }
 
+/** The page to add a connection for this agent. [filled]: where the hub finds what the agent filled in. */
+internal data class ConnectPage(val agent: String, val filled: String?)
+
 /** Onboarding: Welcome → Pick → Link (all of them, each with a Setup page of its own if needed) → Watch → Home. */
-internal sealed interface Screen {
+private sealed interface Screen {
     data object Welcome : Screen
     data object Pick : Screen
     data object Link : Screen
@@ -127,7 +130,7 @@ internal sealed interface Screen {
     data class Add(val from: Screen) : Screen
     data class Reach(val agent: String, val from: Screen) : Screen
     data class Watch(val from: Screen) : Screen
-    data class Connect(val agent: String, val filled: String? = null) : Screen
+    data class Connect(val page: ConnectPage) : Screen
     data object Home : Screen
     data object Inbox : Screen
     data object Settings : Screen
@@ -168,7 +171,7 @@ private fun settings(p: SettingsPage, from: Screen): Screen = when (p) {
 internal fun PhoneRoot(
     hub: Hub, pairLink: String?, openChat: String? = null, onChatOpened: () -> Unit = {},
     openAsk: String? = null, onAskOpened: () -> Unit = {}, openRecorder: Boolean = false, onRecorderOpened: () -> Unit = {}, top: TopStyle = TopStyle.MENU,
-    openConnect: Screen.Connect? = null, onConnectOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
+    openConnect: ConnectPage? = null, onConnectOpened: () -> Unit = {}, onPairLinkUsed: () -> Unit,
 ) {
     val onboarded by hub.onboarded.collectAsStateWithLifecycle()
     var screen by remember { mutableStateOf<Screen>(if (hub.onboarded.value) Screen.Home else Screen.Welcome) }
@@ -196,7 +199,7 @@ internal fun PhoneRoot(
 
     LaunchedEffect(openConnect) {
         if (openConnect != null) {
-            if (onboarded) screen = openConnect
+            if (onboarded) screen = Screen.Connect(openConnect)
             onConnectOpened()
         }
     }
@@ -314,7 +317,7 @@ internal fun PhoneRoot(
                     replyTo = message
                     screen = Screen.Home
                 }
-                is Screen.Connect -> key(s) { AddConnection(hub, s.agent, hub.filledIn(s.filled), back) }
+                is Screen.Connect -> key(s) { AddConnection(hub, s.page.agent, hub.filledIn(s.page.filled), back) }
                 Screen.Details -> ConnectionDetailsScreen(hub, back)
                 is Screen.Voice -> VoiceSettingsScreen(hub, back)
                 is Screen.Updates -> UpdateScreen(hub, back, s.now)
