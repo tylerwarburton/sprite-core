@@ -903,7 +903,7 @@ class Hub(private val context: Context) {
             Types.ABOUT -> watches.onAnswer(sourceNode, WatchVersion.Is(env.bodyAs()))
             Types.UNSUPPORTED -> env.bodyAs<UnsupportedBody>().let { old ->
                 // An older watch can't do it, so the phone does.
-                if (old.type == Types.DEVICE_DO) old.ref?.let(gate::fromWatch)?.let(::doHere)
+                if (old.type == Types.DEVICE_DO) old.ref?.let(gate::fromWatch)?.let { scope.launch { doHere(it) } }
                 else if (old.type !in setOf(Types.APPROVALS_STATE, Types.MSG_READ)) watches.onAnswer(sourceNode, WatchVersion.TooOld)
             }
             else -> scope.launch {
