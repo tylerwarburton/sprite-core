@@ -20,6 +20,7 @@ A message goes: watch `TalkPage.kt` → phone `Hub.kt` → `RelayLink.kt` → re
 | Widgets | phone `AiWidget.kt`, `WidgetAnswer.kt`; watch tiles `WatchTiles.kt` and watch face parts `Complications.kt`; iPhone and iPad `apps/apple/Widgets/` |
 | iPhone and iPad app | `apps/apple/`: screens in `OpenComs/`, the rest in `OpenComsKit/` (`Companion.swift` is the core) |
 | What another app shares with the phone app | phone `ShareInto.kt`, then `ChatFiles.kt` |
+| The phone's assistant button | phone `Assist.kt`, in a process of its own, which opens `TalkActivity.kt` |
 | The recorder (experimental) | `RecorderCore.kt` in `apps/android/ui/`; watch `Recorder*.kt`; phone `PhoneRecorder.kt`, `Recordings.kt`, `RecorderScreens.kt`, `ElevenTranscriber.kt`; between them `RecorderWire.kt` in `apps/android/protocol/` |
 | The same on phone and watch: the badge (`AiBadge.kt`), playing replies (`VoiceAudio.kt`) | `apps/android/ui/` |
 | Logos, colors, agent behavior | `characters/` (several Android files are generated from it, see its README) |

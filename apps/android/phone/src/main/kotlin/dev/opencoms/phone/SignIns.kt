@@ -147,7 +147,7 @@ internal fun SignInAsk(r: SignInRequest, above: @Composable () -> Unit = {}, onA
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             )
             Spacer(Modifier.height(12.dp))
-            Text("You didn't just connect an AI? Tap Don't allow.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
+            Text("You didn't just connect an agent? Tap Don't allow.", color = Muted, fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(40.dp))
             BigButton(if (busy) "One moment…" else "Allow", enabled = !busy && typed.length == DIGITS) { answer(typed) }
             Spacer(Modifier.height(4.dp))

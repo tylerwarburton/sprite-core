@@ -20,11 +20,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.opencoms.protocol.Brands
 import dev.opencoms.protocol.SetupReach
@@ -221,9 +225,25 @@ internal fun DevicesScreen(hub: Hub, onBack: () -> Unit, onWatch: () -> Unit, on
             ) { RowStatus(paired && health == Health.GOOD) }
         }
         Spacer(Modifier.height(16.dp))
+        AssistRow()
         CardGroup { UpdatesRow(rememberParts(hub), onUpdates) }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** Not there on a phone that can't do it. */
+@Composable
+private fun AssistRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(Assist.isOn(context)) }
+    // They come back from the phone's settings.
+    LifecycleResumeEffect(Unit) {
+        on = Assist.isOn(context)
+        onPauseOrDispose {}
+    }
+    val held = on ?: return
+    CardGroup { ListRow("Assistant button", if (held) "Talks to your agents" else "Choose OpenComs, then hold it to talk", { Assist.choose(context) }, leading = { Tile(Glyph.MIC) }) { RowStatus(held) } }
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable
