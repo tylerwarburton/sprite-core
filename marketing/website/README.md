@@ -22,6 +22,16 @@ One page, plain HTML, CSS and JavaScript, no build step. Open `index.html` in a 
 ffmpeg -i big.mp4 -vf scale=1280:-2 -r 30 -crf 28 -preset slow -pix_fmt yuv420p -c:a aac -b:a 80k -movflags +faststart media/launch.mp4   # short films: scale=540:-2, -crf 27
 ```
 
+## The videos page
+
+`ads/` is a page of its own, https://opencoms.app/ads/, with every finished video. `ads/#turn-to-set` shows one video by itself, so each has a link to send. The page isn't linked from the front page and asks search engines to stay away.
+
+```bash
+python3 tools/ads.py <campaign folder>     # the folder with plan/videos.py and masters/; fills ads/media/ and ads/list.js
+```
+
+Serve `ads/` with the rest. The videos show logos whose owners haven't all said yes, so `ads/media/` and `ads/list.js` are made at publishing time and stay out of this repository.
+
 ## Rules for the public site
 
 - Leave `LOGOS` on `cleared`. The version with every logo, videos included, is a private preview and stays out of this repository until the logo owners agree. When a vendor says yes, set `cleared: true` in `characters/logos/logos.json`, add `ok:1` to its line in `site.js`, make its videos again, and run `tools/share.mjs` for a new preview picture.
