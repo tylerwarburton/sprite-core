@@ -165,10 +165,17 @@ it("takes only what the device can be asked for", async () => {
   for (const [tool, args] of [
     ["start_timer", { seconds: 0 }], ["set_alarm", { time: "7 PM" }], ["open_page", { page: "https://example.com" }],
     ["write_text", { text: "hi", to: "*#06#" }], ["add_event", { title: "x", start: "tomorrow" }],
+    ["play_music", { press: "stop" }], ["set_volume", { percent: 140 }], ["do_not_disturb", { on: "yes" }],
   ] as const) expect((await use(at, tool, args)).error, tool).toBe(true);
   expect(seen).toEqual([]);
   await use(hands.for("codex")!, "open_page", { page: "wifi" });
-  expect(seen).toEqual([["codex", { action: "open", page: "wifi" }]]);
+  await use(at, "play_music", { press: "play", find: "jazz" });
+  await use(at, "play_music", { press: "pause", find: "jazz" });
+  await use(at, "do_not_disturb", { on: true });
+  expect(seen).toEqual([
+    ["codex", { action: "open", page: "wifi" }], ["claude", { action: "music", press: "play", find: "jazz" }],
+    ["claude", { action: "music", press: "pause" }], ["claude", { action: "quiet", on: true }],
+  ]);
   // without the key, with a wrong one, and from a web page
   const status = async (headers: Record<string, string>) => (await fetch(at.url, { method: "POST", headers })).status;
   expect(await status({})).toBe(401);

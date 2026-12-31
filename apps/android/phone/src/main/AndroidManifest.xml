@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Timers from a button in an answer. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- An agent switches Do Not Disturb, once the person allowed it on Android's own page (PhoneControls.kt). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- The recorder: the microphone while the screen is off or another app is open (PhoneRecorder.kt). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
