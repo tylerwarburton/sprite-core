@@ -6,9 +6,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
 
-    <!-- If Google refuses the exact location, take this line out of the comment, for phone and watch. Then both only offer the general area (PlaceLog).
+    <!-- No recorder in the Play build for now (Recorder.read): Google wants a video for each kind of background service,
+         and a reason for the location. To bring it back, take out these lines and the service below, and the check in ci/build.sh. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
-    -->
 
     <!-- Samsung's Quick button needs these, and Google may question it. So the Play build goes without the button (KnownWatches). -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:node="remove" />
@@ -16,6 +21,7 @@
 
     <application>
         <service android:name=".QuickButtonService" tools:node="remove" />
+        <service android:name=".RecorderService" tools:node="remove" />
         <receiver android:name=".InstallResultReceiver" tools:node="remove" />
     </application>
 </manifest>

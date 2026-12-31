@@ -76,8 +76,10 @@ internal fun SettingsScreen(hub: Hub, onBack: () -> Unit, onInbox: (() -> Unit)?
         }
         Spacer(Modifier.height(16.dp))
         CardGroup {
-            Go("Recorder", "Experimental", Glyph.RECORD) { onOpen(SettingsPage.RECORDER) }
-            RowDivider()
+            if (hub.recorder.offered) {
+                Go("Recorder", "Experimental", Glyph.RECORD) { onOpen(SettingsPage.RECORDER) }
+                RowDivider()
+            }
             Go("Privacy", null, Glyph.FILE) { onOpen(SettingsPage.PRIVACY) }
             RowDivider()
             Go("Developer", null, Glyph.CODE) { onOpen(SettingsPage.DEVELOPER) }
