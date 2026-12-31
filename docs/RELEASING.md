@@ -34,7 +34,8 @@ npm then trusts the workflow itself, so there is no token that can run out. Unti
    replaced, only superseded by a higher version.
 
 Computers that run OpenComs pick a release up by themselves within about 6 hours:
-they check that this workflow built it from the tag of the same version, install
+they check that this workflow built it from the tag of the same version (in
+`tylerwarburton/OpenComs`, `main` counts too), install
 it next to the running one, switch in a pause of 10 minutes, and go back if it
 doesn't connect. So:
 
