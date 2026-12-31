@@ -76,8 +76,8 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 
 | type | direction | body |
 |---|---|---|
-| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?, takes?}]`. `takes` lists the attachment kinds an agent understands; without it the phone offers none. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
-| `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, attachments?, shows?, replyTo?, device?: "watch"|"phone", wishes?}`. Watch transcribes on device by default; audio optional. |
+| `agents.list` / `agents.list.result` | device → bridge → device | `[{id, name, kind, characterId, online, vendor?, auth?, primary?, takes?, usesDevice?}]`. `takes` lists the attachment kinds an agent understands; without it the phone offers none. `primary` marks the main one of several agents behind one vendor (OpenClaw); the watch leaves out that vendor's others. |
+| `msg.user` | device → bridge | `{text?, audio?: {mime, b64 | ref}, attachments?, shows?, replyTo?, device?: "watch"|"phone", wishes?, can?}`. Watch transcribes on device by default; audio optional. |
 | `status` | bridge → device | `{state: "received"|"thinking"|"working"|"done"|"error", note?, progress?: {done, total}, canStop?}` |
 | `stop` | device → bridge | `{ref}`. Stop working on that `msg.user`. |
 | `msg.agent` | bridge/mcp → device | `{text, segments: [{text, emotion?, audio?: {mime, ref}}], attachments?: [{kind: "image"|"video"|"audio"|"file"|"link"|"card", id?, name?, mime?, size?, width?, height?, durationMs?, thumb?, url?, title?, text?}], summary, urgent?, via?, problem?: {steps, url?, label?, fix?: "agent"|"retry"}}`. `summary` is plain text, never empty, ≤ 120 chars, for the notification and watch. |
@@ -103,6 +103,8 @@ All traffic is JSON **envelopes**. Between devices and bridge, `body` is end-to-
 | `note.state` | bridge → phone | `{agent, note?}` |
 | `file.get` | receiver → whoever offered the file | `{id, part}` |
 | `file.part` | back | `{id, part, parts, b64}` or `{id, part, error}` |
+| `device.do` | bridge → phone → watch | `{ref, action, ...}`. The agent does something on the device, see "Doing things on the device". |
+| `device.did` | back | `{ref, state: "done"|"waiting"|"off"|"cant"|"late", look?: {device, screen?, battery?, charging?, volume?, alarm?, zone?}}`. What became of it. |
 | `about` | phone ↔ watch | `{version, build?}`. The phone sends its own, the watch answers with its own. |
 | `unsupported` | whoever got the message → sender | `{type, ref?}`: "I'm too old for that message." |
 | other `pair.*` | setup | see §6 |
@@ -196,6 +198,23 @@ Rules
   The device draws all of it itself, in its own look: a screen holds no code, colors, sizes or addresses to load. Nothing leaves before the person presses a button. What was filled in then goes back as the `text` of a `msg.user` with `replyTo`, in the words the person saw, one line each: `Guests: 4 people`, `At: 7:00 PM`, `Table: Inside`, `☐ High chair` or `☑ High chair`, `Book it`. So every agent understands it, and the chat shows exactly what was sent.
 
   `screen` in `shows` means that the person switched this on for that agent, and the bridge tells an agent about screens only then. A block that arrives anyway, a second one in the same reply, and one with a mistake in it are shown as ordinary text. The block is never read aloud.
+- **Doing things on the device:** while an agent answers a `msg.user`, it can use the phone or watch. `can` in that `msg.user` names what it may do there; the person switches this on for each agent that has `usesDevice` in `agents.list.result`, and without `can` the bridge offers the agent nothing and sends no `device.do`. An action is one of these, and nothing else:
+
+  | `action` | Fields | What happens |
+  |---|---|---|
+  | `timer` | `seconds` (1 to 86400), `label?` | starts it |
+  | `alarm` | `time` (`07:30`, 24 hours), `label?` | sets it for the next time it is that late |
+  | `navigate` | `to` | opens the way there in the map |
+  | `open` | `page` | opens a settings page, by a name from the list in `types.ts`, or `connect`: the page in OpenComs to add a connection for this agent |
+  | `event` | `title`, `start`, `end?`, `place?`, `notes?` | opens a filled-in calendar entry. The person saves it |
+  | `text` | `text`, `to?` | opens a filled-in text message. The person sends it |
+  | `look` | | changes nothing. `look` in the answer says what the device knows about itself |
+
+  Times are the device's own. `ref` names the `msg.user` being answered. The device does something only when the message came sealed from the bridge over a pairing with a checked proof, `ref` is a message the person sent from here that has no final answer yet, and that agent is still allowed to. It does each envelope `id` once, and answers `late` to one older than a minute, so a timer never starts long after it was asked for. The relay and connector agents can't send it.
+
+  Every `device.do` gets a `device.did` with its `id` as `ref`. `waiting` means that it is ready and the person presses the last button: always for `event` and `text`, and for anything the device may not open by itself just then, which it offers as a notification. The agent hears the difference, so that it never says something is done when it isn't. A bridge that hears nothing for 20 seconds tells the agent that the device didn't answer.
+
+  No action calls or sends anything to anyone, reads another app, takes a key, unpairs, deletes a chat or changes what an agent may do. Those stay with the person. A device that doesn't know an action or page answers `cant`.
 - Pictures on the web arrive as links the person can tap. A device never loads one by itself, because an address can carry private text away.
 
 ## 4. Integrations (many paths, side by side)

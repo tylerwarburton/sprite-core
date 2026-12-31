@@ -63,11 +63,14 @@ public struct MsgUserBody: Codable, Equatable, Sendable {
     public var device: String?
     /// the person's own words on how this agent should answer; empty means none
     public var wishes: String?
+    /// what the agent may do on this device while it answers; nil means nothing
+    public var can: [String]?
 
     public init(
         text: String? = nil, audio: AudioRef? = nil, attachments: [Attachment]? = nil, shows: [String]? = nil,
-        replyTo: String? = nil, device: String? = nil, wishes: String? = nil
+        replyTo: String? = nil, device: String? = nil, wishes: String? = nil, can: [String]? = nil
     ) {
+        self.can = can
         self.device = device
         self.wishes = wishes
         self.text = text
@@ -103,6 +106,54 @@ public struct StopBody: Codable, Equatable, Sendable {
     public var ref: String
 
     public init(ref: String) { self.ref = ref }
+}
+
+/// One thing an agent does on the device (SPEC.md, "Doing things on the device"). Which fields count depends on `action`.
+public struct DeviceDoBody: Codable, Equatable, Sendable {
+    /// id of the msg.user the agent is answering
+    public var ref: String
+    /// timer, alarm, navigate, open, event, text or look
+    public var action: String
+    public var seconds: Int?
+    public var label: String?
+    /// alarm: "07:30", 24 hours, the device's own time zone
+    public var time: String?
+    /// navigate: a place; text: a phone number, nil means the person picks who gets it
+    public var to: String?
+    public var page: String?
+    public var title: String?
+    /// "2027-01-05T19:00" in the device's own time zone, or "2027-01-05" for a whole day
+    public var start: String?
+    public var end: String?
+    public var place: String?
+    public var notes: String?
+    public var text: String?
+}
+
+/// What became of the device.do with the id `ref`.
+public struct DeviceDidBody: Codable, Equatable, Sendable {
+    public var ref: String
+    /// done, waiting (the person presses the last button), off, cant or late
+    public var state: String
+    public var look: Look?
+
+    public init(ref: String, state: String, look: Look? = nil) {
+        self.ref = ref
+        self.state = state
+        self.look = look
+    }
+
+    public struct Look: Codable, Equatable, Sendable {
+        public var device: String
+        /// the page of OpenComs in front, in plain words: never what's on it, never another app
+        public var screen: String?
+        public var battery: Int?
+        public var charging: Bool?
+        public var volume: Int?
+        /// when the next alarm rings, ms epoch
+        public var alarm: Int64?
+        public var zone: String?
+    }
 }
 
 public struct Segment: Codable, Equatable, Sendable {
@@ -219,6 +270,8 @@ public struct AgentInfo: Codable, Equatable, Sendable {
     public var primary: Bool?
     /// kinds of attachment it understands; nil means text only
     public var takes: [String]?
+    /// it can do things on the device, so the app offers the switch for that
+    public var usesDevice: Bool?
 }
 
 public struct AgentsListResultBody: Codable, Equatable, Sendable {

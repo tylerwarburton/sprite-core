@@ -64,6 +64,9 @@ public enum MessageType {
     public static let noteState = "note.state"
     public static let fileGet = "file.get"
     public static let filePart = "file.part"
+    /// an agent does something on the phone, and what became of it
+    public static let deviceDo = "device.do"
+    public static let deviceDid = "device.did"
     public static let about = "about"
     public static let unsupported = "unsupported"
 
@@ -72,6 +75,7 @@ public enum MessageType {
         agentsList, agentsListResult, msgUser, status, stop, msgAgent, msgAgentPart, ask, answer, threadNew, threadNewResult,
         pairOffer, pairAccept, pairDone, ping, pong, mood, urgentStop, msgRead, setupGet, setupDo, setupState,
         approvalsGet, approvalsDo, approvalsState, modelsGet, modelsSet, modelsState, noteGet, noteState, fileGet, filePart,
+        deviceDo, deviceDid,
         about, unsupported,
     ]
 

@@ -1,0 +1,1 @@
+{"v":0,"ts":1734650000000,"pair":"p_dev","id":"01JFAAAAAAAAAAAAAAAAAAAD01","from":"bridge","type":"device.do","agent":"claude","body":{"ref":"01JFAAAAAAAAAAAAAAAAAAAAH0","action":"timer","seconds":600,"label":"Pasta"}}
