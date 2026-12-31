@@ -98,6 +98,15 @@ describe("getting a release", () => {
     expect(by("tylerwarburton/OpenComs", undefined, "ci.yml")).toBe(false);
   });
 
+  it("accepts the new repository's main branch too, but no other branch and not this repository's", () => {
+    const by = (repo: string, ref: string, file = "release-bridge.yml") => signers("0.2.0").test(`https://github.com/${repo}/.github/workflows/${file}@${ref}`);
+    expect(by("tylerwarburton/OpenComs", "refs/heads/main")).toBe(true);
+    expect(by("tylerwarburton/sprite-core", "refs/heads/main")).toBe(false);
+    expect(by("someone/OpenComs", "refs/heads/main")).toBe(false);
+    for (const ref of ["refs/heads/main2", "refs/heads/x/main", "refs/heads/dev", "refs/pull/1/merge", "refs/tags/main"]) expect(by("tylerwarburton/OpenComs", ref), ref).toBe(false);
+    expect(by("tylerwarburton/OpenComs", "refs/heads/main", "ci.yml")).toBe(false);
+  });
+
   it("refuses archives that write outside their folder", () => {
     const dir = join(home, "x");
     mkdirSync(join(dir, "package"), { recursive: true });

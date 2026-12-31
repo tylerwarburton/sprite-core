@@ -34,7 +34,8 @@ npm then trusts the workflow itself, so there is no token that can run out. Unti
    replaced, only superseded by a higher version.
 
 Computers that run OpenComs pick a release up by themselves within about 6 hours:
-they check that this workflow built it from the tag of the same version, install
+they check that this workflow built it from the tag of the same version (in
+`tylerwarburton/OpenComs`, `main` counts too), install
 it next to the running one, switch in a pause of 10 minutes, and go back if it
 doesn't connect. So:
 
@@ -42,6 +43,7 @@ doesn't connect. So:
   `release-bridge.yml` in this repository is refused. Computers accept
   `tylerwarburton/sprite-core` and `tylerwarburton/OpenComs` (spelled exactly like that). Before moving anywhere else or renaming the
   workflow, ship a version that accepts both (`src/update/release.ts`).
+  From `tylerwarburton/OpenComs` they also accept a build of `main` without a tag, from version 0.1.33 on.
 - To stop a bad release, run `npm deprecate opencoms@<version> "<why>"`, then
   publish a higher version. Computers never go to a lower version.
 - Newer versions must keep reading the `config.json` that older ones wrote, and
