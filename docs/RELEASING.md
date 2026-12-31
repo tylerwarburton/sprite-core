@@ -79,6 +79,10 @@ one phone at a time, and the Play app counts as another phone: pairing it unlink
 GitHub one, and what agents may do by themselves has to be chosen again. Chats and recordings stay in
 the app they were made in.
 
+The Play build has no recorder for now. Google wants a video for each kind of background
+service and a reason for the exact location, and only the recorder needs those. `src/release/AndroidManifest.xml`
+of phone and watch says how to bring it back; update the Play Console forms at the same time.
+
 At the move the GitHub build gets the same app ID and key as the Play build. Android
 never updates an app to a different key, so whoever uses the GitHub build then needs one
 reinstall, a new QR scan, and any typed keys again.
