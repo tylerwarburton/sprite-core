@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android wants a name for recognitionService, but from version 12 on goes on with the phone's own. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="dev.opencoms.phone.None"
+    android:sessionService="dev.opencoms.phone.AssistSessionService"
+    android:supportsAssist="true" />
