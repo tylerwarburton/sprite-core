@@ -21,6 +21,8 @@ const { metafile } = await build({
   format: "esm",
   platform: "node",
   target: "node22",
+  // Its main file loads its own parts in a way that can't be bundled; this is the same code as modules.
+  alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
   // qrcode-terminal is CommonJS; give bundled code a require() for Node builtins
   banner: { js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);' },
   logLevel: "info",
