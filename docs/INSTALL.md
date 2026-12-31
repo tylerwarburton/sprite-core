@@ -70,10 +70,7 @@ By hand:
 - Watch: the side buttons can do things in OpenComs. Choose them in the phone app under **Settings > Devices**, on the watch's page, then **Buttons**.
   It shows only the buttons that work on your watch.
 - Watch: to open OpenComs from the watch face, hold the face, edit it and put **Talk** in a free spot, or add the OpenComs tile. This works on every watch.
-- For developers: on a Galaxy watch with a round middle button (Watch 8 Classic, Ultra), that button can open OpenComs from the watch face. Samsung keeps it
-  locked, so it needs one command over adb: see **Settings > Developer > Watch's middle button** in the phone app, which also has its choices and the way to undo it. It lets
-  OpenComs change protected settings on the watch (it only changes the one for this button) and open over other apps. Undo it before you remove OpenComs.
-  The Google Play version doesn't have this.
+- For developers: on some Galaxy watches the middle button can open OpenComs from the watch face, [once you unlock it](#developers-the-watchs-middle-button).
 - Interactive screens (off at first): switch them on for an agent on its page in the phone app. It may then answer with a page to fill in: turn
   the dial for a number or a time, tick off a list, pick one of a few, and your answer goes back to it. Without this such a page shows as text.
 - A long job shows how far it is, if the agent keeps a plan, and **Stop** ends it. A question an agent asks by itself has its answers to tap
@@ -94,6 +91,38 @@ By hand:
 The computer needs [Node.js](https://nodejs.org/en/download) 22 or newer. Check with `node --version`.
 On the computer, run `npx.cmd opencoms` (Windows) or `npx opencoms` (Mac or Linux) and scan the QR it prints with the phone app. Link your agents in the app.
 From a clone instead: `pnpm install && pnpm --filter opencoms build && node packages/bridge/dist/cli.js`.
+
+## Developers: the watch's middle button
+**Not tested on a real watch yet.** One press on the watch face opens OpenComs, two presses open Samsung's workouts, and you can choose
+something else in the phone app. Samsung keeps this button from apps, so the watch needs one unlock over adb. Everything about it is in the phone app under
+**Settings > Developer > Watch's middle button**, which only shows for a watch that has the button.
+
+- **Which watches:** Galaxy watches with a round button in the middle: Watch 8 Classic, Watch Ultra and Ultra 2. `adb shell getprop ro.product.model`
+  starts with `SM-L50`, `SM-L70` or `SM-L71`. It does nothing on other watches. The Google Play version doesn't have it.
+- **What it allows:** OpenComs may change protected settings on the watch and open over other apps. It only changes the one setting for this button.
+  Android can't limit the permission to that one, so **the watch's owner decides**. An AI agent asks them first, says what it allows, and waits for a yes.
+
+With the watch connected as in step 2 and OpenComs installed on it (more than one device connected? Put `-s <watch-ip:port>` after `adb`):
+
+1. Write down what the button does now: `adb shell settings get global setting_action_button_press`
+2. Unlock it:
+   ```
+   adb shell "pm grant dev.opencoms android.permission.WRITE_SECURE_SETTINGS; appops set dev.opencoms SYSTEM_ALERT_WINDOW allow"
+   ```
+3. Check it. The first should say `granted=true`, the second `allow`:
+   ```
+   adb shell "dumpsys package dev.opencoms | grep WRITE_SECURE_SETTINGS"
+   adb shell appops get dev.opencoms SYSTEM_ALERT_WINDOW
+   ```
+4. Open OpenComs on the watch once and go back to the watch face. Press the button once, then twice. If something else happens, `adb logcat -d -s OpenComsButtons` shows what OpenComs saw.
+
+It stays on through updates and restarts. After uninstalling and installing again, run it again.
+
+**Undo it**, always before you uninstall OpenComs, or the button points at an app that's gone. If step 1 showed something else than Samsung's
+workouts (`com.samsung.android.wear.shealth/…`), put that in instead:
+```
+adb shell "settings put global setting_action_button_press com.samsung.android.wear.shealth/com.samsung.android.wear.shealth.service.ActionButtonService; pm revoke dev.opencoms android.permission.WRITE_SECURE_SETTINGS; appops set dev.opencoms SYSTEM_ALERT_WINDOW default"
+```
 
 ## Troubleshooting
 - PowerShell says "running scripts is disabled on this system": type `npx.cmd` instead of `npx`.

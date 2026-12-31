@@ -1,6 +1,7 @@
 package dev.opencoms.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ButtonWireTest {
@@ -28,5 +29,12 @@ class ButtonWireTest {
         val old = Protocol.json.decodeFromString(WatchButtons.serializer(), """{"buttons":[{"id":"quick","name":"Middle button","preset":"talk"}]}""")
         assertEquals(false, old.buttons.single().face)
         assertEquals(ButtonActions.TALK, ButtonChoices().of(old.buttons.single()))
+    }
+
+    /** The app and the guide give the same commands. */
+    @Test fun theGuideHasTheSameCommands() {
+        val guide = java.io.File("../../../docs/INSTALL.md").readText()
+        assertTrue(ButtonSetup.COMMAND in guide)
+        assertTrue(ButtonSetup.UNDO in guide)
     }
 }
