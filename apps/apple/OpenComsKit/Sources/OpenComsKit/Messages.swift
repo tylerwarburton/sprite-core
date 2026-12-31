@@ -112,7 +112,7 @@ public struct StopBody: Codable, Equatable, Sendable {
 public struct DeviceDoBody: Codable, Equatable, Sendable {
     /// id of the msg.user the agent is answering
     public var ref: String
-    /// timer, alarm, navigate, open, event, text or look
+    /// timer, alarm, navigate, open, event, text, music, volume, quiet or look
     public var action: String
     public var seconds: Int?
     public var label: String?
@@ -132,6 +132,14 @@ public struct DeviceDoBody: Codable, Equatable, Sendable {
     public var place: String?
     public var notes: String?
     public var text: String?
+    /// music: play, pause, next or previous
+    public var press: String?
+    /// music "play": a song, an artist or a kind of music, nil means whatever was playing goes on
+    public var find: String?
+    /// volume: 0 to 100, of music and spoken answers
+    public var percent: Int?
+    /// quiet: Do Not Disturb
+    public var on: Bool?
 }
 
 /// What became of the device.do with the id `ref`.

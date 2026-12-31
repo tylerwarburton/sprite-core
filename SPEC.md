@@ -211,11 +211,16 @@ Rules
   | `open` | `page: "connect"`, `url?`, `name?`, `header?` | opens the page in OpenComs to add a connection for this agent, with these filled in. The person checks them, types the key and presses Add |
   | `event` | `title`, `start`, `end?`, `place?`, `notes?` | opens a filled-in calendar entry. The person saves it |
   | `text` | `text`, `to?` | opens a filled-in text message. The person sends it |
+  | `music` | `press`: `play`, `pause`, `next` or `previous`; with `play` also `find?` | presses that key for the app that plays, whichever it is. With `find` it asks the phone's music app to play that: a song, an artist or a kind of music |
+  | `volume` | `percent` (0 to 100) | how loud music and spoken answers are, never the ringer, alarms or calls |
+  | `quiet` | `on` | switches Do Not Disturb on or off |
   | `look` | | changes nothing. `look` in the answer says what the device knows about itself |
 
   Times are the device's own. `ref` names the `msg.user` being answered. The device does something only when the message came sealed from the bridge over a pairing with a checked proof, `ref` is a message the person sent from here that has no final answer yet, and that agent is still allowed to. It does each envelope `id` once, and answers `late` to one older than a minute, so a timer never starts long after it was asked for. The relay and connector agents can't send it.
 
   Every `device.do` gets a `device.did` with its `id` as `ref`. `waiting` means that it is ready and the person presses the last button: always for `event` and `text`, for `connect` with something filled in, and for anything the device may not open by itself just then, which it offers as a notification. The agent hears the difference, so that it never says something is done when it isn't. A bridge that hears nothing for 20 seconds tells the agent that the device didn't answer.
+
+  `music`, `volume` and `quiet` are about the phone, also when the person asked on the watch. `done` after `music` or `volume` means that the phone heard it play, stop or change; a device that saw no change answers `cant`. For `quiet`, a phone where the person hasn't let OpenComs switch it opens its own page for that and answers `waiting`.
 
   `url`, `name` and `header` follow the rules of `add` in `approvals.do`, and a device answers `cant` if one of them breaks these. There is no field for a key: the agent never asks for one and never gets to see it. The page says which agent filled it in and shows the whole address, because an agent can be wrong or be misled by something it read. Nothing is looked up or connected before the person presses Add. A phone that doesn't know these fields opens the empty page and answers `done`, so `done` after a `url` tells the bridge that nothing was filled in.
 

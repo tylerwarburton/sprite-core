@@ -223,9 +223,17 @@ data class DeviceDoBody(
     val notes: String? = null,
     /** text */
     val text: String? = null,
+    /** music: "play", "pause", "next" or "previous" */
+    val press: String? = null,
+    /** music "play": a song, an artist or a kind of music. Null: whatever was playing goes on */
+    val find: String? = null,
+    /** volume: 0 to 100, of music and spoken answers */
+    val percent: Int? = null,
+    /** quiet: Do Not Disturb */
+    val on: Boolean? = null,
 ) {
     companion object {
-        val ACTIONS = listOf("timer", "alarm", "navigate", "open", "event", "text", "look")
+        val ACTIONS = listOf("timer", "alarm", "navigate", "open", "event", "text", "music", "volume", "quiet", "look")
 
         /** "connect" is the page in OpenComs to add a connection for this agent, the others are the device's own settings. */
         val PAGES = listOf("connect", "settings", "wifi", "bluetooth", "sound", "display", "battery", "notifications", "location", "apps", "storage", "date", "accessibility")
