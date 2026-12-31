@@ -41,10 +41,10 @@ class Approvals(
     private val _switching = MutableStateFlow<Map<Pair<String, String>, Boolean>>(emptyMap())
     val switching: StateFlow<Map<Pair<String, String>, Boolean>> = _switching.asStateFlow()
 
-    /** Have the computer ask [agent]'s own app which connected tools it has. */
+    /** Have the computer ask [agent]'s own app what it's connected to. */
     fun lookUpTools(agent: String) {
         val s = _state.value ?: return refresh()
-        if (s.tools.none { it.agent == agent }) return
+        if (s.tools.none { it.agent == agent } && s.connections.orEmpty().none { it.agent == agent }) return
         submit(ApprovalsDoBody(s.session, ApprovalActions.TOOLS, agent = agent))
     }
 
@@ -160,7 +160,7 @@ class Approvals(
         /** The watch gets open requests only, no list of tools, and no more than fits in one message to it (100 KB). */
         fun forWatch(s: ApprovalsStateBody): ApprovalsStateBody {
             var left = 80_000
-            return s.copy(tools = emptyList(), items = s.open.takeWhile {
+            return s.copy(tools = emptyList(), connections = null, items = s.open.takeWhile {
                 left -= Protocol.json.encodeToString(Approval.serializer(), it).toByteArray().size
                 left >= 0
             })

@@ -4,8 +4,9 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { isPicture } from "../files.js";
 import { withPaths } from "../rich.js";
 import { model } from "../models.js";
-import { planProgress, type ActionAnswer, type ActionRequest, type Adapter, type AgentMode, type AgentTurn, type Choice, type ModelInfo, type OnStatus } from "./types.js";
+import { planProgress, type ActionAnswer, type ActionRequest, type Adapter, type AgentConnection, type AgentMode, type AgentTurn, type Choice, type ModelInfo, type OnStatus } from "./types.js";
 import { ASK_CONNECTORS, describeAction, onlyReads } from "./claude-actions.js";
+import { claudeConnections } from "../connections.js";
 import { ClaudeUsage } from "../usage.js";
 import { InOrder } from "./in-order.js";
 import { byLine, onPath, start, type run } from "./spawn.js";
@@ -415,6 +416,10 @@ export class ClaudeCodeAdapter implements Adapter {
     return askClaudeModels(this.o.bin, this.o.cwd);
   }
 
+  connections() {
+    return askClaudeConnections(this.o.bin, this.o.cwd);
+  }
+
   /** Messages in one conversation are answered one at a time. */
   send(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     onStatus({ state: "thinking" });
@@ -563,6 +568,53 @@ export function askClaudeModels(bin = "claude", cwd?: string, timeoutMs = 30_000
     child.on("error", end);
     child.on("close", () => end());
     for (const [id, subtype] of [["list", "initialize"], ["now", "get_settings"]]) child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request: { subtype } }) + "\n");
+  });
+}
+
+/**
+ * What this Claude Code is connected to, with the person's own settings. A claude of its own answers, so no conversation
+ * is touched and no message is sent. Its servers need a moment to start, so it's asked again until none is on its way.
+ */
+export function askClaudeConnections(bin = "claude", cwd?: string, waitMs = 30_000): Promise<AgentConnection[]> {
+  return new Promise((resolve, reject) => {
+    const child = start(bin, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--settings", '{"disableAllHooks":true}'], { cwd });
+    const until = Date.now() + waitMs;
+    let status: any;
+    let settings: unknown;
+    let again: NodeJS.Timeout | undefined;
+    const end = () => {
+      clearTimeout(timer);
+      clearTimeout(again);
+      child.stdin.end();
+      child.kill();
+      if (status && settings) resolve(claudeConnections(status, settings));
+      else reject(new Error("Claude Code didn't list its connections"));
+    };
+    const timer = setTimeout(end, waitMs + 5000);
+    const ask = (subtype: string) => child.stdin.write(JSON.stringify({ type: "control_request", request_id: subtype, request: { subtype } }) + "\n");
+    child.stdout.setEncoding("utf8").on("data", byLine((line) => {
+      if (!line.includes("control_response")) return;
+      let r: any;
+      try {
+        r = JSON.parse(line).response;
+      } catch {
+        return;
+      }
+      if (r?.request_id === "get_settings") settings = r.response ?? {};
+      else if (r?.request_id === "mcp_status") {
+        if (!Array.isArray(r.response?.mcpServers)) return end();
+        status = r.response;
+      } else return;
+      if (!status || !settings) return;
+      if (Date.now() < until && status.mcpServers.some((s: any) => s?.status === "pending")) again = setTimeout(ask, 500, "mcp_status");
+      else end();
+    }));
+    child.stderr.resume();
+    child.stdin.on("error", () => {});
+    child.on("error", end);
+    child.on("close", end);
+    ask("get_settings");
+    ask("mcp_status");
   });
 }
 

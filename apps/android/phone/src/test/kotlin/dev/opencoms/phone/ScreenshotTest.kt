@@ -48,6 +48,8 @@ import dev.opencoms.protocol.AgentModels
 import dev.opencoms.protocol.AgentPlace
 import dev.opencoms.protocol.AgentTool
 import dev.opencoms.protocol.AgentTools
+import dev.opencoms.protocol.AgentConnection
+import dev.opencoms.protocol.AgentConnections
 import dev.opencoms.protocol.ToolServer
 import dev.opencoms.protocol.AgentsListResultBody
 import dev.opencoms.protocol.ModelsSetBody
@@ -422,22 +424,22 @@ class ScreenshotTest {
         paired()
         val end = java.time.LocalDate.of(2027, 1, 12).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun claude(state: String, signIn: SignInInfo, job: SetupJob? = null, screen: String? = null) {
-            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "mobile-ai", listOf(SetupVendorInfo("claude", state, signIn = signIn)), job, screen = screen)); settle()
+            hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "home-box", listOf(SetupVendorInfo("claude", state, signIn = signIn)), job, screen = screen)); settle()
         }
         show(); claude("linked", SignInInfo("ok"))
         claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "done")); shot("90-signed-out")
         rule.onNodeWithText("Claude is signed out").assertExists()
         tap("Sign in"); rule.onNodeWithText("Claude is signed in").assertDoesNotExist()
         claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "sign_in"))
-        rule.onNodeWithText("Open mobile-ai's screen").assertDoesNotExist()
+        rule.onNodeWithText("Open home-box's screen").assertDoesNotExist()
         claude("off", SignInInfo(SignInInfo.ENDED), SetupJob("claude", "sign_in"), "https://box.example/"); shot("91-sign-in-on-its-screen")
-        rule.onNodeWithText("Open mobile-ai's screen").assertExists()
+        rule.onNodeWithText("Open home-box's screen").assertExists()
         claude("linked", SignInInfo("ok", end), SetupJob("claude", "done")); shot("92-signed-in")
         rule.onNodeWithText("Until around January 12", substring = true).assertExists()
         tap("Done")
         rule.onNodeWithText("Claude is signed out").assertDoesNotExist()
         claude("linked", SignInInfo(SignInInfo.ENDING, end)); shot("93-ends-soon")
-        rule.onNodeWithText("Around January 12, on mobile-ai").assertExists()
+        rule.onNodeWithText("Around January 12, on home-box").assertExists()
         openMenu("Settings"); tap("Agents"); tap("Claude"); shot("94-sign-in-date")
         rule.onNodeWithText("Signed in until around January 12").assertExists()
         rule.onNodeWithText("Sign in again").assertExists()
@@ -780,21 +782,78 @@ class ScreenshotTest {
         rule.onNodeWithText("Try again").assertExists()
         // A computer that can switch whole servers. One of these calls tools of others.
         fun servers(on: Set<String>, off: Set<String> = emptySet()) {
-            val names = listOf("kb__get", "kb__note", "kb__search", "mobile-ai__hub_call", "mobile-ai__hub_search", "shop__cancel_order", "shop__list_orders")
-            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "ready", names.map { AgentTool(it, it.substringBefore("__") in on && it !in off) }, servers = listOf("kb", "mobile-ai", "shop").map { ToolServer(it, it in on) })))); settle()
+            val names = listOf("db__get", "db__note", "db__search", "home-box__tools_call", "home-box__tools_search", "shop__cancel_order", "shop__list_orders")
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "ready", names.map { AgentTool(it, it.substringBefore("__") in on && it !in off) }, servers = listOf("db", "home-box", "shop").map { ToolServer(it, it in on) })))); settle()
         }
         servers(emptySet()); shot("47-servers-off")
         rule.onNodeWithText("Also opens the servers behind it").assertExists()
-        rule.onNodeWithContentDescription("kb").performClick(); settle()
-        assertTrue(hub.approvals.switching.value == mapOf(("grok-build" to "kb__*") to true))
+        rule.onNodeWithContentDescription("db").performClick(); settle()
+        assertTrue(hub.approvals.switching.value == mapOf(("grok-build" to "db__*") to true))
         rule.onNodeWithText("All 3 on").assertExists()
-        servers(setOf("kb"), off = setOf("kb__note")); tap("kb"); shot("47-servers-one-on")
+        servers(setOf("db"), off = setOf("db__note")); tap("db"); shot("47-servers-one-on")
         rule.onNodeWithText("2 of 3 on").assertExists()
         rule.onNodeWithContentDescription("All servers").performClick(); settle(); shot("47-servers-all-sure")
         assertTrue("asked first", hub.approvals.switching.value.isEmpty())
         tap("Turn all on")
-        assertTrue(hub.approvals.switching.value.keys == setOf("grok-build" to "mobile-ai__*", "grok-build" to "shop__*"))
-        servers(setOf("kb", "mobile-ai", "shop")); shot("47-servers-all-on")
+        assertTrue(hub.approvals.switching.value.keys == setOf("grok-build" to "home-box__*", "grok-build" to "shop__*"))
+        servers(setOf("db", "home-box", "shop")); shot("47-servers-all-on")
+        hub.approvals.clear()
+    }
+
+    /** The same section for an agent that asks: what it can reach, only to look at. */
+    @Test fun connections() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("claude-code", "Claude", "claude", "claude-code", true, "claude", "subscription"), AgentInfo("grok-build", "Grok", "grok", "grok", false, "grok", "subscription")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("claude", "grok").map { SetupVendorInfo(it, "linked") }))
+        openMenu("Settings"); tap("Agents"); tap("Claude")
+        rule.onNodeWithText("Connected tools").assertDoesNotExist()
+        fun state(state: String, mode: String, vararg servers: AgentConnection) {
+            hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("claude-code", mode, listOf("ask", "auto", "full"))), connections = listOf(AgentConnections("claude-code", state, servers.toList())))); settle()
+        }
+        state("idle", "ask"); shot("48-connections-card")
+        tap("Connected tools"); shot("48-connections-looking")
+        rule.onNodeWithText("Looking…").assertExists()
+        val servers = arrayOf(AgentConnection("calendar", "ok", 8), AgentConnection("files", "failed"), AgentConnection("mail", "signin"), AgentConnection("notes", "ok", 12, "some"), AgentConnection("old shop", "off"))
+        state("ready", "ask", *servers); shot("48-connections-ask")
+        rule.onNodeWithText("Claude asks you first, except for some lookups").assertExists()
+        rule.onNodeWithText("Some of its tools run without asking you").assertExists()
+        rule.onNodeWithText("Claude can also run commands, so it may reach more than this list.").assertDoesNotExist()
+        state("ready", "full", *servers); shot("48-connections-full")
+        rule.onNodeWithText("Claude can also run commands, so it may reach more than this list.").assertExists()
+        state("ready", "auto", AgentConnection("notes", "set")); shot("48-connections-unchecked")
+        rule.onNodeWithText("Claude doesn't say whether these answer.").assertExists()
+        state("ready", "ask"); rule.onNodeWithText("Nothing is connected yet.").assertExists()
+        state("failed", "ask"); rule.onNodeWithText("Try again").assertExists()
+        state("unknown", "ask"); rule.onNodeWithText("Claude can't say what it's connected to.").assertExists()
+        press("Back"); press("Back"); tap("Grok")
+        val names = listOf("notes__get", "notes__search", "my-home-shop__order")
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", tools = listOf(AgentTools("grok-build", "ready", names.map { AgentTool(it, false) }, acts = true, servers = listOf("my-home-shop", "notes").map { ToolServer(it, false) })),
+            connections = listOf(AgentConnections("grok-build", "ready", listOf(AgentConnection("files", "failed"), AgentConnection("my-home-shop", "name"), AgentConnection("notes", "ok", 2)))))); settle()
+        tap("Connected tools"); shot("48-connections-grok")
+        rule.onNodeWithText("Not answering").assertExists()
+        rule.onNodeWithText("Grok can't use this name. Rename it: letters and numbers only.").assertExists()
+        rule.onNodeWithText("Grok can also run commands, so it may get around these switches.").assertExists()
+        hub.approvals.clear()
+    }
+
+    /** The pages of agents that run by themselves have the same two cards. */
+    @Config(qualifiers = "w411dp-h1300dp-xhdpi")
+    @Test fun connectionsOfLocalAgents() {
+        paired()
+        force(hub, "_agents", listOf(AgentInfo("hermes", "Hermes", "hermes", "agent", true, "hermes", "local"), AgentInfo("ollama", "Ollama", "ollama", "agent", false, "ollama", "local")))
+        show(); computer()
+        hub.computer.onState(SetupStateBody("s_1", "ok", "0.2.0", "DESKTOP-1", listOf("hermes", "ollama").map { SetupVendorInfo(it, "linked") }))
+        openMenu("Settings"); tap("Agents"); tap("Hermes Agent")
+        hub.approvals.onState(ApprovalsStateBody("a_1", "unavailable", modes = listOf(AgentModeInfo("hermes", "ask", listOf("ask", "full"))),
+            connections = listOf(AgentConnections("hermes", "ready", listOf(AgentConnection("notes", "set"), AgentConnection("old shop", "off")))))); settle(); shot("49-hermes-card")
+        rule.onNodeWithText("Before Hermes Agent acts").assertExists()
+        rule.onNodeWithText("1 set up").assertExists()
+        tap("Connected tools"); shot("49-hermes-connections")
+        rule.onNodeWithText("You decide on what Hermes finds risky").assertExists()
+        press("Back"); press("Back"); tap("Ollama")
+        rule.onNodeWithText("It only chats, so there's nothing to approve").assertExists()
+        rule.onNodeWithText("Connected tools").assertDoesNotExist()
         hub.approvals.clear()
     }
 

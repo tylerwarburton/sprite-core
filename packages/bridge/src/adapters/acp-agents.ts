@@ -5,8 +5,9 @@ import JSON5 from "json5";
 import { AcpTalker, type AcpAgent } from "./acp.js";
 import type { CliOptions } from "./claude-code.js";
 import { saysNoPlan } from "../sign-ins.js";
+import { askGemini, kimiFiles, openCodeConnections, printed } from "../connections.js";
 import { onPath } from "./spawn.js";
-import type { Adapter, AgentMode, AgentTurn } from "./types.js";
+import type { Adapter, AgentConnection, AgentMode, AgentTurn } from "./types.js";
 
 /** What differs between the coding agents that OpenComs only talks to through the Agent Client Protocol. */
 interface Spec {
@@ -18,6 +19,8 @@ interface Spec {
   mustSetMode?: true;
   env?: () => Record<string, string>;
   stuck?: AcpAgent["stuck"];
+  /** what it is connected to */
+  connections: (o: Options) => Promise<AgentConnection[]>;
   /** the command that signs it in, on the computer */
   signIn: string;
   /** why it wouldn't ask even when told to, and what the person can do about it */
@@ -50,6 +53,10 @@ class AcpAdapter implements Adapter {
 
   available() {
     return onPath(this.o.bin ?? this.spec.bin);
+  }
+
+  connections() {
+    return this.spec.connections(this.o);
   }
 
   close() {
@@ -121,6 +128,7 @@ export class OpenCodeAdapter extends AcpAdapter {
       id: "opencode", name: "OpenCode", bin: "opencode", args: ["acp", "--print-logs", "--log-level", "ERROR"], stuck: openCodeStuck, signIn: "opencode auth login",
       modes: { id: "mode", values: { ask: "opencoms", full: "opencoms-full" } }, mustSetMode: true,
       env: () => ({ OPENCODE_CONFIG_CONTENT: openCodeConfig() }),
+      connections: async (x) => openCodeConnections(await printed(x.bin ?? "opencode", ["mcp", "list"], { runner: x.runner, cwd: x.cwd, env: { OPENCODE_CONFIG_CONTENT: openCodeConfig() } })),
     }, o);
   }
 }
@@ -129,7 +137,7 @@ export class OpenCodeAdapter extends AcpAdapter {
 export class KimiCodeAdapter extends AcpAdapter {
   constructor(o: Options = {}) {
     super({
-      id: "kimi", name: "Kimi Code", bin: "kimi", args: ["acp"], signIn: "kimi login",
+      id: "kimi", name: "Kimi Code", bin: "kimi", args: ["acp"], signIn: "kimi login", connections: async (x) => kimiFiles(x.cwd),
       modes: { id: "mode", values: { ask: "default", auto: "yolo", full: "auto" } }, mustSetMode: true,
     }, o);
   }
@@ -144,7 +152,7 @@ export class KimiCodeAdapter extends AcpAdapter {
 export class GeminiAdapter extends AcpAdapter {
   constructor(o: Options & { settings?: string } = {}) {
     super({
-      id: "gemini", name: "Gemini", bin: "agy", args: ["acp"], signIn: "agy login",
+      id: "gemini", name: "Gemini", bin: "agy", args: ["acp"], signIn: "agy login", connections: (x) => askGemini({ ...x, settings: o.settings }),
       modes: { id: "mode", values: { ask: "default", auto: "auto" } }, mustSetMode: true,
       wontAsk: () => agyWontAsk(o.settings),
     }, o);

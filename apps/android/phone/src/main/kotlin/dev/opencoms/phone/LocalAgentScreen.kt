@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,11 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
         hub.approvals.refresh()
     }
     val info = models?.agents?.firstOrNull { it.agent == agent }?.let { m -> choosing[agent]?.let { m.copy(model = it.model, effort = it.effort) } ?: m }
+    val approvals by hub.approvals.state.collectAsStateWithLifecycle()
+    val mode = approvals?.modes?.firstOrNull { it.agent == agent }
+    val links = approvals?.connections?.firstOrNull { it.agent == agent }
+    var linksOpen by rememberSaveable(v.id) { mutableStateOf(false) }
+    if (linksOpen && links != null) return ConnectionsScreen(hub, links, v.name, mode) { linksOpen = false }
     val open = tuning
     if (open != null && info != null) return TunePage(v.name, info, open, null, onBack = { tuning = null }) { model, effort ->
         hub.models.choose(agent, model, effort)
@@ -69,7 +75,9 @@ private fun Linked(hub: Hub, v: Vendor, mine: List<AgentInfo>, setup: SetupState
             ApprovalSwitch(hub)
             OpenClawAgents(hub)
         } else if (info != null) ModelCard(v.name, info, "") { tuning = it }
+        if (mode != null) ModeCard(hub, agent, v.name) else if (v.id == Vendors.ollama.id || v.id == Vendors.lmStudio.id) NoModeCard(v.name, ONLY_CHATS)
         ScreensCard(hub, v.id)
+        if (links != null) ConnectionsCard(links) { linksOpen = true }
         if (onReach != null) ReachCard(hub, v, onReach)
     }) {
         if (one) {

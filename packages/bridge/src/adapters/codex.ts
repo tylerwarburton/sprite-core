@@ -2,6 +2,7 @@ import { planProgress, type Adapter, type AgentMode, type AgentTurn, type OnStat
 import { answerInFull, ASK_APPS, asksForApps, describeCodex, NO_APPS, type FileChange } from "./codex-actions.js";
 import { closestEffort, model, recommend } from "../models.js";
 import { InOrder } from "./in-order.js";
+import { codexConnections } from "../connections.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
 import { CodexServer, ServerLost, type ServerEvent } from "./codex-server.js";
@@ -237,6 +238,21 @@ export class CodexAdapter implements Adapter {
     const list = (data as any[]).filter((m) => !m.hidden);
     // OpenAI's middle size for everyday work.
     return recommend(list.flatMap((m) => model(m.model, m.displayName, m.description, m.supportedReasoningEfforts?.map((e: any) => e?.reasoningEffort), config.model ? m.model === config.model : !!m.isDefault)), /^gpt-[\d.]+-sol$/);
+  }
+
+  async connections() {
+    // Without it OpenComs runs one `codex exec` for each message, which can't be asked.
+    if (Date.now() < this.execUntil) return undefined;
+    const s = await this.connect();
+    const servers: unknown[] = [];
+    let cursor: string | undefined;
+    do {
+      const r = await s.request("mcpServerStatus/list", { cursor });
+      servers.push(...r.data);
+      cursor = r.nextCursor ?? undefined;
+    } while (cursor && servers.length < 200);
+    const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
+    return codexConnections(servers, config);
   }
 
   /** The thinking for every message alike. Undefined: little for a quick question, more for real work. */
