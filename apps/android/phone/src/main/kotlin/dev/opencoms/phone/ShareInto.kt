@@ -44,7 +44,7 @@ internal fun SharePage(hub: Hub, onBack: () -> Unit, onPick: (Hub.Contact) -> Un
     val order by hub.agentOrder.vendors.collectAsStateWithLifecycle()
     val able = remember(conns, agents, relayState, order) { hub.contacts() }.filter { "image" in it.takes }
     Page(onBack, title = "Show it to") {
-        if (able.isEmpty()) return@Page Lead("None of your AIs can look at pictures right now.")
+        if (able.isEmpty()) return@Page Lead("None of your agents can look at pictures right now.")
         CardGroup {
             able.forEachIndexed { i, c ->
                 if (i > 0) RowDivider()
