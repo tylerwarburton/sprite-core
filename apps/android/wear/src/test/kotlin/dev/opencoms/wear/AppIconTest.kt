@@ -36,7 +36,8 @@ class AppIconTest {
         val icon = context.getDrawable(R.mipmap.ic_launcher) as AdaptiveIconDrawable
         assertNotNull("themed icons need a one-color version", icon.monochrome)
         val b = draw(icon, 432, "watch-icon")
-        assertEquals("the radio is yellow", Color.rgb(0xFF, 0xCA, 0x25), b.getPixel(216, 170))
+        assertEquals("the radio is yellow", Color.rgb(0xFF, 0xCA, 0x25), b.getPixel(216, 150))
+        assertEquals("DEV across it, because this is the GitHub build", Color.WHITE, b.getPixel(60, 234))
     }
 
     /** Android shows only the outline of this icon, so everything around the radio has to be see-through. */

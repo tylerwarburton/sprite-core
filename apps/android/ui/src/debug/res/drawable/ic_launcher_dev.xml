@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo (ic_launcher_foreground.xml in phone and wear) with DEV across it, so the GitHub app and the one from Google Play
+     can be told apart on one phone. The letters are holes, and a gap keeps the band apart, so it also works in one color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M0,0h108v45h-108z M0,69h108v39h-108z" />
+        <path android:fillColor="#FFFFCA25" android:pathData="M40,29.25a4.25,4.25 0,0 1,8.5 0v18h-8.5z" />
+        <path android:fillColor="#FFFFCA25" android:pathData="M60,38a3,3 0,0 1,3 -3h2a3,3 0,0 1,3 3v8h-8z" />
+        <path android:fillColor="#FFFFCA25" android:strokeColor="#FFFFCA25" android:strokeWidth="2.5" android:strokeLineJoin="round"
+            android:pathData="M42,70v13l14,-12z" />
+        <path android:fillColor="#FFFFCA25" android:fillType="evenOdd"
+            android:pathData="M44,41h20a11,11 0,0 1,11 11v10a11,11 0,0 1,-11 11h-20a11,11 0,0 1,-11 -11v-10a11,11 0,0 1,11 -11z M40.2,57a3.3,3.3 0,1 0,6.6 0a3.3,3.3 0,1 0,-6.6 0z M50.7,57a3.3,3.3 0,1 0,6.6 0a3.3,3.3 0,1 0,-6.6 0z M61.2,57a3.3,3.3 0,1 0,6.6 0a3.3,3.3 0,1 0,-6.6 0z" />
+    </group>
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M0,46.60h108v20.80h-108z M32.94,49.20h5.85a5.85,5.85 0,0 1,5.85,5.85v3.9a5.85,5.85 0,0 1,-5.85,5.85h-5.85zM36.58,52.84h2.21a2.21,2.21 0,0 1,2.21,2.21v3.9a2.21,2.21 0,0 1,-2.21,2.21h-2.21z M48.02,49.20h10.66v3.51h-7.02v2.6h6.24v3.38h-6.24v2.6h7.02v3.51h-10.66z M61.80,49.20h3.9l2.73,9.88l2.73,-9.88h3.9l-4.81,15.6h-3.64z" />
+</vector>
