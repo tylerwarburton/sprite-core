@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { grokConfig } from "../connect.js";
 import { inWords, isToolName, opened, serverOf } from "../tool-rules.js";
 import { run, which } from "./spawn.js";
 import type { AgentConnection } from "./types.js";
@@ -159,11 +160,15 @@ export function grokVersion(bin = "grok", ask: typeof run = run): Promise<string
 type Ask = (args: string[]) => Promise<{ code: number; stdout: string; stderr?: string }>;
 
 /** The servers grok has, without the ones from the person's account. */
-export async function listGrokServers(ask: Ask): Promise<string[]> {
+export const listGrokServers = async (ask: Ask): Promise<string[]> => [...(await grokServers(ask)).keys()];
+
+/** By name: is it in the person's own config.toml? The rest comes from a project, or from the settings of Claude and Cursor. */
+async function grokServers(ask: Ask): Promise<Map<string, boolean>> {
   const r = await ask(["inspect", "--json"]);
   if (r.code !== 0) throw new Error(`grok inspect failed (exit ${r.code})`);
-  const servers = (JSON.parse(r.stdout) as { mcpServers?: { name?: unknown }[] }).mcpServers ?? [];
-  return [...new Set(servers.map((s) => s.name).filter((n): n is string => typeof n === "string"))];
+  const servers = (JSON.parse(r.stdout) as { mcpServers?: { name?: unknown; source?: { path?: unknown } }[] }).mcpServers ?? [];
+  const own = grokConfig();
+  return new Map(servers.flatMap((s) => (typeof s.name === "string" ? [[s.name, s.source?.path === own] as const] : [])));
 }
 
 /**
@@ -171,7 +176,8 @@ export async function listGrokServers(ask: Ask): Promise<string[]> {
  * tools stay refused. A server that doesn't answer is left out here, but not for `onServers`.
  */
 export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {}, onServers: (c: AgentConnection[]) => void = () => {}): Promise<string[]> {
-  const servers = await listGrokServers(ask);
+  const found = await grokServers(ask);
+  const servers = [...found.keys()];
   const names = servers.filter((n) => isToolName(`${n}__x`));
   const off = new Set<string>();
   const lists = await Promise.all(names.map(async (server) => {
@@ -184,8 +190,9 @@ export async function listGrokTools(ask: Ask, log: (m: string) => void = () => {
   }));
   onServers(servers.map((name) => {
     const l = lists[names.indexOf(name)];
-    if (!names.includes(name) || misnamed(name, servers)) return { name, status: "name" };
-    return l ? { name, status: "ok", tools: l.length } : { name, status: off.has(name) ? "off" : "failed" };
+    const can = found.get(name) && !name.startsWith("-") ? { can: ["remove" as const] } : {};
+    if (!names.includes(name) || misnamed(name, servers)) return { name, status: "name", ...can };
+    return l ? { name, status: "ok", tools: l.length, ...can } : { name, status: off.has(name) ? "off" : "failed", ...can };
   }));
   if (names.length > off.size && lists.every((l) => !l)) throw new Error("no server answered");
   return [...new Set(lists.flatMap((l) => l ?? []))].filter(isToolName).sort();

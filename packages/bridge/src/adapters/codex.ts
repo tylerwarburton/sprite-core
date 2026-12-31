@@ -2,6 +2,7 @@ import type { Adapter, AgentMode, AgentTurn } from "./types.js";
 import { answerInFull, ASK_APPS, asksForApps, describeCodex, NO_APPS, type FileChange } from "./codex-actions.js";
 import { closestEffort, model, recommend } from "../models.js";
 import { InOrder } from "./in-order.js";
+import { type Change, headerOf } from "../connect.js";
 import { codexConnections } from "../connections.js";
 import { onPath, run } from "./spawn.js";
 import type { CliOptions } from "./claude-code.js";
@@ -255,6 +256,20 @@ export class CodexAdapter implements Adapter {
     } while (cursor && servers.length < 200);
     const { config } = await s.request("config/read", { cwd: this.o.cwd, includeLayers: false });
     return codexConnections(servers, config);
+  }
+
+  /** In the person's own config.toml, and also for what is running. */
+  async changeConnection(c: Change) {
+    const s = await this.connect();
+    const path = `mcp_servers.${c.name}${c.action === "switch" ? ".enabled" : ""}`;
+    const h = c.action === "add" ? headerOf(c) : undefined;
+    const value = c.action === "add" ? { url: c.url, ...(h ? { http_headers: { [h[0]]: h[1] } } : {}) } : c.action === "switch" ? c.on : null;
+    try {
+      await s.request("config/value/write", { keyPath: path, value, mergeStrategy: "replace" });
+      await s.request("config/mcpServer/reload", {});
+    } catch {
+      throw new Error("codex refused it");
+    }
   }
 
   /** The thinking for every message alike. Undefined: little for a quick question, more for real work. */

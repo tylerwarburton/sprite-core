@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { askClaudeConnections } from "../src/adapters/claude-code.js";
@@ -10,7 +10,9 @@ import { fakeCli } from "./fake-cli.js";
 // The texts are what the real programs printed on Dec 30 2026 (versions in connections.ts), cut to what counts.
 describe("what an agent is connected to", () => {
   const SECRET = "http://127.0.0.1:9/mcp?key=SECRET";
-  const safe = <T>(got: T): T => (expect(JSON.stringify(got)).not.toMatch(/SECRET|127\.0\.0\.1|node|\.js/), got);
+  /** Without what may be changed from the phone, which has a test of its own. */
+  const plain = (got: unknown) => (Array.isArray(got) ? got.map(({ can: _, ...c }) => c) : got);
+  const safe = (got: unknown) => (expect(JSON.stringify(got)).not.toMatch(/SECRET|127\.0\.0\.1|node|\.js/), plain(got));
 
   it("Claude Code: who answers, and what the person's own rules let run", () => {
     const config = { type: "http", url: SECRET };
@@ -47,8 +49,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } }) + "\\n");
 });
 `);
-    expect(await askClaudeConnections(fake("connected"))).toEqual([{ name: "notes", status: "ok" }]);
-    expect(await askClaudeConnections(fake("pending"), undefined, 100)).toEqual([{ name: "notes", status: "failed" }]);
+    expect(plain(await askClaudeConnections(fake("connected")))).toEqual([{ name: "notes", status: "ok" }]);
+    expect(plain(await askClaudeConnections(fake("pending"), undefined, 100))).toEqual([{ name: "notes", status: "failed" }]);
     await expect(askClaudeConnections(join(tmpdir(), "no-such-claude"))).rejects.toThrow("didn't list");
   });
 
@@ -141,5 +143,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     await listGrokTools(async (args) => out[args.join(" ")] ?? { code: 1, stdout: "", stderr: SECRET }, (m) => said.push(m), (c) => (seen = c));
     expect(safe(seen)).toEqual([{ name: "notes", status: "ok", tools: 2 }, { name: "broken", status: "failed" }, { name: "off", status: "off" }, { name: "dot.name", status: "name" }, { name: "a-b-c", status: "name" }, { name: "my-mail", status: "ok", tools: 0 }]);
     expect(said).toEqual(["Grok: broken didn't list its tools"]);
+  });
+
+  it("what may be changed from the phone: only what is in the person's own settings", async () => {
+    const can = (list: unknown) => Object.fromEntries((list as { name: string; can?: string[] }[]).map((c) => [c.name, c.can?.join() ?? ""]));
+    const claude = ["user", "local", "project", "claudeai", undefined].map((scope, i) => ({ name: `s${i}`, status: "connected", scope }));
+    expect(can(claudeConnections({ mcpServers: [...claude, { name: "--all", scope: "user" }] }, {}))).toEqual({ s0: "switch,remove", s1: "switch,remove", s2: "switch", s3: "switch", s4: "switch", "--all": "" });
+    expect(can(codexConnections([{ name: "notes" }, { name: "a.b" }, { name: "codex_apps" }], { mcp_servers: { notes: {}, "a.b": {} } }))).toEqual({ notes: "switch,remove", "a.b": "", "ChatGPT apps": "" });
+    expect(can(copilotConnections('{"mcpServers":{"notes":{"source":"user"},"here":{"source":"workspace"}}}'))).toEqual({ notes: "switch,remove", here: "" });
+    const own = join(process.env.GROK_HOME || join(homedir(), ".grok"), "config.toml");
+    let grok: unknown;
+    const servers = [["notes", own], ["theirs", "/somewhere/.claude.json"]].map(([name, path]) => ({ name, source: { path } }));
+    await listGrokTools(async (args) => ({ code: 0, stdout: args[0] === "inspect" ? JSON.stringify({ mcpServers: servers }) : `Tools for ${args[2]} (0):\n` }), () => {}, (c) => (grok = c));
+    expect(can(grok)).toEqual({ notes: "remove", theirs: "" });
   });
 });

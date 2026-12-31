@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Change } from "./connect.js";
 import type { ActionAnswer, ActionRequest, Adapter, AgentMode } from "./adapters/types.js";
-import { parseApprovalsDo, type AgentConnections, type AgentTools, type Approval, type ApprovalsState, type OpenClawApprovals } from "./openclaw-approvals.js";
+import { parseApprovalsDo, type AgentConnections, type AgentTools, type Approval, type ApprovalsState, type ConnectionChange, type OpenClawApprovals } from "./openclaw-approvals.js";
 import { isOpen, isRule, isWhole, opened, serverOf, switched } from "./tool-rules.js";
 
 /** Same limit as for OpenClaw's requests. */
@@ -40,7 +41,8 @@ export class ApprovalDesk {
   /** the agents in use now; set by the bridge */
   agents: () => Adapter[] = () => [];
   private items = new Map<string, Approval & { closedAt?: number; done: (a: ActionAnswer) => void }>();
-  private connected = new Map<string, Omit<AgentConnections, "agent">>();
+  private connected = new Map<string, Omit<AgentConnections, "agent" | "add" | "change">>();
+  private changes = new Map<string, ConnectionChange>();
   private lookups = new Map<string, Pick<AgentTools, "state" | "blocked"> & { names: string[] }>();
   private log: (m: string, kept?: string) => void;
 
@@ -106,12 +108,64 @@ export class ApprovalDesk {
     const servers = await a.connections!().catch(() => null);
     if (!servers) this.log(`${a.name}: ${servers === null ? "couldn't list" : "can't be asked about"} its connections`);
     this.connected.set(a.id, { state: servers ? "ready" : servers === null ? "failed" : "unknown", servers: servers ?? [] });
-    this.onChange(this.state());
+    // While something is being changed the list goes along with how that ended.
+    if (this.changes.get(a.id)?.state !== "working") this.onChange(this.state());
   }
 
-  private async lookUpAll(a: Adapter) {
-    if (a.listTools) await this.lookUp(a);
-    if (a.connections) await this.lookUpConnections(a);
+  private looks = new Map<string, Promise<void>>();
+
+  /** One look at a time; who asks meanwhile waits for the same answer. */
+  private lookUpAll(a: Adapter): Promise<void> {
+    const now = this.looks.get(a.id);
+    if (now) return now;
+    const look = (async () => {
+      if (a.listTools) await this.lookUp(a);
+      if (a.connections) await this.lookUpConnections(a);
+    })().finally(() => this.looks.delete(a.id));
+    this.looks.set(a.id, look);
+    return look;
+  }
+
+  /**
+   * Change an agent's own settings, then look at them again: only what its program shows afterwards counts as done.
+   * The address and the key stay out of the log and out of the answer.
+   */
+  private async change(a: Adapter, c: Change) {
+    if (this.changes.get(a.id)?.state === "working") return this.log(`${a.name}: ignored a change while another one is being made`);
+    const known = () => this.connected.get(a.id)?.servers.find((s) => s.name === c.name);
+    const end = (state: ConnectionChange["state"], why?: ConnectionChange["why"]) => {
+      this.changes.set(a.id, { action: c.action, name: c.name, state, ...(why ? { why } : {}) });
+      this.onChange(this.state());
+    };
+    if (c.action !== "add" && !known()?.can?.includes(c.action)) return this.log("ignored a connection that can't be changed");
+    end("working");
+    try {
+      if (c.action === "add") {
+        const url = address(c.url);
+        if (!url) return end("failed", "address");
+        // It may have been added on the computer since.
+        await this.lookUpAll(a);
+        if (this.connected.get(a.id)?.state !== "ready") return end("failed", "agent");
+        if (this.connected.get(a.id)!.servers.some((s) => s.name.toLowerCase() === c.name.toLowerCase())) return end("failed", "exists");
+        await a.changeConnection!({ ...c, url });
+      } else {
+        await a.changeConnection!(c);
+        // Another server with this name mustn't find the switches of the old one.
+        if (c.action === "remove" && this.o.tools) {
+          const now = this.o.tools.get(a.id);
+          const left = now.filter((t) => serverOf(t.replace(/^!/, "")) !== c.name);
+          if (left.length !== now.length) this.o.tools.set(a.id, left);
+        }
+      }
+      await this.lookUpAll(a);
+      const s = known();
+      const done = this.connected.get(a.id)?.state === "ready" && (c.action === "add" ? !!s : c.action === "remove" ? !s : !!s && (s.status === "off") !== c.on);
+      this.log(`${a.name}: the phone's change of its connections ${done ? "is done" : "didn't work"} (${c.action})`);
+      end(done ? "done" : "failed", done ? undefined : "agent");
+    } catch (e) {
+      this.log(`${a.name}: couldn't ${c.action} a connection: ${c.action === "add" ? without(c, (e as Error).message) : (e as Error).message}`);
+      end("failed", "agent");
+    }
   }
 
   private blocked = async (a: Adapter) => a.toolsBlocked?.().catch(() => "version" as const);
@@ -159,7 +213,10 @@ export class ApprovalDesk {
     return this.agents().filter((a) => a.connections).map((a) => {
       const { state = "idle", servers = [] } = this.connected.get(a.id) ?? {};
       const shown = servers.map((s) => ({ ...s, name: visible(s.name).slice(0, 80) })).filter((s) => s.name && (left -= Buffer.byteLength(JSON.stringify(s)) + 1) >= 0);
-      return { agent: a.id, state, servers: shown.sort((x, y) => (x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1)) };
+      const change = this.changes.get(a.id);
+      const may = !!a.changeConnection && state !== "unknown";
+      const listed = may ? shown : shown.map(({ can: _, ...s }) => s);
+      return { agent: a.id, state, servers: listed.sort((x, y) => (x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1)), ...(may ? { add: true as const } : {}), ...(change ? { change } : {}) };
     });
   }
 
@@ -186,6 +243,10 @@ export class ApprovalDesk {
       else if (d.action === "tools") void this.lookUpAll(a);
       else if (d.action === "acts") this.switchActs(a, d.to === "on");
       else await this.switchTool(a, d.tool, d.to === "on");
+    } else if (d?.action === "add" || d?.action === "switch" || d?.action === "remove") {
+      const a = this.agents().find((x) => x.id === d.agent && x.connections && x.changeConnection);
+      if (d.session !== this.session || !this.o.allowed() || !a) this.log("ignored an approvals request that wasn't valid");
+      else void this.change(a, d.action === "add" ? { action: "add", ...d.server } : d.action === "switch" ? { action: "switch", name: d.server.name, on: d.to === "on" } : { action: "remove", name: d.server.name });
     } else if (d && (item || d.action === "mode")) {
       if (d.session !== this.session || !this.o.allowed()) this.log("ignored an approvals request that wasn't valid");
       else if (d.action === "mode") this.choose(d.agent, d.mode);
@@ -233,6 +294,20 @@ export class ApprovalDesk {
     i.done(state);
     for (const [k, x] of this.items) if (x.closedAt && Date.now() - x.closedAt > KEEP_CLOSED_MS) this.items.delete(k);
     this.onChange(this.state());
+  }
+}
+
+/** Whatever an error quotes, not the key, nor the part of the address that can hold one. */
+const without = (s: { url: string; key?: string }, text: string) =>
+  [s.url, /^https?:\/\/[^/?]+\/?(.*)$/i.exec(s.url)?.[1], s.key].reduce<string>((t, x) => (x ? t.replaceAll(x, "[removed]") : t), text);
+
+/** An address without a name and password in it: those belong in the key. */
+function address(text: string): string | undefined {
+  try {
+    const u = new URL(text);
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : undefined;
+  } catch {
+    return;
   }
 }
 

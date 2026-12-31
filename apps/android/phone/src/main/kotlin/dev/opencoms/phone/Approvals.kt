@@ -1,9 +1,12 @@
 package dev.opencoms.phone
 
+import dev.opencoms.protocol.AgentConnections
 import dev.opencoms.protocol.Approval
 import dev.opencoms.protocol.ApprovalActions
 import dev.opencoms.protocol.ApprovalsDoBody
 import dev.opencoms.protocol.ApprovalsStateBody
+import dev.opencoms.protocol.ConnectionChange
+import dev.opencoms.protocol.NewConnection
 import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Types
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +49,35 @@ class Approvals(
         val s = _state.value ?: return refresh()
         if (s.tools.none { it.agent == agent } && s.connections.orEmpty().none { it.agent == agent }) return
         submit(ApprovalsDoBody(s.session, ApprovalActions.TOOLS, agent = agent))
+    }
+
+    /** Agent id to the change of its connections that is on its way, until the computer says how it goes. */
+    private val _changing = MutableStateFlow<Map<String, ConnectionChange>>(emptyMap())
+    val changing: StateFlow<Map<String, ConnectionChange>> = _changing.asStateFlow()
+
+    /** Give [agent] one more. The key goes to the computer and stays nowhere on the phone. */
+    fun connect(agent: String, server: NewConnection) = change(agent, "add", server) { it.add }
+
+    fun switchConnection(agent: String, name: String, on: Boolean) = change(agent, "switch", NewConnection(name), if (on) "on" else "off") { it.may("switch", name) }
+
+    fun disconnect(agent: String, name: String) = change(agent, "remove", NewConnection(name)) { it.may("remove", name) }
+
+    private fun AgentConnections.may(action: String, name: String) = servers.any { it.name == name && action in it.can }
+
+    private fun change(agent: String, action: String, server: NewConnection, to: String? = null, allowed: (AgentConnections) -> Boolean) {
+        val s = _state.value ?: return refresh()
+        val now = s.connections?.firstOrNull { it.agent == agent } ?: return
+        if (!allowed(now) || now.change?.state == "working" || agent in _changing.value) return
+        val mine = ConnectionChange(action, server.name, "working")
+        _changing.update { it + (agent to mine) }
+        submit(ApprovalsDoBody(s.session, action, agent = agent, to = to, server = server))
+        scope.launch {
+            delay(waitMs)
+            if (_changing.value[agent] !== mine) return@launch
+            // Nothing came back: show what the computer last said, and ask it again.
+            _changing.update { it - agent }
+            refresh()
+        }
     }
 
     /** May [agent] use this connected tool, or all of a server ([wholeServer])? It won't ask before it does. */
@@ -140,6 +172,7 @@ class Approvals(
 
     fun onState(s: ApprovalsStateBody) {
         _state.value = s
+        _changing.update { m -> m.filterKeys { agent -> s.connections?.firstOrNull { it.agent == agent }?.change?.let { it.action == m[agent]?.action && it.name == m[agent]?.name } != true } }
         val open = s.open.map { it.id }.toSet()
         _sending.update { m -> m.filterKeys { it in open } }
         _choosing.value = emptyMap()
@@ -149,6 +182,7 @@ class Approvals(
     }
 
     fun clear() {
+        _changing.value = emptyMap()
         _switching.value = emptyMap()
         _acting.value = emptyMap()
         _choosing.value = emptyMap()

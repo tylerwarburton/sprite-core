@@ -11,6 +11,7 @@ import { proofMatches, type Claim } from "./pair-proof.js";
 import type { ApprovalDesk } from "./approvals.js";
 import type { ModelDesk } from "./models.js";
 import type { SetupHost } from "./setup.js";
+import { scrub } from "./log-file.js";
 
 export interface BridgeOptions {
   relayUrl: string;
@@ -171,7 +172,7 @@ export class Bridge {
       await this.unasked(a, q.thread, raw);
       this.log(`${a.name} got an answer from the inbox`);
     } catch (e) {
-      const note = (e as Error).message.slice(0, 200);
+      const note = scrub((e as Error).message).slice(0, 200);
       this.log(`${a.id} error: ${note}`);
       await this.send("msg.agent", toAgentMsg(`<<<sad>>>I got your answer, but couldn't go on. ${note}`), { agent: a.id, thread: q.thread }, true);
     }
@@ -555,7 +556,8 @@ export class Bridge {
       const took = `${adapter.name} replied in ${secs(finished - arrived)}`;
       this.log(`${took}: ${msg.summary}${timing}`, `${took}, ${said.length} characters${timing}`);
     } catch (e) {
-      const note = (e as Error).message;
+      // An agent's program may quote a server's address and key.
+      const note = scrub((e as Error).message);
       this.log(`${agentId} error: ${note}`);
       if (adapter?.auth === "subscription") this.o.setup?.failed(adapter.vendor, adapter.id, note);
       await status({ state: "error", note: note.slice(0, 200) });

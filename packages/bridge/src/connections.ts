@@ -25,6 +25,14 @@ const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 /** Some or all of a server's tools, from the rules that let them run. */
 const unasked = (all: boolean, some: boolean) => (all ? { unasked: "all" as const } : some ? { unasked: "some" as const } : {});
 
+/** What the phone may do with it. Not with a name that a command could take for something else. */
+const can = (name: string, change = true, remove = true) => {
+  const all = [...(change ? ["switch" as const] : []), ...(remove ? ["remove" as const] : [])];
+  return all.length && !name.startsWith("-") ? { can: all } : {};
+};
+/** Only the ones in the settings file that OpenComs changes for it. */
+export const changeable = (found: AgentConnection[], mine: (name: string) => boolean): AgentConnection[] => found.map((c) => ({ ...c, ...(mine(c.name) ? can(c.name) : {}) }));
+
 const CLAUDE: Record<string, Status> = { connected: "ok", failed: "failed", "needs-auth": "signin", disabled: "off", pending: "failed" };
 /** As Claude Code writes a server's name inside a tool's name. */
 const claudeName = (s: string) => s.replace(/[^A-Za-z0-9-]+/g, "_");
@@ -36,7 +44,7 @@ export function claudeConnections(status: unknown, settings: unknown): AgentConn
     const mine = `mcp__${claudeName(s.name)}`;
     const account = mine.startsWith("mcp__claude_ai_");
     const all = !account && allow.some((r) => r === mine || r === `${mine}__*` || r === "mcp__*");
-    return { name: s.name, status: CLAUDE[s.status] ?? "set", ...(Array.isArray(s.tools) ? { tools: s.tools.length } : {}), ...unasked(all, !account && allow.some((r) => r.startsWith(`${mine}__`))) };
+    return { name: s.name, status: CLAUDE[s.status] ?? "set", ...can(s.name, true, s.scope === "user" || s.scope === "local"), ...(Array.isArray(s.tools) ? { tools: s.tools.length } : {}), ...unasked(all, !account && allow.some((r) => r.startsWith(`${mine}__`))) };
   });
 }
 
@@ -50,13 +58,13 @@ export function codexConnections(data: unknown, config: unknown): AgentConnectio
     const status: Status = c.enabled === false ? "off" : s.authStatus === "notLoggedIn" ? "signin" : s.toolsError ? "failed" : s.serverInfo || Object.keys(obj(s.tools)).length ? "ok" : "set";
     const free = c.default_tools_approval_mode === "approve";
     const each = Object.values(obj(c.tools)).map((t) => obj(t).approval_mode).filter(Boolean);
-    return { name, status, ...(status === "ok" ? { tools: Object.keys(obj(s.tools)).length } : {}), ...unasked(free && each.every((m) => m === "approve"), free || each.includes("approve")) };
+    return { name, status, ...(own[s.name] && /^[\w-]+$/.test(s.name) ? can(name) : {}), ...(status === "ok" ? { tools: Object.keys(obj(s.tools)).length } : {}), ...unasked(free && each.every((m) => m === "approve"), free || each.includes("approve")) };
   });
 }
 
 /** `copilot mcp list --json`. It doesn't say whether they answer. Its built-in ones aren't the person's. */
 export function copilotConnections(text: string): AgentConnection[] {
-  return Object.entries(obj(obj(JSON.parse(text)).mcpServers)).filter(([, s]) => obj(s).source !== "builtin").map(([name, s]) => ({ name, status: obj(s).enabled === false ? "off" : "set" }));
+  return Object.entries(obj(obj(JSON.parse(text)).mcpServers)).filter(([, s]) => obj(s).source !== "builtin").map(([name, s]) => ({ name, status: obj(s).enabled === false ? "off" : "set", ...(obj(s).source === "user" ? can(name) : {}) }));
 }
 
 const OPENCODE: [RegExp, Status][] = [[/^(.+?)\s+connected$/, "ok"], [/^(.+?)\s+disabled$/, "off"], [/^(.+?)\s+needs auth\w*$/, "signin"], [/^(.+?)\s+(?:failed|needs client registration)$/, "failed"]];
@@ -97,7 +105,7 @@ export function geminiConnections(text: string, settings: unknown): AgentConnect
     const name = r.slice(0, at).trim();
     const off = /^\S+\s+disabled\b/.test(r.slice(at));
     const all = allow.some((a) => a === "*" || a === name || a === `${name}/*`);
-    return { name, status: off ? ("off" as const) : ("set" as const), ...unasked(all, allow.some((a) => a.startsWith(`${name}/`))) };
+    return { name, status: off ? ("off" as const) : ("set" as const), ...can(name), ...unasked(all, allow.some((a) => a.startsWith(`${name}/`))) };
   });
 }
 
@@ -108,7 +116,7 @@ export function openClawConnections(status: string, probe: string): AgentConnect
   const wrong = new Set(list(seen.diagnostics).map((d) => obj(d).serverName));
   return list(obj(jsonIn(status)).servers).filter((s) => typeof s?.name === "string").map((s) => {
     const n = obj(counts[s.name]).tools;
-    return { name: s.name, status: s.enabled === false ? "off" : counts[s.name] ? "ok" : wrong.has(s.name) ? "failed" : "set", ...(typeof n === "number" ? { tools: n } : {}) } as AgentConnection;
+    return { name: s.name, status: s.enabled === false ? "off" : counts[s.name] ? "ok" : wrong.has(s.name) ? "failed" : "set", ...can(s.name), ...(typeof n === "number" ? { tools: n } : {}) } as AgentConnection;
   });
 }
 
@@ -123,7 +131,7 @@ function jsonIn(text: string): unknown {
 export function hermesConnections(text: string): AgentConnection[] {
   const found = stripVTControlCharacters(text).split(/\r?\n/).flatMap((line) => {
     const m = /^ {2}(\S+)\s.*[✓✗] (enabled|disabled)\s*$/u.exec(line);
-    return m ? [{ name: m[1]!, status: m[2] === "enabled" ? ("set" as const) : ("off" as const) }] : [];
+    return m ? [{ name: m[1]!, status: m[2] === "enabled" ? ("set" as const) : ("off" as const), ...(m[1]!.includes(".") ? {} : can(m[1]!)) }] : [];
   });
   return known(found, text);
 }
@@ -131,8 +139,8 @@ export function hermesConnections(text: string): AgentConnection[] {
 const PROGRAM = { timeoutMs: 60_000 };
 
 /** What a program prints. Its error text can hold an address or a key, so that stays out of the error. */
-export async function printed(bin: string, args: string[], o: { runner?: Runner; cwd?: string; env?: Record<string, string>; anyCode?: boolean } = {}): Promise<string> {
-  const r = await (o.runner ?? run)(bin, args, { ...PROGRAM, cwd: o.cwd, env: { NO_COLOR: "1", ...o.env } });
+export async function printed(bin: string, args: string[], o: { runner?: Runner; cwd?: string; env?: Record<string, string>; anyCode?: boolean; input?: string } = {}): Promise<string> {
+  const r = await (o.runner ?? run)(bin, args, { ...PROGRAM, cwd: o.cwd, input: o.input, env: { NO_COLOR: "1", ...o.env } });
   if (r.code !== 0 && !o.anyCode) throw new Error(`${bin} ${args.join(" ")} failed (exit ${r.code})`);
   return r.stdout;
 }

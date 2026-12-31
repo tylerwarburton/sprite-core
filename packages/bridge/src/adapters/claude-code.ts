@@ -6,7 +6,8 @@ import { withPaths } from "../rich.js";
 import { model } from "../models.js";
 import type { ActionAnswer, ActionRequest, Adapter, AgentConnection, AgentMode, AgentTurn, Choice, ModelInfo } from "./types.js";
 import { ASK_CONNECTORS, describeAction, onlyReads } from "./claude-actions.js";
-import { claudeConnections } from "../connections.js";
+import { type Change, headerOf } from "../connect.js";
+import { claudeConnections, printed } from "../connections.js";
 import { ClaudeUsage } from "../usage.js";
 import { InOrder } from "./in-order.js";
 import { byLine, onPath, start, type run } from "./spawn.js";
@@ -78,6 +79,8 @@ const MAX_PICTURE = 3 * 1024 * 1024;
 /** One running `claude`, holding one conversation. */
 class LiveSession {
   sessionId?: string;
+  /** what Claude is connected to changed after it started */
+  old = false;
   /** gets what claude says when no message is waiting for an answer */
   onUnasked: (text: string) => void = () => {};
   onLimit: (info: unknown) => void = () => {};
@@ -401,6 +404,25 @@ export class ClaudeCodeAdapter implements Adapter {
     return askClaudeConnections(this.o.bin, this.o.cwd);
   }
 
+  /** Its switch counts for the folder it works in, as in its own /mcp. Quiet conversations start again with the next message, so they have it too. */
+  async changeConnection(c: Change) {
+    const o = { cwd: this.o.cwd };
+    if (c.action === "switch") await askClaudeConnections(this.o.bin, this.o.cwd, undefined, c);
+    else {
+      const h = c.action === "add" ? headerOf(c) : undefined;
+      const mcp = c.action === "add" ? { type: "http", url: c.url, ...(h ? { headers: { [h[0]]: h[1] } } : {}) } : undefined;
+      // "-": it reads the rest from its input, so no other program sees a key.
+      const args = mcp ? ["mcp", "add-json", "-s", "user", c.name, "-"] : ["mcp", "remove", c.name];
+      await printed(this.o.bin ?? "claude", args, { ...o, input: mcp && JSON.stringify(mcp) }).catch(() => {
+        throw new Error("claude refused it");
+      });
+    }
+    for (const s of this.live.values()) s.old = true;
+    if (!this.spare) return;
+    this.spare.close();
+    this.spare = this.launch(this.spare.system);
+  }
+
   /** Messages in one conversation are answered one at a time. */
   send(turn: AgentTurn, onStatus: OnStatus): Promise<string> {
     onStatus({ state: "thinking" });
@@ -442,7 +464,7 @@ export class ClaudeCodeAdapter implements Adapter {
     const { thread } = turn;
     const old = this.live.get(thread);
     const mode = this.mode?.() ?? "ask";
-    const fits = (s: LiveSession) => !s.dead && s.system === turn.system && s.full === (mode === "full");
+    const fits = (s: LiveSession) => !s.dead && !(s.old && !s.busy) && s.system === turn.system && s.full === (mode === "full");
     if (old && fits(old)) {
       old.use(mode);
       old.tune(this.choice?.() ?? {});
@@ -556,7 +578,7 @@ export function askClaudeModels(bin = "claude", cwd?: string, timeoutMs = 30_000
  * What this Claude Code is connected to, with the person's own settings. A claude of its own answers, so no conversation
  * is touched and no message is sent. Its servers need a moment to start, so it's asked again until none is on its way.
  */
-export function askClaudeConnections(bin = "claude", cwd?: string, waitMs = 30_000): Promise<AgentConnection[]> {
+export function askClaudeConnections(bin = "claude", cwd?: string, waitMs = 30_000, first?: { name: string; on: boolean }): Promise<AgentConnection[]> {
   return new Promise((resolve, reject) => {
     const child = start(bin, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--settings", '{"disableAllHooks":true}'], { cwd });
     const until = Date.now() + waitMs;
@@ -594,6 +616,7 @@ export function askClaudeConnections(bin = "claude", cwd?: string, waitMs = 30_0
     child.stdin.on("error", () => {});
     child.on("error", end);
     child.on("close", end);
+    if (first) child.stdin.write(JSON.stringify({ type: "control_request", request_id: "mcp_toggle", request: { subtype: "mcp_toggle", serverName: first.name, enabled: first.on } }) + "\n");
     ask("get_settings");
     ask("mcp_status");
   });

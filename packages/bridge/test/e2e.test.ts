@@ -20,12 +20,12 @@ afterEach(async () => {
   await relay.close();
 });
 
-async function setup(o: { secure: boolean; adapters?: FakeAdapter[]; startBridge?: boolean }) {
+async function setup(o: { secure: boolean; adapters?: FakeAdapter[]; startBridge?: boolean; log?: (m: string) => void }) {
   const keys = generateKeyPair();
   const p = await createPair(relay.url, { secure: o.secure, bridgePub: keys.pub });
   const crypto = new BodyCrypto(o.secure, p.pair, keys.priv);
   const agent = new FakeAdapter("fake");
-  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: o.adapters ?? [agent] });
+  const bridge = new Bridge({ relayUrl: relay.url, pair: p.pair, token: p.bridgeToken, crypto, bridgePub: keys.pub, claim: p.claim, adapters: o.adapters ?? [agent], log: o.log });
   cleanups.push(() => bridge.stop());
   if (o.startBridge !== false) await bridge.start();
   const device = await DeviceClient.claim(p.link, "fake phone");
@@ -319,6 +319,20 @@ describe("bridge behaviour", () => {
     expect(reply.body.segments[0]!.emotion).toBe("sad");
     const err = await device.next<StatusBody>((e) => e.type === "status" && (e.body as StatusBody).state === "error");
     expect(err.body.note).toContain("API key rejected");
+  });
+
+  it("an error that quotes a server's key reaches neither the phone nor the log with it", async () => {
+    const quoted = "https://example.com/s?key=SECRET-1 with Authorization: Bearer SECRET-2 and https://example.com/mcp/SECRET-3";
+    const broken = new FakeAdapter("broken", () => {
+      throw new Error(`can't reach ${quoted}`);
+    });
+    const log: string[] = [];
+    const { device } = await setup({ secure: false, adapters: [broken], log: (m) => log.push(m) });
+    const reply = await device.chat("hi", "broken");
+    const err = await device.next<StatusBody>((e) => e.type === "status" && (e.body as StatusBody).state === "error");
+    expect(reply.body.text).toContain("can't reach https://example.com/s");
+    expect(log.join()).toContain("broken error: can't reach");
+    expect(JSON.stringify([reply.body, err.body, log])).not.toMatch(/SECRET/);
   });
 
   it("unknown agent gets a friendly error", async () => {

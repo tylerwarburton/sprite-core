@@ -2,12 +2,17 @@ package dev.opencoms.phone
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.opencoms.protocol.ApprovalsDoBody
 import dev.opencoms.protocol.EmptyBody
 import dev.opencoms.protocol.Envelope
+import dev.opencoms.protocol.NewConnection
 import dev.opencoms.protocol.Problems
+import dev.opencoms.protocol.Protocol
 import dev.opencoms.protocol.Senders
 import dev.opencoms.protocol.Types
 import dev.opencoms.protocol.X1
+import dev.opencoms.ui.DebugLog
+import dev.opencoms.ui.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -132,6 +138,25 @@ class RelayLinkTest {
 
     private suspend fun RelayLink.awaitOnline() = withTimeout(10_000) { state.first { it == RelayState.ONLINE } }
     private suspend fun until(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(20) }
+
+    /** The computer can't be reached while a connection with a key is added: the log tells of it, without the key. */
+    @Test fun aNewConnectionsKeyStaysOutOfTheLog() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        acceptSockets = false
+        val link = link()
+        DebugLog.turn(context, true)
+        try {
+            val body = ApprovalsDoBody("a_1", "add", agent = "codex", server = NewConnection("notes", "https://example.com/s/SECRET-1", "SECRET-2", "X-Key"))
+            assertFalse(link.send(Envelope.make(Types.APPROVALS_DO, Protocol.json.encodeToJsonElement(ApprovalsDoBody.serializer(), body).jsonObject, from = Senders.PHONE, pair = "p_1")))
+            Log.w("Test", "couldn't send $body")
+            val text = DebugLog.read()
+            assertTrue(text, "relay send failed" in text && "couldn't send" in text)
+            assertFalse(text, "SECRET" in text)
+        } finally {
+            DebugLog.turn(context, false)
+            DebugLog.clear()
+        }
+    }
 
     @Test fun theAddressForAgentsCanBeShownAndReplaced() = runBlocking {
         val link = link()

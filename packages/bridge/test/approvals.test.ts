@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { describeAction } from "../src/adapters/claude-actions.js";
+import type { Change } from "../src/connect.js";
 import { ApprovalDesk, Bridge, parseApprovalsDo, type Adapter, type AgentMode, type ApprovalsState } from "../src/index.js";
 
 const claude = { id: "claude-code", name: "Claude" };
@@ -322,5 +323,93 @@ describe("what each agent is connected to", () => {
   it("stays small, however many there are", async () => {
     const { look } = make(async () => Array.from({ length: 2000 }, (_, i) => ({ name: `server ${i}`, status: "set" })));
     expect(JSON.stringify((await look()).connections).length).toBeLessThan(31_000);
+  });
+});
+
+describe("changing what an agent is connected to", () => {
+  const KEY = "SECRET-1";
+  const server = { name: "notes", url: "https://example.com/mcp", key: KEY };
+  /** An agent with settings of its own. `works` false: it says yes and does nothing. */
+  const make = (o: { works?: boolean; fails?: string } = {}) => {
+    const has = new Map<string, "ok" | "off">([["old", "ok"]]);
+    const log: string[] = [];
+    const did: Change[] = [];
+    const rules = { now: ["old__*", "!old__drop", "older__get"] };
+    const who = { allowed: true };
+    const d = new ApprovalDesk({ allowed: () => who.allowed, tools: { get: () => rules.now, set: (_, t) => (rules.now = t) }, log: (m) => log.push(m) });
+    const agent = {
+      id: "codex", name: "ChatGPT",
+      connections: async () => [...[...has].map(([name, status]) => ({ name, status, can: ["switch", "remove"] })), { name: "account", status: "ok" }],
+      changeConnection: async (c: Change) => {
+        did.push(c);
+        if (o.fails) throw new Error(o.fails);
+        if (o.works === false) return;
+        if (c.action === "add") has.set(c.name, "ok");
+        else if (c.action === "remove") has.delete(c.name);
+        else has.set(c.name, c.on ? "ok" : "off");
+      },
+    };
+    d.agents = () => [agent, { id: "claude-code", name: "Claude", connections: async () => [] }] as unknown as Adapter[];
+    const now = () => d.state().connections![0]!;
+    const act = async (body: object) => {
+      await d.do({ session: d.session, agent: "codex", ...body });
+      await vi.waitFor(() => expect(now().change?.state).not.toBe("working"));
+      return now();
+    };
+    return { d, log, did, rules, who, act, now };
+  };
+
+  it("adds, switches and removes, and says so once the agent's own program shows it", async () => {
+    const { d, log, did, rules, act } = make();
+    expect(d.state().connections!.map((c) => c.add)).toEqual([true, undefined]);
+    let c = await act({ action: "add", server });
+    expect(c.change).toEqual({ action: "add", name: "notes", state: "done" });
+    expect(c.servers.map((s) => s.name)).toEqual(["account", "notes", "old"]);
+    expect(did[0]).toEqual({ action: "add", ...server });
+    c = await act({ action: "switch", to: "off", server: { name: "old" } });
+    expect(c.servers.at(-1)).toEqual({ name: "old", status: "off", can: ["switch", "remove"] });
+    c = await act({ action: "remove", server: { name: "old" } });
+    expect(c.servers.map((s) => s.name)).toEqual(["account", "notes"]);
+    expect(rules.now, "a new server with that name starts closed").toEqual(["older__get"]);
+    expect(JSON.stringify([d.state(), log])).not.toMatch(/SECRET|example\.com/);
+  });
+
+  it("says why it didn't work, and never replaces one", async () => {
+    const taken = make();
+    expect((await taken.act({ action: "add", server: { ...server, name: "OLD" } })).change).toEqual({ action: "add", name: "OLD", state: "failed", why: "exists" });
+    expect((await taken.act({ action: "add", server: { ...server, url: "https://me:pw@example.com/" } })).change?.why).toBe("address");
+    expect(taken.did).toEqual([]);
+    const refused = make({ fails: `no "${KEY}" for https://example.com/s/SECRET-2?k=SECRET-3, /s/SECRET-2?k=SECRET-3` });
+    expect((await refused.act({ action: "add", server: { ...server, url: "https://example.com/s/SECRET-2?k=SECRET-3" } })).change?.why).toBe("agent");
+    expect(refused.log.join()).toContain("couldn't add a connection: no ");
+    expect(JSON.stringify([refused.d.state(), refused.log])).not.toMatch(/SECRET/);
+    expect((await make({ works: false }).act({ action: "add", server })).change, "it said yes, but there is none").toEqual({ action: "add", name: "notes", state: "failed", why: "agent" });
+  });
+
+  it("does nothing else that is asked for", async () => {
+    const { d, did, who, act } = make();
+    await act({ action: "tools" });
+    const bad = [
+      { action: "add", server: { name: "notes", command: "run me" } },
+      { action: "add", server: { ...server, command: "run me" } },
+      { action: "add", server: { ...server, name: "--notes" } },
+      { action: "add", server: { ...server, name: "my notes" } },
+      { action: "add", server: { ...server, url: "file:///etc/passwd" } },
+      { action: "add", server: { ...server, key: "a\nb" } },
+      { action: "add", server: { ...server, header: "X: y" } },
+      { action: "add" },
+      { action: "add", server, agent: "claude-code" },
+      { action: "add", server, session: "old" },
+      { action: "switch", server: { name: "old" } },
+      { action: "switch", to: "off", server: { name: "account" } },
+      { action: "remove", server: { name: "nobody" } },
+      { action: "remove", server },
+      { action: "tool", tool: "x__y", to: "on", server },
+    ];
+    for (const b of bad) await d.do({ session: d.session, agent: "codex", ...b });
+    who.allowed = false;
+    await d.do({ session: d.session, agent: "codex", action: "add", server });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(did).toEqual([]);
   });
 });
