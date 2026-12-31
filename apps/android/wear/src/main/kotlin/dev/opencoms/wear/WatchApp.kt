@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.opencoms.ui.DebugLog
+import dev.opencoms.ui.DeviceHands
 import dev.opencoms.ui.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -709,6 +710,8 @@ class WatchHub(private val context: Context) {
                 _pictures.update { m -> (m + (part.id to picture)).let { all -> if (all.size > PICTURES) all - all.keys.first() else all } }
             }
             Types.URGENT_STOP -> stopRinging(tellPhone = false)
+            // The phone has checked that the agent may.
+            Types.DEVICE_DO -> reply(Envelope.make(Types.DEVICE_DID, hands.act(env.id, agent, env.bodyAs()), from = Senders.WATCH, agent = agent))
             Types.PONG -> {}
             Types.MOOD -> setState(agent) { it.copy(mood = env.bodyAs<dev.opencoms.protocol.MoodBody>().emotion) }
             // The phone says when the two don't match; the watch only answers.
@@ -960,6 +963,21 @@ class WatchHub(private val context: Context) {
         if (_ringing.value === call) stopRinging(tellPhone = false)
     }
 
+    /** Timers and alarms an agent asked for, on this watch. */
+    private val hands = DeviceHands(context.applicationContext as Application, Senders.WATCH, offer = ::offer)
+
+    /** No screen may open by itself now, so it waits for a tap. */
+    @android.annotation.SuppressLint("MissingPermission") // mayNotify
+    private fun offer(title: String, open: Intent): Boolean {
+        if (!mayNotify()) return false
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(READY, "Ready to start", NotificationManager.IMPORTANCE_HIGH))
+        val tap = PendingIntent.getActivity(context, title.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, READY).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText("Tap to do it")
+            .setContentIntent(tap).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
+        NotificationManagerCompat.from(context).notify(title.hashCode(), n)
+        return true
+    }
+
     private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
@@ -1046,6 +1064,7 @@ class WatchHub(private val context: Context) {
         internal const val LOOK_PAUSE_MS = 1_000L
         const val ASKS = "approvals"
         internal const val URGENT = "urgent"
+        private const val READY = "ready"
         internal const val URGENT_ID = 1
         const val ACTION_ANSWER = "dev.opencoms.ANSWER"
         internal const val RING_MS = 60_000L
