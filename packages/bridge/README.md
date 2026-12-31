@@ -186,7 +186,7 @@ administrator. It never starts next to a copy that is already running, and runni
 | Mac | `~/Library/LaunchAgents/opencoms.plist` | System Settings > General > Login Items |
 | Linux (systemd) | `~/.config/systemd/user/opencoms.service` | `systemctl --user disable opencoms` |
 
-On Linux systemd also starts it again after a crash. If you turned this on before version 0.1.30, turn it
+On Linux systemd also starts it again after a crash. If you turned this on before version 0.1.31, turn it
 off and on once to get that. To have it run while nobody is signed in: `loginctl enable-linger`.
 
 Each starts a small copy of the launcher in `~/.opencoms/start`, which runs the
