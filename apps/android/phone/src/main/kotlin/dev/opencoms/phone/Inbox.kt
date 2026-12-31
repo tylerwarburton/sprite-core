@@ -146,7 +146,12 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
     fun delete(id: String) {
         val old = _chats.value.filter { it.id == id }
         if (old.isEmpty()) return
-        _chats.update { list -> list.filterNot { it.id == id } }
+        _chats.update { list ->
+            // The line where a new chat begins stays, below what is before it.
+            val line = list.firstOrNull { it.id == id }?.newChat
+            val above = if (line == null) null else list.take(list.indexOfFirst { it.id == id }).lastOrNull { it.agent == old.first().agent && !it.isPart }?.id
+            list.filterNot { it.id == id }.map { if (it.id == above) it.copy(newChat = line) else it }
+        }
         _unread.update { it - id }
         tell(old.filterNot { it.fromUser }.map { it.id })
         scope.launch(Dispatchers.IO) { save() }
@@ -157,6 +162,15 @@ class Inbox(private val file: File, private val scope: CoroutineScope) {
     fun answered(id: String, answer: String) {
         _chats.update { list -> list.map { if (it.id == id) it.copy(answer = answer) else it } }
         scope.launch(Dispatchers.IO) { save() }
+    }
+
+    /** What this agent hears from now on is a new chat, [chat]. Everything before it stays to read. */
+    fun startOver(agent: String, chat: String) {
+        _chats.update { list ->
+            val last = list.lastOrNull { it.agent == agent && !it.isPart }?.id
+            if (list.any { it.newChat == chat }) list else list.map { if (it.id == last) it.copy(newChat = chat) else it }
+        }
+        save()
     }
 
     /** Forgets every message, on disk too. */

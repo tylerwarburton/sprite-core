@@ -344,6 +344,14 @@ after the restart. You're told, and can send it again. `begun.json` in the same
 folder holds the ids of messages an agent was given (no text) for 8 days. One
 sent while the computer was off runs once, as soon as it's back.
 
+Each agent has one conversation that goes on until the person says "start a new
+chat", on the watch or the phone, or taps **New chat** in the agent's menu. The
+bridge answers that itself (`src/chats.ts`), for every agent the same way, and the
+agent gets a new conversation with the next message. What it was still doing goes
+on. `chats.json` in the same folder holds the ids of the new conversations.
+Memory an agent keeps by itself, outside the chat, isn't touched. A sentence that
+only mentions a new chat goes to the agent as always.
+
 One bridge runs per folder. Start it again in another window and the first one
 stops and the new one takes over. Versions before 0.1.2 don't know this: close
 their window yourself.

@@ -1,6 +1,7 @@
 import { makeEnvelope, ulid, type AgentInfo, type AnswerBody, type Envelope, type StatusBody, type UserMsgBody } from "@opencoms/relay";
 import type { Adapter, ChatMsg } from "./adapters/types.js";
 import { Begun } from "./begun.js";
+import { Chats, wantsNewChat } from "./chats.js";
 import { FileBox, MAX_ATTACHMENTS, type ChatFile, type FilePart } from "./files.js";
 import { builtInNote, fromWatch, MAX_WISHES, WATCH_MARK, withWishes } from "./note.js";
 import { OpeningStream, toRichMsg } from "./rich.js";
@@ -55,6 +56,8 @@ export interface BridgeOptions {
   outboxFile?: string;
   /** where the ids of messages an agent was given are kept; without it, one that a restart cut short runs again */
   begunFile?: string;
+  /** where it is kept which conversation each agent is in; without it, a restart goes back to the first one */
+  chatsFile?: string;
   /** conversations from before an update */
   memory?: BridgeMemory;
 }
@@ -80,7 +83,7 @@ export class Bridge {
   private claim?: Claim;
   private answering = 0;
   /** what agents are working on now, by the id of the message, so a `stop` can end it */
-  private running = new Map<string, AbortController>();
+  private running = new Map<string, { ctl: AbortController; agent?: string }>();
   /** the messages being answered, newest last, and what the device they came from lets the agent do */
   private asked = new Map<string, { agent: string; thread: string; can: string[] }>();
   private hands = new Hands((agent, a) => this.onDevice(agent, a));
@@ -95,6 +98,7 @@ export class Bridge {
   private files?: FileBox;
   private outbox: Outbox;
   private begun: Begun;
+  private chats: Chats;
   /** what the phone last said it can show; the current app shows all of it */
   private shows = ["markdown", "image", "video", "audio", "file", "reply", "timer", "tel", "geo"];
   private wishes = new Map<string, string>();
@@ -109,6 +113,7 @@ export class Bridge {
     if (o.filesDir) this.files = new FileBox(o.filesDir, { request: (id, part) => this.send("file.get", { id, part }) });
     this.outbox = new Outbox({ file: o.outboxFile, send: (m, to) => this.sendMail(m, to), log: this.log });
     this.begun = new Begun(o.begunFile, this.log);
+    this.chats = new Chats(o.chatsFile, this.log);
     this.claim = o.claim;
     if (Array.isArray(o.memory?.history)) this.history = new Map(o.memory.history);
     if (o.approvals) o.approvals.agents = () => this.adapters;
@@ -462,7 +467,8 @@ export class Bridge {
         return;
       case "thread.new": {
         const agent = (env.body as { agent?: string })?.agent ?? env.agent;
-        await this.send("thread.new.result", { thread: "t_" + ulid(), agent }, { agent });
+        if (this.adapters.some((a) => a.id === agent)) await this.newChat(agent!);
+        else await this.send("thread.new.result", { thread: "t_" + ulid(), agent }, { agent });
         return;
       }
       case "answer": {
@@ -483,7 +489,7 @@ export class Bridge {
       }
       case "stop": {
         if (env.from !== "phone" && env.from !== "watch") return this.log(`ignored ${env.type}`);
-        this.running.get(String((env.body as { ref?: unknown } | null)?.ref))?.abort();
+        this.running.get(String((env.body as { ref?: unknown } | null)?.ref))?.ctl.abort();
         return;
       }
       case "device.did": {
@@ -550,15 +556,41 @@ export class Bridge {
     await this.send("msg.agent", toAgentMsg(`<<<sad>>>${note}`, env.id), to, true);
   }
 
+  /**
+   * From the next message on, this agent knows nothing of what was said before
+   * in OpenComs. What it is still doing goes on in the old conversation, and
+   * its own memory outside the chat stays. The phone draws a line under the
+   * last message when it hears of it.
+   */
+  async newChat(agent: string): Promise<string> {
+    const thread = this.chats.start(agent);
+    this.log(`${agent}: new chat`);
+    await this.send("thread.new.result", { thread, agent }, { agent, thread }, true);
+    return thread;
+  }
+
+  /** The person said it, so no agent has to understand it. */
+  private async startOver(env: Envelope<UserMsgBody>, a: Adapter) {
+    const goesOn = [...this.running.values()].some((r) => r.agent === a.id);
+    const to = { agent: a.id, thread: this.chats.current(a.id) ?? env.thread ?? `t_${a.id}` };
+    await this.send("status", { state: "received", ref: env.id }, to).catch(() => {});
+    await this.send("msg.agent", toAgentMsg(`New chat started.${goesOn ? " I'll still finish what I'm working on." : ""}`, env.id), to, true);
+    await this.newChat(a.id);
+    await this.send("status", { state: "done", ref: env.id }, to).catch(() => {});
+  }
+
   private async onUserMessage(env: Envelope<UserMsgBody>) {
     const arrived = Date.now();
     const preferred = this.adapters.find((a) => a.id === this.o.defaultAgent) ?? this.adapters.find((a) => a.kind !== "mock") ?? this.adapters[0];
     const agentId = env.agent ?? preferred?.id;
-    const thread = env.thread ?? `t_${agentId}`;
+    const adapter = this.adapters.find((a) => a.id === agentId);
+    const text = env.body?.text?.trim() ?? "";
+    if (adapter && !env.body?.attachments?.length && wantsNewChat(text)) return this.startOver(env, adapter);
+    const thread = this.chats.current(agentId) ?? env.thread ?? `t_${agentId}`;
     const ctl = new AbortController();
     const stopped = new Promise<never>((_, no) => ctl.signal.addEventListener("abort", () => no(new Error("stopped"))));
     stopped.catch(() => {}); // it may come while nobody waits for it
-    this.running.set(env.id, ctl);
+    this.running.set(env.id, { ctl, agent: agentId });
     let progress: StatusBody["progress"];
     const status = (s: StatusBody) => {
       progress = s.progress ?? progress;
@@ -566,8 +598,6 @@ export class Bridge {
       return this.send("status", { ...s, ref: env.id, ...(going ? { canStop: true as const, ...(progress ? { progress } : {}) } : {}) }, { agent: agentId, thread }).catch(() => {});
     };
     await status({ state: "received" }); // SPEC: within 1 s
-    const adapter = this.adapters.find((a) => a.id === agentId);
-    const text = env.body?.text?.trim() ?? "";
     this.shows = Array.isArray(env.body?.shows) ? env.body.shows.map(String) : [];
     try {
       if (!adapter) throw new Error(`agent "${agentId}" isn't set up on this bridge`);
