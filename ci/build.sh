@@ -102,8 +102,8 @@ printf '{"version":"%s","build":%s,"phone":%s,"watch":%s}\n' "$ver" "${GITHUB_RU
 cat out/update.json
 ls -la out
 
-# Never publish something that failed a check above.
-if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
+# Never publish something that failed a check above. A run started by hand counts too: it publishes what was merged with [skip ci].
+if [ "$status" -eq 0 ] && { [ "${GITHUB_EVENT_NAME:-}" = "push" ] || [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; } && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
   # A permanent release per build, so versioned links keep working after newer builds.
   gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
