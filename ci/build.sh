@@ -102,16 +102,26 @@ printf '{"version":"%s","build":%s,"phone":%s,"watch":%s}\n' "$ver" "${GITHUB_RU
 cat out/update.json
 ls -la out
 
+# GitHub sometimes fails while it takes the files (HTTP 500), so try again, without what the failed try left behind.
+release() {
+  for try in 1 2 3; do
+    gh release create "$@" && return
+    gh release delete "$1" --yes || true
+    sleep $((try * ${RETRY_WAIT:-20}))
+  done
+  return 1
+}
+
 # Never publish something that failed a check above. A run started by hand counts too: it publishes what was merged with [skip ci].
 if [ "$status" -eq 0 ] && { [ "${GITHUB_EVENT_NAME:-}" = "push" ] || [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; } && [ "${GITHUB_REF_NAME:-}" = "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ]; then
   # A permanent release per build, so versioned links keep working after newer builds.
-  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
+  release "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver}" \
-    --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || status=1
-  # Last, because its update.json points at the release above.
+    --notes "Build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}. Install steps: docs/INSTALL.md" || exit 1
+  # Last, because its update.json points at the release above. Without that one, phones would be offered a download that isn't there.
   gh release delete opencoms-dev --yes --cleanup-tag || true
-  gh release create opencoms-dev out/*.apk out/update.json \
+  release opencoms-dev out/*.apk out/update.json \
     --prerelease --target "$GITHUB_SHA" \
     --title "OpenComs v${ver}-dev" \
     --notes "Latest build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Install steps: docs/INSTALL.md" || status=1
@@ -125,7 +135,7 @@ fi
 # usual versioned names but never touches the "latest" opencoms-dev release.
 if [ "$status" -eq 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_NAME:-}" != "claude/project-thread-wgjjcl" ] && [ -n "${GH_TOKEN:-}" ] \
   && git log -1 --format=%B | grep -qF '[test-apk]'; then
-  gh release create "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
+  release "opencoms-v${ver}" "out/opencoms-phone-v${ver}.apk" "out/opencoms-watch-v${ver}.apk" "${play[@]}" \
     --prerelease --target "$GITHUB_SHA" --latest=false \
     --title "OpenComs v${ver} (test build)" \
     --notes "Test build ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}, not merged yet." || status=1

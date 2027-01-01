@@ -24,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +34,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DeviceUseWayTest {
+    @get:Rule val stopHub = StopHub()
     private val app = ApplicationProvider.getApplicationContext<OpenComsApp>()
     private val hub = app.hub
     private val prefs = app.getSharedPreferences("opencoms_relay", Context.MODE_PRIVATE)
