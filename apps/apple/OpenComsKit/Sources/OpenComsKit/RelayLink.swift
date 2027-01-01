@@ -96,7 +96,7 @@ struct RelayCalls: Sendable {
     /// The relay forgets this phone. False when it has to be asked again later.
     func leave(_ old: Farewell) async -> Bool {
         let url = "\(old.relayUrl)/v0/pairs/\(old.pair)/leave"
-        guard let answer = try? await call("POST", url, token: old.token, body: Data("{}".utf8), timeout: 10) else { return false }
+        guard let answer = try? await call("POST", url, token: old.token, body: try OpenComsProtocol.encode(["pushToken": old.push]), timeout: 10) else { return false }
         return Self.hasForgotten(answer)
     }
 
@@ -221,6 +221,11 @@ actor RelayLink {
         } catch {
             return .relayDown
         }
+    }
+
+    /// Where the relay can wake this device. False when it has to be told again later.
+    func register(push: String) async -> Bool {
+        (try? await calls.call("POST", "\(base)/push-token", token: pairing.token, body: OpenComsProtocol.encode(["token": push])))?.ok == true
     }
 
     // MARK: Hearing

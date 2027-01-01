@@ -46,5 +46,8 @@ simple = { limit = 120, period = 60 }
 [vars]
 # "1" lets bridges create plaintext (e=0) pairings. Keep "0" on a public relay.
 ALLOW_INSECURE = "0"
+# The iPhone and iPad app that Apple's pushes are for.
+APNS_TOPIC = "io.github.tylerwarburton.app"
 # Optional secret: `npx wrangler secret put REPORTS_TOKEN` with a long random text, to read reported answers.
 # Optional secret (not a var): `npx wrangler secret put FCM_SERVICE_ACCOUNT` with the Firebase service-account JSON.
+# Optional secrets: APNS_KEY (the text of the .p8 file), APNS_KEY_ID and APNS_TEAM_ID, to wake iPhones and iPads.

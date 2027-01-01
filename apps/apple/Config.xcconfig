@@ -11,4 +11,8 @@ OPENCOMS_APP_ID = dev.opencoms.app$(DEVELOPMENT_TEAM)
 // Local.xcconfig (./run.sh does that for you): then a widget only opens the app.
 OPENCOMS_ENTITLEMENTS = Shared.entitlements
 
+// YES: messages wake the device while the app is closed. That needs a paid Apple account, this permission in the
+// entitlements, and a relay with your push key (docs/HOSTED_RELAY.md). ci/apple-release.sh does it for TestFlight.
+OPENCOMS_PUSH = NO
+
 #include? "Local.xcconfig"

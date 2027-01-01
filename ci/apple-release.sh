@@ -12,6 +12,9 @@ fail() { echo "::error title=$1::$2" >&2; exit 1; }
 id=io.github.tylerwarburton.app
 group=group.$id
 mode=${1:-pack}
+# YES: messages wake the device while the app is closed. Turn it on here only once the hosted relay has Apple's push key,
+# the privacy policy says it, and the app ID has "Push Notifications" at Apple.
+push=${OPENCOMS_PUSH:-NO}
 build=${BUILD_NUMBER:-1}
 [[ $build =~ ^[0-9]+$ ]] || fail "Build number" "BUILD_NUMBER must be a whole number"
 case $mode in
@@ -32,28 +35,39 @@ archive=$work/OpenComs.xcarchive
 # Signing starts at the export. Before that Xcode would ask for a registered device, and the owner may have none.
 xcodebuild archive -quiet -project apps/apple/OpenComs.xcodeproj -scheme OpenComs -configuration Release \
   -destination "generic/platform=iOS" -archivePath "$archive" -derivedDataPath "$work/data" \
-  OPENCOMS_APP_ID="$id" CURRENT_PROJECT_VERSION="$build" CODE_SIGNING_ALLOWED=NO
+  OPENCOMS_APP_ID="$id" OPENCOMS_PUSH="$push" CURRENT_PROJECT_VERSION="$build" CODE_SIGNING_ALLOWED=NO
 
-# The export keeps the permissions it finds in the signature, so they have to be in one: the folder shared with the widgets.
+# The export keeps the permissions it finds in the signature, so they have to be in one: the folder shared with the
+# widgets, and for the app itself Apple's pushes.
 app=$archive/Products/Applications/OpenComs.app
-widgets=$app/PlugIns/OpenComsWidgets.appex
+parts=(OpenComsWidgets)
+if [ "$push" = YES ]; then parts+=(OpenComsNotify); else rm -rf "$app/PlugIns/OpenComsNotify.appex"; fi
 cat >"$work/entitlements.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.application-groups</key><array><string>$group</string></array></dict></plist>
 PLIST
-for part in "$widgets" "$app"; do codesign --force --sign - --entitlements "$work/entitlements.plist" "$part" 2>/dev/null; done
+for part in "${parts[@]}"; do codesign --force --sign - --entitlements "$work/entitlements.plist" "$app/PlugIns/$part.appex" 2>/dev/null; done
+[ "$push" != YES ] || /usr/libexec/PlistBuddy -c 'Add aps-environment string production' "$work/entitlements.plist"
+codesign --force --sign - --entitlements "$work/entitlements.plist" "$app" 2>/dev/null
 
 check() { # an app and how it is called in messages
   local part have
-  for part in "$1" "$1/PlugIns/OpenComsWidgets.appex"; do
+  [ "$(ls "$1/PlugIns" | wc -l)" -eq ${#parts[@]} ] || fail "$2" "The app has other parts than ${parts[*]}"
+  for part in app "${parts[@]}"; do
+    if [ "$part" = app ]; then part=$1; else part=$1/PlugIns/$part.appex; fi
     codesign --verify --strict "$part" || fail "$2" "The signature of ${part##*/} is broken"
     have=$(codesign -d --entitlements - --xml "$part" 2>/dev/null)
-    [[ $have == *"<string>$group</string>"* ]] || fail "$2" "${part##*/} lost the folder it shares with the widgets"
+    [[ $have == *"<string>$group</string>"* ]] || fail "$2" "${part##*/} lost the folder they share"
+    if [ "$push" = YES ] && [ "$part" = "$1" ]; then
+      [[ $have == *"<key>aps-environment</key>"*"<string>production</string>"* ]] || fail "$2" "The app lost the permission for Apple's pushes"
+    fi
     [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$part/Info.plist")" = "$build" ] || fail "$2" "${part##*/} has the wrong build number"
   done
   [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Info.plist")" = "$id" ] || fail "$2" "The app ID is wrong"
   [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/PlugIns/OpenComsWidgets.appex/Info.plist")" = "$id.widgets" ] || fail "$2" "The widgets' ID is wrong"
+  [ "$(/usr/libexec/PlistBuddy -c 'Print OpenComsPush' "$1/Info.plist")" = "$push" ] || fail "$2" "The app doesn't know whether it may use Apple's pushes"
+  [ "$push" != YES ] || [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/PlugIns/OpenComsNotify.appex/Info.plist")" = "$id.notify" ] || fail "$2" "The ID of the part for notifications is wrong"
   [ "$(/usr/libexec/PlistBuddy -c 'Print ITSAppUsesNonExemptEncryption' "$1/Info.plist")" = false ] || fail "$2" "The line about encryption is missing"
   [ -f "$1/PrivacyInfo.xcprivacy" ] || fail "$2" "The privacy file is missing"
 }

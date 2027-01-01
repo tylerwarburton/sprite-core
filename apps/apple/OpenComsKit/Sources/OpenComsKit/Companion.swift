@@ -81,6 +81,10 @@ public final class Companion {
     /// the pairings this phone left and whose relay hasn't heard it yet
     @ObservationIgnored private let left: any Vault
     @ObservationIgnored private var leaving = false
+    /// Where Apple reaches this device, once the person allowed notifications. The relay hears it each time the app connects.
+    @ObservationIgnored public var pushAddress: String? { didSet { if pushAddress != oldValue { registerPush() } } }
+    /// the address the relay has already
+    @ObservationIgnored private var registered: String?
     @ObservationIgnored private let calls: RelayCalls
     /// only for tests against a relay on the same computer
     @ObservationIgnored @_spi(Tests) public var allowsPlainHttp = false
@@ -208,7 +212,7 @@ public final class Companion {
         let new: Pairing
         do { new = try await calls.claim(link) } catch { throw error as? Trouble ?? .pairingFailed }
         // Also for a new code of the same computer: this phone just joined that pairing again, with a new key.
-        if let pairing { rememberLeaving(pairing) }
+        if let pairing { rememberLeaving(pairing, pushToo: pairing.pair != new.pair) }
         let old = relay
         relay = nil
         forget()
@@ -239,8 +243,8 @@ public final class Companion {
         set { left.write(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue)) }
     }
 
-    private func rememberLeaving(_ p: Pairing) {
-        farewells = (farewells + [Farewell(relayUrl: p.relayUrl, pair: p.pair, token: p.token)]).suffix(5)
+    private func rememberLeaving(_ p: Pairing, pushToo: Bool = true) {
+        farewells = (farewells + [Farewell(relayUrl: p.relayUrl, pair: p.pair, token: p.token, push: pushToo ? pushAddress : nil)]).suffix(5)
     }
 
     /// Asks each relay this phone left to forget it. What fails is tried again when the app opens or the network is back.
@@ -256,7 +260,7 @@ public final class Companion {
     }
 
     private func forget() {
-        (trouble, session) = (nil, nil)
+        (trouble, session, registered) = (nil, nil, nil)
         (doing, writing, parts, pending) = ([:], [:], [:], [:])
         (requests, deciding, unheard) = ([], [], [])
     }
@@ -296,7 +300,10 @@ public final class Companion {
         case .state(let s, let t):
             let back = s == .online && link != .online
             (link, trouble) = (active ? s : .connecting, t)
-            if back { refresh() }
+            if back {
+                refresh()
+                registerPush()
+            }
         case .proven:
             pairing?.proven = true
             if let pairing { save(pairing) }
@@ -304,6 +311,13 @@ public final class Companion {
             pairing?.relayUrl = to
             if let pairing { save(pairing) }
         case .message(let e): receive(e)
+        }
+    }
+
+    private func registerPush() {
+        guard let pushAddress, pushAddress != registered, link == .online, let relay else { return }
+        Task {
+            if await relay.register(push: pushAddress), self.relay === relay { registered = pushAddress }
         }
     }
 

@@ -114,6 +114,24 @@ To wake the phone when Android has put the app to sleep:
 A push is the same for everyone and every message. It holds no words, no id, no type and no agent. Without these steps
 messages arrive while the app is connected, and otherwise when it is opened.
 
+### Push notifications on iPhone and iPad
+
+The relay sends these to Apple itself, without Firebase. They need the paid Apple Developer membership:
+
+1. On https://developer.apple.com/account, open "Keys" and create one with "Apple Push Notifications service (APNs)",
+   for production and for this app only. Apple lets you download it once.
+2. Put three secrets into the relay, with `npx wrangler secret put <name> --config worker/wrangler.toml` or in
+   Cloudflare's dashboard. They never go into the repo:
+
+   | Name | What |
+   |---|---|
+   | `APNS_KEY` | the whole text of the `.p8` file |
+   | `APNS_KEY_ID` | the key's ID |
+   | `APNS_TEAM_ID` | the team ID of the membership |
+3. `APNS_TOPIC` in `wrangler.toml` is the app's ID. Change it if you build the app under your own.
+
+Without all four the relay sends nothing to Apple, and Android works as before.
+
 ### Logs
 
 `wrangler.toml` turns Cloudflare's logs off, and they should stay off: the address of a request can hold a key, and

@@ -58,6 +58,7 @@ sys.exit(not any(not i["mine"] and sys.argv[2] in i["text"] for i in items))' "$
   grep -q "Hello from $shot" "$group/glance.json" || { echo "::error title=Widgets::The app on $shot left nothing for its widgets"; ok=1; }
   [ -d "$app/PlugIns/OpenComsWidgets.appex" ] || { echo "::error title=Widgets::They are missing from the app"; ok=1; }
   xcrun simctl shutdown "$id"
+  [ -d "$app/PlugIns/OpenComsNotify.appex" ] || { echo "::error title=Notifications::Their part is missing from the app"; ok=1; }
   [ $ok = 0 ] || echo "::error title=No answer::The app on $shot paired or talked without an answer from the computer program"
   exit $ok
 fi
@@ -69,7 +70,7 @@ xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS" -con
 echo "::endgroup::"
 
 echo "::group::Pack it for TestFlight, without the last step that needs the owner's key"
-ci/apple-release.sh pack
+OPENCOMS_PUSH=YES ci/apple-release.sh pack
 echo "::endgroup::"
 
 echo "::group::Tests of run.sh"
