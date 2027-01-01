@@ -140,6 +140,7 @@ Apple build tries all of it but the signing and sending.
 |---|---|
 | App ID | `io.github.tylerwarburton.app`, for good |
 | Widgets | `io.github.tylerwarburton.app.widgets` |
+| Notifications | `io.github.tylerwarburton.app.notify` |
 | Shared folder (app group) | `group.io.github.tylerwarburton.app` |
 
 An app that someone builds with `apps/apple/run.sh` has another ID, so both fit on one device. A computer has one phone,
@@ -147,8 +148,9 @@ though: pairing one unlinks the other.
 
 ## One-time setup (owner, with a paid Apple membership)
 
-1. At https://developer.apple.com/account/resources/identifiers/list make the app group, then both App IDs (explicit, with
-   the capability App Groups, and that group chosen under Configure). Names as in the table.
+1. At https://developer.apple.com/account/resources/identifiers/list make the app group, then the three App IDs (explicit,
+   with the capability App Groups, and that group chosen under Configure). Names as in the table. The app's own also gets
+   the capability Push Notifications.
 2. At https://appstoreconnect.apple.com/apps press **+ > New App**: iOS, that App ID, name OpenComs, SKU `opencoms`.
 3. At https://appstoreconnect.apple.com/access/integrations/api make a team key with the role **Admin**. Other roles can't use
    the certificate that Apple keeps. The `.p8` file can be downloaded once.
@@ -159,6 +161,12 @@ though: pairing one unlinks the other.
 5. Copy `ci/apple-testflight.yml` to `.github/workflows/`.
 
 That key can do nearly everything in the Apple account. If it ever leaks, revoke it on the page of step 3.
+
+## Messages while the app is closed
+
+Off until `push` in `ci/apple-release.sh` says `YES`. First the hosted relay needs Apple's push key and this version of the
+relay ([HOSTED_RELAY.md](HOSTED_RELAY.md)), and the privacy policy has to name the push address. A build with `NO` never asks for
+the permission and leaves the part for notifications out.
 
 ## Each release
 

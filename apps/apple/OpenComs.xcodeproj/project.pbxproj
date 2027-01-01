@@ -9,7 +9,9 @@
 /* Begin PBXBuildFile section */
 		0C0000000000000000000001 /* OpenComsKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0C0000000000000000000002 /* OpenComsKit */; };
 		0C000000000000000000001E /* OpenComsKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0C000000000000000000001F /* OpenComsKit */; };
+		0C000000000000000000003E /* OpenComsKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0C000000000000000000003F /* OpenComsKit */; };
 		0C000000000000000000001D /* OpenComsWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000015 /* OpenComsWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0C000000000000000000003D /* OpenComsNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0C0000000000000000000035 /* OpenComsNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,6 +21,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 0C0000000000000000000018;
 			remoteInfo = OpenComsWidgets;
+		};
+		0C0000000000000000000041 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0C000000000000000000000D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C0000000000000000000038;
+			remoteInfo = OpenComsNotify;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -30,6 +39,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				0C000000000000000000001D /* OpenComsWidgets.appex in Embed Foundation Extensions */,
+				0C000000000000000000003D /* OpenComsNotify.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -41,7 +51,9 @@
 		0C0000000000000000000004 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		0C0000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0C0000000000000000000015 /* OpenComsWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OpenComsWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0C0000000000000000000035 /* OpenComsNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OpenComsNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C0000000000000000000025 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widgets-Info.plist"; sourceTree = "<group>"; };
+		0C0000000000000000000045 /* Notify-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Notify-Info.plist"; sourceTree = "<group>"; };
 		0C0000000000000000000026 /* Shared.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Shared.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -59,6 +71,11 @@
 		0C0000000000000000000017 /* Widgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Widgets;
+			sourceTree = "<group>";
+		};
+		0C0000000000000000000037 /* Notify */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Notify;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -80,6 +97,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0C000000000000000000003A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C000000000000000000003E /* OpenComsKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -93,6 +118,8 @@
 				0C0000000000000000000026 /* Shared.entitlements */,
 				0C0000000000000000000017 /* Widgets */,
 				0C0000000000000000000025 /* Widgets-Info.plist */,
+				0C0000000000000000000037 /* Notify */,
+				0C0000000000000000000045 /* Notify-Info.plist */,
 				0C0000000000000000000009 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -102,6 +129,7 @@
 			children = (
 				0C0000000000000000000003 /* OpenComs.app */,
 				0C0000000000000000000015 /* OpenComsWidgets.appex */,
+				0C0000000000000000000035 /* OpenComsNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -122,6 +150,7 @@
 			);
 			dependencies = (
 				0C0000000000000000000020 /* PBXTargetDependency */,
+				0C0000000000000000000040 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0C0000000000000000000006 /* OpenComs */,
@@ -159,6 +188,29 @@
 			productReference = 0C0000000000000000000015 /* OpenComsWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		0C0000000000000000000038 /* OpenComsNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C0000000000000000000042 /* Build configuration list for PBXNativeTarget "OpenComsNotify" */;
+			buildPhases = (
+				0C0000000000000000000039 /* Sources */,
+				0C000000000000000000003A /* Frameworks */,
+				0C000000000000000000003B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0C0000000000000000000037 /* Notify */,
+			);
+			name = OpenComsNotify;
+			packageProductDependencies = (
+				0C000000000000000000003F /* OpenComsKit */,
+			);
+			productName = OpenComsNotify;
+			productReference = 0C0000000000000000000035 /* OpenComsNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -187,6 +239,7 @@
 			targets = (
 				0C000000000000000000000A /* OpenComs */,
 				0C0000000000000000000018 /* OpenComsWidgets */,
+				0C0000000000000000000038 /* OpenComsNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -200,6 +253,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0C000000000000000000001B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0C000000000000000000003B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -223,6 +283,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0C0000000000000000000039 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -230,6 +297,11 @@
 			isa = PBXTargetDependency;
 			target = 0C0000000000000000000018 /* OpenComsWidgets */;
 			targetProxy = 0C0000000000000000000021 /* PBXContainerItemProxy */;
+		};
+		0C0000000000000000000040 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0C0000000000000000000038 /* OpenComsNotify */;
+			targetProxy = 0C0000000000000000000041 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -341,6 +413,27 @@
 			};
 			name = Debug;
 		};
+		0C0000000000000000000043 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(OPENCOMS_ENTITLEMENTS)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Notify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenComs;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OPENCOMS_APP_ID).notify";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		0C0000000000000000000024 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -354,6 +447,27 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(OPENCOMS_APP_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		0C0000000000000000000044 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(OPENCOMS_ENTITLEMENTS)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Notify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenComs;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OPENCOMS_APP_ID).notify";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -392,6 +506,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		0C0000000000000000000042 /* Build configuration list for PBXNativeTarget "OpenComsNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C0000000000000000000043 /* Debug */,
+				0C0000000000000000000044 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -407,6 +530,10 @@
 			productName = OpenComsKit;
 		};
 		0C000000000000000000001F /* OpenComsKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenComsKit;
+		};
+		0C000000000000000000003F /* OpenComsKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OpenComsKit;
 		};

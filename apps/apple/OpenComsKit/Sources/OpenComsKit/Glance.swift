@@ -60,10 +60,10 @@ public struct Glance: Codable, Equatable, Sendable {
     // MARK: Between the app and its widgets
 
     /// Both can read this folder. Nil when the app was built without it, which a free Apple account may require.
-    public static func vault(group: String?) -> (any Vault)? {
+    public static func vault(group: String?, _ file: String = "glance.json") -> (any Vault)? {
         #if os(iOS)
         guard let group, let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        return FileVault(url: folder.appendingPathComponent("glance.json"))
+        return FileVault(url: folder.appendingPathComponent(file))
         #else
         return nil
         #endif

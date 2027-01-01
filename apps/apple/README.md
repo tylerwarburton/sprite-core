@@ -8,6 +8,7 @@ OpenComs for iPhone and iPad: pair with your computer, pick an AI, write with it
 |---|---|
 | `OpenComs/` | The screens (SwiftUI). A new file in this folder is part of the app by itself |
 | `Widgets/` | The Home Screen and Lock Screen widgets. What they show is `Glance.swift` in the kit |
+| `Notify/` | Writes on a notification who it is from and what they said. The work is `Notice.swift` in the kit |
 | `Shared/` | What the app and the widgets both draw with |
 | `OpenComsKit/` | Everything else: the messages, pairing and encryption (SPEC.md §3 and §6), the connection, the chats. `Companion.swift` is the core. Nothing but Apple's own frameworks |
 | `OpenComs.xcodeproj` | The project. Its settings don't name anyone's team |
@@ -69,10 +70,16 @@ Linux can't build the screens, and its tests use the slower way to connect, beca
 
 A widget only shows what the app wrote down while it was open (`Glance`): it must never ask the relay itself, because a message it fetched would be gone for the app. The two share a folder, an "app group". If Apple refuses that for a free account, `run.sh` builds without it and the widgets only open the app. `OPENCOMS_ENTITLEMENTS` in `Config.xcconfig` is the switch.
 
+## Notifications
+
+While the app is closed, the relay asks Apple to show "You have a new message.", the same for everyone. Before Apple shows it, `NotifyService` looks at the relay with the pairing it shares with the app in the Keychain, opens the message on the device and writes the agent's name and words instead. It only looks and never confirms a message, or that would be gone for the app. A request for an OK says only that there is one. Without a connection or a shared folder the words stay as they came.
+
+The simulator can't show this whole way. The kit's tests cover everything but Apple's part.
+
 ## Rules for the apps
 
 - **Anyone can build them for their own devices.** The Apple team and the app ID are set in one place and nowhere else.
-- **They run without push.** A free Apple account can't sign an app that asks for remote notifications, so that part is optional and off unless the builder turns it on. Everything else has to work.
+- **They run without push.** A free Apple account can't sign an app that asks for remote notifications, so that part is optional and off unless the builder turns it on (`OPENCOMS_PUSH`). Everything else has to work.
 - **They take only encrypted pairings** (`PairingLink.isEncrypted`).
 - **They remember proof.** After the first message where `X1.proves` is true and `X1.open` succeeds, save that for the pairing, and from then on refuse what `X1.lacksProof` names. A new pairing starts over.
 - A state or word this version doesn't know must not lose the message: received states are plain strings.

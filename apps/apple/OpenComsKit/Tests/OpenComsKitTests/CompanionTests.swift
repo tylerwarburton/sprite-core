@@ -193,12 +193,28 @@ struct CompanionTests {
         let kept = try JSONDecoder().decode(Pairing.self, from: #require(secrets.read()))
         #expect(kept.proven, "the computer proves its headers, and the app remembers it")
 
-        // Back from the background, with what was kept.
+        // While the app is closed: a notification says what the agent wrote, once, and leaves it for the app.
         c.deactivate()
+        #expect(await RelayLink(kept) { _ in }.register(push: "apns:00ff"))
+        let key = try X1.deriveKey(myPriv: kept.priv, peerPub: kept.bridgePub, pair: kept.pair)
+        let asked = try Envelope(MessageType.msgUser, MsgUserBody(text: "While you were away", shows: [], device: "phone"), from: Sender.phone, pair: kept.pair, agent: "echo")
+        #expect(try await RelayCalls.standard.post(X1.seal(asked, key: key).encode(), to: "\(kept.relayUrl)/v0/pairs/\(kept.pair)", token: kept.token) == nil)
+        let (glance, shown) = (TestVault(), TestVault())
+        c.glance.keep(in: glance)
+        var notice: Notice?
+        for _ in 0..<40 where notice == nil {
+            notice = await Notice.look(computer: secrets, glance: glance, shown: shown)
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        #expect(notice?.agent == "echo" && notice?.text.contains("While you were away") == true, "\(String(describing: notice))")
+        #expect(await Notice.look(computer: secrets, glance: glance, shown: shown) == nil)
+
+        // Back from the background, with what was kept.
         let again = Companion(secrets: secrets, chats: chats, left: left)
         again.activate()
+        try await until(30) { again.items.last?.text.contains("While you were away") == true }
         again.send("Still there?", to: "echo")
-        try await until(30) { again.items.count == 4 }
+        try await until(30) { again.items.count == 5 }
         #expect(again.trouble == nil)
 
         do {
@@ -227,6 +243,12 @@ struct CompanionTests {
         await c.unpair()
         #expect(c.link == .unpaired && secrets.read() == nil)
         #expect(try farewells() == [Farewell(relayUrl: "http://127.0.0.1:9", pair: "p", token: "t")])
+        // With the address for its pushes, which a relay only drops when it hears it.
+        let other = try companion()
+        other.pushAddress = "apns:00ff"
+        await other.unpair()
+        #expect(try farewells().last?.push == "apns:00ff")
+        left.write(try JSONEncoder().encode([Farewell(relayUrl: "http://127.0.0.1:9", pair: "p", token: "t")]))
         // Still there after the app was closed, and after another try that failed.
         let again = try companion(paired: false)
         await again.unpair()

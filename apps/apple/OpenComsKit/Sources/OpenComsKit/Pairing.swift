@@ -19,6 +19,8 @@ struct Farewell: Codable, Equatable, Sendable {
     var relayUrl: String
     var pair: String
     var token: String
+    /// where the relay sent this pairing's pushes, unless the next pairing still uses it
+    var push: String?
 }
 
 /// One place to keep one thing. nil: nothing is there.
@@ -74,11 +76,26 @@ public struct FileVault: Vault {
 /// The Keychain of this device. What is in it never goes into a backup for another one.
 public struct KeychainVault: Vault {
     private let name: String
+    private let group: String?
 
-    public init(_ name: String) { self.name = name }
+    /// `group`: the app group whose other parts may read it too, the one that writes the notifications.
+    public init(_ name: String, group: String? = nil) { (self.name, self.group) = (name, group) }
 
+    /// Wherever it is: an app group is a Keychain group as well, and reading looks in all of them.
     private var item: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "OpenComs", kSecAttrAccount: name]
+    }
+
+    /// Moves what an earlier version kept for the app alone into the group.
+    public func share() -> KeychainVault {
+        var found: CFTypeRef?
+        let query = item.merging([kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
+        guard let group, SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
+            (found as? [CFString: Any])?[kSecAttrAccessGroup] as? String != group
+        else { return self }
+        // Where the app was built without the group this fails, and it stays where it is.
+        SecItemUpdate(item as CFDictionary, [kSecAttrAccessGroup: group] as CFDictionary)
+        return self
     }
 
     public func read() -> Data? {
@@ -96,7 +113,9 @@ public struct KeychainVault: Vault {
             kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         if SecItemUpdate(item as CFDictionary, value as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(item.merging(value) { $1 } as CFDictionary, nil)
+            let new = item.merging(value) { $1 }
+            if let group, SecItemAdd(new.merging([kSecAttrAccessGroup: group]) { $1 } as CFDictionary, nil) == errSecSuccess { return }
+            SecItemAdd(new as CFDictionary, nil)
         }
     }
 }

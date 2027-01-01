@@ -5,8 +5,10 @@ import WidgetKit
 
 @main
 struct OpenComsApp: App {
+    private static let group = Bundle.main.object(forInfoDictionaryKey: "OpenComsGroup") as? String
+    @UIApplicationDelegateAdaptor(Notifications.self) private var notifications
     @State private var companion = Companion(
-        secrets: KeychainVault("computer"), chats: FileVault("chats.json"), left: KeychainVault("left"),
+        secrets: KeychainVault("computer", group: group).share(), chats: FileVault("chats.json"), left: KeychainVault("left"),
         isNewInstall: FileVault.isNewInstall())
     /// A code that arrived from outside: the Camera app, or a link. The person has to say yes to it.
     @State private var offered: PairingLink?
@@ -46,6 +48,12 @@ struct OpenComsApp: App {
                 Text(why)
             }
             .task { await watchNetwork() }
+            .task(id: companion.link == .unpaired) {
+                guard companion.link != .unpaired else { return }
+                notifications.onAddress = { companion.pushAddress = $0 }
+                notifications.onTap = { _ = companion.open(Glance.link(to: $0)) }
+                await notifications.turnOn()
+            }
             .onChange(of: companion.glance, initial: true) { _, glance in
                 guard let shared = Glance.shared else { return }
                 glance.keep(in: shared)
@@ -57,7 +65,9 @@ struct OpenComsApp: App {
         }
         .onChange(of: phase, initial: true) {
             switch phase {
-            case .active: companion.activate()
+            case .active:
+                companion.activate()
+                notifications.clear()
             case .background: companion.deactivate()
             default: break
             }

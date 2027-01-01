@@ -1,5 +1,6 @@
 import OpenComsKit
 import SwiftUI
+import UserNotifications
 
 struct SettingsView: View {
     let companion: Companion
@@ -7,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var unlinking = false
     @State private var deleting = false
+    /// the person said no to notifications
+    @State private var silent = false
 
     var body: some View {
         NavigationStack {
@@ -32,6 +35,10 @@ struct SettingsView: View {
                     Text("Version \(appVersion)")
                 }
             }
+            .task {
+                guard Notifications.canWake else { return }
+                silent = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+            }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
@@ -42,6 +49,9 @@ struct SettingsView: View {
     private var computer: some View {
         Section("Computer") {
             LabeledContent("Connection") { Text(state.0).foregroundStyle(state.1) }
+            if silent, let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+                Button("Turn on notifications") { UIApplication.shared.open(settings) }
+            }
             Button("Unlink computer", role: .destructive) { unlinking = true }
                 .confirmationDialog("Unlink this computer?", isPresented: $unlinking, titleVisibility: .visible) {
                     Button("Unlink", role: .destructive) {
