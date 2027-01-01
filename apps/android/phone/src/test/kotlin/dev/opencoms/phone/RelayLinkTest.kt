@@ -20,6 +20,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -432,5 +433,44 @@ class RelayLinkTest {
         until { addresses.size == 2 }
         delay(300)
         assertEquals(listOf("""{"token":"a1"}""", """{"token":"a2"}"""), addresses.toList())
+    }
+
+    /** Stands in for Google and writes down what the app asks of it. */
+    private class FakeGoogle : Push.Google {
+        val asked = CopyOnWriteArrayList<String>()
+        var works = true
+        override suspend fun address(): String { asked += "address"; if (!works) error("offline"); return "a${asked.size}" }
+        override suspend fun forget() { asked += "forget"; if (!works) error("offline") }
+    }
+
+    private fun follow(link: RelayLink, google: Push.Google) =
+        scope.launch { Push.follow(ApplicationProvider.getApplicationContext(), link, google) }
+
+    @Test fun googleHearsNothingOfAPhoneWithoutAComputer() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("opencoms_relay", Context.MODE_PRIVATE).edit().clear().commit()
+        val google = FakeGoogle()
+        follow(RelayLink(context, scope) {}.also { it.start() }, google)
+        delay(300)
+        assertEquals(emptyList<String>(), google.asked.toList())
+    }
+
+    @Test fun unlinkingDeletesThePhoneAtGoogle() = runBlocking {
+        val link = link()
+        val google = FakeGoogle()
+        val app = follow(link, google)
+        until { addresses.size == 1 }
+        assertEquals("""{"token":"a1"}""", addresses[0])
+        google.works = false
+        link.unpair()
+        until { "forget" in google.asked }
+        assertNull(link.pushAddress)
+        until { goodbyes.size == 1 }
+        assertTrue(goodbyes[0], """{"pushToken":"a1"}""" in goodbyes[0])
+        // Google couldn't be reached, so the next start of the app asks again, and then no more.
+        google.works = true
+        app.cancel()
+        repeat(2) { follow(link, google).also { delay(300) }.cancel() }
+        assertEquals(listOf("address", "forget", "forget"), google.asked.toList())
     }
 }

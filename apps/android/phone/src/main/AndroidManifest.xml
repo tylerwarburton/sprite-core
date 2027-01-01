@@ -193,6 +193,8 @@
             </intent-filter>
         </service>
 
+        <!-- Google gets to know this phone only once a computer is linked, when Push.kt asks for its address. -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- Wakes the app for a message that waits at the relay (Push.kt). -->
         <service
             android:name=".PushService"

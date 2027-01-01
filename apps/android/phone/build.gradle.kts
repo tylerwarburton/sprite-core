@@ -15,6 +15,7 @@ val privateKey: String? = System.getenv("OPENCOMS_KEYSTORE_BASE64")?.takeIf { it
 val firebase = Properties().apply {
     rootProject.file("firebase.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
+val firebaseValues = listOf("project", "app", "key", "sender")
 
 android {
     namespace = "dev.opencoms.phone"
@@ -29,8 +30,6 @@ android {
         versionCode = (buildNumber ?: 1) * 10
         versionName = "0.1.${buildNumber ?: 0}"
         buildConfigField("int", "BUILD", "${buildNumber ?: 1}")
-        for (k in listOf("project", "app", "key", "sender"))
-            buildConfigField("String", "FIREBASE_${k.uppercase()}", "\"${firebase.getProperty(k, "")}\"")
     }
 
     signingConfigs {
@@ -60,12 +59,15 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "PLAY", "false")
+            for (k in firebaseValues) buildConfigField("String", "FIREBASE_${k.uppercase()}", "\"${firebase.getProperty(k, "")}\"")
             buildConfigField("boolean", "LETTERS_ONLY", "false")
         }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(if (privateKey != null) "private" else "debug")
             buildConfigField("boolean", "PLAY", "true")
+            // No push from Google Play yet: the privacy policy and Google's data form have to say it first (ci/build.sh checks).
+            for (k in firebaseValues) buildConfigField("String", "FIREBASE_${k.uppercase()}", "\"\"")
             buildConfigField("boolean", "LETTERS_ONLY", "${providers.gradleProperty("opencoms.playLettersOnly").get().toBooleanStrict()}")
         }
     }
@@ -137,6 +139,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation("com.google.firebase:firebase-messaging:24.1.0")
+    // Comes with messaging anyway; named here to delete this phone's ID after unlinking (Push.kt).
+    implementation("com.google.firebase:firebase-installations:18.0.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
