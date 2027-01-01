@@ -32,6 +32,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class InboxTest {
+    @get:Rule val stopHub = StopHub()
+
     @get:Rule val dir = TemporaryFolder()
     private val file by lazy { File(dir.root, "messages.json") }
     private fun open() = Inbox(file, CoroutineScope(Dispatchers.Unconfined))
