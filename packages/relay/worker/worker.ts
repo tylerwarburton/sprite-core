@@ -15,7 +15,7 @@ import { Hub, type AskRecord, type Conn, type HubState, type MailStore, type Soc
 import { hash, lock, sameSecret } from "../src/lock.js";
 import { handleMcpFetch } from "../src/mcp-fetch.js";
 import { agentKey, oauthPath, plainMcpUrl, routeOAuth, signInHeader, tidyConnect } from "../src/oauth.js";
-import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
+import { ApnsPusher, type ApnsSettings, FcmPusher, PushRouter } from "../src/push.js";
 import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
 import {
@@ -24,7 +24,7 @@ import {
   type OldPairRecord, type PairRecord, type Side,
 } from "../src/store.js";
 
-export interface Env {
+export interface Env extends ApnsSettings {
   PAIRS: DurableObjectNamespace<PairRoom>;
   REPORTS: DurableObjectNamespace<ReportBox>;
   /** New pairings a minute from one address (wrangler.toml). */
@@ -279,14 +279,13 @@ export class PairRoom extends DurableObject<Env> {
     // Anyone can ask for a pairing that doesn't exist. That must not write or leave anything behind.
     const made = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kv'").toArray().length > 0;
     this.pair = made ? this.load() : null;
-    let pusher: Pusher = new MemoryPusher();
-    if (env.FCM_SERVICE_ACCOUNT) {
-      try {
-        pusher = new FcmPusher(env.FCM_SERVICE_ACCOUNT);
-      } catch {
-        console.log("FCM_SERVICE_ACCOUNT is not valid JSON; push is off");
-      }
+    let fcm: FcmPusher | null = null;
+    try {
+      if (env.FCM_SERVICE_ACCOUNT) fcm = new FcmPusher(env.FCM_SERVICE_ACCOUNT);
+    } catch {
+      console.log("FCM_SERVICE_ACCOUNT is not valid JSON; push to Android is off");
     }
+    const pusher = new PushRouter(fcm, ApnsPusher.from(env));
     this.hub = new Hub(new DoStore(this.sql, this), pusher, (m) => console.log(m), new DoSockets(ctx), new DoHubState(this.sql, this));
   }
 

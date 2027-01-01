@@ -116,7 +116,7 @@ export class NodeSockets implements Sockets {
 /**
  * Routing core. Device-side envelopes go to the bridge mailbox; bridge and MCP
  * envelopes go to the device mailbox. Live sockets get them immediately; a
- * device that has no live socket, or doesn't confirm in time, gets an FCM data push.
+ * device that has no live socket, or doesn't confirm in time, gets a push.
  */
 export class Hub {
   /** In-flight ask_me calls waiting for an answer (only lives as long as the request). */
@@ -271,6 +271,11 @@ export class Hub {
   private push(pair: PairRecord) {
     this.pusher
       .send(pair.pushTokens)
+      .then((gone) => {
+        if (!gone?.length) return;
+        pair.pushTokens = pair.pushTokens.filter((t) => !gone.includes(t));
+        this.store.touch();
+      })
       .catch((e) => this.log(`push failed: ${(e as Error).message}`));
   }
 

@@ -41,6 +41,7 @@ bridge keeps a WebSocket open and a sleeping relay can't send pushes.
 | `DATA_FILE` | JSON file for pairings + mailboxes; omit for memory only |
 | `ALLOW_INSECURE=1` | allow plaintext (non-E2E) pairings. Never on a public relay. |
 | `FCM_SERVICE_ACCOUNT` or `GOOGLE_APPLICATION_CREDENTIALS` | Firebase service account JSON for push |
+| `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | Apple push for an iPhone app you signed yourself: the text of the `.p8` file, its ID, your team's ID and the app's ID |
 
 ## Wire contract (v0)
 
@@ -84,7 +85,7 @@ Every later call sends `Authorization: Bearer <token>`. The token decides the si
 | `GET /v0/pairs/:pair/envelopes?wait=25` | both | long poll (max 55 s) → `{envelopes}` |
 | `POST /v0/pairs/:pair/ack` `{ids}` | both | remove handled envelopes from your mailbox |
 | `GET /v0/ws` | both | WebSocket, with the token in the `Authorization` header (`?token=…` works too, for older versions): every frame you receive is an envelope; send envelopes as frames; send `{"ctl":"ack","ids":[…]}` after handling. Replies: `{"ctl":"accepted","id"}` / `{"ctl":"nack","id","error"}`. `{"ctl":"ping"}` → `{"ctl":"pong","otherOnline"}`. A device also gets `{"ctl":"connect"}` when an agent asks to be let in: `GET …/sign-ins` |
-| `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token (last 5 kept) |
+| `POST /v0/pairs/:pair/push-token` `{token}` | device | register an FCM token, or `apns:` and Apple's token in hex (last 5 kept) |
 | `GET /v0/pairs/:pair` | both | status, devices, online flags (bridge also gets `mcpUrl`) |
 | `GET /v0/pairs/:pair/mcp-url` | both | the address for agents → `{mcpUrl}` |
 | `POST /v0/pairs/:pair/mcp-url` | both | replace that address → `{mcpUrl}`; the old one stops working at once |
@@ -106,6 +107,9 @@ trying again. Other failures are `500` with `reason: "down"`.
 **Push.** When a `msg.agent` or `ask` arrives for a device with no open socket,
 the relay sends an FCM high-priority *data* message
 `{wake: "1"}`, the same for everyone. It only means "fetch your mailbox now".
+iPhones and iPads get theirs from Apple, without Google: a visible "You have a new message.", also the same for
+everyone, because Apple holds silent ones back. The app replaces the words on the device. An address that Apple says
+is gone is forgotten.
 
 ### Encryption (suite `x1`)
 
