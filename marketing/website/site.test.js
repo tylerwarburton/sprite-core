@@ -48,7 +48,7 @@ test('the tester form asks for what the test needs, says what happens to it, and
   assert.equal(new Set(fields.map(f => f.match(/name="(entry\.\d+)"/)[1])).size, 6);
   assert.equal(fields.filter(f => / required/.test(f)).length, 5); // all but the AIs
   assert.match(form, /value="I am 18 or older" required/); // the form at Google knows only these words
-  assert.match(form, /deleted after it.*contact@opencoms\.app.*href="\/privacy\/"/);
+  assert.match(form, /deleted within 30 days after it.*contact@opencoms\.app.*href="\/privacy\/"/);
   assert.match(html, /If there’s room/);
 });
 
