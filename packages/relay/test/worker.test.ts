@@ -3,12 +3,15 @@
  * runtime (workerd, via wrangler) and driven over HTTP + WebSocket exactly
  * like phones and bridges drive it.
  */
+import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { unstable_dev, type Unstable_DevWorker } from "wrangler";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { callTools, signIn } from "./sign-in.js";
+import { Agent, callTools, signIn } from "./sign-in.js";
+import { b64u } from "../src/crypto.js";
+import { hash } from "../src/lock.js";
 import { makeToken, type OldPairRecord } from "../src/store.js";
 import { generateKeyPair, makeEnvelope, openSealed, pairIdFromToken, type Envelope } from "../src/index.js";
 
@@ -220,9 +223,9 @@ describe("hosted relay on Cloudflare Workers", () => {
 
   it("locks a pairing from before the locks, and everything of it goes on working", async () => {
     const id = "p_before";
-    const old: OldPairRecord & { connect: object } = {
+    const old: OldPairRecord = {
       id, createdAt: Date.now(), secure: false, bridgeToken: makeToken("b", id), mcpSecret: "old-secret", pushTokens: [], budget: { day: "", used: 0, limit: 10 },
-      devices: [{ token: makeToken("d", id), createdAt: Date.now(), ...{ name: "Secret Phone 9" } }], connect: { requests: [], list: [{ name: "Old agent" }] },
+      devices: [{ token: makeToken("d", id), createdAt: Date.now(), ...{ name: "Secret Phone 9" } }], connect: { list: [{ client: "x", ...{ name: "Old agent" } }] },
     };
     const said = makeEnvelope({ pair: id, from: "phone", type: "msg.user", agent: "mcp:claude", body: { text: "readable once" } });
     const asked = { pair: id, questionId: "q_1", expiresAt: Date.now() + 60_000, answer: { questionId: "q_1", choice: "readable too" } };
@@ -248,6 +251,40 @@ describe("hosted relay on Cloudflare Workers", () => {
     for (const s of ["old-secret", old.bridgeToken, phone, "Secret Phone", "Old agent"]) expect(after).not.toContain(s);
     expect((await api(`/v0/pairs/${id}/mcp-url`, { token: old.bridgeToken })).json).toEqual(made.json);
     b.ws.close();
+  });
+
+  it("lets an agent from before the locks sign in again with the id it kept", async () => {
+    const id = "p_kept";
+    const old: OldPairRecord = {
+      id, createdAt: Date.now(), secure: false, bridgeToken: makeToken("b", id), mcpSecret: "s", pushTokens: [], budget: { day: "", used: 0, limit: 10 },
+      devices: [{ token: makeToken("d", id), createdAt: Date.now() }],
+    };
+    const agent = new Agent();
+    const body = b64u.enc(Buffer.from(JSON.stringify({ n: "Claude", r: [agent.redirectUrl] })));
+    const signed = (key: string) => `${body}.${b64u.enc(createHmac("sha256", key).update(`oauth client|${body}`).digest())}`;
+    const client_id = signed(old.bridgeToken);
+    agent.info = { client_id };
+    const kv = async (put: object) => (await api(`/v0/pairs/${id}/kv`, { body: put })).json as { k: string; v: string }[];
+    await kv({ pair: { ...old, connect: { list: [{ client: hash(client_id) }] } } });
+    await new Promise((r) => setTimeout(r, 300));
+    // The first version with the locks forgot the ids. The old record still has them.
+    const { oldClients, ...link } = JSON.parse((await kv({})).find((x) => x.k === "link")!.v);
+    expect(oldClients).toEqual([hash(client_id)]);
+    await kv({ link });
+    await new Promise((r) => setTimeout(r, 300));
+
+    const p = { pair: id, deviceToken: old.devices[0]!.token, bridgeToken: old.bridgeToken };
+    // "invalid_client" would mean: register anew, which not every agent does.
+    const refresh = await fetch(`${base}/oauth/${id}/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", client_id, refresh_token: "from before" }) });
+    expect(await refresh.json()).toMatchObject({ error: "invalid_grant" });
+    await signIn(api, p, agent);
+    expect(agent.info.client_id).toBe(client_id);
+    // Nobody can make up an id, and the next person's phone doesn't know this one.
+    const page = async (c: string) => (await fetch(`${base}/oauth/${id}/authorize?client_id=${c}`, { redirect: "manual" })).status;
+    expect(await page(client_id)).toBe(302);
+    expect(await page(signed("made up"))).toBe(400);
+    await api(`/v0/pairs/${id}/leave`, { token: p.deviceToken, body: {} });
+    expect(await page(client_id)).toBe(400);
   });
 
   it("knows nothing about made-up pairings, and pairs as before", async () => {

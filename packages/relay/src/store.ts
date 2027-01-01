@@ -32,6 +32,8 @@ export interface PairRecord {
   urgent?: number[];
   /** agents that signed in at the address without a key, and those that ask to */
   connect?: Connect;
+  /** Hashes of the ids agents got before the locks, when another key signed them. Claude and ChatGPT keep theirs, also to sign in again. */
+  oldClients?: string[];
   /** When this pairing goes unless someone comes back. One from before this existed gets it at the next visit. */
   unclaimedUntil?: number;
 }
@@ -42,7 +44,11 @@ export interface OldPairRecord extends Pick<PairRecord, "id" | "createdAt" | "se
   code?: string;
   devices: { token: string; devicePub?: string; createdAt: number }[];
   mcpSecret: string;
+  connect?: { list?: { client?: string }[] };
 }
+
+/** See PairRecord.oldClients. */
+export const oldClients = (o: OldPairRecord) => (o.connect?.list ?? []).flatMap((c) => c.client ?? []);
 
 /** The same pairing, locked. Tokens, code and address go on working. Agents that signed in have to do it again: nothing here could open the lock for them. */
 export function lockUp(o: OldPairRecord, now = Date.now()): PairRecord {
@@ -54,7 +60,7 @@ export function lockUp(o: OldPairRecord, now = Date.now()): PairRecord {
     code: o.code ? hold(o.code, priv) : undefined, codeExpiresAt: o.codeExpiresAt,
     devices: o.devices.map((d) => ({ ...hold(d.token, priv), devicePub: d.devicePub, createdAt: d.createdAt })),
     mcp: mcpHeld(o.id, pub, priv, o.mcpSecret),
-    pushTokens: o.pushTokens, budget: o.budget, urgent: o.urgent,
+    pushTokens: o.pushTokens, budget: o.budget, urgent: o.urgent, oldClients: oldClients(o),
     unclaimedUntil: o.unclaimedUntil === undefined ? undefined : Math.min(o.unclaimedUntil, now + IDLE_TTL_MS),
   };
 }
@@ -159,6 +165,7 @@ export function removeDevice(p: PairRecord, device: DeviceRecord, pushToken?: st
   if (last) {
     // The next phone may be somebody else's.
     p.connect = undefined;
+    p.oldClients = undefined;
     keepWaiting(p);
   }
   p.pushTokens = last ? [] : p.pushTokens.filter((t) => t !== pushToken);

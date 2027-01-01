@@ -156,7 +156,7 @@ Stored openly: random ids, public keys, times, counters, push addresses, one of 
 from (for an hour or so), the site a waiting sign-in came from only as a hash, and the header of each waiting message (agent, conversation, type).
 
 A pairing from before this is locked at its first visit. Its old record stays for three days, so that the relay
-can go back a version, or until its phone leaves or its address is replaced. Agents that had signed in must do it again.
+can go back a version, or until its phone leaves or its address is replaced. Agents that had signed in must do it again. The ids they registered with stay good (kept as hashes, `oldClients`), because Claude and ChatGPT use theirs again.
 
 ### Reported answers (hosted relay only)
 
