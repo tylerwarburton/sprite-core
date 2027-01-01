@@ -86,8 +86,11 @@ then add the repository secrets `CLOUDFLARE_API_TOKEN` and
 
 To wake the phone when Android has put the app to sleep:
 
-1. Create a free Firebase project and add an Android app named `dev.opencoms`.
-2. Put four values from its `google-services.json` in
+1. Create a Firebase project on the free Spark plan, without a billing account
+   and with Google Analytics off. Add two Android apps: `dev.opencoms` (the
+   GitHub build) and `io.github.tylerwarburton.app` (the Google Play build).
+   With your own app ID, add that one instead.
+2. Put four values of `dev.opencoms` from `google-services.json` in
    `apps/android/firebase.properties` and build the app. They are part of every
    app that uses Firebase, so they aren't secret:
 
@@ -97,10 +100,16 @@ To wake the phone when Android has put the app to sleep:
    key=<current_key>
    sender=<project_number>
    ```
-3. Create a service-account key. This one is secret: it goes only into the
-   relay, never into the repo. Run
-   `npx wrangler secret put FCM_SERVICE_ACCOUNT --config worker/wrangler.toml`
-   and paste the JSON, then redeploy the relay.
+
+   Only the GitHub build uses them. The Google Play build stays without push
+   until the privacy policy and Google's data form cover it.
+3. In Firebase, open Project settings > Service accounts and generate a private
+   key. This one is secret: it goes only into the relay, never into the repo.
+   In the Cloudflare dashboard, open the Worker, then Settings > Variables and
+   Secrets > Add, choose Secret, name it `FCM_SERVICE_ACCOUNT`, paste the whole
+   JSON and press Deploy. Or run
+   `npx wrangler secret put FCM_SERVICE_ACCOUNT --config worker/wrangler.toml`.
+   Both put it live at once. Then delete the downloaded file.
 
 A push is the same for everyone and every message. It holds no words, no id, no type and no agent. Without these steps
 messages arrive while the app is connected, and otherwise when it is opened.

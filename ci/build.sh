@@ -81,6 +81,13 @@ for app in phone wear; do
   fi
 done
 
+# Push gives Google an address for the phone: the privacy policy and Google's data form have to say that first.
+play_config=$(find apps/android/phone/build/generated -path '*/release/*' -name BuildConfig.java | head -1)
+if [ -z "$play_config" ] || ! grep -q 'FIREBASE_APP = ""' "$play_config"; then
+  echo "::error title=Push in the Play build::${play_config:-no BuildConfig found}"
+  exit 1
+fi
+
 mkdir -p out
 ver="0.1.${GITHUB_RUN_NUMBER:-0}"
 cp apps/android/phone/build/outputs/apk/debug/phone-debug.apk "out/opencoms-phone-v${ver}.apk"
