@@ -13,6 +13,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Only Apple's own encryption (CryptoKit), which needs no papers at Apple. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

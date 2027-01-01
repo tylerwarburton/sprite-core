@@ -28,6 +28,9 @@ print(json.dumps({"v": 0, "id": "01HZZZZZZZZZZZZZZZZZZZZZZY", "ts": 0, "pair": "
     xcrun simctl launch --terminate-running-process "$id" "$bundle"
   sleep 4
   picture "$shot-agents"
+  SIMCTL_CHILD_OPENCOMS_EXAMPLE=1 xcrun simctl launch --terminate-running-process "$id" "$bundle"
+  sleep 6
+  picture "$shot-example"
   said=$'Hello from '$shot$'\n\n## A list\n- **bold** and `code`\n- [a link](https://example.com)\n\n```\nlet answer = 42\n```'
   export SIMCTL_CHILD_OPENCOMS_LINK=$OPENCOMS_LINK SIMCTL_CHILD_OPENCOMS_SAY=$said
   SIMCTL_CHILD_OPENCOMS_REQUEST=$(python3 -c '
@@ -63,6 +66,10 @@ echo "::group::Build the app, for simulators and for real devices"
 project=(-project apps/apple/OpenComs.xcodeproj -scheme OpenComs -derivedDataPath /tmp/opencoms-app)
 xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS Simulator"
 xcodebuild build -quiet "${project[@]}" -destination "generic/platform=iOS" -configuration Release CODE_SIGNING_ALLOWED=NO
+echo "::endgroup::"
+
+echo "::group::Pack it for TestFlight, without the last step that needs the owner's key"
+ci/apple-release.sh pack
 echo "::endgroup::"
 
 echo "::group::Tests of run.sh"

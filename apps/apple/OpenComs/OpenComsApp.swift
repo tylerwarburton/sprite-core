@@ -9,6 +9,8 @@ struct OpenComsApp: App {
     /// A code that arrived from outside: the Camera app, or a link. The person has to say yes to it.
     @State private var offered: PairingLink?
     @State private var refused: String?
+    /// made-up agents, while the person looks around without a computer
+    @State private var example: Companion?
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -35,12 +37,7 @@ struct OpenComsApp: App {
                 if companion.open(url) { return }
                 do throws(Trouble) { offered = try companion.check(url.absoluteString) } catch { refused = error.text }
             }
-            .alert("Connect to this computer?", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }), presenting: offered) { link in
-                Button("Connect") { pair(link) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Only if you just made this code on your own computer. It takes the place of a computer you connected before.")
-            }
+            .connects($offered, pair)
             .alert("Not connected", isPresented: Binding(get: { refused != nil }, set: { if !$0 { refused = nil } }), presenting: refused) { _ in
                 Button("OK") {}
             } message: { why in
@@ -66,12 +63,21 @@ struct OpenComsApp: App {
     }
 
     @ViewBuilder private var start: some View {
-        if companion.link == .unpaired { ConnectView(companion: companion) } else { HomeView(companion: companion) }
+        if companion.link != .unpaired {
+            HomeView(companion: companion)
+        } else if let example {
+            HomeView(companion: example, leave: { self.example = nil })
+        } else {
+            ConnectView(companion: companion) { example = .withExamples() }
+        }
     }
 
     private func pair(_ link: PairingLink) {
         Task {
-            do throws(Trouble) { try await companion.pair(link) } catch { refused = error.text }
+            do throws(Trouble) {
+                try await companion.pair(link)
+                example = nil
+            } catch { refused = error.text }
         }
     }
 
@@ -83,6 +89,12 @@ struct OpenComsApp: App {
     #if DEBUG && targetEnvironment(simulator)
     /// For ci/apple.sh, which can't tap: pair with the computer program on the same Mac, and say something.
     private func followScript() async {
+        if ProcessInfo.processInfo.environment["OPENCOMS_EXAMPLE"] != nil {
+            let c = Companion.withExamples()
+            example = c
+            c.showing = c.contacts.first?.id
+            if let question = c.items.last { c.answer(question, "A request for my OK") }
+        }
         guard let text = ProcessInfo.processInfo.environment["OPENCOMS_LINK"] else { return }
         companion.allowsPlainHttp = true
         companion.showsTestAgent = true

@@ -213,12 +213,45 @@ struct CompanionTests {
         #expect(!answer.ok, "the relay forgot this phone")
     }
 
+    @Test func theExamplesShowEverythingAndSendNothing() async throws {
+        let c = Companion.withExamples(pause: .milliseconds(1))
+        #expect(c.isExample && c.link == .online && c.unread == [])
+        #expect(c.contacts.map(\.name) == ["Example", "Example 2"])
+        c.send("hello", to: "example")
+        try await until(5) { c.items.contains { $0.text.contains("You wrote: hello") } }
+        c.answer(try #require(c.items.last { $0.agent == "example-2" }), "a request for my ok")
+        try await until(5) { !c.requests.isEmpty }
+        c.decide(c.requests[0], allow: false)
+        try await until(5) { c.requests.isEmpty && c.items.contains { $0.agent == "example-2" && $0.text.contains("nothing is sent") } }
+        #expect(c.items.last { $0.agent == "example-2" }?.isOpenQuestion() == true, "there is always something to try next")
+        #expect(c.trouble == nil)
+        // Nothing of it comes back.
+        c.deactivate()
+        #expect(Companion.withExamples().items.count == 2)
+    }
+
     private func until(_ seconds: Double, _ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
         let end = Date().addingTimeInterval(seconds)
         while !done() {
             try #require(Date() < end, "took too long", sourceLocation: place)
             try await Task.sleep(for: .milliseconds(50))
         }
+    }
+}
+
+struct ReportTests {
+    @Test func aReportHoldsTheAnswerAndNothingElse() async throws {
+        let item = ChatItem(id: "1", agent: "claude", mine: false, text: String(repeating: "x", count: 5000), at: 1)
+        let report = Report(item, reason: .wrong, note: "  ", app: "iOS 1")
+        let said = await report.send { url, body in
+            #expect(url == "https://relay.opencoms.app/v0/reports")
+            let sent = try JSONDecoder().decode([String: String].self, from: body)
+            #expect(sent == ["agent": "claude", "reason": "wrong", "text": String(repeating: "x", count: 4000), "app": "iOS 1"])
+            return 201
+        }
+        #expect(said == nil)
+        #expect(await report.send { _, _ in 429 } == "That's a lot of reports. Try again in an hour.")
+        #expect(await report.send { _, _ in throw URLError(.timedOut) } == "No connection. Try again.")
     }
 }
 

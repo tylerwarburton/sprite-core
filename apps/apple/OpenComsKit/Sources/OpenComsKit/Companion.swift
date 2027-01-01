@@ -91,12 +91,29 @@ public final class Companion {
     @ObservationIgnored private var parts: [String: Writing] = [:]
     @ObservationIgnored private var session: String?
     @ObservationIgnored private var active = false
+    /// answers in the computer's place
+    @ObservationIgnored private var example: Example?
 
     static let maxItems = 2000
 
     public convenience init(secrets: any Vault, chats: any Vault) {
         self.init(secrets: secrets, chats: chats, calls: .standard)
     }
+
+    /// For looking around without a computer. It keeps nothing and sends nothing.
+    public static func withExamples() -> Companion { withExamples(pause: .milliseconds(700)) }
+
+    static func withExamples(pause: Duration) -> Companion {
+        let c = Companion(secrets: NoVault(), chats: NoVault())
+        c.link = .online
+        let example = Example(pause: pause) { [weak c] in c?.receive($0) }
+        c.example = example
+        example.start()
+        c.unread = []
+        return c
+    }
+
+    public var isExample: Bool { example != nil }
 
     init(secrets: any Vault, chats: any Vault, calls: RelayCalls) {
         self.secrets = secrets
@@ -263,6 +280,12 @@ public final class Companion {
 
     /// Nil when the relay has it.
     private func post(_ type: String, _ body: some Encodable, id: String = Ulid.next(), agent: String? = nil) async -> Trouble? {
+        if let example {
+            guard var e = try? Envelope(type, body, from: Sender.phone, pair: "example", agent: agent) else { return nil }
+            e.id = id
+            await example.hear(e)
+            return nil
+        }
         guard let relay, let pairing else { return .noInternet }
         guard var e = try? Envelope(type, body, from: Sender.phone, pair: pairing.pair, agent: agent) else { return .relayDown }
         e.id = id
