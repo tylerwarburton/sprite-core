@@ -19,7 +19,7 @@ import { FcmPusher, MemoryPusher, type Pusher } from "../src/push.js";
 import { parseReport, REPORT_LIMIT, REPORT_TTL_MS, REPORTS_PER_HOUR } from "../src/reports.js";
 import { newPairAnswer, newPairOptions, onFrame, routePair, type PairHost } from "../src/routes.js";
 import {
-  authInPair, isAbandoned, keepWaiting, lockUp, MAIL_TTL_MS, MAILBOX_BYTES, MAILBOX_LIMIT, newPairId, newPairRecord, pairIdFromToken,
+  authInPair, isAbandoned, keepWaiting, lockUp, MAIL_TTL_MS, MAILBOX_BYTES, MAILBOX_LIMIT, newPairId, newPairRecord, oldClients, pairIdFromToken,
   TOO_MANY_PAIRS,
   type OldPairRecord, type PairRecord, type Side,
 } from "../src/store.js";
@@ -306,8 +306,14 @@ export class PairRoom extends DurableObject<Env> {
     const put = (k: string, v: string) => this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", k, v);
     let pair: PairRecord;
     // An earlier version may have been back for a while. If it changed something, what it left counts.
-    if (now && this.lockedFrom()?.hash === hash(old)) pair = JSON.parse(now) as PairRecord;
-    else {
+    if (now && this.lockedFrom()?.hash === hash(old)) {
+      pair = JSON.parse(now) as PairRecord;
+      if (!pair.oldClients) {
+        // The first version with the locks forgot them.
+        pair.oldClients = oldClients(JSON.parse(old) as OldPairRecord);
+        put("link", JSON.stringify(pair));
+      }
+    } else {
       pair = lockUp(JSON.parse(old) as OldPairRecord);
       this.sql.exec("DELETE FROM kv WHERE k = 'waiting' OR k LIKE 'asked:%'"); // locked with another key
       put("link", JSON.stringify(pair));
