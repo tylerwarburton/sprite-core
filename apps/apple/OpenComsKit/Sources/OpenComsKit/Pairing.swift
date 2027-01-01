@@ -14,19 +14,36 @@ public struct Pairing: Codable, Equatable, Sendable {
     public var proven = false
 }
 
+/// A pairing this phone left. Its relay still knows the phone until it hears so.
+struct Farewell: Codable, Equatable, Sendable {
+    var relayUrl: String
+    var pair: String
+    var token: String
+}
+
 /// One place to keep one thing. nil: nothing is there.
 public protocol Vault: Sendable {
     func read() -> Data?
     func write(_ data: Data?)
 }
 
-/// A file only this app can read, locked until the phone was unlocked once after starting.
+/// A file only this app can read, locked until the phone was unlocked once after starting. It stays out of backups.
 public struct FileVault: Vault {
     let url: URL
 
-    public init(_ name: String) {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        self.init(url: folder.appendingPathComponent("OpenComs", isDirectory: true).appendingPathComponent(name))
+    private static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("OpenComs", isDirectory: true)
+    }
+
+    public init(_ name: String) { self.init(url: Self.folder.appendingPathComponent(name)) }
+
+    /// True once after an install. iOS deletes the app's files with the app, but not what it has in the Keychain.
+    public static func isNewInstall() -> Bool { isNew(folder) }
+
+    static func isNew(_ folder: URL) -> Bool {
+        if FileManager.default.fileExists(atPath: folder.path) { return false }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return true
     }
 
     init(url: URL) { self.url = url }
@@ -43,6 +60,12 @@ public struct FileVault: Vault {
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try? data.write(to: url, options: .atomic)
+        #endif
+        #if canImport(Darwin)
+        // Each time: writing makes a new file, and the mark doesn't move along.
+        var (file, mark) = (url, URLResourceValues())
+        mark.isExcludedFromBackup = true
+        try? file.setResourceValues(mark)
         #endif
     }
 }

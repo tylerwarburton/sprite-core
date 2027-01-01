@@ -9,7 +9,7 @@ struct GlanceTests {
     private func companion() throws -> Companion {
         let (mine, theirs) = (X1.generateKeyPair(), X1.generateKeyPair())
         secrets.write(try JSONEncoder().encode(Pairing(relayUrl: "http://127.0.0.1:9", pair: "p", token: "t", priv: mine.priv, bridgePub: theirs.pub)))
-        let c = Companion(secrets: secrets, chats: TestVault())
+        let c = Companion(secrets: secrets, chats: TestVault(), left: TestVault())
         c.receive(try Envelope.decode(Shared.fixture("agents-list-primary")))
         return c
     }
