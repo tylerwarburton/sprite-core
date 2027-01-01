@@ -93,6 +93,18 @@ struct RelayCalls: Sendable {
         return Answer(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
 
+    /// The relay forgets this phone. False when it has to be asked again later.
+    func leave(_ old: Farewell) async -> Bool {
+        let url = "\(old.relayUrl)/v0/pairs/\(old.pair)/leave"
+        guard let answer = try? await call("POST", url, token: old.token, body: Data("{}".utf8), timeout: 10) else { return false }
+        return Self.hasForgotten(answer)
+    }
+
+    /// An older relay doesn't know "leave" yet, which isn't the same as not knowing the pairing.
+    static func hasForgotten(_ a: Answer) -> Bool {
+        a.ok || a.status == 401 || (a.status == 404 && String(decoding: a.body, as: UTF8.self).contains("unknown pairing"))
+    }
+
     /// Joins the pairing in `link` and shows the computer that this phone read its code.
     func claim(_ link: PairingLink) async throws -> Pairing {
         struct Claimed: Decodable { var deviceToken: String }
@@ -198,12 +210,6 @@ actor RelayLink {
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         state = .connecting
-    }
-
-    /// The relay forgets this phone. If it can't be reached, it goes on holding messages that nobody can read.
-    func leave() async {
-        stop()
-        _ = try? await calls.call("POST", "\(base)/leave", token: pairing.token, body: Data("{}".utf8), timeout: 10)
     }
 
     /// Nil when the relay has it.

@@ -5,7 +5,9 @@ import WidgetKit
 
 @main
 struct OpenComsApp: App {
-    @State private var companion = Companion(secrets: KeychainVault("computer"), chats: FileVault("chats.json"))
+    @State private var companion = Companion(
+        secrets: KeychainVault("computer"), chats: FileVault("chats.json"), left: KeychainVault("left"),
+        isNewInstall: FileVault.isNewInstall())
     /// A code that arrived from outside: the Camera app, or a link. The person has to say yes to it.
     @State private var offered: PairingLink?
     @State private var refused: String?

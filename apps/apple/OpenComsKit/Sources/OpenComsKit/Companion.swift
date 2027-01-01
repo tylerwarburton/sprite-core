@@ -78,6 +78,9 @@ public final class Companion {
 
     @ObservationIgnored private let secrets: any Vault
     @ObservationIgnored private let chats: any Vault
+    /// the pairings this phone left and whose relay hasn't heard it yet
+    @ObservationIgnored private let left: any Vault
+    @ObservationIgnored private var leaving = false
     @ObservationIgnored private let calls: RelayCalls
     /// only for tests against a relay on the same computer
     @ObservationIgnored @_spi(Tests) public var allowsPlainHttp = false
@@ -96,15 +99,16 @@ public final class Companion {
 
     static let maxItems = 2000
 
-    public convenience init(secrets: any Vault, chats: any Vault) {
-        self.init(secrets: secrets, chats: chats, calls: .standard)
+    /// `isNewInstall`: what `secrets` still holds is from before the app was deleted, and the person expects it to be gone.
+    public convenience init(secrets: any Vault, chats: any Vault, left: any Vault, isNewInstall: Bool = false) {
+        self.init(secrets: secrets, chats: chats, left: left, isNewInstall: isNewInstall, calls: .standard)
     }
 
     /// For looking around without a computer. It keeps nothing and sends nothing.
     public static func withExamples() -> Companion { withExamples(pause: .milliseconds(700)) }
 
     static func withExamples(pause: Duration) -> Companion {
-        let c = Companion(secrets: NoVault(), chats: NoVault())
+        let c = Companion(secrets: NoVault(), chats: NoVault(), left: NoVault())
         c.link = .online
         let example = Example(pause: pause) { [weak c] in c?.receive($0) }
         c.example = example
@@ -115,17 +119,23 @@ public final class Companion {
 
     public var isExample: Bool { example != nil }
 
-    init(secrets: any Vault, chats: any Vault, calls: RelayCalls) {
+    init(secrets: any Vault, chats: any Vault, left: any Vault, isNewInstall: Bool, calls: RelayCalls) {
         self.secrets = secrets
         self.chats = chats
+        self.left = left
         self.calls = calls
         if let kept = chats.read().flatMap({ try? JSONDecoder().decode(Kept.self, from: $0) }) {
             (agents, items, unread) = (kept.agents, kept.items, kept.unread)
             order = kept.order ?? []
         }
         if let p = secrets.read().flatMap({ try? JSONDecoder().decode(Pairing.self, from: $0) }) {
-            pairing = p
-            link = .connecting
+            if isNewInstall {
+                rememberLeaving(p)
+                secrets.write(nil)
+            } else {
+                pairing = p
+                link = .connecting
+            }
         }
     }
 
@@ -197,19 +207,22 @@ public final class Companion {
     public func pair(_ link: PairingLink) async throws(Trouble) {
         let new: Pairing
         do { new = try await calls.claim(link) } catch { throw error as? Trouble ?? .pairingFailed }
-        let old = relay ?? pairing.map { RelayLink($0, calls: calls) { _ in } }
-        // Scanning a new code of the same computer: this phone just joined that pairing again, with a new key.
+        // Also for a new code of the same computer: this phone just joined that pairing again, with a new key.
+        if let pairing { rememberLeaving(pairing) }
+        let old = relay
         relay = nil
-        await old?.leave()
         forget()
         pairing = new
         save(new)
+        await old?.stop()
         self.link = .connecting
         if active { connect() }
+        Task { await sayGoodbye() }
     }
 
     public func unpair() async {
-        let old = relay ?? pairing.map { RelayLink($0, calls: calls) { _ in } }
+        if let pairing { rememberLeaving(pairing) }
+        let old = relay
         relay = nil
         pairing = nil
         secrets.write(nil)
@@ -217,7 +230,29 @@ public final class Companion {
         agents = []
         keep()
         link = .unpaired
-        await old?.leave()
+        await old?.stop()
+        await sayGoodbye()
+    }
+
+    private var farewells: [Farewell] {
+        get { left.read().flatMap { try? JSONDecoder().decode([Farewell].self, from: $0) } ?? [] }
+        set { left.write(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue)) }
+    }
+
+    private func rememberLeaving(_ p: Pairing) {
+        farewells = (farewells + [Farewell(relayUrl: p.relayUrl, pair: p.pair, token: p.token)]).suffix(5)
+    }
+
+    /// Asks each relay this phone left to forget it. What fails is tried again when the app opens or the network is back.
+    private func sayGoodbye() async {
+        if leaving { return }
+        leaving = true
+        defer { leaving = false }
+        var asked: [Farewell] = []
+        while let old = farewells.first(where: { !asked.contains($0) }) {
+            asked.append(old)
+            if await calls.leave(old) { farewells.removeAll { $0 == old } }
+        }
     }
 
     private func forget() {
@@ -232,6 +267,7 @@ public final class Companion {
     public func activate() {
         active = true
         connect()
+        Task { await sayGoodbye() }
     }
 
     /// The app left the screen. Answers wait at the relay for up to a day.

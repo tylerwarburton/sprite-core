@@ -16,6 +16,7 @@ private let realLink = ProcessInfo.processInfo.environment["OPENCOMS_LINK"]
 struct CompanionTests {
     private let secrets = TestVault()
     private let chats = TestVault()
+    private let left = TestVault()
 
     private func companion(paired: Bool = true) throws -> Companion {
         if paired {
@@ -24,7 +25,7 @@ struct CompanionTests {
             let p = Pairing(relayUrl: "http://127.0.0.1:9", pair: "p", token: "t", priv: mine.priv, bridgePub: theirs.pub)
             secrets.write(try JSONEncoder().encode(p))
         }
-        let c = Companion(secrets: secrets, chats: chats)
+        let c = Companion(secrets: secrets, chats: chats, left: left)
         c.receive(try fixture("agents-list-primary"))
         return c
     }
@@ -60,12 +61,12 @@ struct CompanionTests {
         c.showing = "openclaw"
         #expect(c.unread == [])
 
-        let again = Companion(secrets: secrets, chats: chats)
+        let again = Companion(secrets: secrets, chats: chats, left: left)
         #expect(again.items == c.items)
         #expect(again.contacts == c.contacts)
         #expect(again.link == .connecting)
         c.deleteChats()
-        #expect(Companion(secrets: secrets, chats: chats).items == [])
+        #expect(Companion(secrets: secrets, chats: chats, left: left).items == [])
     }
 
     @Test func theAgentThatOnlyRepeatsIsNotShownAsAnAI() throws {
@@ -81,7 +82,7 @@ struct CompanionTests {
     }
 
     @Test func agentsStayInThePersonsOrder() throws {
-        let c = Companion(secrets: secrets, chats: chats)
+        let c = Companion(secrets: secrets, chats: chats, left: left)
         c.receive(try agents("openrouter", "mine", "grok", "claude"))
         #expect(c.contacts.map(\.id) == ["claude", "grok", "openrouter", "mine"], "Claude first until the person says otherwise")
         // A new one goes last, wherever the computer lists it.
@@ -94,13 +95,13 @@ struct CompanionTests {
         c.arrange(["openrouter", "mine", "claude", "grok"])
         c.receive(try agents("claude", "grok", "chatgpt", "openrouter", "mine"))
         #expect(c.contacts.map(\.id) == ["openrouter", "chatgpt", "mine", "claude", "grok"])
-        let again = Companion(secrets: secrets, chats: chats)
+        let again = Companion(secrets: secrets, chats: chats, left: left)
         #expect(again.contacts == c.contacts)
     }
 
     @Test func whatAnEarlierVersionKeptStillOpens() throws {
         chats.write(Data(#"{"agents":[],"items":[{"id":"1","agent":"claude","mine":true,"text":"hi","at":1}],"unread":[]}"#.utf8))
-        #expect(Companion(secrets: secrets, chats: chats).items.map(\.text) == ["hi"])
+        #expect(Companion(secrets: secrets, chats: chats, left: left).items.map(\.text) == ["hi"])
     }
 
     @Test func aMessageThatNeverLeftSaysSoAndCanGoAgain() async throws {
@@ -177,7 +178,7 @@ struct CompanionTests {
     @Test(.enabled(if: realLink != nil, "needs ci/apple-e2e.sh"))
     func aWholeConversationWithTheRealComputerProgram() async throws {
         let text = try #require(realLink)
-        let c = Companion(secrets: secrets, chats: chats)
+        let c = Companion(secrets: secrets, chats: chats, left: left)
         c.allowsPlainHttp = true
         c.showsTestAgent = true
         let code = try c.check(text)
@@ -194,7 +195,7 @@ struct CompanionTests {
 
         // Back from the background, with what was kept.
         c.deactivate()
-        let again = Companion(secrets: secrets, chats: chats)
+        let again = Companion(secrets: secrets, chats: chats, left: left)
         again.activate()
         again.send("Still there?", to: "echo")
         try await until(30) { again.items.count == 4 }
@@ -211,6 +212,54 @@ struct CompanionTests {
         #expect(secrets.read() == nil)
         let answer = try await RelayCalls.standard.call("GET", "\(kept.relayUrl)/v0/pairs/\(kept.pair)", token: kept.token)
         #expect(!answer.ok, "the relay forgot this phone")
+        #expect(left.read() == nil)
+
+        // As if the relay couldn't be reached then: opening the app asks again, until the relay doesn't know this phone.
+        left.write(try JSONEncoder().encode([Farewell(relayUrl: kept.relayUrl, pair: kept.pair, token: kept.token)]))
+        again.activate()
+        try await until(20) { left.read() == nil }
+    }
+
+    private func farewells() throws -> [Farewell] { try left.read().map { try JSONDecoder().decode([Farewell].self, from: $0) } ?? [] }
+
+    @Test func unlinkingWithoutAConnectionIsRemembered() async throws {
+        let c = try companion()
+        await c.unpair()
+        #expect(c.link == .unpaired && secrets.read() == nil)
+        #expect(try farewells() == [Farewell(relayUrl: "http://127.0.0.1:9", pair: "p", token: "t")])
+        // Still there after the app was closed, and after another try that failed.
+        let again = try companion(paired: false)
+        await again.unpair()
+        #expect(try farewells().count == 1)
+    }
+
+    @Test func aNewInstallStartsClean() throws {
+        _ = try companion()
+        let c = Companion(secrets: secrets, chats: TestVault(), left: left, isNewInstall: true)
+        #expect(c.link == .unpaired && secrets.read() == nil)
+        #expect(try farewells().map(\.pair) == ["p"], "its relay hears that the phone is gone")
+    }
+
+    @Test func onlyAnAnswerAboutThePairingEndsAFarewell() {
+        func forgot(_ status: Int, _ body: String = "") -> Bool { RelayCalls.hasForgotten(.init(status: status, body: Data(body.utf8))) }
+        #expect(forgot(200) && forgot(401) && forgot(404, #"{"error":"unknown pairing"}"#))
+        #expect(!forgot(404) && !forgot(429) && !forgot(500))
+    }
+
+    @Test func filesStayOutOfBackupsAndTellANewInstall() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(FileVault.isNew(folder))
+        #expect(!FileVault.isNew(folder))
+        let url = folder.appendingPathComponent("chats.json")
+        for text in ["one", "two"] {
+            FileVault(url: url).write(Data(text.utf8))
+            #expect(FileVault(url: url).read() == Data(text.utf8))
+            #if canImport(Darwin)
+            let now = URL(fileURLWithPath: url.path)
+            #expect(try now.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+            #endif
+        }
     }
 
     @Test func theExamplesShowEverythingAndSendNothing() async throws {
