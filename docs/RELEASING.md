@@ -69,7 +69,8 @@ same code (the `release` build type): it can't update itself, because Play does
 that and forbids apps that do. Both report the same build number.
 
 A merge with `[skip ci]` in its title publishes nothing. To build what was collected that way, start the "CI" workflow by
-hand on the base branch.
+hand on the base branch. Never write those words in a commit of a pull request, not even to explain them: its checks
+then don't run.
 
 Until the move to the new repository these are two separate apps:
 
