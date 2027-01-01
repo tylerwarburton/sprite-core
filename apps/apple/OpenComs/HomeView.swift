@@ -4,6 +4,8 @@ import SwiftUI
 /// Everyone to talk to. On an iPad the chat stands beside it.
 struct HomeView: View {
     @Bindable var companion: Companion
+    /// out of the made-up agents, back to the first screen
+    var leave: () -> Void = {}
     @State private var settings = false
 
     var body: some View {
@@ -21,6 +23,11 @@ struct HomeView: View {
             .safeAreaInset(edge: .top) {
                 VStack(spacing: 0) {
                     TroubleLine(companion: companion)
+                    if companion.isExample {
+                        Button("These are examples. Connect your computer", action: leave)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
+                            .frame(maxWidth: .infinity, minHeight: 44).background(Color.bg)
+                    }
                     // Anyone in the list says so in their own row.
                     RequestBanner(requests: companion.requests.filter { r in !companion.contacts.contains { $0.id == r.agent } }, companion: companion)
                 }
@@ -37,7 +44,7 @@ struct HomeView: View {
                 Text("Pick an AI").foregroundStyle(Color.muted).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.bg)
             }
         }
-        .sheet(isPresented: $settings) { SettingsView(companion: companion) }
+        .sheet(isPresented: $settings) { SettingsView(companion: companion, leave: leave) }
     }
 }
 

@@ -158,6 +158,7 @@ private struct ItemView: View {
     let item: ChatItem
     let companion: Companion
     let voice: Voice
+    @State private var reporting = false
 
     var body: some View {
         VStack(alignment: item.mine ? .trailing : .leading, spacing: 8) {
@@ -169,14 +170,20 @@ private struct ItemView: View {
             }
             if !item.mine && !item.text.isEmpty {
                 let reading = voice.reading == item.id
-                Button(reading ? "Stop reading" : "Read aloud", systemImage: reading ? "stop.fill" : "speaker.wave.2") {
-                    if reading { voice.stopReading() } else { voice.read(item) }
+                HStack(spacing: 0) {
+                    Button(reading ? "Stop reading" : "Read aloud", systemImage: reading ? "stop.fill" : "speaker.wave.2") {
+                        if reading { voice.stopReading() } else { voice.read(item) }
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
+                    Button("Report", systemImage: "flag") { reporting = true }
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                 }
                 .labelStyle(.iconOnly)
                 .font(.subheadline)
                 .foregroundStyle(Color.muted)
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+                .sheet(isPresented: $reporting) { ReportView(item: item, isExample: companion.isExample) }
             }
             if item.unsent == true {
                 Button("Not sent. Try again") { companion.resend(item) }.font(.footnote).foregroundStyle(Color.bad)

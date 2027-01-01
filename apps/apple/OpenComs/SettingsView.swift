@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     let companion: Companion
+    let leave: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var unlinking = false
     @State private var deleting = false
@@ -13,23 +14,22 @@ struct SettingsView: View {
                 if companion.contacts.count > 1 {
                     NavigationLink("Agents") { AgentOrderView(companion: companion) }
                 }
-                Section("Computer") {
-                    LabeledContent("Connection") { Text(state.0).foregroundStyle(state.1) }
-                    Button("Unlink computer", role: .destructive) { unlinking = true }
-                        .confirmationDialog("Unlink this computer?", isPresented: $unlinking, titleVisibility: .visible) {
-                            Button("Unlink", role: .destructive) {
-                                dismiss()
-                                Task { await companion.unpair() }
-                            }
-                        }
+                if companion.isExample {
+                    Button("Leave the examples") {
+                        dismiss()
+                        leave()
+                    }
+                } else {
+                    computer
                 }
                 Section {
+                    Link("Privacy policy", destination: privacyPolicy)
                     Button("Delete all chats", role: .destructive) { deleting = true }
                         .confirmationDialog("Delete all chats on this device?", isPresented: $deleting, titleVisibility: .visible) {
                             Button("Delete", role: .destructive) { companion.deleteChats() }
                         }
                 } footer: {
-                    Text("Version \(version)")
+                    Text("Version \(appVersion)")
                 }
             }
             .navigationTitle("Settings")
@@ -37,6 +37,19 @@ struct SettingsView: View {
             .toolbar { Button("Done") { dismiss() } }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var computer: some View {
+        Section("Computer") {
+            LabeledContent("Connection") { Text(state.0).foregroundStyle(state.1) }
+            Button("Unlink computer", role: .destructive) { unlinking = true }
+                .confirmationDialog("Unlink this computer?", isPresented: $unlinking, titleVisibility: .visible) {
+                    Button("Unlink", role: .destructive) {
+                        dismiss()
+                        Task { await companion.unpair() }
+                    }
+                }
+        }
     }
 
     private var state: (String, Color) {
@@ -47,10 +60,11 @@ struct SettingsView: View {
         }
     }
 
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
-    }
+}
+
+var appVersion: String {
+    let info = Bundle.main.infoDictionary
+    return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
 }
 
 /// The agents in the person's order. The home screen and the widgets follow it.

@@ -5,9 +5,13 @@ import SwiftUI
 /// The first screen: join the computer.
 struct ConnectView: View {
     let companion: Companion
+    /// opens the app with made-up agents
+    let lookAround: () -> Void
     @State private var scanning = false
     @State private var busy = false
     @State private var problem: String?
+    /// a good code, until the person agrees to where their words go
+    @State private var found: PairingLink?
 
     var body: some View {
         ScrollView {
@@ -32,7 +36,7 @@ struct ConnectView: View {
                         }
                         // Apple's own button may read the clipboard without a question each time.
                         PasteButton(payloadType: String.self) { texts in
-                            Task { @MainActor in pair(texts.first ?? "") }
+                            Task { @MainActor in check(texts.first ?? "") }
                         }
                         .buttonBorderShape(.capsule)
                         Text("or paste the link below the code").font(.footnote).foregroundStyle(Color.muted)
@@ -40,7 +44,12 @@ struct ConnectView: View {
                 }
                 if busy { ProgressView("Connecting…").frame(maxWidth: .infinity) }
                 if let problem { Text(problem).foregroundStyle(Color.bad) }
-                Text("What you write goes to your computer, and from there to the AI you picked.").font(.footnote).foregroundStyle(Color.muted)
+                VStack(alignment: .leading, spacing: 0) {
+                    Button("No computer here? Look around", action: lookAround).fontWeight(.semibold).frame(minHeight: 44)
+                    Link("Privacy policy", destination: privacyPolicy).frame(minHeight: 44)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.brand)
             }
             .padding(24)
             .frame(maxWidth: 520)
@@ -49,11 +58,12 @@ struct ConnectView: View {
         .disabled(busy)
         .foregroundStyle(Color.ink)
         .background(Color.bg)
+        .connects($found, pair)
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 ScannerView { text in
                     scanning = false
-                    pair(text)
+                    check(text)
                 }
                 .ignoresSafeArea()
                 .toolbar { Button("Cancel") { scanning = false } }
@@ -68,13 +78,32 @@ struct ConnectView: View {
         }
     }
 
-    private func pair(_ text: String) {
+    private func check(_ text: String) {
+        problem = nil
+        do throws(Trouble) { found = try companion.check(text) } catch { problem = error.text }
+    }
+
+    private func pair(_ link: PairingLink) {
         guard !busy else { return }
         busy = true
         problem = nil
         Task {
-            do throws(Trouble) { try await companion.pair(companion.check(text)) } catch { problem = error.text }
+            do throws(Trouble) { try await companion.pair(link) } catch { problem = error.text }
             busy = false
+        }
+    }
+}
+
+let privacyPolicy = URL(string: "https://opencoms.app/privacy/")!
+
+extension View {
+    /// Nothing is connected, and nothing sent to an AI company, before the person says yes to this.
+    func connects(_ link: Binding<PairingLink?>, _ connect: @escaping (PairingLink) -> Void) -> some View {
+        alert("Connect to this computer?", isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { new in
+            Button("Agree and connect") { connect(new) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("What you write and say goes to your computer. From there it goes to the company of the AI you pick, such as Anthropic, OpenAI, Google or xAI.\n\nOnly connect with a code you just made on your own computer. It takes the place of a computer you connected before.")
         }
     }
 }

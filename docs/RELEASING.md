@@ -129,3 +129,39 @@ The first upload fixes the app ID in Play Console. It can't be changed later.
 
 Before a public listing: every vendor logo marked `cleared: false` in
 `characters/logos/` needs that vendor's OK first.
+
+# Releasing the iPhone and iPad app (TestFlight)
+
+The workflow "TestFlight" builds the app on one of GitHub's Macs, signs it with a certificate that Apple keeps, and
+sends it to App Store Connect. Nobody needs a Mac. It never starts by itself. `ci/apple-release.sh` does the work; every
+Apple build tries all of it but the signing and sending.
+
+| | |
+|---|---|
+| App ID | `io.github.tylerwarburton.app`, for good |
+| Widgets | `io.github.tylerwarburton.app.widgets` |
+| Shared folder (app group) | `group.io.github.tylerwarburton.app` |
+
+An app that someone builds with `apps/apple/run.sh` has another ID, so both fit on one device. A computer has one phone,
+though: pairing one unlinks the other.
+
+## One-time setup (owner, with a paid Apple membership)
+
+1. At https://developer.apple.com/account/resources/identifiers/list make the app group, then both App IDs (explicit, with
+   the capability App Groups, and that group chosen under Configure). Names as in the table.
+2. At https://appstoreconnect.apple.com/apps press **+ > New App**: iOS, that App ID, name OpenComs, SKU `opencoms`.
+3. At https://appstoreconnect.apple.com/access/integrations/api make a team key with the role **Admin**. Other roles can't use
+   the certificate that Apple keeps. The `.p8` file can be downloaded once.
+4. In the GitHub repository, **Settings > Environments > New environment**, called `testflight`: turn on **Required
+   reviewers** with only the owner, and under **Deployment branches** allow only the base branch. Then add its secrets:
+   `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_KEY` (the whole text of the `.p8` file). Not as repository
+   secrets: those would be open to every workflow.
+5. Copy `ci/apple-testflight.yml` to `.github/workflows/`.
+
+That key can do nearly everything in the Apple account. If it ever leaks, revoke it on the page of step 3.
+
+## Each release
+
+**Actions > TestFlight > Run workflow**, then approve it. Each run has a higher build number. In a new repository the numbers
+start at 1 again, and Apple refuses a number it has seen for the same version: raise `MARKETING_VERSION` in the Xcode project then.
+A TestFlight build works for 90 days.

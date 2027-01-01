@@ -43,6 +43,7 @@ No AI in the list? Stop it with Ctrl+C, run `npx opencoms link claude` (your bro
 ## 4. What to try
 
 - Write to an AI. Then something longer, with a list or some code in the answer.
+- Tap the flag under an answer to report it. Say in the note that it is a test.
 - Ask Claude to make a file on your computer. A request should appear in the app: try **Deny**, then **Allow**.
 - Leave the app while an answer is being written, and come back.
 - Turn Wi-Fi off and on.
