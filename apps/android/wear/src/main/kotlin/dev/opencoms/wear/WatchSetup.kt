@@ -71,7 +71,7 @@ internal data class WatchSetup(
                 saver = context.getSystemService(PowerManager::class.java).isPowerSaveMode,
                 battery = "${DebugLog.battery(context)}%",
                 charging = hub.alerts.charging,
-                agents = hub.contacts.value.map { it.name },
+                agents = hub.contacts.value.filter { !it.isNobody }.map { it.name },
                 buttons = buttons.all.joinToString(" ") { "${it.id}=${buttons.action(it.id)}" + if (it.locked) "(locked)" else "" },
                 unsent = hub.unsent.waiting.value.size,
                 ownVoice = hub.speaker.fallback.value,

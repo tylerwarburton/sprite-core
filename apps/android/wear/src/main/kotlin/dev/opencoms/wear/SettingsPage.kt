@@ -75,7 +75,7 @@ internal fun SettingsPage(phone: PhoneLink, fallback: String?, updates: WatchUpd
 private fun PhoneStatus(phone: PhoneLink, onCheck: () -> Unit) {
     Box(
         Modifier.clip(CircleShape).background(Color(0xFF181D25)).clickable(onClickLabel = "Check again", onClick = onCheck)
-            .size(width = 136.dp, height = 42.dp),
+            .size(width = 136.dp, height = 48.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (phone == PhoneLink.UNKNOWN) {

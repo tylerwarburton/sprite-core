@@ -72,6 +72,9 @@ class WatchTilesTest {
         assertEquals("Needs your OK", read((text(asked, ComplicationType.LONG_TEXT) as LongTextComplicationData).text))
         assertEquals("0", read((text(g.copy(messages = emptyList()), ComplicationType.SHORT_TEXT) as ShortTextComplicationData).text))
         assertTrue(TalkComplication.data(app, ComplicationType.SMALL_IMAGE, g.main) is SmallImageComplicationData)
+        val nobody = Glance(listOf(Contact.NOBODY), emptyList(), emptyList(), null)
+        assertEquals("Tap to set up", read((text(nobody, ComplicationType.LONG_TEXT) as LongTextComplicationData).text))
+        assertEquals("Set up", read((TalkComplication.data(app, ComplicationType.SHORT_TEXT, nobody.main) as ShortTextComplicationData).text))
         assertEquals("a type we don't offer", null, TalkComplication.data(app, ComplicationType.RANGED_VALUE, g.main))
     }
 
@@ -86,6 +89,9 @@ class WatchTilesTest {
         shot(TileArt.agents(name, g.copy(contacts = five + copilot + helper), 225f), 225, "tile-agents-seven")
         shot(TileArt.latest(name, g.copy(asks = listOf(asks("a", 5))), 225f), 225, "tile-ask")
         shot(TileArt.latest(name, g.copy(messages = emptyList()), 225f), 225, "tile-quiet")
+        val nobody = Glance(listOf(Contact.NOBODY), emptyList(), emptyList(), null)
+        shot(TileArt.agents(name, nobody, 192f), 192, "tile-setup")
+        shot(TileArt.latest(name, nobody, 225f), 225, "tile-setup-latest")
         shot(TileArt.latest(name, g.copy(messages = emptyList(), contacts = listOf(helper)), 225f), 225, "tile-quiet-letters")
     }
 

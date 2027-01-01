@@ -44,7 +44,6 @@ import dev.opencoms.protocol.DebugWire
 import dev.opencoms.protocol.Envelope
 import dev.opencoms.protocol.FilePartBody
 import dev.opencoms.protocol.Fixes
-import dev.opencoms.protocol.MockAgent
 import dev.opencoms.protocol.MsgAgentBody
 import dev.opencoms.protocol.MsgReadBody
 import dev.opencoms.protocol.MsgUserBody
@@ -100,7 +99,12 @@ data class AgentState(
 
 /** Someone you can talk to, as the phone reported it (e.g. "Claude" wearing the sage face). */
 data class Contact(val id: String, val name: String, val kind: String) {
-    val isDemo: Boolean get() = kind == "mock"
+    /** Nobody is connected yet. The phone lists its demo then, which has no place on the watch: it gets [SetupPage]. */
+    val isNobody: Boolean get() = kind == "mock"
+
+    companion object {
+        val NOBODY = Contact("demo", "OpenComs", "mock")
+    }
 }
 
 class WatchApp : Application() {
@@ -129,11 +133,7 @@ class WatchApp : Application() {
     }
 }
 
-/**
- * Watch-side state. Sends msg.user to the phone over the Data Layer; falls back
- * to the on-watch mock agent when the phone isn't reachable, so the app always
- * answers.
- */
+/** Watch-side state. Sends msg.user to the phone over the Data Layer, and keeps it for later when the phone isn't reachable. */
 class WatchHub(private val context: Context) {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val timeouts = ConcurrentHashMap<String, Job>()
@@ -316,12 +316,15 @@ class WatchHub(private val context: Context) {
     private val _contacts = MutableStateFlow(loadContacts())
     val contacts: StateFlow<List<Contact>> = _contacts.asStateFlow()
 
+    /** Someone to talk to. */
+    val hasAgent: Boolean get() = _contacts.value.none { it.isNobody }
+
     private fun loadContacts(): List<Contact> {
         val cached = prefs.getString("contacts", null)?.let {
             runCatching { Protocol.json.decodeFromString(AgentsListResultBody.serializer(), it).agents }.getOrNull()
         }.orEmpty()
         return cached.map { Contact(it.characterId, it.name, it.kind) }
-            .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
+            .ifEmpty { listOf(Contact.NOBODY) }
     }
 
     /** Whom the person talked to last, for the tile and the watch face. */
@@ -471,11 +474,6 @@ class WatchHub(private val context: Context) {
         }
     }
 
-    init {
-        // First-run greeting so the watch is alive before anything is paired (SPEC §6.1).
-        _states.update { m -> m + ("demo" to AgentState(last = Emotions.reply(MockAgent.DEMO_GREETING))) }
-    }
-
     private fun setState(agent: String, f: (AgentState) -> AgentState) =
         _states.update { m -> m + (agent to f(m[agent] ?: AgentState())) }
 
@@ -568,10 +566,6 @@ class WatchHub(private val context: Context) {
         scope.launch {
             val node = phoneNode()
             if (node != null && post(env, agentId, clean, node, replyTo)) return@launch
-            if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo == true) {
-                localReply(agentId, clean, env.id, "Phone not connected, demo reply")
-                return@launch
-            }
             saveForLater(agentId, clean, replyTo, env.id)
         }
     }
@@ -600,12 +594,8 @@ class WatchHub(private val context: Context) {
             delay(ackMs)
             timeouts.remove(env.id) ?: return@launch
             finder.onSilence()
-            if (_contacts.value.firstOrNull { it.id == agentId }?.isDemo == true) {
-                localReply(agentId, text, env.id, "Phone didn't answer, demo reply")
-            } else {
-                waiting.over(env.id)
-                saveForLater(agentId, text, replyTo, env.id)
-            }
+            waiting.over(env.id)
+            saveForLater(agentId, text, replyTo, env.id)
         }
         if (send(env, node)) {
             asking(agentId, text)
@@ -618,21 +608,12 @@ class WatchHub(private val context: Context) {
         return false
     }
 
-    /** Demo answers itself on the watch. A real AI never gets a made-up reply. */
-    private suspend fun localReply(agentId: String, text: String, replyTo: String, note: String) {
-        if (waiting.isFor(replyTo)) going += replyTo
-        waiting.over(replyTo)
-        delay(400)
-        val body = Emotions.reply(MockAgent.reply(Cast.byId(agentId), text), replyTo = replyTo)
-        deliver(agentId, body, note)
-    }
-
     /** [node]: the phone it came from. */
     fun onEnvelope(env: Envelope, node: String? = null) {
         node?.let(finder::onHeard)
         recorder.phoneSeen()
         unsent.kick(here = false)
-        val agent = env.agent ?: "demo"
+        val agent = env.agent ?: Contact.NOBODY.id
         when (env.type) {
             Types.STATUS -> {
                 val s = env.bodyAs<StatusBody>()
@@ -689,7 +670,7 @@ class WatchHub(private val context: Context) {
                     b.copy(attachments = b.attachments?.map { it.copy(thumb = null) })
                 }
                 hasIt(body.replyTo)
-                deliver(agent, body, null, parts.onFinal(body.replyTo, body.spoken), env.id)
+                deliver(agent, body, parts.onFinal(body.replyTo, body.spoken), env.id)
                 waiting.over(body.replyTo)
                 body.urgent?.let { ring(agent, it) }
             }
@@ -698,7 +679,7 @@ class WatchHub(private val context: Context) {
                 val list = body.agents
                 prefs.edit().putString("contacts", Protocol.json.encodeToString(AgentsListResultBody.serializer(), body)).apply()
                 _contacts.value = list.map { Contact(it.characterId, it.name, it.kind) }
-                    .ifEmpty { listOf(Contact("demo", "Demo", "mock")) }
+                    .ifEmpty { listOf(Contact.NOBODY) }
                 _states.update { m -> m.mapValues { (id, st) -> st.copy(kind = list.firstOrNull { it.characterId == id }?.kind ?: st.kind) } }
                 tellRead()
             }
@@ -727,10 +708,10 @@ class WatchHub(private val context: Context) {
     }
 
     /** tail = what streamed parts haven't said yet (null or the full text = nothing was streamed). */
-    private fun deliver(agent: String, body: MsgAgentBody, note: String?, tail: String? = null, id: String? = null) {
+    private fun deliver(agent: String, body: MsgAgentBody, tail: String? = null, id: String? = null) {
         if (body.problem != null) return failed(agent, body, id)
         val streamed = tail != null && tail != body.spoken
-        if (!isOvertaken(agent, body.replyTo)) setState(agent) { it.copy(last = body, lastId = id, status = note, thinking = false, mood = null) }
+        if (!isOvertaken(agent, body.replyTo)) setState(agent) { it.copy(last = body, lastId = id, status = null, thinking = false, mood = null) }
         val here = isHere(agent, body.replyTo)
         val talking = isConversation(body.replyTo)
         val known = !here && id != null && synchronized(readOnPhone) { id in readOnPhone }

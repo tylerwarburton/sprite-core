@@ -79,7 +79,8 @@ class PhoneOpener(
     private val scope: CoroutineScope,
     private val node: suspend () -> String?,
     private val send: suspend (path: String, data: ByteArray, node: String) -> Boolean,
-    private val start: suspend (link: String, node: String) -> Unit,
+    /** Without a node, on any phone this watch is connected to. */
+    private val start: suspend (link: String, node: String?) -> Unit,
 ) {
     private val _state = MutableStateFlow<OnPhone?>(null)
     val state: StateFlow<OnPhone?> = _state.asStateFlow()
@@ -96,6 +97,27 @@ class PhoneOpener(
         if (OpenWire.isWeb(url)) open(r) else {
             job?.cancel()
             _state.value = OnPhone(r, OnPhone.Phase.FAILED)
+        }
+    }
+
+    /** Where to get the phone app, on a phone that doesn't have it yet and so can't answer. */
+    @Synchronized
+    fun getApp() {
+        val r = OpenRequest(UUID.randomUUID().toString(), url = GET_APP)
+        job?.cancel()
+        _state.value = OnPhone(r, OnPhone.Phase.OPENING)
+        job = scope.launch {
+            try {
+                withTimeout(TIMEOUT_MS) { start(GET_APP, null) }
+                show(r, OnPhone.Phase.OPEN)
+            } catch (e: TimeoutCancellationException) {
+                show(r, OnPhone.Phase.SILENT)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(WatchHub.TAG, "no phone to get the app on", e)
+                show(r, OnPhone.Phase.UNREACHABLE)
+            }
         }
     }
 
@@ -140,8 +162,11 @@ class PhoneOpener(
     companion object {
         const val TIMEOUT_MS = 8_000L
 
+        /** The phone app has the same ID as this one. */
+        internal val GET_APP = if (BuildConfig.PLAY) "market://details?id=${BuildConfig.APPLICATION_ID}" else "https://github.com/tylerwarburton/sprite-core/releases"
+
         /** Wear OS opens the link on the phone, which an app there couldn't do from the background. */
-        suspend fun startOnPhone(context: Context, link: String, node: String) {
+        suspend fun startOnPhone(context: Context, link: String, node: String?) {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)
             val done = RemoteActivityHelper(context).startRemoteActivity(intent, node)
             runInterruptible(Dispatchers.IO) { done.get() }

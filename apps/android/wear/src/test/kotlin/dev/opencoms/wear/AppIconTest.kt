@@ -1,11 +1,13 @@
 package dev.opencoms.wear
 
 import android.app.Application
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -38,6 +40,16 @@ class AppIconTest {
         val b = draw(icon, 432, "watch-icon")
         assertEquals("the radio is yellow", Color.rgb(0xFF, 0xCA, 0x25), b.getPixel(216, 150))
         assertEquals("DEV across it, because this is the GitHub build", Color.WHITE, b.getPixel(60, 234))
+    }
+
+    /** Google Play wants the app's icon, 48 dp, on black while a watch app starts. */
+    @Test fun startScreen() {
+        val start = context.packageManager.getActivityInfo(ComponentName(context, WatchActivity::class.java), 0).theme
+        assertEquals(R.style.Theme_OpenComs_Starting, start)
+        val splash = context.getDrawable(R.drawable.splash) as LayerDrawable
+        val dp = context.resources.displayMetrics.density
+        assertEquals((48 * dp).toInt(), splash.getLayerWidth(0)); assertEquals((48 * dp).toInt(), splash.getLayerHeight(0))
+        assertTrue(splash.getDrawable(0) is AdaptiveIconDrawable)
     }
 
     /** Android shows only the outline of this icon, so everything around the radio has to be see-through. */

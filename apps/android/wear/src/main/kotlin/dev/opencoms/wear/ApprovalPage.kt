@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.protocol.Approval
@@ -80,8 +81,9 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = true, onClickLabel = "Read all") { reading = true },
     ) {
         val d = minOf(maxWidth, maxHeight)
-        val buttons = if (d < 205.dp) 44.dp else 48.dp
-        val below = 30.dp
+        // Both rows are as high as a finger needs.
+        val buttons = 48.dp
+        val below = 48.dp
         if (reading) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = d * 0.11f).padding(top = d * 0.09f, bottom = buttons + below + 34.dp),
@@ -96,7 +98,7 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
             }
         } else {
             Column(
-                Modifier.fillMaxSize().padding(top = d * 0.06f, bottom = buttons + below + 3.dp),
+                Modifier.fillMaxSize().padding(top = d * 0.04f, bottom = buttons + below),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
@@ -126,10 +128,11 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
                 if (a.canAllow) Choice("Allow", Color(0xFF0E1116), Color(0xFF68D391), !busy, left = false, right = true, Modifier.weight(1f)) { onAnswer(true) }
             }
             Box(
-                Modifier.height(below).width(d * 0.44f).clip(RoundedCornerShape(12.dp)).clickable { if (reading) reading = false else onLater() }.padding(bottom = 3.dp),
+                Modifier.height(below).width(d * 0.44f).clip(RoundedCornerShape(12.dp)).clickable { if (reading) reading = false else onLater() },
                 contentAlignment = Alignment.Center,
             ) { Text(if (reading) "Back" else "Later", color = Muted, fontSize = 14.sp) }
         }
+        if (reading) PositionIndicator(scroll)
     }
 }
 
