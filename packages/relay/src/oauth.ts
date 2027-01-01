@@ -256,7 +256,7 @@ const placeOf = (pair: PairRecord, ip: string) => mac(pair, "network", network(i
 
 function clientOf(pair: PairRecord, id: string | null): Client | null {
   const [body, signature] = (id ?? "").split(".");
-  if (!body || !sameSecret(sign(pair, body), signature)) return null;
+  if (!body || !(sameSecret(sign(pair, body), signature) || pair.oldClients?.includes(hash(id!)))) return null;
   return JSON.parse(new TextDecoder().decode(b64u.dec(body))) as Client;
 }
 
