@@ -14,6 +14,7 @@ One page, plain HTML, CSS and JavaScript, no build step. Open `index.html` in a 
 | Agents on the big watch's dial | `order` in `site.js`. Each needs `face`, `ask`, `say` and `ring` in the list above it, and a `--field-` color for the page in `site.css`. |
 | What the watches and phone show | `site.js`. The screens are drawn by the page, so they stay sharp. |
 | Agents and sample conversations | the list at the top of `site.js` |
+| Tester sign-ups | the `<form>` in `index.html`. It sends to a Google Form, "Test OpenComs early", that only the owner can open. The `entry.` numbers are that form's questions, and a choice has to match its words exactly, so change both together and send one through afterwards. The server's Content-Security-Policy must allow it: `form-action https://docs.google.com`, or the button does nothing. To stop sign-ups, unpublish the form there and delete the section here. Never put the answers in this repository. |
 | Real logos or letters | `LOGOS` at the top of `site.js`: `all` (the live site), `cleared` or `letters`. |
 
 `tools/share.mjs` makes the picture shown with a link to the site again. To make a video small enough:
@@ -43,7 +44,7 @@ Serve `ads/` with the rest. The videos show logos whose owners haven't all said 
 ## Rules for the public site
 
 - The live site shows every agent's logo, by the owner's decision of December 31, 2026. Not every vendor has said yes, so the finished videos, `media/launch.webp` and `img/share.jpg` with those logos stay out of this repository: the ones here have letters, and the ones with logos replace them when the site is uploaded. If a vendor asks for its logo to go, take `logo` out of its line in `site.js` and swap its videos.
-- After a change to `site.js`, a video or the share picture, raise their `?v=` numbers in `index.html` and `site.js`, or returning visitors keep the old ones.
+- After a change to `site.js`, a video or the share picture, raise their `?v=` numbers in `index.html` and `site.js` (the same for `site.css`), or returning visitors keep the old ones.
 - If the address changes, change it in the head of `index.html`, or link previews stay empty.
 - If the repository or its branch has moved, change the GitHub links in `index.html`.
 - Try the claims again on a real watch, above all Allow and Deny.

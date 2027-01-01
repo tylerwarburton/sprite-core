@@ -40,6 +40,18 @@ test('the dial can be stopped, and holds still for people who ask for less motio
   }
 });
 
+test('the tester form asks for what the test needs, says what happens to it, and promises nothing', () => {
+  const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'));
+  assert.match(form, /action="https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/formResponse" method="post"/);
+  assert.equal(html.split('<form').length, 2);
+  const fields = [...form.matchAll(/<input[^>]*>/g)].map(m => m[0]);
+  assert.equal(new Set(fields.map(f => f.match(/name="(entry\.\d+)"/)[1])).size, 6);
+  assert.equal(fields.filter(f => / required/.test(f)).length, 5); // all but the AIs
+  assert.match(form, /value="I am 18 or older" required/); // the form at Google knows only these words
+  assert.match(form, /deleted after it.*contact@opencoms\.app.*href="\/privacy\/"/);
+  assert.match(html, /If there’s room/);
+});
+
 test('a hidden play button stays hidden, or it covers the video', () => assert.match(css, /\[hidden\]\{display:none!important\}/));
 
 test('closing one film never clears the next one', () => assert.match(js, /box\.onclose = \(\) => \{ if \(box\.open\) return;/));
