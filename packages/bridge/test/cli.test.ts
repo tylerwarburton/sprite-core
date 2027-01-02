@@ -98,6 +98,38 @@ it("shows a new code when the relay dropped a pairing that never got a phone", a
   }
 }, 60_000);
 
+it("a new pairing, and reset, end the former one at the relay and get a new key", async () => {
+  const { startRelay } = await import("@opencoms/relay");
+  const relay = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });
+  const home = mkdtempSync(join(tmpdir(), "oc-"));
+  const o = { cwd: at("."), env: { ...process.env, OPENCOMS_HOME: home, OPENCOMS_NO_UPDATE: "1" } };
+  const saved = () => JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { keys: { priv: string; pub: string }; pairing?: { pair: string } };
+  const run = async (...args: string[]) => {
+    const child = spawn(process.execPath, ["--import", "tsx", at("src/cli.ts"), "--relay", relay.url, "--agent", "echo", "--no-browser", ...args], { ...o, stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    await expect.poll(() => out, { timeout: 20_000 }).toContain("opencoms mcp-url");
+    await new Promise((r) => (child.on("exit", r), child.kill()));
+    return saved();
+  };
+  try {
+    const first = await run();
+    expect((await run()).keys).toEqual(first.keys);
+    const second = await run("--new");
+    expect([...relay.store.pairs.keys()]).toEqual([second.pairing!.pair]);
+    expect(second.keys.priv).not.toBe(first.keys.priv);
+    expect(relay.store.pairs.get(second.pairing!.pair)!.bridgePub).toBe(second.keys.pub);
+
+    const child = spawn(process.execPath, ["--import", "tsx", at("src/cli.ts"), "reset"], { ...o, stdio: "ignore" });
+    await event(child, "close");
+    expect(relay.store.pairs.size).toBe(0);
+    expect(saved().pairing).toBeUndefined();
+    expect(saved().keys.priv).not.toBe(second.keys.priv);
+  } finally {
+    await relay.close();
+  }
+}, 60_000);
+
 it("started by the computer, it stays out of the way: no phone, or already running", async () => {
   const { generateKeyPair, startRelay } = await import("@opencoms/relay");
   const relay = await startRelay({ port: 0, host: "127.0.0.1", log: () => {} });

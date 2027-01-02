@@ -677,7 +677,7 @@ class RelayLink(private val context: Context, private val scope: CoroutineScope,
 
     companion object {
         private const val TAG = "OpenComsRelay"
-        private const val UNPAIRED_THERE = "This phone isn't paired any more. Unlink the computer, then scan a new code."
+        private const val UNPAIRED_THERE = "This phone isn't paired any more. Scan a new code."
         /** how long the relay has to answer before a connection counts as dead */
         internal const val PONG_MS = 5_000L
         internal const val CONFIRM_MS = 4_000L

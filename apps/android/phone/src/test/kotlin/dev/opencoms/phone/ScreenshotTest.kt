@@ -1223,6 +1223,8 @@ class ScreenshotTest {
         rule.onNodeWithText("OpenClaw connected").assertExists()
         force(hub.computer, "_reach", ComputerReach.SILENT); settle()
         rule.onNodeWithText("Computer offline").assertExists()
+        // Its key or pairing was replaced: a new code is enough, without unlinking first.
+        rule.onNodeWithText("Scan a new code").assertExists(); shot("51-computer-away")
     }
 
     /** The advanced view: where each AI runs, how it's signed in, and usage only where the vendor reports it. */
