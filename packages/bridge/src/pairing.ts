@@ -23,6 +23,12 @@ export async function createPair(relayUrl: string, o: { secure: boolean; bridgeP
   return { relayUrl, pair: j.pair, bridgeToken: j.bridgeToken, secure: o.secure, mcpUrl: j.mcpUrl, claim, code: j.code, codeExpiresAt: j.codeExpiresAt, link: pairingUrl(info) };
 }
 
+/** Has the relay delete a pairing this computer leaves, so that its token and addresses are worth nothing any more. False when that didn't work. */
+export async function leavePair(p: PairState): Promise<boolean> {
+  const r = await fetch(`${p.relayUrl}/v0/pairs/${p.pair}`, { method: "DELETE", headers: { authorization: `Bearer ${p.bridgeToken}` }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+  return !!r && (r.ok || r.status === 401 || r.status === 404);
+}
+
 /** The relay doesn't know this pairing (any more). It drops one that waited too long for its first phone. */
 export class PairingGone extends Error {
   constructor() {

@@ -131,11 +131,11 @@ import { basename, dirname } from "node:path";
 const v = basename(dirname(import.meta.dirname));
 const home = process.env.OPENCOMS_HOME;
 const init = await new Promise((r) => { process.once("message", r); process.send({ t: "hello" }); });
-appendFileSync(home + "/log", JSON.stringify({ v, ...init }) + "\\n");
+appendFileSync(home + "/log", JSON.stringify({ v, args: process.argv.slice(2), ...init }) + "\\n");
 const say = (m) => process.send(m);
 const stay = () => setInterval(() => {}, 1000);
 `;
-const ran = () => readFileSync(join(home, "log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { v: string; relaunched: boolean; memory?: unknown; failed?: { version: string; note: string } });
+const ran = () => readFileSync(join(home, "log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { v: string; args: string[]; relaunched: boolean; memory?: unknown; failed?: { version: string; note: string } });
 
 describe("launcher", () => {
   const go = (o: Partial<LaunchOptions> = {}) =>
@@ -166,6 +166,19 @@ describe("launcher", () => {
     expect(ran()[1]!.failed).toMatchObject({ version: "0.1.3", note: expect.stringMatching(why) });
     // and it isn't tried again on the next start
     expect(newest("0.1.2")).toBe("0.1.2");
+  });
+
+  it("makes a new pairing only once: not again after an update, but again when the first try never connected", async () => {
+    fake("0.1.2", OLD_OK);
+    fake("0.1.3", `process.exit(1);`);
+    await go({ args: ["--new", "--agent", "echo"] });
+    expect(ran().map((r) => r.args[0])).toEqual(["--new", "--new"]);
+
+    rmSync(join(home, "log"));
+    fake("0.1.2", `say({ t: "ready" }); process.send({ t: "restart", version: "0.1.3" }, () => process.exit(0));`);
+    fake("0.1.3", `say({ t: "ready" }); setTimeout(() => process.exit(0), 400);`);
+    await go({ args: ["--new", "--agent", "echo"] });
+    expect(ran().map((r) => r.args)).toEqual([["--new", "--agent", "echo"], ["--agent", "echo"]]);
   });
 
   it("keeps the pairing when a failed version damaged the settings", async () => {

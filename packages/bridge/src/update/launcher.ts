@@ -82,13 +82,16 @@ export async function launch(o: LaunchOptions): Promise<number | null> {
     });
 
   let next: Omit<FromLauncher, "t"> = { relaunched: false };
+  let args = o.args;
   for (;;) {
     const running = version;
     const trial = running !== o.own.version && !readKnown().good.includes(running);
     if (trial && existsSync(configPath())) copyFileSync(configPath(), backup());
-    child = fork(cli(running), o.args, { stdio: [stdio, stdio, stdio, "ipc"], windowsHide: o.background, env: { ...process.env, [LAUNCHED]: "1" }, execArgv: [] } as ForkOptions);
+    child = fork(cli(running), args, { stdio: [stdio, stdio, stdio, "ipc"], windowsHide: o.background, env: { ...process.env, [LAUNCHED]: "1" }, execArgv: [] } as ForkOptions);
     const end = await watch(child, next, trial, o, () => updateKnown((k) => void (k.good = [...k.good, running])));
     if (quitting) return 0;
+    // That pairing is made by now: another one would cut off the phone that scanned it.
+    if (end.ready) args = args.filter((a) => a !== "--new");
 
     if (end.why === "restart") {
       if (!isVersion(end.version) || !installed().includes(end.version)) return 1;
