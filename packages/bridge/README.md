@@ -334,7 +334,7 @@ npx opencoms mcp-url                personal MCP connector URL (keep it private;
 npx opencoms reach on|off            lets your other chats with agents on this computer message you (also a switch in the phone app)
 npx opencoms screen <address>|off   a page that shows this computer's screen, to finish sign-ins from the phone
 npx opencoms relay                  standalone relay
-npx opencoms reset                  forget the pairing
+npx opencoms reset                  forget the pairing and its key, here and at the relay
 ```
 
 State lives in `~/.opencoms/config.json` (keys, pairing; mode 600). Set
