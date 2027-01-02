@@ -50,7 +50,7 @@ internal fun SetupPage(phone: PhoneLink, onGetApp: () -> Unit, onOpenPhone: () -
                 )
             }
             if (missing) ActionPill("Get the app", d, Color(LOGO_YELLOW), OnAccent, onGetApp)
-            else if (phone == PhoneLink.CONNECTED) ActionPill("Open on phone", d, Color(LOGO_YELLOW), OnAccent, onOpenPhone)
+            else if (phone == PhoneLink.CONNECTED) ActionPill("Open app", d, Color(LOGO_YELLOW), OnAccent, onOpenPhone)
         }
     }
 }

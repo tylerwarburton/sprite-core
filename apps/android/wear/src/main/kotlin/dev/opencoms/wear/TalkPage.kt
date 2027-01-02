@@ -423,7 +423,8 @@ internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?, s
     Column(
         Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll, enabled = scroll.maxValue > 0), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        // Large letters make longer lines, and the round edge would cut the first one.
+        Text(text, modifier = Modifier.padding(top = if (LocalDensity.current.fontScale > 1.1f) d * 0.05f else 0.dp), color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
 }
 

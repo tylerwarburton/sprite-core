@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -154,10 +155,16 @@ private fun ColumnScope.Request(a: Approval, d: Dp, cut: Boolean, onCut: () -> U
         if (a.to.size > 1 || about != null && a.to.isNotEmpty()) SideEffect(onCut)
         else if (about != null) Text(about, color = Muted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = whole)
         val text = (a.text ?: a.summary).trim().replace(BLANK_LINES, "\n")
+        val line = if (small) 16.sp else 18.sp
         Text(
             // Text that is cut off isn't measured with its dots, so in the middle it would run over the edge.
-            text, color = Soft, fontSize = if (small) 13.sp else 14.sp, lineHeight = if (small) 16.sp else 18.sp, textAlign = if (cut || '\n' in text) TextAlign.Start else TextAlign.Center,
-            overflow = TextOverflow.Ellipsis, onTextLayout = whole, modifier = Modifier.weight(1f, fill = false),
+            text, color = Soft, fontSize = if (small) 13.sp else 14.sp, lineHeight = line, textAlign = if (cut || '\n' in text) TextAlign.Start else TextAlign.Center,
+            overflow = TextOverflow.Ellipsis, onTextLayout = whole,
+            // With large letters there may be no room for a whole line, and half a one can't be read. "Read all" has it.
+            modifier = Modifier.weight(1f, fill = false).layout { text, room ->
+                val p = text.measure(room)
+                if (room.maxHeight < line.roundToPx()) layout(0, 0) {} else layout(p.width, p.height) { p.place(0, 0) }
+            },
         )
     }
 }
