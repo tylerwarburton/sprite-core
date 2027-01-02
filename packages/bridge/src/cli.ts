@@ -27,7 +27,7 @@ import { assignCharacters, defaultCharactersDir, loadCharacters } from "./charac
 import { configDir, filesDir, loadConfig, saveConfig, updateConfig, keepActing, workDir, type BridgeConfig, type PairState } from "./config.js";
 import { DeviceClient } from "./device.js";
 import { BodyCrypto } from "./link.js";
-import { agentAddress, createPair, lanAddress, lanAddresses, newCode, PairingGone, type PairCode } from "./pairing.js";
+import { agentAddress, createPair, lanAddress, lanAddresses, leavePair, newCode, PairingGone, type PairCode } from "./pairing.js";
 import { startQuickTunnel } from "./tunnel.js";
 import { afterMove, chooseRelay, currentAddress, keepRelay, newAddress, relayReachable } from "./relay-choice.js";
 import { linkAccount, showAccounts, testAgent } from "./accounts/link-flow.js";
@@ -84,7 +84,7 @@ Options
   --e2e / --no-e2e  End-to-end encryption (default: on)
   --agent <id>      Default agent (openrouter, openclaw, claude-code, codex, grok, echo)
   --characters <dir>  Folder of characters/<id>/character.json
-  --new             Make a new pairing even if one exists
+  --new             Make a new pairing even if one exists, with a new key. The former one stops working
   --version         Show which version runs here
   --no-update       Stay on this version (or set OPENCOMS_NO_UPDATE=1). Normally OpenComs updates
                     itself between messages, and goes back if a new version doesn't work.
@@ -335,7 +335,9 @@ async function main() {
       return console.error(`\nThe file: ${logPath()}`);
     }
     case "reset":
+      await leave(cfg.pairing);
       delete cfg.pairing;
+      cfg.keys = generateKeyPair();
       saveConfig(cfg);
       return console.log("Pairing forgotten. Run `npx opencoms` to pair again.");
     default:
@@ -346,6 +348,11 @@ async function main() {
 
 /** The folder of the package this runs from. */
 const PACKAGE = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+/** Ends a pairing at the relay too. */
+async function leave(p: PairState | undefined) {
+  if (p && !(await leavePair(p))) log("The relay couldn't be told to forget the former pairing. It does that by itself after 90 days without use.");
+}
 
 /** What this run was told that isn't saved anywhere else, for starting with the computer. */
 function startArgs(): string[] {
@@ -534,10 +541,15 @@ async function start(cfg: BridgeConfig) {
   // Shown once this can answer: finding the AIs takes a few seconds, and whoever scans the code expects a reply.
   let link: string | undefined;
   const pairAnew = async () => {
-    const p = await createPair(relayUrl, { secure, bridgePub: cfg.keys!.pub });
+    // A key and addresses that got into the wrong hands mustn't outlive the pairing.
+    const keys = generateKeyPair();
+    const p = await createPair(relayUrl, { secure, bridgePub: keys.pub });
+    const old = cfg.pairing;
+    cfg.keys = keys;
     cfg.pairing = { relayUrl, pair: p.pair, bridgeToken: p.bridgeToken, secure, mcpUrl: p.mcpUrl, claim: p.claim };
     saveConfig(cfg);
     link = p.link;
+    await leave(old);
   };
   if (!cfg.pairing || flags.new || cfg.pairing.relayUrl !== relayUrl || cfg.pairing.secure !== secure) {
     if (background) process.exit(0);

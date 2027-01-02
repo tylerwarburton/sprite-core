@@ -599,16 +599,20 @@ private fun SwitchCard(title: String, line: String, on: Boolean, warn: Boolean, 
     }
 }
 
-/** Paired, but nothing answers there. It comes back by itself. */
+/** Paired, but nothing answers there. It comes back by itself, or with a new code when the computer's key or pairing was replaced. */
 @Composable
 internal fun ComputerAway(hub: Hub, v: Vendor, onBack: () -> Unit) {
     val state by hub.relay.state.collectAsStateWithLifecycle()
     val problem by hub.relay.error.collectAsStateWithLifecycle()
     val trouble by hub.relay.trouble.collectAsStateWithLifecycle()
+    val scan = rememberScan(hub)
     Step(
         v, Scene.TERMINAL, 1, 2, if (state == RelayState.CONNECTING) "Connecting…" else trouble?.title?.removeSuffix(".") ?: "Computer offline",
-        trouble?.steps?.joinToString(" ") ?: problem ?: "Keep the command running",
-        onBack = onBack, bottom = { QuietButton("Unlink and start over") { hub.unpair() } },
+        scan.problem ?: trouble?.steps?.joinToString(" ") ?: problem ?: "Keep the command running",
+        onBack = onBack, bottom = {
+            QuietButton(if (scan.working) "Connecting…" else "Scan a new code") { if (!scan.working) scan.start() }
+            QuietButton("Unlink and start over") { hub.unpair() }
+        },
     ) { Spinner(v) }
 }
 
