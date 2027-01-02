@@ -12,7 +12,7 @@
   /* the page */
   --color-paper:oklch(98.6% .006 90);--color-ink:oklch(17.5% .014 262);--color-muted:oklch(43% .02 262);--color-rule:oklch(17.5% .014 262/.16);
   --color-accent:#ffca25;--color-accent-ink:oklch(17.5% .014 262);
-  --color-sky:oklch(82% .1 230);--color-coral:oklch(74% .15 32);--color-soft:oklch(80% .02 262);
+  --color-sky:oklch(82% .1 230);--color-coral:oklch(74% .15 32);--color-mint:oklch(85% .1 165);--color-soft:oklch(80% .02 262);
   /* the first screen, one color for each agent */
   --field-chatgpt:oklch(93% .012 160);--field-grok:oklch(80% .03 255);--field-openclaw:oklch(75% .135 22);--field-codex:oklch(85% .1 165);--field-gemini:oklch(80% .1 262);--field-opencode:oklch(86% .02 90);--field-hermes:oklch(78% .1 300);
   /* the app, as on the watch and phone */
@@ -193,6 +193,21 @@ dialog button:focus-visible{outline-color:var(--color-accent)}
 #path li:first-child>p{margin:0 calc(var(--space-lg)*-1) calc(var(--space-lg)*-1);padding:var(--space-md) var(--space-lg) var(--space-lg);background:var(--color-coral)}
 #crew{display:flex;flex-wrap:wrap;gap:var(--space-sm);margin-bottom:auto;--s:clamp(44px,3.9vw,64px)}
 
+/* ask to test */
+.test{background:var(--color-mint);padding-block:var(--section-gap-s)}
+.test .box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2xl) var(--gap-columns);align-items:center}
+.test h2{font-size:var(--text-slide)}
+.test .lead{margin-top:var(--space-lg)}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-lg) var(--space-md);align-items:end}
+form .wide{grid-column:1/-1}
+form label{font-weight:600}
+form input:not([type=checkbox]){display:block;width:100%;min-height:56px;margin-top:var(--space-xs);padding:0 var(--space-md);border:2px solid var(--color-ink);border-radius:16px;background:var(--color-paper);color:inherit;font:inherit}
+form ::placeholder{color:var(--color-muted);opacity:1}
+form .tick{display:flex;align-items:center;gap:var(--space-sm);min-height:44px}
+form .tick input{width:28px;height:28px;margin:0;accent-color:var(--color-ink);flex:none}
+form .btn{justify-self:start}
+form p{font-size:var(--text-sm)}
+
 /* setup */
 .setup{background:var(--color-accent);padding-block:var(--section-gap-s)}
 .setup h2{font-size:var(--text-slide)}
@@ -247,16 +262,18 @@ footer .mast{grid-column:1/-1;max-width:none;color:var(--color-accent);font:800 
   .mail .phone{width:min(84vw,420px);margin:var(--space-2xl) 0 calc(min(84vw,420px)*-.7)}
   #path{grid-template-columns:minmax(0,1fr)}
   #path li{height:320px}#path .relay{height:auto}#path .here{height:auto;gap:var(--space-xl)}#path .watch{bottom:-150px}
+  .test .box{grid-template-columns:minmax(0,1fr)}
   .setup li{grid-template-columns:72px minmax(0,1fr);align-items:start}
   .do{grid-column:2}
   footer .box{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:40rem){
   :root{--gutter:20px}
-  nav span a:first-child{display:none}
+  nav span a:first-child,nav span a:last-child{display:none}
   .say .btn{padding:0 var(--space-md)}
   #agents{grid-template-columns:repeat(3,minmax(0,1fr))}
   .play{min-height:60px}#start{width:72px;height:72px}#start svg{width:36px;height:36px}
+  form{grid-template-columns:minmax(0,1fr)}form .btn{justify-self:stretch;justify-content:center}
   .setup li{grid-template-columns:minmax(0,1fr)}.do{grid-column:1}.do .btn+.more,.os+.more{margin-left:0}
   video{border-radius:14px}
 }
