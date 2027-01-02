@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class PhoneOpenerTest {
     private val sent = mutableListOf<OpenRequest>()
-    private val started = mutableListOf<Pair<String, String>>()
+    private val started = mutableListOf<Pair<String, String?>>()
     private var phone: String? = "z-flip"
     private var starts: suspend () -> Unit = {}
 
@@ -51,6 +51,17 @@ class PhoneOpenerTest {
         assertEquals("https://example.com/a" to "z-flip", started.single())
         opener.link("intent://x#Intent;end")
         assertEquals(OnPhone.Phase.FAILED, phase); assertEquals(1, sent.size)
+    }
+
+    /** A phone without OpenComs can't answer, so it isn't asked. */
+    @Test fun getsTheAppOnAPhoneThatDoesNotHaveIt() {
+        phone = null
+        opener.getApp()
+        assertEquals(OnPhone.Phase.OPEN, phase); assertTrue(sent.isEmpty())
+        assertEquals(listOf<Pair<String, String?>>(PhoneOpener.GET_APP to null), started)
+        starts = { error("no phone") }
+        opener.getApp()
+        assertEquals(OnPhone.Phase.UNREACHABLE, phase)
     }
 
     @Test fun saysWhenThereIsNoPhone() {

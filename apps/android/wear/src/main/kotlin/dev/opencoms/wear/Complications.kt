@@ -40,7 +40,7 @@ class TalkComplication : SuspendingComplicationDataSourceService() {
 
     companion object {
         internal fun data(context: Context, type: ComplicationType, contact: Contact): ComplicationData? {
-            val says = words("Talk to ${contact.name}")
+            val says = words(if (contact.isNobody) "Set up OpenComs" else "Talk to ${contact.name}")
             val tap = open(context, "talk") { putExtra(WatchActivity.EXTRA_AGENT, contact.id) }
             val logo = Brands.markFor(contact.kind)?.let { logoRes(it.id) }
             return when (type) {
@@ -49,7 +49,7 @@ class TalkComplication : SuspendingComplicationDataSourceService() {
                     SmallImage.Builder(Icon.createWithResource(context, logo ?: R.mipmap.ic_launcher), SmallImageType.PHOTO).build(), says,
                 ).setTapAction(tap).build()
                 ComplicationType.MONOCHROMATIC_IMAGE -> MonochromaticImageComplicationData.Builder(mic(context), says).setTapAction(tap).build()
-                ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(words(contact.name.take(SHORT)), says).setMonochromaticImage(mic(context)).setTapAction(tap).build()
+                ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(words(if (contact.isNobody) "Set up" else contact.name.take(SHORT)), says).setMonochromaticImage(mic(context)).setTapAction(tap).build()
                 else -> null
             }
         }
@@ -73,7 +73,7 @@ class WaitingComplication : SuspendingComplicationDataSourceService() {
             return when {
                 ask != null -> data(context, type, glance.waiting, ask.agentName, "Needs your OK") { open(context, "waiting") { putExtra(WatchActivity.EXTRA_ASK, ask.id) } }
                 message != null -> data(context, type, glance.waiting, message.first.name, message.second.body.summary) { open(context, "waiting") }
-                else -> data(context, type, 0, "OpenComs", "Nothing new") { open(context, "waiting") }
+                else -> data(context, type, 0, "OpenComs", if (glance.main.isNobody) "Tap to set up" else "Nothing new") { open(context, "waiting") }
             }
         }
 

@@ -77,6 +77,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -97,9 +98,9 @@ class WatchActivity : ComponentActivity() {
     private val listening = mutableStateOf(false)
     private val heard = mutableStateOf<String?>(null)
     private val level = mutableStateOf(0f)
-    private var currentAgent: String = "demo"
+    private var currentAgent: String = Contact.NOBODY.id
     /** Whom the words are for, also when another page is on screen by the time they're in. */
-    private var talkingTo: String = "demo"
+    private var talkingTo: String = Contact.NOBODY.id
     /** Words come back while you talk. Without a good connection they come later. */
     private val live = mutableStateOf(true)
 
@@ -164,6 +165,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         voice = VoiceInput(
             this,
@@ -428,6 +430,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun startTalking(agent: String) {
+        if (!hub.hasAgent) return
         // The last message is still looking for a signal: it goes on by itself.
         if (listening.value) {
             Log.i("OpenComsVoice", "pressed again while the last message was on its way")
@@ -455,6 +458,7 @@ class WatchActivity : ComponentActivity() {
     }
 
     private fun stopTalking(agent: String) {
+        if (!hub.hasAgent) return
         currentAgent = agent
         val held = System.currentTimeMillis() - pressStartedAt
         if (!voice.available) {
@@ -641,7 +645,7 @@ fun WatchScreen(
     val shown = contacts.firstOrNull { it.id == here }
     val faces = remember { mutableStateMapOf<String, Boolean>() }
     // Once, on a calm screen, when there is a real AI to talk to.
-    val showHint = hintNeeded && shown != null && !shown.isDemo && ask == null && !listening && playing == null &&
+    val showHint = hintNeeded && shown != null && !shown.isNobody && ask == null && !listening && playing == null &&
         (states[shown.id] ?: AgentState()).let { !it.thinking && it.last == null && it.status == null }
 
     LaunchedEffect(contacts) { FaceImages.load(context.resources, contacts.map { Brands.of(it.kind, it.name) }) }
@@ -811,6 +815,12 @@ fun WatchScreen(
                 SettingsPage(phone, fallback, hub.updates, unsent.size, onCheck = hub.finder::check)
                 return@HorizontalPager
             }
+            if (contact.isNobody) {
+                // No logo here that the dots and messages have to match.
+                LaunchedEffect(contact.id) { faces[contact.id] = false }
+                SetupPage(phone, onGetApp = hub.opener::getApp, onOpenPhone = { hub.opener.chat(contact.id) })
+                return@HorizontalPager
+            }
             val st = states[contact.id] ?: AgentState()
             // One that only goes by is just its logo. It's the same picture, so the rest can come once nothing moves.
             var whole by remember(contact.id) { mutableStateOf(turner.from == null || st.thinking) }
@@ -932,7 +942,7 @@ fun WatchScreen(
         // A call shows on the resting screen too.
         if (resting && call == null) {
             val note = waiting?.let { if (senders.size > 1) "${messages.size} messages" else "${it.name} replied" } ?: ask?.let { "${it.agentName} needs your OK" } ?: if (thinking) "Thinking…" else null
-            RestingScreen(shown?.let { Brands.of(it.kind, it.name) }, note, minute)
+            RestingScreen(shown?.takeIf { !it.isNobody }?.let { Brands.of(it.kind, it.name) }, note, minute)
         }
     }
 }

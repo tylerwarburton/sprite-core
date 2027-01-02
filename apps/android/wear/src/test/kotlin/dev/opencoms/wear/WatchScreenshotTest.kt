@@ -2,6 +2,7 @@ package dev.opencoms.wear
 
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,7 +12,11 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.View
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -29,6 +34,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import androidx.wear.compose.material.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -108,13 +114,19 @@ class WatchScreenshotTest {
 
     private var entered by mutableStateOf(0)
 
+    /** The system's letter size. 1.24 is the largest a Wear OS watch offers. */
+    private var letters = 1f
+
     private fun show() {
         rule.setContent {
-            MaterialTheme {
-                WatchScreen(
-                    hub, null, listening, heard, 0.5f, onPageAgent = {}, onSettings = { events += "settings" },
-                    onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" }, byButton = byButton, turns = turns, entered = entered, released = released, live = live,
-                )
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, letters)) {
+                MaterialTheme {
+                    WatchScreen(
+                        hub, null, listening, heard, 0.5f, onPageAgent = {}, onSettings = { events += "settings" },
+                        onPressStart = { events += "start $it" }, onPressEnd = { events += "end $it" }, byButton = byButton, turns = turns, entered = entered, released = released, live = live,
+                    )
+                }
             }
         }
         settle()
@@ -444,6 +456,83 @@ class WatchScreenshotTest {
 
     @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
     @Test fun approveOnSmallWatch() = approvals("-small").also { force("_approvals", ApprovalsStateBody("none", "unavailable")) }
+
+    /** None of these covers another, and all of them are on the round part of the screen. [words] by how they start, [buttons] with all that can be pressed. */
+    private fun apart(vararg words: String, buttons: List<String> = emptyList()) {
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        // A page that can be tapped counts as one piece with its words, so those are looked up by themselves.
+        fun begins(w: String) = SemanticsMatcher("begins with $w") { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text.startsWith(w) } == true }
+        val all = words.map { it to rule.onNode(begins(it), useUnmergedTree = true) }.plus(buttons.map { it to rule.onNodeWithText(it) })
+            .map { (w, node) -> w to node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        for ((w, b) in all) {
+            for ((x, y) in listOf(b.left to b.center.y, b.right to b.center.y, b.center.x to b.top, b.center.x to b.bottom)) {
+                assertTrue("$w reaches past the edge", kotlin.math.hypot(x - root.center.x, y - root.center.y) <= root.width / 2 + 1)
+            }
+            for ((other, o) in all) assertTrue("$w covers $other: $b $o", w == other || !b.deflate(1f).overlaps(o))
+        }
+    }
+
+    private fun bigEnough(vararg words: String) {
+        val dp = app.resources.displayMetrics.density
+        for (w in words) {
+            val b = rule.onNodeWithText(w).fetchSemanticsNode().boundsInRoot
+            assertTrue("$w is too small for a finger: $b", b.width >= 48 * dp - 1 && b.height >= 48 * dp - 1)
+        }
+    }
+
+    /** Google Play looks at this: the largest letters on the smallest round watch. */
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun largestLettersOnSmallWatch() {
+        letters = 1.24f
+        show()
+        asks(command("dir", "List files")); answersInReach(); apart("Run a command", "dir", buttons = listOf("Deny", "Allow", "Later")); bigEnough("Deny", "Allow", "Later"); shot("large-approval")
+        asks(email("Hi Sam, are we still on for Saturday at 9? I'll bring the coffee if you bring the map."))
+        answersInReach(); apart("Send an email", "Read all", buttons = listOf("Deny", "Allow", "Later")); shot("large-approval-email")
+        rule.onNodeWithText("Read all").performClick(); settle()
+        answersInReach(); bigEnough("Deny", "Allow", "Back"); shot("large-approval-read")
+        force("_approvals", ApprovalsStateBody("none", "unavailable")); settle()
+
+        val now = SystemClock.elapsedRealtime()
+        force("_ringing", WatchHub.Call("pc:claude", "Claude", "claude", "The server is down and two backups failed", now + 60_000)); settle()
+        apart("Claude", "The server is down", buttons = listOf("Later", "Answer")); bigEnough("Answer", "Later"); shot("large-call")
+        rule.onNodeWithText("Later").performClick(); settle()
+
+        claude(AgentState(last = dev.opencoms.protocol.Problems.of("copilot", "Copilot", "Error: Access denied by policy settings").reply(), mood = "sad"))
+        apart("GitHub is blocking", "Fix on phone"); shot("large-error")
+        claude(AgentState())
+        claude(AgentState(last = r)); apart(r.text); shot("large-reply")
+        claude(AgentState())
+        claude(AgentState(last = Emotions.reply("It rains until noon, then the sun comes out. ".repeat(8)))); shot("large-reply-long")
+        rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }; rule.mainClock.advanceTimeBy(100); shot("large-reply-scrolled")
+    }
+
+    private fun setup(prefix: String) {
+        force("_contacts", listOf(Contact.NOBODY))
+        force("_link", PhoneLink.UNKNOWN, hub.finder)
+        assertFalse(hub.hasAgent)
+        show(); sees("Looking for your phone…"); rule.onNodeWithText("Hold to talk", substring = true).assertDoesNotExist()
+        force("_link", PhoneLink.NONE, hub.finder); settle()
+        apart("OpenComs needs the app", buttons = listOf("Get the app")); bigEnough("Get the app"); shot("${prefix}setup-no-app")
+        force("_link", PhoneLink.UNKNOWN, hub.finder); settle(); sees("Get the app")
+        rule.onNodeWithText("Get the app").performClick(); settle()
+        assertEquals(PhoneOpener.GET_APP, hub.opener.state.value?.request?.url)
+        hub.opener.close()
+        force("_link", PhoneLink.CONNECTED, hub.finder); settle()
+        apart("Add an agent", buttons = listOf("Open app")); bigEnough("Open app"); shot("${prefix}setup-no-agent")
+        rule.onNodeWithText("Open app").performClick(); settle()
+        assertEquals(Contact.NOBODY.id, hub.opener.state.value?.request?.chat)
+        hub.opener.close()
+        force("_contacts", listOf(Contact("pc:claude", "Claude", "claude"))); settle(); sees("Hold to talk to Claude")
+    }
+
+    /** Nobody to talk to: the watch says what is missing, and makes nothing up. */
+    @Test fun withoutAnAgent() = setup("")
+
+    @Config(qualifiers = "w192dp-h192dp-small-notlong-round-watch-xhdpi")
+    @Test fun withoutAnAgentOnSmallWatch() {
+        letters = 1.24f
+        setup("large-")
+    }
 
     /** The words stay up for as long as they're being spoken. */
     @Test fun replyStaysWhileSpoken() {

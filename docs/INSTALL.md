@@ -129,5 +129,5 @@ adb shell "settings put global setting_action_button_press com.samsung.android.w
 - The agents stop answering when you walk away from a laptop: it went to sleep. In the phone app, **Settings > Devices > your computer >
   Keep it awake** helps while it's plugged in and open (Windows and Mac).
 - "No watch connected": pair the watch in Galaxy Wearable / Pixel Watch app first.
-- Replies say "demo reply": the watch couldn't reach the phone app. Open OpenComs on the phone once.
+- The watch says "OpenComs needs the app on your phone", and it's there: open OpenComs on the phone once.
 - No voice: install or enable a text-to-speech engine (Settings > General > Text-to-speech) on the watch.

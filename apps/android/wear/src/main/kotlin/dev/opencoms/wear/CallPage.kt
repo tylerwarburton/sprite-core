@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,10 +63,11 @@ internal fun TakeOver(brand: AiBrand, name: String, text: String, yes: String, o
         Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {
         val d = minOf(maxWidth, maxHeight)
-        Column(Modifier.align(Alignment.TopCenter).padding(top = d * 0.06f), horizontalAlignment = Alignment.CenterHorizontally) {
-            AiBadge(brand, "surprised", Modifier.size(d * 0.22f))
+        // The words get what the buttons leave. With large letters the logo makes room.
+        Column(Modifier.fillMaxSize().padding(top = d * 0.06f, bottom = d * 0.13f + 51.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            AiBadge(brand, "surprised", Modifier.size(d * if (LocalDensity.current.fontScale > 1.1f) 0.15f else 0.22f))
             Text(name, color = Color.White, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = d * 0.8f).padding(top = 2.dp))
-            Text(text, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center, maxLines = if (d < 210.dp) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = d * 0.84f))
+            Text(text, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = d * 0.84f))
         }
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.13f)) {
             Row(Modifier.width(d * 0.77f).height(48.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {

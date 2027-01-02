@@ -103,14 +103,16 @@ class LatestTile : GlanceTile() {
 
 internal object TileArt {
     /** Goes up when a picture changes: the watch keeps them. */
-    const val VERSION = "1"
+    const val VERSION = "2"
     private const val MIC = "mic"
+    private const val OPENCOMS = "opencoms"
     private const val BLACK = 0xFF000000
     private const val NEWS = 0xFF7DD3FC
     const val MOST = 7
 
     fun resources(): ResourceBuilders.Resources = ResourceBuilders.Resources.Builder().setVersion(VERSION).apply {
         addIdToImageMapping(MIC, picture(R.drawable.ic_mic))
+        addIdToImageMapping(OPENCOMS, picture(R.drawable.ic_notification))
         for (mark in BrandMarks.byBrand.values.distinct()) {
             logoRes(mark.id)?.let { addIdToImageMapping("logo_${mark.id}", picture(it)) }
             faceRes(mark.id)?.let { addIdToImageMapping("face_${mark.id}", picture(it)) }
@@ -132,7 +134,17 @@ internal object TileArt {
         else -> listOf(2, 3, 2)
     }
 
+    /** Nobody to talk to yet. The app says what is missing. */
+    private fun setup(app: String, size: Float): LayoutElement {
+        val column = LayoutElementBuilders.Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .addContent(image(OPENCOMS, size * 0.3f, LOGO_YELLOW))
+            .addContent(space(0f, size * 0.04f))
+            .addContent(words("Set up OpenComs", 0xFFFFFFFF, size * 0.08f, bold = true))
+        return screen(BLACK, press("setup", open(app, WatchActivity.EXTRA_AGENT to Contact.NOBODY.id)), "Set up OpenComs").addContent(column.build()).build()
+    }
+
     fun agents(app: String, glance: Glance, size: Float): LayoutElement {
+        if (glance.main.isNobody) return setup(app, size)
         val rows = rows(glance.contacts.size)
         // Three across or down share the round screen; fewer can be bigger. Never too small for a finger.
         val each = size * when {
@@ -166,6 +178,7 @@ internal object TileArt {
             return card(Brands.of(contact.kind, contact.name), m.body.summary.ifBlank { m.body.spoken }, null, size, press(contact.id, open(app, WatchActivity.EXTRA_AGENT to contact.id, play = true)))
         }
         val contact = glance.main
+        if (contact.isNobody) return setup(app, size)
         val brand = Brands.of(contact.kind, contact.name)
         val look = brand.look
         val face = brand.mark?.let { faceRes(it.id)?.let { _ -> "face_${it.id}" } }

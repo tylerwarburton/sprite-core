@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.AiBrand
 import dev.opencoms.protocol.Approval
@@ -80,8 +82,9 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = true, onClickLabel = "Read all") { reading = true },
     ) {
         val d = minOf(maxWidth, maxHeight)
-        val buttons = if (d < 205.dp) 44.dp else 48.dp
-        val below = 30.dp
+        // Both rows are as high as a finger needs.
+        val buttons = 48.dp
+        val below = 48.dp
         if (reading) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = d * 0.11f).padding(top = d * 0.09f, bottom = buttons + below + 34.dp),
@@ -96,7 +99,7 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
             }
         } else {
             Column(
-                Modifier.fillMaxSize().padding(top = d * 0.06f, bottom = buttons + below + 3.dp),
+                Modifier.fillMaxSize().padding(top = d * 0.04f, bottom = buttons + below),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
@@ -126,10 +129,11 @@ internal fun ApprovalPage(a: Approval, brand: AiBrand, note: String?, onAnswer: 
                 if (a.canAllow) Choice("Allow", Color(0xFF0E1116), Color(0xFF68D391), !busy, left = false, right = true, Modifier.weight(1f)) { onAnswer(true) }
             }
             Box(
-                Modifier.height(below).width(d * 0.44f).clip(RoundedCornerShape(12.dp)).clickable { if (reading) reading = false else onLater() }.padding(bottom = 3.dp),
+                Modifier.height(below).width(d * 0.44f).clip(RoundedCornerShape(12.dp)).clickable { if (reading) reading = false else onLater() },
                 contentAlignment = Alignment.Center,
             ) { Text(if (reading) "Back" else "Later", color = Muted, fontSize = 14.sp) }
         }
+        if (reading) PositionIndicator(scroll)
     }
 }
 
@@ -151,10 +155,16 @@ private fun ColumnScope.Request(a: Approval, d: Dp, cut: Boolean, onCut: () -> U
         if (a.to.size > 1 || about != null && a.to.isNotEmpty()) SideEffect(onCut)
         else if (about != null) Text(about, color = Muted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = whole)
         val text = (a.text ?: a.summary).trim().replace(BLANK_LINES, "\n")
+        val line = if (small) 16.sp else 18.sp
         Text(
             // Text that is cut off isn't measured with its dots, so in the middle it would run over the edge.
-            text, color = Soft, fontSize = if (small) 13.sp else 14.sp, lineHeight = if (small) 16.sp else 18.sp, textAlign = if (cut || '\n' in text) TextAlign.Start else TextAlign.Center,
-            overflow = TextOverflow.Ellipsis, onTextLayout = whole, modifier = Modifier.weight(1f, fill = false),
+            text, color = Soft, fontSize = if (small) 13.sp else 14.sp, lineHeight = line, textAlign = if (cut || '\n' in text) TextAlign.Start else TextAlign.Center,
+            overflow = TextOverflow.Ellipsis, onTextLayout = whole,
+            // With large letters there may be no room for a whole line, and half a one can't be read. "Read all" has it.
+            modifier = Modifier.weight(1f, fill = false).layout { text, room ->
+                val p = text.measure(room)
+                if (room.maxHeight < line.roundToPx()) layout(0, 0) {} else layout(p.width, p.height) { p.place(0, 0) }
+            },
         )
     }
 }

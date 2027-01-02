@@ -1,5 +1,6 @@
 package dev.opencoms.wear
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,12 +30,13 @@ import androidx.wear.compose.material.Text
 
 private val Amber = Color(0xFFF6AD55)
 
-/** Something went wrong, so there is no answer, and this doesn't look like one: a warning sign, what happened, and what to do. */
+/** Something went wrong, so there is no answer, and this doesn't look like one: a warning sign, what happened, and what to do. [button]: there is one below. */
 @Composable
-internal fun ErrorWords(title: String, steps: List<String>, d: Dp) {
+internal fun ErrorWords(title: String, steps: List<String>, d: Dp, button: Boolean, bar: MutableState<ScrollState?>) {
     val scroll = rememberScrollState()
+    ShowBar(scroll, bar)
     Column(
-        Modifier.fillMaxWidth(0.78f).padding(top = d * 0.09f, bottom = d * 0.04f).verticalScroll(scroll, enabled = scroll.maxValue > 0),
+        Modifier.fillMaxWidth(0.78f).padding(top = d * 0.09f, bottom = d * if (button) 0.09f else 0.04f).verticalScroll(scroll, enabled = scroll.maxValue > 0),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(d * 0.13f).clip(CircleShape).background(Amber), contentAlignment = Alignment.Center) {

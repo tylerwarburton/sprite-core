@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,7 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Text
 import dev.opencoms.protocol.AnswerButton
 import dev.opencoms.protocol.Brands
@@ -251,6 +255,7 @@ internal fun TalkPage(
         }
     }
     val canStop = stoppable && !listening && !still
+    val bar = remember { mutableStateOf<ScrollState?>(null) }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().onSizeChanged { height = it.height }.holdToTalk(onPressStart, onPressEnd, tap).semantics(mergeDescendants = false) {
@@ -277,19 +282,20 @@ internal fun TalkPage(
                     Stage.LOGO -> {} // fills the screen, below this
                     Stage.WAIT -> if (!still) AiBadge(brand, emotion, Modifier.padding(top = d * 0.08f, bottom = if (canStop) d * 0.14f else 0.dp).size(d * (if (canStop) 0.44f else 0.6f)))
                     Stage.YOU -> Box(Modifier.fillMaxSize().padding(bottom = if (canStop) d * 0.2f else 0.dp), contentAlignment = Alignment.Center) {
-                        Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f, small = canStop)
+                        Words(AnnotatedString(said), if (listening) Color.White else Color.White.copy(alpha = 0.6f), d, follow = 1f, small = canStop, bar = bar)
                     }
-                    Stage.REPLY -> if (problem != null) ErrorWords(spoken, if (onFix != null && (problem.url != null || problem.fix == Fixes.AGENT)) emptyList() else problem.stepsBeside(onFix != null), d) else {
+                    Stage.REPLY -> if (problem != null) ErrorWords(spoken, if (onFix != null && (problem.url != null || problem.fix == Fixes.AGENT)) emptyList() else problem.stepsBeside(onFix != null), d, button = onFix != null, bar = bar) else {
                         val n = st.last?.segments?.size ?: 0
                         val at = playing?.takeIf { n > 1 }?.let { it.segment.toFloat() / (n - 1) }
                         Box(Modifier.fillMaxSize().padding(bottom = if (asks) d * 0.25f else if (more || onPhone != null || onReply != null) d * 0.045f else 0.dp), contentAlignment = Alignment.Center) {
                             st.last?.via?.let { Box(Modifier.align(Alignment.TopCenter).padding(top = d * 0.1f).widthIn(max = d * 0.5f)) { Footer(it.replaceFirstChar(Char::uppercase), accent, d) } }
-                            Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f), small = asks)
+                            Words(AnnotatedString(spoken), Color.White, d, follow = at?.coerceIn(0f, 1f), small = asks, bar = bar)
                         }
                     }
                 }
             }
         }
+        bar.value?.let { PositionIndicator(it) }
         if (stage == Stage.REPLY && body == null && asks && onButton != null) {
             val under = Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.225f)
             // The page has room for what the agent asks, so it comes first.
@@ -403,8 +409,9 @@ private fun FaceLine(text: String, color: Color, d: Dp) {
 
 /** Big when short, smaller when long, scrolls when it doesn't fit. [follow] = how far through to keep in view, [small] = shares the screen with buttons. */
 @Composable
-internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?, small: Boolean = false) {
+internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?, small: Boolean = false, bar: MutableState<ScrollState?>) {
     val scroll = rememberScrollState()
+    ShowBar(scroll, bar)
     LaunchedEffect(text, follow, scroll.maxValue) {
         if (follow != null && scroll.maxValue in 1 until Int.MAX_VALUE) scroll.animateScrollTo((scroll.maxValue * follow).toInt())
     }
@@ -416,8 +423,17 @@ internal fun Words(text: AnnotatedString, color: Color, d: Dp, follow: Float?, s
     Column(
         Modifier.fillMaxWidth(0.76f).padding(top = d * 0.12f).verticalScroll(scroll, enabled = scroll.maxValue > 0), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        // Large letters make longer lines, and the round edge would cut the first one.
+        Text(text, modifier = Modifier.padding(top = if (LocalDensity.current.fontScale > 1.1f) d * 0.05f else 0.dp), color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
+}
+
+/** Hands [scroll] to the page, which draws its scroll bar along the edge of the whole screen. */
+@Composable
+internal fun ShowBar(scroll: ScrollState, bar: MutableState<ScrollState?>) = DisposableEffect(scroll) {
+    bar.value = scroll
+    // The next words may be here already.
+    onDispose { if (bar.value === scroll) bar.value = null }
 }
 
 /** How far the agent's own plan is, around the edge of the screen. */
