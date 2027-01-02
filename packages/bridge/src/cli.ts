@@ -484,6 +484,8 @@ async function start(cfg: BridgeConfig) {
   if (background && !cfg.pairing?.deviceName) process.exit(0);
   const launcher = await connectLauncher();
   const relaunched = !!launcher?.init.relaunched;
+  // An older launcher (launcher.ts) still passes on --new after an update, and the phone is paired by then.
+  if (relaunched && !launcher?.init.failed) flags.new = false;
   let running: Bridge | undefined;
   const lock = await takeOver({
     polite: background,
